@@ -1,6 +1,6 @@
-import 'package:fitnep/features/client/view/pages/client_home_page.dart';
-import 'package:fitnep/features/onboarding/model/client_onboarding_status.dart';
-import 'package:fitnep/features/onboarding/view_model/client_onboarding_providers.dart';
+import 'package:fitnep/view/client/pages/client_home_page.dart';
+import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
+import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 
 import '../support/empty_package_catalog.dart';
 import '../support/offline_hosted_session.dart';
@@ -8,15 +8,15 @@ import '../support/offline_hosted_session.dart';
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:fitnep/features/authentication/model/registration_privacy.dart';
-import 'package:fitnep/app/app.dart';
-import 'package:fitnep/app/routes/app_router.dart';
-import 'package:fitnep/app/routes/app_routes.dart';
-import 'package:fitnep/app/routes/route_access_gate.dart';
-import 'package:fitnep/features/notifications/view_model/notification_controller.dart';
-import 'package:fitnep/shared/app_config.dart';
-import 'package:fitnep/shared/firebase_providers.dart';
-import 'package:fitnep/features/authentication/view_model/authentication_controller.dart';
+import 'package:fitnep/repo/authentication/registration_privacy.dart';
+import 'package:fitnep/view/app.dart';
+import 'package:fitnep/view/routes/app_router.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
+import 'package:fitnep/model/shared/app_config.dart';
+import 'package:fitnep/repo/shared/firebase_providers.dart';
+import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

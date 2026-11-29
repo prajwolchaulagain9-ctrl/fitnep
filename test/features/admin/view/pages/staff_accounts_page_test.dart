@@ -1,11 +1,11 @@
 import '../../../../support/offline_hosted_session.dart';
 
 import 'package:dio/dio.dart';
-import 'package:fitnep/app/routes/app_router.dart';
-import 'package:fitnep/app/routes/app_routes.dart';
-import 'package:fitnep/app/routes/route_access_gate.dart';
-import 'package:fitnep/features/admin/model/staff_account_repository.dart';
-import 'package:fitnep/features/admin/view/widgets/staff_records_list.dart';
+import 'package:fitnep/view/routes/app_router.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:fitnep/repo/admin/staff_account_repository.dart';
+import 'package:fitnep/view/admin/widgets/staff_records_list.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

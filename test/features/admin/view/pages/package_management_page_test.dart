@@ -1,13 +1,13 @@
 import 'dart:async';
 
-import 'package:fitnep/app/routes/app_routes.dart';
-import 'package:fitnep/features/admin/model/package_entity.dart';
-import 'package:fitnep/features/admin/model/package_history_entity.dart';
-import 'package:fitnep/features/admin/model/package_repository.dart';
-import 'package:fitnep/features/admin/view_model/package_management_controller.dart';
-import 'package:fitnep/features/admin/view/pages/create_package_page.dart';
-import 'package:fitnep/features/admin/view/pages/package_management_page.dart';
-import 'package:fitnep/features/admin/view/pages/package_history_page.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/model/admin/package_entity.dart';
+import 'package:fitnep/model/admin/package_history_entity.dart';
+import 'package:fitnep/repo/admin/package_repository.dart';
+import 'package:fitnep/viewmodel/admin/package_management_controller.dart';
+import 'package:fitnep/view/admin/pages/create_package_page.dart';
+import 'package:fitnep/view/admin/pages/package_management_page.dart';
+import 'package:fitnep/view/admin/pages/package_history_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

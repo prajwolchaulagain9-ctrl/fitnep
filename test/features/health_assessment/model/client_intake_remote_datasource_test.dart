@@ -1,9 +1,9 @@
 import 'package:dio/dio.dart';
-import 'package:fitnep/shared/api_client.dart';
-import 'package:fitnep/shared/token_storage.dart';
-import 'package:fitnep/features/health_assessment/model/client_intake_remote_datasource.dart';
-import 'package:fitnep/features/health_assessment/model/client_intake_repository_impl.dart';
-import 'package:fitnep/features/health_assessment/model/client_intake.dart';
+import 'package:fitnep/repo/shared/api_client.dart';
+import 'package:fitnep/repo/shared/token_storage.dart';
+import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
+import 'package:fitnep/repo/health_assessment/client_intake_repository_impl.dart';
+import 'package:fitnep/model/health_assessment/client_intake.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

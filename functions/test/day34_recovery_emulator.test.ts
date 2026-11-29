@@ -390,7 +390,16 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const patch = (details: object) => api.patch("/profile/me").auth(owner, { type: "bearer" })
       .send({ expected_client_id: "client", ...details });
     const { full_name, age, date_of_birth, contact_email, ...health } = draft.answers;
-    const healthDraft = { ...draft, answers: health };
+    const training = {
+      training_location: "Gym",
+      gym_name: "Community Gym",
+      training_experience: "Beginner",
+      workout_days: "Mon, Thu",
+      session_duration: "45 min",
+      workout_plan: "Practice the main lifts.",
+    };
+    const answers = { ...health, ...training };
+    const healthDraft = { ...draft, answers };
     const save = (input: object) => api.put("/intakes/me/draft").auth(owner, { type: "bearer" }).send(input);
     await save(healthDraft).expect(400);
     const savedPurchase = db.doc("customer_purchases/client/purchases/malformed");
@@ -404,28 +413,36 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await patch({ date_of_birth: minorBirth }).expect(400);
     await patch({ expected_client_id: "other-client", date_of_birth: minorBirth,
       guardian_consent_confirmed: true }).expect(403);
-    const updated = await patch({ date_of_birth: minorBirth, guardian_consent_confirmed: true }).expect(200);
+    await patch({ gender: { invalid: true } }).expect(400);
+    const updated = await patch({
+      date_of_birth: minorBirth, guardian_consent_confirmed: true, gender: "Woman",
+    }).expect(200);
     assert.equal(updated.body.data.account.full_name, oldDetails.body.data.account.full_name);
     assert.equal(updated.body.data.account.contact_phone, "+9779800000000");
 
     const saved = await save({ ...healthDraft, expected_draft_revision: 1 }).expect(200);
     assert.equal(saved.body.data.profile_ready, true);
     assert.equal(saved.body.data.membership_active, false);
-    assert.deepEqual(saved.body.data.answers, health);
+    assert.deepEqual(saved.body.data.answers, answers);
     const profile = await api.get("/profile/me").auth(owner, { type: "bearer" }).expect(200);
     assert.equal(profile.body.data.account.contact_phone, "+9779800000000");
     assert.equal(profile.body.data.account.contact_email, contact_email);
     assert.equal(profile.body.data.account.date_of_birth, minorBirth);
+    assert.equal(profile.body.data.account.gender, "Woman");
     const submitted = await submit({
       ...healthDraft, expected_draft_revision: 2, request_id: "submit-health-with-separate-profile",
     }).expect(200);
     assert.equal(submitted.body.data.version, 1);
-    assert.deepEqual(submitted.body.data.answers, health);
+    assert.deepEqual(submitted.body.data.answers, answers);
     const record = (await db.doc("client_intakes/client/versions/1").get()).data()!;
     assert.equal(record.health_information.BMI, 22.9);
     assert.equal(record.health_information.date_of_birth, undefined);
     assert.equal(record.responses.contact_email, undefined);
     assert.equal(record.responses.full_name, undefined);
+    assert.equal(record.answers.gender, undefined);
+    assert.deepEqual(record.training_preferences, training);
+    const reread = await api.get("/intakes/me/draft").auth(owner, { type: "bearer" }).expect(200);
+    assert.deepEqual(reread.body.data.answers, answers);
   });
 
   it("revokes intake history and review when consent or live account authority changes", async () => {

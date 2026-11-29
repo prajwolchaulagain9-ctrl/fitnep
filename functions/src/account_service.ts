@@ -17,7 +17,7 @@ export interface Account {
 }
 export class AccountInputError extends Error {}
 
-export const clientProfileFields = ["date_of_birth", "contact_email", "contact_phone"] as const;
+export const clientProfileFields = ["date_of_birth", "contact_email", "contact_phone", "gender"] as const;
 
 export function legacyProfileDetails(
   account: Record<string, unknown>, draftAnswers: unknown, submittedAnswers: unknown,
@@ -223,6 +223,13 @@ export class FirestoreAccountService {
     if (typeof name === "string") update.full_name = name.trim();
     const email = body.contact_email;
     const phone = body.contact_phone;
+    if (body.gender !== undefined) {
+      const choices = ["Woman", "Man", "Non-binary", "Another identity", "Prefer not to say"];
+      if (body.gender !== null && (typeof body.gender !== "string" || !choices.includes(body.gender))) {
+        throw new AccountInputError("Select a valid gender option.");
+      }
+      update.gender = body.gender;
+    }
     if (email !== undefined) {
       if (email !== null && (typeof email !== "string" || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
         throw new AccountInputError("Enter a valid contact email.");

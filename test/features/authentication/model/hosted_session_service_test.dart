@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:fitnep/features/authentication/model/hosted_session_service.dart';
-import 'package:fitnep/shared/backend_resolver.dart';
+import 'package:fitnep/repo/authentication/hosted_session_service.dart';
+import 'package:fitnep/repo/shared/backend_resolver.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Store implements HostedSessionStore {

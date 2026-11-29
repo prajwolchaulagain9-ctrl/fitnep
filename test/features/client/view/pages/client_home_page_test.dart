@@ -1,26 +1,27 @@
-import 'package:fitnep/features/onboarding/model/client_onboarding_status.dart';
-import 'package:fitnep/features/onboarding/view_model/client_onboarding_providers.dart';
+import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
+import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 
 import '../../../../support/offline_hosted_session.dart';
 
-import 'package:fitnep/app/routes/app_router.dart';
-import 'package:fitnep/app/routes/app_routes.dart';
-import 'package:fitnep/app/routes/route_access_gate.dart';
-import 'package:fitnep/app/theme/app_theme.dart';
-import 'package:fitnep/features/authentication/model/registration_privacy.dart';
-import 'package:fitnep/features/client/view/pages/client_home_page.dart';
-import 'package:fitnep/features/health_assessment/model/client_intake_remote_datasource.dart';
-import 'package:fitnep/features/health_assessment/model/intake_workspace_repository.dart';
-import 'package:fitnep/features/health_assessment/model/client_intake.dart';
-import 'package:fitnep/features/health_assessment/model/client_intake_form.dart';
-import 'package:fitnep/features/health_assessment/view_model/client_intake_controller.dart';
-import 'package:fitnep/features/notifications/model/notification_entity.dart';
-import 'package:fitnep/features/notifications/model/notification_repository.dart';
-import 'package:fitnep/features/notifications/view_model/notification_controller.dart';
-import 'package:fitnep/features/notifications/view/pages/notifications_page.dart';
-import 'package:fitnep/features/packages/model/package_purchase_entity.dart';
-import 'package:fitnep/features/packages/model/package_purchase_repository.dart';
-import 'package:fitnep/features/packages/view_model/membership_controller.dart';
+import 'package:fitnep/view/routes/app_router.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/repo/authentication/registration_privacy.dart';
+import 'package:fitnep/view/client/pages/client_home_page.dart';
+import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
+import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
+import 'package:fitnep/model/health_assessment/client_intake.dart';
+import 'package:fitnep/model/health_assessment/client_intake_form.dart';
+import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
+import 'package:fitnep/model/notifications/notification_entity.dart';
+import 'package:fitnep/repo/notifications/notification_repository.dart';
+import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
+import 'package:fitnep/view/notifications/pages/notifications_page.dart';
+import 'package:fitnep/model/packages/package_purchase_entity.dart';
+import 'package:fitnep/repo/packages/package_purchase_repository.dart';
+import 'package:fitnep/viewmodel/packages/membership_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,6 +55,7 @@ void main() {
           packagePurchaseRepositoryProvider.overrideWithValue(
             _EmptyPurchases(),
           ),
+          authorizationRepositoryProvider.overrideWithValue(_ProfileApi()),
           intakeWorkspaceRepositoryProvider.overrideWithValue(workspace),
           ownClientIntakeProvider('authenticated-client')
               .overrideWith((ref) async {
@@ -80,29 +82,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue your onboarding'));
       await tester.pumpAndSettle();
-      expect(find.text('Step 3 of 3'), findsOneWidget);
-      final submit = find.text('Submit intake');
+      expect(find.textContaining('Step 6 of 6'), findsOneWidget);
+      final submit = find.text('Finish setup');
       await tester.ensureVisible(submit);
       await tester.tap(submit);
-      await tester.pumpAndSettle();
-      expect(find.text('Intake submitted'), findsOneWidget);
-      final confirmation = tester.widget<SnackBar>(find.byType(SnackBar));
-      expect(
-        confirmation.backgroundColor,
-        theme.colorScheme.surfaceContainerHigh,
-      );
-      expect(confirmation.behavior, SnackBarBehavior.floating);
-      expect(find.byIcon(Icons.check_circle_outline_rounded), findsOneWidget);
-      expect(find.text('Edit health information'), findsOneWidget);
-      expect(find.text('Save changes'), findsOneWidget);
-      expect(find.text('Step 3 of 3'), findsNothing);
-      await tester.pump(const Duration(seconds: 4));
-      expect(find.text('Intake submitted'), findsOneWidget);
-      expect(find.text('Review sharing'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
-      expect(find.text('Intake submitted'), findsNothing);
-      await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.byType(ClientHomePage), findsOneWidget);
       expect(find.text('Continue your onboarding'), findsNothing);
@@ -212,6 +195,27 @@ void main() {
     expect(find.byType(ClientHomePage), findsOneWidget);
     expect(find.byKey(ClientHomePage.notificationBadgeKey), findsNothing);
   });
+}
+
+class _ProfileApi extends Fake implements AuthorizationRepository {
+  @override
+  Future<Map<String, dynamic>> request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? query,
+  }) async => {
+    'account': {
+      'id': 'authenticated-client',
+      'full_name': 'Test Client',
+      'email': 'client@example.test',
+      'role': 'client',
+      'account_status': 'active',
+      'created_at': '2026-11-20T00:00:00Z',
+      'updated_at': '2026-11-20T00:00:00Z',
+      'date_of_birth': '2000-05-14',
+    },
+  };
 }
 
 class _DraftIntake extends Fake implements IntakeWorkspaceRepository {

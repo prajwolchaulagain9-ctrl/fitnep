@@ -185,15 +185,12 @@ directly; the locally tested Functions example is optional and is not deployed.
 Agree the shared Firestore schema, region and server rules before implementing
 package operations.
 
-## Shared code
+## Flutter code
 
-- `lib/app/app.dart`: app setup and startup boundary.
-- `lib/app/routes/`: named routes and router lifecycle.
-- `lib/app/theme/`: shared FitNEP theme and palette.
-- `lib/shared/firebase_providers.dart`: initialization and injectable SDK dependencies.
-- `lib/shared/widgets/`: page layout, branded startup feedback and original logo.
-- `lib/features/`: feature-first MVVM, with `model/`, `view/`, and `view_model/` as each feature needs them.
-- `lib/shared/assets/`: images, icons, and fonts.
+- `lib/model/` contains entities, data models, and validation.
+- `lib/view/` contains app setup, routes, themes, screens, widgets, and assets.
+- `lib/viewmodel/` contains controllers, providers for UI state, and use cases.
+- `lib/repo/` contains repositories, services, data sources, and shared Firebase and HTTP clients.
 
 See the [Flutter folder guide](lib/README.md) for where to find and add code.
 

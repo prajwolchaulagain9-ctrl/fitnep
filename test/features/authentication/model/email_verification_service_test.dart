@@ -1,7 +1,7 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:fitnep/features/authentication/model/authentication_service.dart';
-import 'package:fitnep/features/authentication/model/email_verification_service.dart';
+import 'package:fitnep/repo/authentication/authentication_service.dart';
+import 'package:fitnep/repo/authentication/email_verification_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _User extends Fake implements User {

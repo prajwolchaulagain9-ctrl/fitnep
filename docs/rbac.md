@@ -51,7 +51,7 @@ current account again inside the transaction.
 ## Central policy and dashboards
 
 `functions/src/authorization_policy.ts` is the security policy.
-`lib/shared/role_permissions.dart` is its presentation equivalent.
+`lib/model/authorization/role_permissions.dart` is its presentation equivalent.
 A test compares the two permission maps. `AuthorizationService.hasPermission`
 controls menus/actions, and `permissionForRoute` supplies reusable route guards.
 
@@ -287,18 +287,18 @@ and device sign-in validation remain deployment steps, not emulator results.
 - `functions/src/rbac_http.ts`
 - `functions/test/rbac_emulator.test.ts`
 - `functions/test/rbac_policy.test.ts`
-- `lib/shared/authorization_refresh.dart`
-- `lib/shared/role_permissions.dart`
-- `lib/features/admin/model/admin_datasource.dart`
-- `lib/features/admin/model/admin_remote_datasource.dart`
-- `lib/features/authorization/model/authorization_repository.dart`
-- `lib/features/authorization/model/account.dart`
-- `lib/features/authorization/view_model/account_session.dart`
-- `lib/features/authorization/view/pages/assigned_clients_page.dart`
-- `lib/features/authorization/view/pages/client_records_page.dart`
-- `lib/features/authorization/view/pages/profile_page.dart`
-- `lib/features/authorization/view/pages/role_home_page.dart`
-- `lib/features/authorization/view/pages/user_management_page.dart`
+- `lib/viewmodel/authorization/authorization_refresh.dart`
+- `lib/model/authorization/role_permissions.dart`
+- `lib/repo/admin/admin_datasource.dart`
+- `lib/repo/admin/admin_remote_datasource.dart`
+- `lib/repo/authorization/authorization_repository.dart`
+- `lib/model/authorization/account.dart`
+- `lib/viewmodel/authorization/account_session.dart`
+- `lib/view/authorization/pages/assigned_clients_page.dart`
+- `lib/view/authorization/pages/client_records_page.dart`
+- `lib/view/authorization/pages/profile_page.dart`
+- `lib/view/authorization/pages/role_home_page.dart`
+- `lib/view/authorization/pages/user_management_page.dart`
 - `test/support/denied_permission_repository.dart`
 - `test/support/empty_notifications.dart`
 - `test/widgets/role_authorization_test.dart`
@@ -328,23 +328,23 @@ and device sign-in validation remain deployment steps, not emulator results.
 - `functions/test/auth-emulator.test.cjs`
 - `functions/test/notification_security.test.ts`
 - `functions/test/package_emulator.test.ts`
-- `lib/app/routes/app_router.dart`
-- `lib/app/routes/app_routes.dart`
-- `lib/app/routes/route_access_gate.dart`
-- `lib/shared/api_client.dart`
-- `lib/shared/api_client_provider.dart`
-- `lib/features/admin/model/admin_local_datasource.dart`
-- `lib/features/admin/model/client_model.dart`
-- `lib/features/admin/model/admin_repository_impl.dart`
-- `lib/features/admin/model/audit_log_entity.dart`
-- `lib/features/admin/model/client_entity.dart`
-- `lib/features/admin/view_model/client_list_controller.dart`
-- `lib/features/admin/view_model/client_profile_controller.dart`
-- `lib/features/admin/view/pages/audit_log_page.dart`
-- `lib/features/admin/view/pages/client_profile_page.dart`
-- `lib/features/admin/view/widgets/audit_log_tile.dart`
-- `lib/features/authentication/view/widgets/password_reset_session_observer.dart`
-- `lib/features/client/view/pages/client_home_page.dart`
+- `lib/view/routes/app_router.dart`
+- `lib/view/routes/app_routes.dart`
+- `lib/view/routes/route_access_gate.dart`
+- `lib/repo/shared/api_client.dart`
+- `lib/repo/shared/api_client_provider.dart`
+- `lib/repo/admin/admin_local_datasource.dart`
+- `lib/model/admin/client_model.dart`
+- `lib/repo/admin/admin_repository_impl.dart`
+- `lib/model/admin/audit_log_entity.dart`
+- `lib/model/admin/client_entity.dart`
+- `lib/viewmodel/admin/client_list_controller.dart`
+- `lib/viewmodel/admin/client_profile_controller.dart`
+- `lib/view/admin/pages/audit_log_page.dart`
+- `lib/view/admin/pages/client_profile_page.dart`
+- `lib/view/admin/widgets/audit_log_tile.dart`
+- `lib/view/authentication/widgets/password_reset_session_observer.dart`
+- `lib/view/client/pages/client_home_page.dart`
 - `test/app/routes/app_router_notification_test.dart`
 - `test/features/admin/view/pages/client_list_page_test.dart`
 - `test/widgets/authentication_flow_test.dart`

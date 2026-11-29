@@ -43,10 +43,12 @@ flutter:
   uses-material-design: true
 
   assets:
-    - lib/shared/assets/icons/google_g.png
-    - lib/shared/assets/images/fitnep_logo.png
-    - lib/shared/assets/fonts/Inter-LICENSE.txt
+    - lib/view/assets/icons/google_g.png
+    - lib/view/assets/images/fitnep_logo.png
+    - lib/view/assets/images/training.webp
+    - lib/view/assets/images/nutrition.webp
+    - lib/view/assets/fonts/Inter-LICENSE.txt
   fonts:
     - family: Inter
       fonts:
-        - asset: lib/shared/assets/fonts/Inter-Variable.ttf
+        - asset: lib/view/assets/fonts/Inter-Variable.ttf

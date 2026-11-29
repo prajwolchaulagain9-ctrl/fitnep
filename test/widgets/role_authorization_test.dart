@@ -3,32 +3,32 @@ import '../support/offline_hosted_session.dart';
 
 import 'dart:async';
 
-import 'package:fitnep/shared/authorization_refresh.dart';
+import 'package:fitnep/viewmodel/authorization/authorization_refresh.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:fitnep/features/authentication/model/registration_privacy.dart';
-import 'package:fitnep/app/routes/app_router.dart';
-import 'package:fitnep/app/routes/app_routes.dart';
-import 'package:fitnep/app/routes/route_access_gate.dart';
-import 'package:fitnep/features/authorization/model/authorization_repository.dart';
-import 'package:fitnep/features/authorization/model/account.dart';
-import 'package:fitnep/features/authorization/view/pages/role_home_page.dart';
-import 'package:fitnep/features/authentication/view_model/authentication_controller.dart';
-import 'package:fitnep/features/health_assessment/model/intake_workspace_repository.dart';
-import 'package:fitnep/features/health_assessment/model/client_intake_remote_datasource.dart';
-import 'package:fitnep/features/health_assessment/model/client_intake.dart';
-import 'package:fitnep/features/health_assessment/model/client_intake_form.dart';
-import 'package:fitnep/features/health_assessment/view_model/client_intake_controller.dart';
-import 'package:fitnep/features/notifications/view_model/notification_controller.dart';
+import 'package:fitnep/repo/authentication/registration_privacy.dart';
+import 'package:fitnep/view/routes/app_router.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/model/authorization/account.dart';
+import 'package:fitnep/view/authorization/pages/role_home_page.dart';
+import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
+import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
+import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
+import 'package:fitnep/model/health_assessment/client_intake.dart';
+import 'package:fitnep/model/health_assessment/client_intake_form.dart';
+import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
+import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/empty_notifications.dart';
 
-import 'package:fitnep/features/packages/view_model/membership_controller.dart';
+import 'package:fitnep/viewmodel/packages/membership_controller.dart';
 
 class _EmptyMembership extends MembershipController {
   @override
@@ -306,93 +306,59 @@ Future<ProviderContainer> _open(
 }
 
 void main() {
-  testWidgets('My profile opens saved health information without a package', (
+  testWidgets('My profile includes saved measurements without a package', (
     tester,
   ) async {
     await _open(tester, _Repository(FitNepRole.client), AppRoutes.ownProfile);
     expect(find.text('My profile'), findsOneWidget);
     expect(find.text('Date of birth'), findsOneWidget);
-    expect(find.byKey(const ValueKey('height_cm')), findsNothing);
-    await tester.drag(find.byType(ListView), const Offset(0, -240));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Health information'));
-    await tester.pumpAndSettle();
-    expect(find.text('Step 1 of 3'), findsOneWidget);
+    expect(find.byKey(const ValueKey('height_cm')), findsOneWidget);
     expect(find.text('175'), findsOneWidget);
+    expect(find.text('Next'), findsNothing);
   });
 
-  testWidgets('My profile shows the birth date just saved through intake', (
+  testWidgets('My profile saves personal and health fields on the same page', (
     tester,
   ) async {
     final repository = _Repository(FitNepRole.client)..requireBirthDate = true;
     await _open(tester, repository, AppRoutes.ownProfile);
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Full name'),
-      'Unsaved profile name',
-    );
-    await tester.drag(find.byType(ListView), const Offset(0, -240));
+    final birth = find.widgetWithText(TextFormField, 'Date of birth');
+    await tester.enterText(birth, '2000-05-14');
+    final save = find.text('Save profile');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
     await tester.pumpAndSettle();
-    final entry = find.text('Health information');
+    expect(repository.dateOfBirth, '2000-05-14');
+    expect(tester.widget<TextFormField>(birth).controller?.text, '2000-05-14');
+    expect(find.text('My profile'), findsOneWidget);
+    expect(find.byKey(const ValueKey('height_cm')), findsOneWidget);
+  });
+
+  testWidgets('the dashboard opens the onboarding journey', (tester) async {
+    await _open(tester, _Repository(FitNepRole.client), AppRoutes.clientHome);
+    final entry = find.text('Continue your onboarding');
     await tester.ensureVisible(entry);
     await tester.tap(entry);
     await tester.pumpAndSettle();
-
-    await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
-    final next = find.text('Next');
-    await tester.ensureVisible(next);
-    await tester.tap(next);
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Date of birth'),
-      '2000-05-14',
-    );
-    await tester.tap(find.text('Save and continue'));
-    await tester.pumpAndSettle();
-    expect(repository.dateOfBirth, '2000-05-14');
-
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await tester.drag(find.byType(ListView), const Offset(0, 240));
-    await tester.pumpAndSettle();
-    final birth = find.widgetWithText(TextFormField, 'Date of birth');
-    expect(tester.widget<TextFormField>(birth).controller?.text, '2000-05-14');
-    expect(find.text('Unsaved profile name'), findsOneWidget);
+    expect(find.textContaining('Step 1 of 6'), findsOneWidget);
+    expect(find.text('A little about you'), findsOneWidget);
   });
 
-  testWidgets('the dashboard opens the intake form directly', (tester) async {
-    await _open(tester, _Repository(FitNepRole.client), AppRoutes.clientHome);
-    final intake = find.text('Continue your onboarding');
-    await tester.ensureVisible(intake);
-    await tester.tap(intake);
-    await tester.pumpAndSettle();
-    expect(find.text('Step 1 of 3'), findsOneWidget);
-    expect(find.text('175'), findsOneWidget);
-  });
-
-  testWidgets('My profile opens a completed intake as one prefilled form', (
+  testWidgets('legacy intake edit links open the complete prefilled profile', (
     tester,
   ) async {
     await _open(
       tester,
       _Repository(FitNepRole.client),
-      AppRoutes.ownProfile,
+      AppRoutes.intakeEditor,
       submittedIntake: true,
     );
-    final intake = find.text('Health information');
-    await tester.drag(find.byType(ListView), const Offset(0, -240));
-    await tester.pumpAndSettle();
-    await tester.tap(intake);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Edit health information'), findsOneWidget);
-    expect(find.text('Step 1 of 3'), findsNothing);
+    expect(find.text('My profile'), findsOneWidget);
     expect(find.text('175'), findsOneWidget);
     expect(find.text('Stay active'), findsOneWidget);
     expect(find.text('Dal bhat'), findsOneWidget);
-    expect(find.text('Save changes'), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.text('My profile'), findsOneWidget);
+    expect(find.text('Save profile'), findsOneWidget);
+    expect(find.text('Next'), findsNothing);
   });
 
   testWidgets(
@@ -629,7 +595,7 @@ void main() {
         AppRoutes.clientHome,
       );
       expect(find.text('Target Client'), findsNothing);
-      expect(find.text('Your FitNep updates'), findsOneWidget);
+      expect(find.text('Your plan today'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -749,6 +715,23 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'the client dashboard nutrition action opens their records and diet plans',
+    (tester) async {
+      final repository = _Repository(FitNepRole.client);
+      await _open(tester, repository, AppRoutes.dashboard);
+
+      final nutrition = find.text('View nutrition');
+      await tester.scrollUntilVisible(nutrition, 180);
+      await tester.tap(nutrition);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Records and diet plans'), findsOneWidget);
+      expect(find.text('Create plan'), findsNothing);
+      expect(repository.recordRequests, 1);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

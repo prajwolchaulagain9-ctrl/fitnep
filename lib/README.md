@@ -1,18 +1,19 @@
 # Flutter structure
 
-FitNEP uses feature-first Model–View–ViewModel (MVVM). Open `features/<feature>/`
-and use the layer that owns the change.
+FitNEP organizes Flutter code by Model–View–ViewModel (MVVM) layer. Each layer
+groups related files in feature subfolders such as `authentication/`,
+`health_assessment/`, and `packages/`.
 
 | Layer | Folder | Owns |
 | --- | --- | --- |
-| Model | `model/` | Entities, validation, repositories, data sources, and API services |
-| View | `view/pages/`, `view/widgets/` | Screens, components, and UI interactions |
-| ViewModel | `view_model/` | Riverpod controllers and providers that expose and coordinate feature state |
+| Model | `model/` | Entities, data models, and validation |
+| View | `view/` | Screens, widgets, routes, themes, and assets |
+| ViewModel | `viewmodel/` | Controllers, providers for UI state, and use cases |
+| Repository | `repo/` | Repositories, services, data sources, and shared API and Firebase clients |
 
-`app/` wires startup, routes, access gates, and the theme. `shared/` provides
-cross-feature widgets, assets, Firebase setup, and the HTTP client. Feature tests
-mirror the layers under `test/features/`. App-wide widget flows are in
-`test/widgets/`.
+`main.dart` starts the Flutter app. `view/app.dart` wires startup and routing.
+Cross-feature widgets are in `view/shared/widgets/`. Feature tests are grouped
+under `test/features/`, and app-wide flows are tested in `test/widgets/`.
 
 The backend lives in the top-level `functions/` directory. Firebase rules and
 indexes are in `firestore.rules` and `firestore.indexes.json` at the repository root.

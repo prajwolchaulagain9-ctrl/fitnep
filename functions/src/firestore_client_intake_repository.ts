@@ -46,6 +46,7 @@ const reservedKeys = new Set([
   "health_conditions",
   "health_information",
   "goals",
+  "training_preferences",
   "restrictions",
   "dietary_restrictions",
   "responses",
@@ -447,7 +448,7 @@ function requireCurrentWorkspace(workspace: IntakeWorkspace, input: IntakeDraftW
 }
 
 function profileIncomplete() {
-  return new ClientIntakeError(400, "Complete your date of birth and any guardian consent in My profile first.");
+  return new ClientIntakeError(400, "Complete your date of birth and any required guardian consent first.");
 }
 
 function submittedData(
@@ -473,6 +474,10 @@ function submittedData(
     allergies: reportedItems(answers.allergies!),
     medical_conditions: reportedItems(answers.medical_history!),
     goals: { fitness_goals: answers.fitness_goals },
+    training_preferences: Object.fromEntries(
+      (["training_location", "gym_name", "training_experience", "workout_days", "session_duration", "workout_plan"] as const)
+        .flatMap(key => answers[key] ? [[key, answers[key]]] : []),
+    ),
     restrictions: { dietary_restrictions: answers.dietary_restrictions },
     responses: {
       ...(answers.full_name ? { full_name: answers.full_name } : {}),
@@ -512,6 +517,7 @@ function parseIntake(
   const sections: ClientIntakeSection[] = [];
   addSection(sections, "Health information", data.health_information);
   addSection(sections, "Goals", data.goals);
+  addSection(sections, "Training preferences", data.training_preferences);
   addSection(
     sections,
     "Restrictions",

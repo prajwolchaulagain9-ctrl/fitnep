@@ -1,9 +1,9 @@
-import 'package:fitnep/features/admin/view/pages/client_list_page.dart';
+import 'package:fitnep/view/admin/pages/client_list_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fitnep/features/admin/model/admin_local_datasource.dart';
-import 'package:fitnep/features/admin/view_model/client_list_controller.dart';
+import 'package:fitnep/repo/admin/admin_local_datasource.dart';
+import 'package:fitnep/viewmodel/admin/client_list_controller.dart';
 
 void main() {
   testWidgets('compact app bar keeps search controls from overlapping', (

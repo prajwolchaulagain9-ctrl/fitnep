@@ -1,4 +1,4 @@
-import 'package:fitnep/features/authentication/model/session_preference_store.dart';
+import 'package:fitnep/repo/authentication/session_preference_store.dart';
 
 class MemorySessionPreferenceStore implements SessionPreferenceStore {
   MemorySessionPreferenceStore({this.rememberSession});

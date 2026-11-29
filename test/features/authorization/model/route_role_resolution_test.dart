@@ -1,5 +1,5 @@
-import 'package:fitnep/features/authorization/model/account.dart';
-import 'package:fitnep/shared/role_permissions.dart';
+import 'package:fitnep/model/authorization/account.dart';
+import 'package:fitnep/model/authorization/role_permissions.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, dynamic> account(Object? role) => {

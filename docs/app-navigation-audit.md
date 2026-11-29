@@ -8,10 +8,10 @@ Unrelated work has been retained.
 
 | File or UI | Current status |
 | --- | --- |
-| `lib/features/authentication/view/pages/app_under_development_page.dart` | `AppUnderDevelopmentPage` has no caller. `/app-under-development` redirects to the appropriate current flow instead. |
-| `lib/features/onboarding/view/pages/demo_entry_page.dart` | `/demo` is registered only with Firebase emulator mode enabled. No live-app entry. |
+| `lib/view/authentication/pages/app_under_development_page.dart` | `AppUnderDevelopmentPage` has no caller. `/app-under-development` redirects to the appropriate current flow instead. |
+| `lib/view/onboarding/pages/demo_entry_page.dart` | `/demo` is registered only with Firebase emulator mode enabled. No live-app entry. |
 | `PrivacyPolicyPage.review` and its private acceptance screen in `privacy_policy_page.dart` | Legacy age/guardian review UI has no current caller. Normal signup and consent use explicit agreement and public policy links; the legacy implementation is retained. |
-| `lib/features/admin/model/admin_local_datasource.dart` | Mock admin datasource used by tests only. Production uses `AdminRemoteDatasource`. |
+| `lib/repo/admin/admin_local_datasource.dart` | Mock admin datasource used by tests only. Production uses `AdminRemoteDatasource`. |
 
 ## Public navigation
 
@@ -37,7 +37,7 @@ it deliberately has no independent route.
 
 | Page | Path | Entry |
 | --- | --- | --- |
-| Package selection (`lib/features/packages/view/pages/packages_page.dart`) | `/client/packages` | Client onboarding, dashboard, and drawer |
+| Package selection (`lib/view/packages/pages/packages_page.dart`) | `/client/packages` | Client onboarding, dashboard, and drawer |
 | Temporary client dashboard | `/client/home` | Saved package selection, empty-catalog continue action, drawer |
 | Membership | `/client/membership` | Dashboard and drawer |
 | Notifications | `/client/notifications`, `/notifications` | Dashboard bell and drawer |

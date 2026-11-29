@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:fitnep/features/authentication/model/authentication_service.dart';
-import 'package:fitnep/features/authentication/model/google_credential_provider.dart';
+import 'package:fitnep/repo/authentication/authentication_service.dart';
+import 'package:fitnep/repo/authentication/google_credential_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/memory_session_preference_store.dart';

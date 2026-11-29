@@ -1,9 +1,9 @@
-import 'package:fitnep/app/theme/app_theme.dart';
-import 'package:fitnep/features/health_assessment/model/client_intake_remote_datasource.dart';
-import 'package:fitnep/features/health_assessment/model/client_intake.dart';
-import 'package:fitnep/features/health_assessment/model/client_intake_repository.dart';
-import 'package:fitnep/features/health_assessment/view_model/client_intake_controller.dart';
-import 'package:fitnep/features/health_assessment/view/pages/client_intake_page.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
+import 'package:fitnep/model/health_assessment/client_intake.dart';
+import 'package:fitnep/repo/health_assessment/client_intake_repository.dart';
+import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
+import 'package:fitnep/view/health_assessment/pages/client_intake_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

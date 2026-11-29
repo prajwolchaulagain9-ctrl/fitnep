@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:fitnep/features/notifications/model/notification_entity.dart';
-import 'package:fitnep/features/notifications/model/notification_repository.dart';
-import 'package:fitnep/features/notifications/view_model/notification_controller.dart';
+import 'package:fitnep/model/notifications/notification_entity.dart';
+import 'package:fitnep/repo/notifications/notification_repository.dart';
+import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
