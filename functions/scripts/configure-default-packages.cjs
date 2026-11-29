@@ -10,7 +10,7 @@ const { PackageService } = require('../lib/package_service');
 
 // Explicit operator setup; this never runs automatically on server startup.
 const defaults = [
-  { id: 'pkg_1795454194021389_cnx9lz', name: 'Basic', durationMonths: 1, price: 2500,
+  { id: 'pkg_1795454194021389_cnx9lz', name: 'Basic', durationMonths: 1, price: 2000, previousDefaultPrice: 2500,
     featureDescription: 'Personalized nutrition guidance\nWeekly check-ins\nHealthy meal planning tips',
     previous: { name: 'basic', durationMonths: 2, price: 250, featureDescription: 'jxhbxujx' } },
   { id: 'fitnep-default-standard-v1', name: 'Standard', durationMonths: 2, price: 4500,
@@ -44,7 +44,11 @@ async function main() {
     for (const item of defaults) {
       const existing = selected.get(item.id);
       if (item.previous) assert(existing, `The inspected temporary ${item.name} package is missing.`);
-      if (existing) assert(matches(values(existing.data()), item) || (item.previous && matches(values(existing.data()), item.previous)),
+      if (!existing) continue;
+      const current = values(existing.data());
+      const matchesPreviousDefault = item.previousDefaultPrice !== undefined &&
+        matches(current, { ...item, price: item.previousDefaultPrice });
+      assert(matches(current, item) || matchesPreviousDefault || (item.previous && matches(current, item.previous)),
         `The ${item.name} package changed since inspection; review it before replacing it.`);
     }
     console.log(JSON.stringify({ apply: process.argv.includes('--apply'), defaults: defaults.map(({ name, durationMonths, price, featureDescription }) =>

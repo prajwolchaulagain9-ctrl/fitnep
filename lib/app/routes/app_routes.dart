@@ -52,6 +52,8 @@ abstract final class AppRoutes {
   static const clientOnboarding = '/client/onboarding';
   static const clientOnboardingName = 'client-onboarding';
   static const clientPackages = '/client/packages';
+  static const packagesFromInitialOnboarding =
+      'packages-from-initial-onboarding';
   static const clientCheckout = '/client/checkout/:membershipId';
   static const clientCheckoutName = 'client-checkout';
   static const clientMembership = '/client/membership';

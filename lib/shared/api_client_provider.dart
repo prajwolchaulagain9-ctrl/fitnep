@@ -5,8 +5,8 @@ import 'token_storage.dart';
 import 'api_client.dart';
 import 'backend_resolver.dart';
 import 'authorization_refresh.dart';
-import '../features/authentication/data/hosted_session_service.dart';
-import '../features/authentication/hosted_session_gate.dart';
+import '../features/authentication/model/hosted_session_service.dart';
+import '../features/authentication/view_model/hosted_session_ready.dart';
 
 final tokenStorageProvider = Provider<TokenStorage>(
   (ref) => TokenStorage(auth: ref.watch(firebaseAuthProvider)),

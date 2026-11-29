@@ -3,7 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:fitnep/app/app.dart';
 import 'package:fitnep/app/routes/app_router.dart';
-import 'package:fitnep/features/authentication/data/password_recovery_service.dart';
+import 'package:fitnep/features/authentication/model/password_recovery_service.dart';
 import 'package:fitnep/firebase_options.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

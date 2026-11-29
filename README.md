@@ -81,6 +81,62 @@ flutter run -d <android-device-id>
 iOS builds and device validation require macOS and Xcode.
 Firebase client configuration currently supports Android and iOS.
 
+## Local demo accounts and dietitian assignments
+
+From the repository root, use Node 22, Java 21 or newer, and the Firebase CLI to
+start the `demo-fitnep` Auth and Firestore emulators. The demo server seeds the
+accounts, activates each package with simulated payment verification, and assigns
+one dietitian to each of the three package clients on first setup. Restarting
+with the same emulator data preserves saved dietitian assignments.
+
+```bash
+npm --prefix functions ci
+firebase emulators:exec --only auth,firestore --project demo-fitnep "npm --prefix functions run demo:serve"
+```
+
+Keep that terminal open. In a second terminal, run the app on an Android emulator.
+
+```bash
+flutter pub get
+flutter run --dart-define=USE_FIREBASE_EMULATORS=true --dart-define=FIREBASE_EMULATOR_HOST=10.0.2.2
+```
+
+For the iOS Simulator, omit `--dart-define=FIREBASE_EMULATOR_HOST=10.0.2.2` to
+use `127.0.0.1`. For a USB-connected Android phone or the Windows startup script,
+see [local demo setup](docs/free-demo.md).
+
+The demo build reopens to your role's dashboard if you're already signed in.
+
+### Seeded client and dietitian pairs
+
+The password for every account in this section is `FitnepDemo123!`. Use these
+credentials in the local `demo-fitnep` emulator build.
+
+| Active package | Client login | Assigned dietitian login |
+| --- | --- | --- |
+| Basic | `demo-basic-client@fitnep.test` | `demo-basic-dietitian@fitnep.test` |
+| Standard | `demo-standard-client@fitnep.test` | `demo-standard-dietitian@fitnep.test` |
+| Premium | `demo-premium-client@fitnep.test` | `demo-premium-dietitian@fitnep.test` |
+
+1. On the demo screen, select **View welcome screen → Log in** and use a client
+   email from the table. On the dashboard, open **Membership** to see the active
+   package. If you opened **Packages** from the dashboard, use **Back** to return.
+2. Log out and sign in as the dietitian in the same row. Open **Assigned clients**
+   to see **Demo Basic Client**, **Demo Standard Client**, or **Demo Premium Client**,
+   depending on the account you chose.
+
+For new clients, **Do it later** on **Packages** opens the dashboard after
+initial onboarding.
+
+### Other demo accounts
+
+- **Continue as demo client** signs in as `demo-client@fitnep.test`, which starts
+  without a package so you can demonstrate the selection and payment flow.
+- **Continue as demo admin** signs in as `demo-admin@fitnep.test` for admin tasks
+  such as reviewing package payments.
+- `demo-staff@fitnep.test` and `demo-dietitian@fitnep.test` are also seeded. The
+  generic dietitian starts with no assigned clients.
+
 ## Shared Firebase development project
 
 Project ID: `fitnep-88908`.
@@ -136,7 +192,7 @@ package operations.
 - `lib/app/theme/`: shared FitNEP theme and palette.
 - `lib/shared/firebase_providers.dart`: initialization and injectable SDK dependencies.
 - `lib/shared/widgets/`: page layout, branded startup feedback and original logo.
-- `lib/features/`: app code organized by feature, including its screens and data.
+- `lib/features/`: feature-first MVVM, with `model/`, `view/`, and `view_model/` as each feature needs them.
 - `lib/shared/assets/`: images, icons, and fonts.
 
 See the [Flutter folder guide](lib/README.md) for where to find and add code.

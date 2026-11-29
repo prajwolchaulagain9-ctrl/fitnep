@@ -1,8 +1,18 @@
-# Where to find Flutter code
+# Flutter structure
 
-- `app/` starts the app and contains routes and the theme.
-- `features/` groups screens and related code by what they do. Open `onboarding/` for client setup, `packages/` for packages and membership, or `admin/` for the admin workspace.
-- Inside a feature, `pages/` contains screens, `data/` contains API calls and models, and `widgets/` contains widgets specific to that feature. Feature controllers sit at the feature root.
-- `shared/` contains the API client, Firebase setup, and other cross-feature Dart helpers. Shared widgets live in `shared/widgets/`, and images, icons, and fonts live in `shared/assets/`.
+FitNEP uses feature-first Model–View–ViewModel (MVVM). Open `features/<feature>/`
+and use the layer that owns the change.
 
-The backend is in the top-level `functions/` directory. Firebase uses the top-level `firestore.rules` and `firestore.indexes.json`.
+| Layer | Folder | Owns |
+| --- | --- | --- |
+| Model | `model/` | Entities, validation, repositories, data sources, and API services |
+| View | `view/pages/`, `view/widgets/` | Screens, components, and UI interactions |
+| ViewModel | `view_model/` | Riverpod controllers and providers that expose and coordinate feature state |
+
+`app/` wires startup, routes, access gates, and the theme. `shared/` provides
+cross-feature widgets, assets, Firebase setup, and the HTTP client. Feature tests
+mirror the layers under `test/features/`. App-wide widget flows are in
+`test/widgets/`.
+
+The backend lives in the top-level `functions/` directory. Firebase rules and
+indexes are in `firestore.rules` and `firestore.indexes.json` at the repository root.

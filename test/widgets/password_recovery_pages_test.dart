@@ -1,6 +1,6 @@
 import '../support/offline_hosted_session.dart';
 
-import 'package:fitnep/features/authentication/data/registration_privacy.dart';
+import 'package:fitnep/features/authentication/model/registration_privacy.dart';
 
 import 'dart:async';
 
@@ -9,8 +9,8 @@ import 'package:fitnep/app/app.dart';
 import 'package:fitnep/app/routes/app_router.dart';
 import 'package:fitnep/app/routes/app_routes.dart';
 import 'package:fitnep/shared/firebase_providers.dart';
-import 'package:fitnep/features/authentication/data/password_recovery_service.dart';
-import 'package:fitnep/features/authentication/pages/password_recovery_pages.dart';
+import 'package:fitnep/features/authentication/model/password_recovery_service.dart';
+import 'package:fitnep/features/authentication/view/pages/password_recovery_pages.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

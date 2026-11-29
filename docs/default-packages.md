@@ -1,16 +1,17 @@
-# Default live packages
+# Default packages
 
-Configured in the existing `fitnep-88908` Firestore project on 25 November 2026.
-The app and existing Render API use the managed `packages` collection.
+The app and existing Render API use the managed `packages` collection in the
+`fitnep-88908` Firestore project. This table specifies the repository defaults.
+An active FitNEP administrator can update a single live price in Package Management.
 
 | Package | Duration | Total price (NPR) | Included guidance |
 | --- | --- | --- | --- |
-| Basic | 1 calendar month | 2,500 | Personalized nutrition guidance, weekly check-ins, healthy meal planning tips |
+| Basic | 1 calendar month | 2,000 | Personalized nutrition guidance, weekly check-ins, healthy meal planning tips |
 | Standard | 2 calendar months | 4,500 | Personalized nutrition and activity guidance, progress reviews, care team support |
 | Premium | 3 calendar months | 8,000 | Personalized nutrition and fitness coaching, weekly progress reviews, priority care team support |
 
-The two inspected temporary Basic/Premium documents were updated using the
-existing package service, keeping their IDs and original creation metadata.
+During the initial live setup on 25 November 2026, the temporary Basic and Premium
+documents were updated using the package service, keeping their IDs and creation metadata.
 Standard was created as `fitnep-default-standard-v1`. Package change history
 records the actual signed-in administrator and the before/after values.
 

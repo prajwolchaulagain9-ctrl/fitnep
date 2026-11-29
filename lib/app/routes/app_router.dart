@@ -1,60 +1,60 @@
-import '../../features/health_assessment/pages/client_intake_page.dart';
-import '../../features/health_assessment/pages/intake_editor_page.dart';
-import '../../features/health_assessment/pages/intake_history_page.dart';
+import '../../features/health_assessment/view/pages/client_intake_page.dart';
+import '../../features/health_assessment/view/pages/intake_editor_page.dart';
+import '../../features/health_assessment/view/pages/intake_history_page.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../features/authentication/pages/password_recovery_pages.dart';
-import '../../features/authentication/pages/login_page.dart';
-import '../../features/authentication/pages/signup_page.dart';
-import '../../features/authentication/pages/verify_email_page.dart';
-import '../../features/authentication/pages/change_staff_password_page.dart';
-import '../../features/admin/pages/staff_accounts_page.dart';
-import '../../features/admin/pages/staff_account_history_page.dart';
-import '../../features/authentication/authentication_controller.dart';
-import '../../features/authorization/role_home_page.dart';
-import '../../features/authorization/profile_page.dart';
-import '../../features/authorization/user_management_page.dart';
-import '../../features/authorization/assigned_clients_page.dart';
-import '../../features/authorization/client_records_page.dart';
-import '../../features/authentication/pages/privacy_policy_page.dart';
-import '../../features/authentication/pages/terms_and_conditions_page.dart';
-import '../../features/authentication/pages/privacy_preferences_page.dart';
-import '../../features/onboarding/pages/about_page.dart';
-import '../../features/onboarding/pages/client_onboarding_page.dart';
-import '../../features/onboarding/pages/welcome_page.dart';
+import '../../features/authentication/view/pages/password_recovery_pages.dart';
+import '../../features/authentication/view/pages/login_page.dart';
+import '../../features/authentication/view/pages/signup_page.dart';
+import '../../features/authentication/view/pages/verify_email_page.dart';
+import '../../features/authentication/view/pages/change_staff_password_page.dart';
+import '../../features/admin/view/pages/staff_accounts_page.dart';
+import '../../features/admin/view/pages/staff_account_history_page.dart';
+import '../../features/authentication/view_model/authentication_controller.dart';
+import '../../features/authorization/view/pages/role_home_page.dart';
+import '../../features/authorization/view/pages/profile_page.dart';
+import '../../features/authorization/view/pages/user_management_page.dart';
+import '../../features/authorization/view/pages/assigned_clients_page.dart';
+import '../../features/authorization/view/pages/client_records_page.dart';
+import '../../features/authentication/view/pages/privacy_policy_page.dart';
+import '../../features/authentication/view/pages/terms_and_conditions_page.dart';
+import '../../features/authentication/view/pages/privacy_preferences_page.dart';
+import '../../features/onboarding/view/pages/about_page.dart';
+import '../../features/onboarding/view/pages/client_onboarding_page.dart';
+import '../../features/onboarding/view/pages/welcome_page.dart';
 import '../../shared/widgets/app_page.dart';
-import '../../features/packages/pages/packages_page.dart';
-import '../../features/packages/pages/package_approvals_page.dart';
-import '../../features/onboarding/pages/demo_entry_page.dart';
+import '../../features/packages/view/pages/packages_page.dart';
+import '../../features/packages/view/pages/package_approvals_page.dart';
+import '../../features/onboarding/view/pages/demo_entry_page.dart';
 import '../../shared/app_config.dart';
-import '../../features/admin/pages/client_list_page.dart';
-import '../../features/admin/pages/client_profile_page.dart';
-import '../../features/admin/pages/audit_log_page.dart';
-import '../../features/admin/pages/create_package_page.dart';
-import '../../features/admin/pages/edit_package_page.dart';
-import '../../features/admin/pages/package_management_page.dart';
-import '../../features/admin/pages/package_history_page.dart';
-import '../../features/admin/data/package_entity.dart';
-import '../../features/client/pages/client_home_page.dart';
-import '../../features/notifications/pages/notifications_page.dart';
-import '../../features/notifications/data/notification_entity.dart';
-import '../../features/notifications/pages/notification_destination_page.dart';
-import '../../features/packages/pages/checkout_page.dart';
-import '../../features/packages/pages/payment_details_page.dart';
-import '../../features/packages/pages/membership_page.dart';
+import '../../features/admin/view/pages/client_list_page.dart';
+import '../../features/admin/view/pages/client_profile_page.dart';
+import '../../features/admin/view/pages/audit_log_page.dart';
+import '../../features/admin/view/pages/create_package_page.dart';
+import '../../features/admin/view/pages/edit_package_page.dart';
+import '../../features/admin/view/pages/package_management_page.dart';
+import '../../features/admin/view/pages/package_history_page.dart';
+import '../../features/admin/model/package_entity.dart';
+import '../../features/client/view/pages/client_home_page.dart';
+import '../../features/notifications/view/pages/notifications_page.dart';
+import '../../features/notifications/model/notification_entity.dart';
+import '../../features/notifications/view/pages/notification_destination_page.dart';
+import '../../features/packages/view/pages/checkout_page.dart';
+import '../../features/packages/view/pages/payment_details_page.dart';
+import '../../features/packages/view/pages/membership_page.dart';
 import 'app_routes.dart';
 import 'route_access_gate.dart';
-import '../../features/notifications/notification_controller.dart';
-import '../../features/notifications/notification_destination_controller.dart';
-import '../../features/packages/membership_controller.dart';
-import '../../features/authentication/privacy_preferences_controller.dart';
-import '../../features/admin/client_list_controller.dart';
-import '../../features/admin/client_profile_controller.dart';
-import '../../features/admin/audit_log_controller.dart';
-import '../../features/admin/package_management_controller.dart';
+import '../../features/notifications/view_model/notification_controller.dart';
+import '../../features/notifications/view_model/notification_destination_controller.dart';
+import '../../features/packages/view_model/membership_controller.dart';
+import '../../features/authentication/view_model/privacy_preferences_controller.dart';
+import '../../features/admin/view_model/client_list_controller.dart';
+import '../../features/admin/view_model/client_profile_controller.dart';
+import '../../features/admin/view_model/audit_log_controller.dart';
+import '../../features/admin/view_model/package_management_controller.dart';
 
 final _routerRefreshProvider = Provider<_RouterRefreshNotifier>((ref) {
   final notifier = _RouterRefreshNotifier();
@@ -100,7 +100,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
     navigatorKey: refreshNotifier.navigatorKey,
     initialLocation: AppConfig.useFirebaseEmulators
-        ? AppRoutes.adminClients
+        ? AppRoutes.dashboard
         : AppRoutes.welcomePath,
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
@@ -464,7 +464,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
           requiresClientOnboarding: true,
-          builder: (_) => const PackagesPage(),
+          builder: (_) => PackagesPage(
+            showDoItLater:
+                state.extra == AppRoutes.packagesFromInitialOnboarding,
+          ),
         ),
       ),
       GoRoute(

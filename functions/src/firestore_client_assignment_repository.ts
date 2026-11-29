@@ -9,8 +9,10 @@ import {
 } from "firebase-admin/firestore";
 import { AuditWriter } from "./audit";
 import {
+  ClientAssignmentAlreadyExistsError,
   ClientAssignmentAuditContext,
   ClientAssignmentError,
+  ClientAssignmentOptions,
   ClientAssignmentRecord,
   ClientAssignmentRepository,
 } from "./client_assignment_service";
@@ -25,6 +27,7 @@ implements ClientAssignmentRepository {
   async assign(
     record: ClientAssignmentRecord,
     auditContext: ClientAssignmentAuditContext,
+    options?: ClientAssignmentOptions,
   ): Promise<ClientAssignmentRecord> {
     const reference = this.firestore.collection("client_assignments")
       .doc(record.clientId);
@@ -42,6 +45,9 @@ implements ClientAssignmentRepository {
         throw new ClientAssignmentError(409, "Select an active dietitian.");
       }
       const snapshot = await transaction.get(reference);
+      if (options?.onlyIfMissing && snapshot.exists) {
+        throw new ClientAssignmentAlreadyExistsError();
+      }
       const previousVersion = snapshot.exists
         ? positiveVersion(snapshot.get("version")) ?? 1
         : 0;

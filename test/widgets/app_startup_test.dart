@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:fitnep/app/app.dart';
 import 'package:fitnep/shared/firebase_providers.dart';
 import 'package:fitnep/shared/widgets/fitnep_wordmark.dart';
+import 'package:fitnep/shared/widgets/wellness_illustration.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -143,11 +144,53 @@ void main() {
       );
       await tester.pumpAndSettle();
       final carousel = find.byKey(const Key('welcome_carousel'));
+      void expectSlide(
+        WellnessScene scene,
+        String detail,
+        String title,
+        String description,
+      ) {
+        final viewport = tester.getRect(carousel);
+        final illustration = tester.getRect(
+          find.byWidgetPredicate(
+            (widget) => widget is WellnessIllustration && widget.scene == scene,
+          ),
+        );
+        final label = tester.getRect(find.text(detail));
+        final headline = tester.getRect(find.text(title));
+        final body = tester.getRect(find.text(description));
+
+        expect(illustration.bottom, lessThan(label.top));
+        expect(label.bottom, lessThan(headline.top));
+        expect(headline.bottom, lessThan(body.top));
+        for (final rect in [illustration, label, headline, body]) {
+          expect(rect.left, greaterThan(viewport.left));
+          expect(rect.right, lessThan(viewport.right));
+        }
+      }
+
+      expectSlide(
+        WellnessScene.nutrition,
+        'Nutrition made personal',
+        'Small habits.\nA healthier you.',
+        'Eat well, move more and build a routine that fits your life. Your next chapter starts here.',
+      );
       await tester.drag(carousel, const Offset(-280, 0));
       await tester.pumpAndSettle();
-      expect(find.text('Your goals.\nYour kind of plan.'), findsOneWidget);
+      expectSlide(
+        WellnessScene.movement,
+        'One step at a time',
+        'Your goals.\nYour kind of plan.',
+        'Choose a package that suits you, with nutrition and fitness guidance to help you make steady progress.',
+      );
       await tester.tap(find.byKey(const Key('welcome_next_button')));
       await tester.pumpAndSettle();
+      expectSlide(
+        WellnessScene.care,
+        'Your care team, close by',
+        'Better together.\nSupported every day.',
+        'Connect with your care team for check-ins, messages and encouragement along the way.',
+      );
       expect(find.text('Get started'), findsOneWidget);
       await tester.tap(find.byKey(const Key('welcome_next_button')));
       await tester.pumpAndSettle();

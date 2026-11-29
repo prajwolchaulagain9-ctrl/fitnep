@@ -193,13 +193,11 @@ Functions API is disabled. No external API URL is configured. Phase 1 changes
 and tests do not create live accounts, deploy services, enable APIs or billing,
 or supply a pretend backend URL.
 
-The current emulator-only Flutter startup route is `AppRoutes.adminClients`.
-This requests the admin client list as a testing entry point; it does not grant
-an admin role. Signed-out users are redirected to the demo entry and non-admin
-users remain guarded. The edit's authorship/intent is not recorded in Git. It
-was preserved, and a Flutter regression verifies that every non-admin role is
-denied before client-list data is requested. Production startup still uses the
-welcome route.
+Emulator builds open the dashboard for the signed-in user's role. Signed-out
+users land on the demo entry. From the admin dashboard, open **Client accounts**
+to test the client list. A Flutter regression verifies that every non-admin role is
+denied before client-list data is requested. Production startup uses the welcome
+route.
 
 An approval-gated Spark rollout requires:
 
@@ -291,16 +289,16 @@ and device sign-in validation remain deployment steps, not emulator results.
 - `functions/test/rbac_policy.test.ts`
 - `lib/shared/authorization_refresh.dart`
 - `lib/shared/role_permissions.dart`
-- `lib/features/admin/data/admin_datasource.dart`
-- `lib/features/admin/data/admin_remote_datasource.dart`
-- `lib/features/authorization/data/authorization_repository.dart`
-- `lib/features/authorization/data/account.dart`
-- `lib/features/authorization/account_session.dart`
-- `lib/features/authorization/assigned_clients_page.dart`
-- `lib/features/authorization/client_records_page.dart`
-- `lib/features/authorization/profile_page.dart`
-- `lib/features/authorization/role_home_page.dart`
-- `lib/features/authorization/user_management_page.dart`
+- `lib/features/admin/model/admin_datasource.dart`
+- `lib/features/admin/model/admin_remote_datasource.dart`
+- `lib/features/authorization/model/authorization_repository.dart`
+- `lib/features/authorization/model/account.dart`
+- `lib/features/authorization/view_model/account_session.dart`
+- `lib/features/authorization/view/pages/assigned_clients_page.dart`
+- `lib/features/authorization/view/pages/client_records_page.dart`
+- `lib/features/authorization/view/pages/profile_page.dart`
+- `lib/features/authorization/view/pages/role_home_page.dart`
+- `lib/features/authorization/view/pages/user_management_page.dart`
 - `test/support/denied_permission_repository.dart`
 - `test/support/empty_notifications.dart`
 - `test/widgets/role_authorization_test.dart`
@@ -335,20 +333,20 @@ and device sign-in validation remain deployment steps, not emulator results.
 - `lib/app/routes/route_access_gate.dart`
 - `lib/shared/api_client.dart`
 - `lib/shared/api_client_provider.dart`
-- `lib/features/admin/data/admin_local_datasource.dart`
-- `lib/features/admin/data/client_model.dart`
-- `lib/features/admin/data/admin_repository_impl.dart`
-- `lib/features/admin/data/audit_log_entity.dart`
-- `lib/features/admin/data/client_entity.dart`
-- `lib/features/admin/client_list_controller.dart`
-- `lib/features/admin/client_profile_controller.dart`
-- `lib/features/admin/pages/audit_log_page.dart`
-- `lib/features/admin/pages/client_profile_page.dart`
-- `lib/features/admin/widgets/audit_log_tile.dart`
-- `lib/features/authentication/password_reset_session_observer.dart`
-- `lib/features/client/pages/client_home_page.dart`
+- `lib/features/admin/model/admin_local_datasource.dart`
+- `lib/features/admin/model/client_model.dart`
+- `lib/features/admin/model/admin_repository_impl.dart`
+- `lib/features/admin/model/audit_log_entity.dart`
+- `lib/features/admin/model/client_entity.dart`
+- `lib/features/admin/view_model/client_list_controller.dart`
+- `lib/features/admin/view_model/client_profile_controller.dart`
+- `lib/features/admin/view/pages/audit_log_page.dart`
+- `lib/features/admin/view/pages/client_profile_page.dart`
+- `lib/features/admin/view/widgets/audit_log_tile.dart`
+- `lib/features/authentication/view/widgets/password_reset_session_observer.dart`
+- `lib/features/client/view/pages/client_home_page.dart`
 - `test/app/routes/app_router_notification_test.dart`
-- `test/features/admin/presentation/pages/client_list_page_test.dart`
+- `test/features/admin/view/pages/client_list_page_test.dart`
 - `test/widgets/authentication_flow_test.dart`
 - `test/widgets/signup_flow_test.dart`
 

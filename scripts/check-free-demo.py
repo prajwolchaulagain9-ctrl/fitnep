@@ -105,7 +105,7 @@ token = request('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/account
 members = request('http://127.0.0.1:3000/memberships/me', token=token)['data']['memberships']
 assert len(members) == 1 and members[0]['status'] == 'active'
 assert members[0]['days_remaining'] == 30
-assert members[0]['package']['price_npr'] == 2500
+assert members[0]['package']['price_npr'] == 2000
 start = datetime.fromisoformat(members[0]['start_at'].replace('Z', '+00:00'))
 end = datetime.fromisoformat(members[0]['end_at'].replace('Z', '+00:00'))
 assert end - start == timedelta(days=30)

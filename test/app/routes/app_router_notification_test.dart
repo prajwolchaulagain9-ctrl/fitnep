@@ -1,4 +1,4 @@
-import 'package:fitnep/features/packages/data/package_repository.dart';
+import 'package:fitnep/features/packages/model/package_repository.dart';
 
 import '../../support/offline_hosted_session.dart';
 
@@ -9,17 +9,17 @@ import 'package:fitnep/app/routes/app_router.dart';
 import 'package:fitnep/app/routes/app_routes.dart';
 import 'package:fitnep/app/routes/route_access_gate.dart';
 import 'package:fitnep/shared/firebase_providers.dart';
-import 'package:fitnep/features/health_assessment/data/client_intake.dart';
-import 'package:fitnep/features/health_assessment/data/client_intake_repository.dart';
-import 'package:fitnep/features/health_assessment/client_intake_controller.dart';
-import 'package:fitnep/features/notifications/data/notification_destination_record.dart';
-import 'package:fitnep/features/notifications/data/notification_entity.dart';
-import 'package:fitnep/features/notifications/data/notification_destination_repository.dart';
-import 'package:fitnep/features/notifications/notification_destination_controller.dart';
+import 'package:fitnep/features/health_assessment/model/client_intake.dart';
+import 'package:fitnep/features/health_assessment/model/client_intake_repository.dart';
+import 'package:fitnep/features/health_assessment/view_model/client_intake_controller.dart';
+import 'package:fitnep/features/notifications/model/notification_destination_record.dart';
+import 'package:fitnep/features/notifications/model/notification_entity.dart';
+import 'package:fitnep/features/notifications/model/notification_destination_repository.dart';
+import 'package:fitnep/features/notifications/view_model/notification_destination_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fitnep/features/authorization/data/authorization_repository.dart';
+import 'package:fitnep/features/authorization/model/authorization_repository.dart';
 
 import '../../support/denied_permission_repository.dart';
 

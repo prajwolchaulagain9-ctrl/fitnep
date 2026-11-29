@@ -94,7 +94,7 @@ python -u scripts/check-free-demo.py --apk build/app/outputs/flutter-apk/app-deb
 
 The checker installs the APK, restores USB port forwarding, selects Basic,
 verifies it through the admin screen and reloads the client's Active membership.
-It checks saved dates, 30 days remaining, the Rs. 2,500 price snapshot and a 403
+It checks saved dates, 30 days remaining, the Rs. 2,000 price snapshot and a 403
 response when the client tries to approve its own payment. Screenshots are saved
 to `.dart_tool/free-demo-check/`. Use `--device` for another USB phone.
 
