@@ -53,14 +53,18 @@ class ClientOnboardingPage extends ConsumerWidget {
               null => null,
               _ => 'Could not finish setup. Please try again.',
             },
-            onFinishJourney: ({required skipped}) async {
+            onFinishJourney: ({required skipped, heightCm, weightKg}) async {
               final status = skipped
                   ? ClientOnboardingStatus.skipped
                   : ClientOnboardingStatus.completed;
               if (saved.status.index < status.index) {
                 final result = await ref
                     .read(submission.notifier)
-                    .save(status: status);
+                    .save(
+                      status: status,
+                      heightCm: heightCm,
+                      weightKg: weightKg,
+                    );
                 if (result == null || !context.mounted) return;
               }
               if (!context.mounted) return;

@@ -175,6 +175,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('finishes a saved intake without submitting it again', (
+    tester,
+  ) async {
+    final api = _ProfileApi()..profile['date_of_birth'] = '2000-05-14';
+    await api.workspace.submit('client-1', (
+      answers: {
+        IntakeField.height: '175.26',
+        IntakeField.weight: '70.5',
+        IntakeField.goals: 'Stay active',
+        IntakeField.medicalHistory: 'None',
+        IntakeField.allergies: 'None',
+        IntakeField.restrictions: 'None',
+        IntakeField.foodPreferences: 'Dal bhat',
+      },
+      version: 0,
+      draftRevision: 0,
+    ), 'previous-attempt');
+    await _open(tester, api);
+    expect(find.textContaining('Step 6 of 6'), findsOneWidget);
+    await _tap(tester, 'Finish setup');
+    expect(find.text('Package selection'), findsOneWidget);
+    expect(api.status, 'completed');
+    expect(api.workspace.submitted, 1);
+  });
+
   testWidgets(
     'skipping keeps the saved draft and lets the client resume later',
     (tester) async {
@@ -287,6 +312,16 @@ class _ProfileApi extends Fake implements AuthorizationRepository {
   }) async {
     if (path == 'profile/me/onboarding') {
       expect(data!['expected_client_id'], 'client-1');
+      if (data['status'] == 'completed') {
+        expect(
+          data['heightCm'],
+          double.parse(workspace.answers[IntakeField.height]!),
+        );
+        expect(
+          data['weightKg'],
+          double.parse(workspace.answers[IntakeField.weight]!),
+        );
+      }
       status = data['status'] as String;
     } else {
       expect(path, 'profile/me');

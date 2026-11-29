@@ -28,7 +28,12 @@ class ClientDetailsForm extends ConsumerStatefulWidget {
   });
 
   final String clientId;
-  final Future<void> Function({required bool skipped})? onFinishJourney;
+  final Future<void> Function({
+    required bool skipped,
+    double? heightCm,
+    double? weightKg,
+  })?
+  onFinishJourney;
   final bool finishingJourney;
   final String? journeyError;
 
@@ -544,7 +549,23 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
     if (shouldSubmit && !await _saveDetails(requireComplete: true)) return;
     if (skipped && _canAutoSave && !await _save(submit: false)) return;
     if (!mounted) return;
-    await widget.onFinishJourney!(skipped: skipped);
+    if (skipped) {
+      await widget.onFinishJourney!(skipped: true);
+      return;
+    }
+    final heightCm = IntakeField.height.measurement(_height.text.trim());
+    final weightKg = IntakeField.weight.measurement(
+      _controllers[IntakeField.weight]!.text.trim(),
+    );
+    if (heightCm == null || weightKg == null) {
+      _showErrors(IntakeStep.measurements, complete: true);
+      return;
+    }
+    await widget.onFinishJourney!(
+      skipped: false,
+      heightCm: heightCm,
+      weightKg: weightKg,
+    );
   }
 
   Future<bool> _saveDetails({
