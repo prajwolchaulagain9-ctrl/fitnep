@@ -4,8 +4,8 @@ import 'dart:async';
 
 import 'package:fitnep/view/app.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
-import 'package:fitnep/view/shared/widgets/fitnep_wordmark.dart';
-import 'package:fitnep/view/shared/widgets/wellness_illustration.dart';
+import 'package:fitnep/widgets/fitnep_wordmark.dart';
+import 'package:fitnep/widgets/wellness_illustration.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -28,7 +28,7 @@ import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
 import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
 import 'package:fitnep/model/health_assessment/client_intake_form.dart';
 import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
-import 'package:fitnep/view/shared/widgets/fitnep_wordmark.dart';
+import 'package:fitnep/widgets/fitnep_wordmark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
