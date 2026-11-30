@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../routes/app_routes.dart';
-import '../../shared/widgets/app_page.dart';
-import '../../shared/widgets/legal_document.dart';
-import '../../shared/widgets/legal_links.dart';
+import '../../../widgets/app_page.dart';
+import '../../../widgets/legal_document.dart';
+import '../../../widgets/legal_links.dart';
 
 class TermsAndConditionsPage extends StatelessWidget {
   const TermsAndConditionsPage({this.anchor = '', super.key});

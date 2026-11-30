@@ -1,6 +1,6 @@
 import 'package:dio/dio.dart';
 
-import '../../model/shared/app_constants.dart';
+import '../../constants/app_constants.dart';
 import '../shared/api_client.dart';
 import '../../model/admin/package_history_model.dart';
 import '../../model/admin/package_model.dart';

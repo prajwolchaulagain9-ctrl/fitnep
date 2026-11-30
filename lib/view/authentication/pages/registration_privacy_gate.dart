@@ -9,8 +9,8 @@ import '../../routes/app_routes.dart';
 import '../../../repo/authentication/registration_privacy.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
 import '../sign_out_to_welcome.dart';
-import '../../shared/widgets/legal_links.dart';
-import '../../shared/widgets/wellness_illustration.dart';
+import '../../../widgets/legal_links.dart';
+import '../../../widgets/wellness_illustration.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 
 class RegistrationPrivacyGate extends ConsumerWidget {

@@ -5,7 +5,7 @@ import 'package:intl/intl.dart';
 import '../../theme/app_theme.dart';
 import '../../../model/admin/package_history_entity.dart';
 import '../../../viewmodel/admin/package_history_controller.dart';
-import '../widgets/empty_state_widget.dart';
+import '../../../widgets/empty_state_widget.dart';
 
 class PackageHistoryPage extends ConsumerWidget {
   const PackageHistoryPage({super.key});

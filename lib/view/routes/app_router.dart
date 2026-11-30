@@ -24,7 +24,7 @@ import '../authentication/pages/privacy_preferences_page.dart';
 import '../onboarding/pages/about_page.dart';
 import '../onboarding/pages/client_onboarding_page.dart';
 import '../onboarding/pages/welcome_page.dart';
-import '../shared/widgets/app_page.dart';
+import '../../widgets/app_page.dart';
 import '../packages/pages/packages_page.dart';
 import '../packages/pages/package_approvals_page.dart';
 import '../onboarding/pages/demo_entry_page.dart';

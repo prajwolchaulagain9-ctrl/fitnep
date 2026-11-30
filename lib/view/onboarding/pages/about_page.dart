@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
-import '../../shared/widgets/app_page.dart';
-import '../../shared/widgets/fitnep_wordmark.dart';
+import '../../../widgets/app_page.dart';
+import '../../../widgets/fitnep_wordmark.dart';
 
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});

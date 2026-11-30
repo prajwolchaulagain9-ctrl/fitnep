@@ -5,8 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../../routes/app_routes.dart';
 import '../../../model/shared/app_config.dart';
 import '../../../repo/shared/firebase_providers.dart';
-import '../../shared/widgets/app_page.dart';
-import '../../shared/widgets/fitnep_wordmark.dart';
+import '../../../widgets/app_page.dart';
+import '../../../widgets/fitnep_wordmark.dart';
 
 class DemoEntryPage extends ConsumerStatefulWidget {
   const DemoEntryPage({super.key});

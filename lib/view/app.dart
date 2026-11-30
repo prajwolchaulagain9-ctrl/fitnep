@@ -6,7 +6,7 @@ import '../viewmodel/authentication/authentication_controller.dart';
 import 'authentication/widgets/password_reset_session_observer.dart';
 import 'authentication/widgets/hosted_session_gate.dart';
 import 'authentication/sign_out_to_welcome.dart';
-import 'shared/widgets/app_startup_view.dart';
+import '../widgets/app_startup_view.dart';
 import 'routes/app_router.dart';
 import 'theme/app_theme.dart';
 import '../viewmodel/theme/theme_mode_controller.dart';

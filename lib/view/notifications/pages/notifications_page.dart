@@ -1,4 +1,5 @@
-import '../../shared/widgets/wellness_illustration.dart';
+import '../../../widgets/loading_message.dart';
+import '../../../widgets/wellness_illustration.dart';
 import '../../routes/route_access_gate.dart';
 
 import 'dart:async';
@@ -102,7 +103,10 @@ class NotificationsPage extends ConsumerWidget {
             onRetry: () =>
                 ref.read(notificationControllerProvider.notifier).refresh(),
           ),
-          loading: () => const _LoadingState(),
+          loading: () => LoadingMessage(
+            message: 'Loading notifications...',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
         ),
       ),
     );
@@ -283,27 +287,6 @@ class _UnreadCounter extends StatelessWidget {
             letterSpacing: 0,
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _LoadingState extends StatelessWidget {
-  const _LoadingState();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const CircularProgressIndicator(),
-          const SizedBox(height: 16),
-          Text(
-            'Loading notifications...',
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
-        ],
       ),
     );
   }

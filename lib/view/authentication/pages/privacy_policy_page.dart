@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../model/shared/privacy_policy.dart' show PrivacyPolicyText;
 
-import '../../shared/widgets/app_page.dart';
-import '../../shared/widgets/legal_document.dart';
+import '../../../widgets/app_page.dart';
+import '../../../widgets/legal_document.dart';
 import '../../routes/app_routes.dart';
 import '../../../model/authentication/privacy_policy.dart';
 

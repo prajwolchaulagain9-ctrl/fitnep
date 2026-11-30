@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../shared/widgets/app_page.dart';
+import '../../../widgets/app_page.dart';
 import '../../../repo/packages/package_repository.dart';
 import '../../../model/packages/payment_models.dart';
 import '../widgets/payment_widgets.dart';

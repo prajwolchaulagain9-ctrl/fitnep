@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../routes/app_routes.dart';
-import '../../shared/widgets/app_page.dart';
+import '../../../widgets/app_page.dart';
 import '../../../repo/packages/package_repository.dart';
 import '../../../model/packages/payment_models.dart';
 import '../../../viewmodel/packages/membership_controller.dart';

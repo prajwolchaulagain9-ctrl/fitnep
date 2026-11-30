@@ -12,8 +12,12 @@ groups related files in feature subfolders such as `authentication/`,
 | Repository | `repo/` | Repositories, services, data sources, and shared API and Firebase clients |
 
 `main.dart` starts the Flutter app. `view/app.dart` wires startup and routing.
-Cross-feature widgets are in `view/shared/widgets/`. Feature tests are grouped
-under `test/features/`, and app-wide flows are tested in `test/widgets/`.
+Shared asset paths and API endpoints are in `constants/`. Reusable UI is in
+`widgets/`, and feature-specific widgets live under `view/<feature>/widgets/`.
+Use package imports such as `package:fitnep/constants/app_assets.dart` and
+`package:fitnep/widgets/app_page.dart` to reference shared files from tests.
+Feature tests are grouped under `test/features/`, and app-wide flows are tested
+in `test/widgets/`.
 
 The backend lives in the top-level `functions/` directory. Firebase rules and
 indexes are in `firestore.rules` and `firestore.indexes.json` at the repository root.

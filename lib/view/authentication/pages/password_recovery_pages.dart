@@ -3,11 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../shared/widgets/password_form_field.dart';
+import '../../../widgets/password_form_field.dart';
 import '../../routes/app_routes.dart';
-import '../../shared/widgets/app_page.dart';
-import '../../shared/widgets/fitnep_wordmark.dart';
-import '../../shared/widgets/wellness_illustration.dart';
+import '../../../widgets/app_page.dart';
+import '../../../widgets/fitnep_wordmark.dart';
+import '../../../widgets/wellness_illustration.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../repo/authentication/password_recovery_service.dart';
 

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../shared/app_assets.dart';
+import '../../../constants/app_assets.dart';
 
 class GoogleSignInButton extends StatelessWidget {
   const GoogleSignInButton({

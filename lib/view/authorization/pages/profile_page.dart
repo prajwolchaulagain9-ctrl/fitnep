@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../model/authorization/role_permissions.dart';
-import '../../shared/widgets/app_page.dart';
+import '../../../widgets/app_page.dart';
 import '../../health_assessment/widgets/client_details_form.dart';
 import '../../../model/authorization/account.dart';
 import '../../../repo/authorization/authorization_repository.dart';

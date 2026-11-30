@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../routes/app_routes.dart';
+import '../view/routes/app_routes.dart';
 
 class LegalLinks extends StatelessWidget {
   const LegalLinks({super.key});

@@ -1,6 +1,6 @@
 import 'package:dio/dio.dart';
 
-import '../../model/shared/app_constants.dart';
+import '../../constants/app_constants.dart';
 import '../shared/api_client.dart';
 import '../../model/notifications/notification_entity.dart';
 import '../../model/notifications/notification_destination_record_model.dart';

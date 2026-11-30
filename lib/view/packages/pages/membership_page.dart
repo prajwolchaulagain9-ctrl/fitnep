@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
-import '../../shared/widgets/app_page.dart';
+import '../../../widgets/app_page.dart';
 import '../../../model/packages/package_models.dart';
 import '../../../repo/packages/package_repository.dart';
 import '../widgets/payment_widgets.dart';

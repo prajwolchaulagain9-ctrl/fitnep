@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
-import '../../shared/app_assets.dart';
-import '../../shared/widgets/fitnep_wordmark.dart';
+import '../../../constants/app_assets.dart';
+import '../../../widgets/fitnep_wordmark.dart';
 import '../../authorization/pages/role_home_page.dart';
 import '../../../repo/health_assessment/client_intake_remote_datasource.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';

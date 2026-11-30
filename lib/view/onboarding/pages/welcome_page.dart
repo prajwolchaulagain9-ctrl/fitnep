@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
-import '../../shared/widgets/fitnep_wordmark.dart';
-import '../../shared/widgets/wellness_illustration.dart';
+import '../../../widgets/fitnep_wordmark.dart';
+import '../../../widgets/wellness_illustration.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 
 class WelcomePage extends StatefulWidget {

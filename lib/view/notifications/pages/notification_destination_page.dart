@@ -8,6 +8,7 @@ import '../../../repo/notifications/notification_destination_remote_datasource.d
 import '../../../model/notifications/notification_destination_record.dart';
 import '../../../model/notifications/notification_entity.dart';
 import '../../../viewmodel/notifications/notification_destination_controller.dart';
+import '../../../widgets/loading_message.dart';
 
 class NotificationDestinationPage extends ConsumerWidget {
   final NotificationType type;
@@ -59,7 +60,7 @@ class NotificationDestinationPage extends ConsumerWidget {
                 ref.invalidate(notificationDestinationProvider(request)),
             onBack: () => Navigator.of(context).maybePop(),
           ),
-          loading: () => _DestinationLoadingView(label: _recordLabel),
+          loading: () => LoadingMessage(message: 'Loading $_recordLabel...'),
         ),
       ),
     );
@@ -274,26 +275,6 @@ class _DetailRow extends StatelessWidget {
               ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DestinationLoadingView extends StatelessWidget {
-  final String label;
-
-  const _DestinationLoadingView({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const CircularProgressIndicator(),
-          const SizedBox(height: 16),
-          Text('Loading $label...'),
         ],
       ),
     );

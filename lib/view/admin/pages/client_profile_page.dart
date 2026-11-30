@@ -8,7 +8,7 @@ import '../widgets/status_badge.dart';
 import '../widgets/deactivation_dialog.dart';
 import '../widgets/payment_history_tile.dart';
 import '../widgets/audit_log_tile.dart';
-import '../widgets/empty_state_widget.dart';
+import '../../../widgets/empty_state_widget.dart';
 import '../../../model/admin/client_entity.dart';
 import '../../../model/admin/staff_account_entity.dart';
 import '../../../repo/admin/client_assignment_repository.dart';

@@ -4,8 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
-import '../../shared/widgets/legal_links.dart';
-import '../../shared/widgets/password_form_field.dart';
+import '../../../widgets/legal_links.dart';
+import '../../../widgets/password_form_field.dart';
 import '../../../repo/authentication/password_recovery_service.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
 import '../widgets/google_sign_in_button.dart';

@@ -4,7 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../shared/widgets/password_form_field.dart';
+import '../../../widgets/password_form_field.dart';
 import '../../routes/app_router.dart';
 import '../../routes/app_routes.dart';
 import '../../../repo/shared/api_client.dart';

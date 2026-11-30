@@ -1,6 +1,6 @@
 import 'package:dio/dio.dart';
 
-import '../../model/shared/app_constants.dart';
+import '../../constants/app_constants.dart';
 import '../shared/api_client.dart';
 import '../../model/health_assessment/client_intake.dart';
 import '../../model/health_assessment/client_intake_model.dart';

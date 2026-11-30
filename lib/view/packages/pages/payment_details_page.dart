@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
-import '../../shared/widgets/app_page.dart';
+import '../../../widgets/app_page.dart';
 import '../../../viewmodel/admin/client_list_controller.dart';
 import '../../../viewmodel/admin/client_profile_controller.dart';
 import '../../../model/notifications/notification_entity.dart';

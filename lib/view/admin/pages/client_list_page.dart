@@ -4,7 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../viewmodel/admin/client_list_controller.dart';
 import '../widgets/client_card.dart';
-import '../widgets/empty_state_widget.dart';
+import '../../../widgets/empty_state_widget.dart';
+import '../../../widgets/loading_message.dart';
 import '../../../model/admin/client_entity.dart';
 import '../../theme/app_theme.dart';
 import '../../routes/app_routes.dart';
@@ -147,20 +148,9 @@ class _ClientListPageState extends ConsumerState<ClientListPage> {
     ClientListController controller,
   ) {
     if (state.isLoading) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 16),
-            Text(
-              'Loading clients...',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
+      return LoadingMessage(
+        message: 'Loading clients...',
+        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
       );
     }
 

@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
-import '../../shared/widgets/app_page.dart';
+import '../../../widgets/app_page.dart';
 import '../../../model/authorization/account.dart';
 import '../../health_assessment/widgets/client_details_form.dart';
 import '../../../model/onboarding/client_onboarding_status.dart';

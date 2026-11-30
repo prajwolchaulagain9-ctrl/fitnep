@@ -8,7 +8,8 @@ import '../../theme/app_theme.dart';
 import '../../packages/widgets/package_card_header.dart';
 import '../../../model/admin/package_entity.dart';
 import '../../../viewmodel/admin/package_management_controller.dart';
-import '../widgets/empty_state_widget.dart';
+import '../../../widgets/empty_state_widget.dart';
+import '../../../widgets/loading_message.dart';
 
 class PackageManagementPage extends ConsumerWidget {
   const PackageManagementPage({super.key});
@@ -71,20 +72,9 @@ class _PackageListBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (state.isLoading && state.packages.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 16),
-            Text(
-              'Loading packages...',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
+      return LoadingMessage(
+        message: 'Loading packages...',
+        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
       );
     }
     if (state.errorMessage != null && state.packages.isEmpty) {

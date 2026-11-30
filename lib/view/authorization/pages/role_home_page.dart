@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
-import '../../shared/widgets/fitnep_wordmark.dart';
+import '../../../widgets/fitnep_wordmark.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
 
