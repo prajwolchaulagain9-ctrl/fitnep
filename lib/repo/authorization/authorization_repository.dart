@@ -43,9 +43,15 @@ class AuthorizationRepository {
       }
       return Map<String, dynamic>.from(result['data'] as Map);
     } on DioException catch (error) {
+      final payload = error.response?.data;
       throw AuthorizationFailure(switch (error.response?.statusCode) {
         401 => 'Your session has ended. Please sign in again.',
+        403
+            when payload is Map &&
+                payload['code'] == 'nutrition-sharing-required' =>
+          'Ask the client to enable Share nutrition records in Privacy preferences.',
         403 => 'You do not have permission to access this feature.',
+        413 => 'The submitted data is too large.',
         400 =>
           error.response?.data is Map
               ? (error.response!.data['error'] as String? ??

@@ -702,6 +702,96 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert(planActions.every(doc => doc.get("version") > 0 && doc.get("actor_id") && doc.get("occurred_at")));
   });
 
+  it("saves, protects, and versions a dietitian's structured 15-day draft", async () => {
+    await new FirestorePrivacyAcceptanceStore(db).recordForClient("client", {
+      age: 24, privacy_policy_accepted: true, privacy_policy_version: privacyPolicyVersion,
+    });
+    const preferences = new FirestorePrivacyPreferencesRepository(db);
+    await preferences.updateSharing("client", { shareNutritionRecords: false });
+    await db.doc("client_assignments/client").update({
+      team_member_ids: ["admin"], team_member_role_revisions: { admin: 0 },
+    });
+    const api = request(createNotificationApp({
+      accounts,
+      authVerifier: new FirebaseAuthVerifier(accounts),
+      notificationRepository: new InMemoryNotificationRepository(),
+      privateRecordsStore: new FirestorePrivateRecordsStore(db, new FirestorePrivacyPreferencesRepository(db)),
+    }));
+    const [dietitian, replacement, client, admin] = await Promise.all([
+      intakeTestToken(auth, "dietitian"), intakeTestToken(auth, "replacement"),
+      intakeTestToken(auth, "client"), intakeTestToken(auth, "admin"),
+    ]);
+    const types = [["breakfast", "07:30"], ["lunch", "12:15"], ["snack", "15:00"], ["dinner", "19:00"]];
+    const days = Array.from({ length: 15 }, (_, index) => ({
+      day: index + 1,
+      meals: types.map(([type, time]) => ({
+        type, time,
+        foods: [{ name: `${type} food for day ${index + 1}`, portion: "1 cup" }, { name: "Side dish", portion: "100 g" }],
+        notes: "Serve warm. ".repeat(38).trim(),
+      })),
+    }));
+    const draft = { title: "15-day draft", draft: true, days, request_id: "manual-plan-create" };
+    assert(Buffer.byteLength(JSON.stringify(draft)) > 32 * 1024);
+    const planList = "/clients/client/diet-plans";
+    const create = (token: string, path = planList) => api.post(path).auth(token, { type: "bearer" });
+    const denied = await create(replacement).send(draft).expect(403);
+    assert.equal(denied.body.code, "permission-denied");
+    const listFor = (token: string) => api.get(planList).auth(token, { type: "bearer" });
+    const sharingOff = await listFor(dietitian).expect(403);
+    assert.equal(sharingOff.body.code, "nutrition-sharing-required");
+    const blockedDraft = await create(dietitian).send(draft).expect(403);
+    assert.equal(blockedDraft.body.code, "nutrition-sharing-required");
+    await preferences.updateSharing("client", { shareNutritionRecords: true });
+    await create(dietitian, "/clients/other-client/diet-plans").send(draft).expect(403);
+    await create(client).send(draft).expect(403);
+    await create(dietitian).send({ ...draft, draft: false }).expect(400);
+    await create(dietitian).send({ ...draft, days: days.slice(0, 14) }).expect(400);
+    const invalidTime = structuredClone(days);
+    invalidTime[0]!.meals[0]!.time = "24:05";
+    await create(dietitian).send({ ...draft, days: invalidTime }).expect(400);
+    const emptyPortion = structuredClone(days);
+    emptyPortion[14]!.meals[3]!.foods[0]!.portion = " ";
+    await create(dietitian).send({ ...draft, days: emptyPortion }).expect(400);
+    assert.equal((await db.collection("diet_plans").get()).size, 0);
+
+    const saved = (await create(dietitian).send(draft).expect(201)).body.data.plan;
+    assert.equal(saved.status, "draft");
+    assert.equal(saved.version, 1);
+    assert.deepEqual(saved.days, days);
+    const repeated = (await create(dietitian).send(draft).expect(201)).body.data.plan;
+    assert.equal(repeated.id, saved.id);
+    await create(dietitian).send({ ...draft, title: "Different request" }).expect(400);
+    assert.equal((await db.collection("diet_plans").get()).size, 1);
+    assert.equal((await db.collection("workflow_outbox").where("target_id", "==", saved.id).get()).size, 0);
+    const detail = `/diet-plans/${saved.id}`;
+    const detailFor = (token: string) => api.get(detail).auth(token, { type: "bearer" });
+    const change = (token: string) => api.patch(`${planList}/${saved.id}`).auth(token, { type: "bearer" });
+    const list = (await listFor(dietitian).expect(200)).body.data.plans;
+    assert.deepEqual(list[0].days, days);
+    assert.deepEqual((await listFor(client).expect(200)).body.data.plans, []);
+    await detailFor(client).expect(403);
+    await detailFor(replacement).expect(403);
+    const version = db.doc(`diet_plans/${saved.id}/versions/1`);
+    assert.deepEqual((await version.get()).get("days"), days);
+
+    await change(dietitian).send({ action: "submit", version: 1 }).expect(200);
+    await detailFor(client).expect(403);
+    await change(admin).send({ action: "approve", version: 1 }).expect(200);
+    await change(dietitian).send({ action: "publish", version: 1 }).expect(200);
+    assert.deepEqual((await detailFor(client).expect(200)).body.data.diet_plan.days, days);
+
+    const updated = structuredClone(days);
+    updated[14]!.meals[3]!.foods[0]!.portion = "2 cups";
+    const revision = { title: "Revised draft", version: 1, draft: true, days: updated };
+    await change(dietitian).send(revision).expect(200);
+    assert.deepEqual((await detailFor(dietitian).expect(200)).body.data.diet_plan.days, updated);
+    assert.deepEqual((await detailFor(client).expect(200)).body.data.diet_plan.days, days);
+    assert.deepEqual((await listFor(client).expect(200)).body.data.plans[0].days, days);
+    await db.doc("client_assignments/client").update({ dietitian_id: "replacement", version: 2 });
+    await create(dietitian).send({ ...draft, request_id: "after-reassignment" }).expect(403);
+    await change(dietitian).send({ ...revision, version: 2 }).expect(403);
+  });
+
   it("accepts unpaid intake submissions and sends one notice after assignment", async () => {
     const { draft, submit } = await submissionFixture();
     const clientNotices = async () => {

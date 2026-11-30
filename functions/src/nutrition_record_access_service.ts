@@ -22,7 +22,7 @@ export function currentAssignedTeam(data: Record<string, unknown> | undefined): 
 }
 
 export class PrivateRecordAuthorizationError extends PermissionDeniedError {
-  constructor(reason = "The account cannot access these records.") {
+  constructor(reason = "The account cannot access these records.", readonly disabledSharingChoice?: SharingChoice) {
     super(reason);
   }
 }
@@ -55,7 +55,7 @@ export class PrivateRecordAccessService {
 
     const preference = await this.preferences.getForClient(clientId);
     if (!preference[choice]) {
-      throw new PrivateRecordAuthorizationError("The client has not enabled sharing for this category.");
+      throw new PrivateRecordAuthorizationError("The client has not enabled sharing for this category.", choice);
     }
     return team;
   }

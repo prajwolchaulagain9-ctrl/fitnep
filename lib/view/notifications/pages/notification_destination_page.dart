@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
 import '../../theme/app_theme.dart';
+import '../../authorization/widgets/diet_plan_meals.dart';
 import '../../../repo/notifications/notification_destination_remote_datasource.dart';
 import '../../../model/notifications/notification_destination_record.dart';
 import '../../../model/notifications/notification_entity.dart';
@@ -190,6 +191,14 @@ class _RecordView extends StatelessWidget {
               icon: const Icon(Icons.folder_open_outlined),
               label: const Text('Open records and diet plans'),
             ),
+          if (record.planDays.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(
+              'Meal schedule',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            DietPlanSchedule(days: record.planDays),
+          ],
           if (record.fields.isNotEmpty) ...[
             const SizedBox(height: 18),
             Text('Details', style: Theme.of(context).textTheme.titleLarge),

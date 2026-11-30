@@ -53,17 +53,17 @@ Automatic Firebase host rewriting is disabled so a physical Android phone keeps
 the USB-forwarded `127.0.0.1` address. Android emulators use the explicit
 `10.0.2.2` define above.
 
-The demo build uses a separate named Firebase app and directs Firebase SDKs and
-the package API to the laptop. The normal build leaves the emulator flag off.
-The separate demo entry route and automatic test-account login are absent from
-normal navigation. The laptop must be running and reachable for the demo app
-to load/save records. This is a local assessment/demo build, not an internet service.
+The emulator build uses a separate named Firebase app and directs Firebase SDKs
+and the package API to the laptop. Use **Log in** on the FitNEP welcome screen
+with the emulator account credentials below. The laptop must be running and
+reachable for the app to load and save emulator records. For connected backend
+testing, use the [team backend setup](backend-selection.md).
 
 ## Demonstrate US 9
 
-1. Choose **Continue as demo client** and select Basic, Standard, or Premium.
+1. Sign in as `demo-client@fitnep.test` and select Basic, Standard, or Premium.
 2. Confirm selection. The package displays **Pending** and has no Active dates.
-3. Go back and choose **Continue as demo admin**.
+3. Log out and sign in as `demo-admin@fitnep.test`.
 4. Open **Review payment** and choose **Verify and activate**. The prefilled
    DEMO reference is an audit marker; no real payment takes place.
 5. Go back and sign in as the demo client again. The package displays **Active**,
@@ -77,31 +77,6 @@ their emulator-only password is `FitnepDemo123!`.
 The original US 9 criterion requires a verified payment, not a gateway. Manual
 admin verification satisfies that workflow; the demonstration uses simulated
 verification because real money handling is outside the project scope.
-
-## Repeat the phone check
-
-Build the USB demo APK once:
-
-```powershell
-flutter build apk --debug --target-platform=android-arm64 --dart-define=USE_FIREBASE_EMULATORS=true
-```
-
-Start a fresh local demo with `scripts/start-free-demo.ps1 -Reset`, then run:
-
-```powershell
-python -u scripts/check-free-demo.py --apk build/app/outputs/flutter-apk/app-debug.apk
-```
-
-The checker installs the APK, restores USB port forwarding, selects Basic,
-verifies it through the admin screen and reloads the client's Active membership.
-It checks saved dates, 30 days remaining, the Rs. 2,000 price snapshot and a 403
-response when the client tries to approve its own payment. Screenshots are saved
-to `.dart_tool/free-demo-check/`. Use `--device` for another USB phone.
-
-The checker requires an empty demo membership list and stops early if previous
-demo selections remain. Stop the current server before starting with `-Reset`;
-an existing Active package correctly prevents a second overlapping activation.
-Keep the phone unlocked and FitNEP visible during the check.
 
 ## Verified on 19 November 2026
 

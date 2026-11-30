@@ -1,3 +1,4 @@
+import '../authorization/diet_plan.dart';
 import 'notification_destination_record.dart';
 import 'notification_entity.dart';
 
@@ -7,6 +8,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     required super.title,
     required super.description,
     required super.fields,
+    super.planDays,
   });
 
   factory NotificationDestinationRecordModel.fromJson(
@@ -33,6 +35,9 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
       fields: List<NotificationDestinationField>.unmodifiable(
         _buildFields(json, type),
       ),
+      planDays: type == NotificationType.dietPlan && json['days'] != null
+          ? DietPlanDay.fromJson(json['days'])
+          : const [],
     );
   }
 

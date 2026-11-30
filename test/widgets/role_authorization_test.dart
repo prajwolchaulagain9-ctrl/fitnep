@@ -112,6 +112,8 @@ class _Repository extends AuthorizationRepository {
   bool includeAssignedClients = false;
   final auditQueries = <Map<String, dynamic>>[];
   bool denyRecords = false;
+  bool failPlanSave = false;
+  Map<String, dynamic>? savedPlan;
   int recordRequests = 0;
   @override
   Future<FitNepAccount> current() async => account;
@@ -248,13 +250,18 @@ class _Repository extends AuthorizationRepository {
       return {'records': [], 'next_cursor': null};
     }
     if (path.endsWith('/diet-plans') && method == 'GET') {
-      return {'plans': [], 'next_cursor': null};
+      return {
+        'plans': [?savedPlan],
+        'next_cursor': null,
+      };
     }
     if (path.endsWith('/diet-plans') && method == 'POST') {
       updates.add(data!);
-      return {
-        'plan': {'id': 'plan'},
-      };
+      if (failPlanSave) {
+        throw const AuthorizationFailure('Draft could not be saved.');
+      }
+      savedPlan = {...data, 'id': 'plan', 'version': 1, 'status': 'draft'};
+      return {'plan': savedPlan};
     }
     throw const AuthorizationFailure('Unavailable in this isolated UI test.');
   }
@@ -265,6 +272,7 @@ Future<ProviderContainer> _open(
   _Repository repository,
   String path, {
   bool submittedIntake = false,
+  ClientIntake? assignedIntake,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -279,6 +287,12 @@ Future<ProviderContainer> _open(
           'Intake unavailable.',
         ),
       ),
+      if (assignedIntake != null)
+        clientIntakeProvider.overrideWith((ref, access) async {
+          expect(access.clientId, assignedIntake.clientId);
+          expect(access.viewerId, 'account');
+          return assignedIntake;
+        }),
       offlineHostedSessionOverride,
       registrationAcceptedProvider.overrideWith((ref, uid) async => true),
       authenticationStateProvider.overrideWith(
@@ -676,13 +690,48 @@ void main() {
     },
   );
   testWidgets(
-    'a record denial leaves assigned diet-plan tools usable and does not loop on role refresh',
+    'dietitian plans meals with intake context, copies days, and retries a private draft',
     (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final repository = _Repository(FitNepRole.dietitian)..denyRecords = true;
       final container = await _open(
         tester,
         repository,
         '/care/clients/client/records',
+        assignedIntake: const ClientIntake(
+          clientId: 'client',
+          allergies: ['Peanuts'],
+          medicalConditions: [],
+          sections: [
+            ClientIntakeSection(
+              title: 'Restrictions',
+              fields: [
+                ClientIntakeField(
+                  label: 'Dietary restrictions',
+                  value: 'Vegetarian',
+                ),
+              ],
+            ),
+            ClientIntakeSection(
+              title: 'Additional information',
+              fields: [
+                ClientIntakeField(label: 'Food preferences', value: 'Dal bhat'),
+              ],
+            ),
+            ClientIntakeSection(
+              title: 'Goals',
+              fields: [
+                ClientIntakeField(
+                  label: 'Fitness goals',
+                  value: 'Maintain energy during training',
+                ),
+              ],
+            ),
+          ],
+          submittedAt: null,
+          updatedAt: null,
+        ),
       );
       expect(
         find.text('You do not have permission to access this feature.'),
@@ -694,26 +743,136 @@ void main() {
       expect(repository.recordRequests, 1);
       await tester.tap(find.text('Create plan'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Save plan'));
+      final title = find.widgetWithText(TextFormField, 'Plan title');
+      expect(find.text('Peanuts'), findsOneWidget);
+      expect(find.text('Vegetarian'), findsOneWidget);
+      expect(find.text('Dal bhat'), findsOneWidget);
+      expect(find.text('Maintain energy during training'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Allergies')).dx,
+        greaterThan(tester.getTopLeft(title).dx),
+      );
+      await tester.tap(find.text('Save draft'));
       await tester.pumpAndSettle();
       expect(find.text('Enter a plan title.'), findsOneWidget);
-      expect(find.text('Enter the diet plan.'), findsOneWidget);
-      await tester.enterText(find.byType(TextFormField).first, 'Weekly plan');
-      await tester.enterText(
-        find.byType(TextFormField).last,
-        'Assigned client nutrition plan.',
-      );
-      await tester.tap(find.text('Save plan'));
+      expect(find.text('Add at least one meal before saving.'), findsOneWidget);
+      await tester.enterText(title, 'Training nutrition');
+
+      await tester.tap(find.text('Add meal'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Save meal'));
+      await tester.pumpAndSettle();
+      expect(find.text('Set a meal time.'), findsOneWidget);
+      expect(find.text('Enter a food name.'), findsOneWidget);
+      expect(find.text('Enter a portion.'), findsOneWidget);
+      await tester.tap(find.text('Set meal time'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Food name'),
+        'Oats',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Portion'),
+        '1 cup',
+      );
+      await tester.tap(find.text('Add food'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Food name').last,
+        'Banana',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Portion').last,
+        '1 small',
+      );
+      final notes = find.widgetWithText(
+        TextFormField,
+        'Special notes (optional)',
+      );
+      await tester.ensureVisible(notes);
+      await tester.enterText(notes, 'Serve warm.');
+      await tester.tap(find.text('Save meal'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Copy day'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilterChip, 'Day 2'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilterChip, 'Day 15'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy meals'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Next day'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Banana · 1 small'), findsOneWidget);
+      await tester.tap(find.byTooltip('Edit breakfast'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Portion').first,
+        '2 cups',
+      );
+      await tester.tap(find.text('Save meal'));
+      await tester.pumpAndSettle();
+
+      await tester.binding.setSurfaceSize(const Size(390, 760));
+      await tester.pumpAndSettle();
+      expect(find.text('Client intake'), findsOneWidget);
+      expect(find.text('Peanuts'), findsOneWidget);
       expect(
-        repository.updates.single,
+        tester.getTopLeft(find.text('Client intake')).dy,
+        greaterThan(tester.getTopLeft(title).dy),
+      );
+      await tester.tap(find.text('Client intake'));
+      await tester.pumpAndSettle();
+      expect(find.text('Peanuts'), findsNothing);
+      expect(find.textContaining('Oats · 2 cups'), findsOneWidget);
+      repository.failPlanSave = true;
+      await tester.tap(find.text('Save draft'));
+      await tester.pumpAndSettle();
+      expect(find.text('Draft could not be saved.'), findsOneWidget);
+      expect(find.textContaining('Oats · 2 cups'), findsOneWidget);
+      repository.failPlanSave = false;
+      await tester.tap(find.text('Save draft'));
+      await tester.pumpAndSettle();
+      final request = repository.updates.last;
+      expect(repository.updates, [request, request]);
+      expect(
+        request,
         allOf(
-          containsPair('title', 'Weekly plan'),
-          containsPair('description', 'Assigned client nutrition plan.'),
+          containsPair('title', 'Training nutrition'),
           containsPair('draft', true),
           contains('request_id'),
         ),
       );
+      final days = request['days'] as List;
+      expect(days, hasLength(15));
+      const meal = {
+        'type': 'breakfast',
+        'time': '08:00',
+        'foods': [
+          {'name': 'Oats', 'portion': '1 cup'},
+          {'name': 'Banana', 'portion': '1 small'},
+        ],
+        'notes': 'Serve warm.',
+      };
+      expect(days.first, {
+        'day': 1,
+        'meals': [meal],
+      });
+      expect(days.last, {
+        'day': 15,
+        'meals': [meal],
+      });
+      expect(days[1]['meals'][0]['foods'][0]['portion'], '2 cups');
+      expect(days[2], {'day': 3, 'meals': []});
+      expect(find.textContaining('Version 1 • Draft'), findsOneWidget);
+      await tester.tap(find.text('Edit plan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Client intake'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Oats · 1 cup'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

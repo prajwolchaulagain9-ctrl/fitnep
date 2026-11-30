@@ -140,8 +140,13 @@ export function createNotificationApp(
     next();
   });
   const json = express.json({ limit: "32kb" });
+  const dietPlanJson = express.json({ limit: "256kb" });
   app.use((request, response, next) => {
     if (request.method === "POST" && /^\/payments\/[^/]+\/proof\/?$/i.test(request.path)) next();
+    else if (
+      (request.method === "POST" && /^\/clients\/[^/]+\/diet-plans\/?$/i.test(request.path)) ||
+      (request.method === "PATCH" && /^\/clients\/[^/]+\/diet-plans\/[^/]+\/?$/i.test(request.path))
+    ) dietPlanJson(request, response, next);
     else json(request, response, next);
   });
   app.use((_request, response, next) => {
@@ -802,13 +807,19 @@ export function createNotificationApp(
         const target = error instanceof PrivateRecordAuthorizationError && response.locals.healthAuditTarget
           ? response.locals.healthAuditTarget
           : { targetType: "api" as const, targetId: access?.resource ?? "protected_endpoint" };
+        const nutritionSharingRequired = user?.role === "dietitian" &&
+          (access?.permission === "view_own_diet_plans" || access?.permission === "manage_diet_plans") &&
+          error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareNutritionRecords";
         void Promise.all([
           dependencies.audit?.denied(attempt, !dependencies.auditWriter),
           user && dependencies.auditWriter?.append({ actor: user,
             action: "access.denied", ...target,
             outcome: "denied", correlationId: response.locals.correlationId }),
         ]).then(() => {
-          response.status(403).json({ code: "permission-denied", error: "You do not have permission to access this feature." });
+          response.status(403).json(nutritionSharingRequired ? {
+            code: "nutrition-sharing-required",
+            error: "Ask the client to enable Share nutrition records in Privacy preferences.",
+          } : { code: "permission-denied", error: "You do not have permission to access this feature." });
         }).catch(() => {
           response.status(503).json({ code: "unavailable", error: "Authorization is temporarily unavailable. Try again." });
         });

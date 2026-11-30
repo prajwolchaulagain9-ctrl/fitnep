@@ -192,11 +192,7 @@ class _AccessMessage extends ConsumerWidget {
                   child: const Text('Try again'),
                 ),
               FilledButton(
-                onPressed: () => context.go(
-                  AppConfig.useFirebaseEmulators
-                      ? AppRoutes.demoEntry
-                      : AppRoutes.dashboard,
-                ),
+                onPressed: () => context.go(AppRoutes.dashboard),
                 child: const Text('Back to FitNEP'),
               ),
               if (ref.watch(authenticationStateProvider).value != null)

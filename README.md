@@ -81,7 +81,7 @@ flutter run -d <android-device-id>
 iOS builds and device validation require macOS and Xcode.
 Firebase client configuration currently supports Android and iOS.
 
-## Local demo accounts and dietitian assignments
+## Local emulator accounts and dietitian assignments
 
 From the repository root, use Node 22, Java 21 or newer, and the Firebase CLI to
 start the `demo-fitnep` Auth and Firestore emulators. The demo server seeds the
@@ -105,7 +105,8 @@ For the iOS Simulator, omit `--dart-define=FIREBASE_EMULATOR_HOST=10.0.2.2` to
 use `127.0.0.1`. For a USB-connected Android phone or the Windows startup script,
 see [local demo setup](docs/free-demo.md).
 
-The demo build reopens to your role's dashboard if you're already signed in.
+Open **Log in** from the FitNEP welcome screen. If you're already signed in,
+FitNEP opens your role's dashboard.
 
 ### Seeded client and dietitian pairs
 
@@ -118,8 +119,8 @@ credentials in the local `demo-fitnep` emulator build.
 | Standard | `demo-standard-client@fitnep.test` | `demo-standard-dietitian@fitnep.test` |
 | Premium | `demo-premium-client@fitnep.test` | `demo-premium-dietitian@fitnep.test` |
 
-1. On the demo screen, select **View welcome screen → Log in** and use a client
-   email from the table. On the dashboard, open **Membership** to see the active
+1. Select **Log in** and use a client email from the table. On the dashboard,
+   open **Membership** to see the active
    package. If you opened **Packages** from the dashboard, use **Back** to return.
 2. Log out and sign in as the dietitian in the same row. Open **Assigned clients**
    to see **Demo Basic Client**, **Demo Standard Client**, or **Demo Premium Client**,
@@ -130,10 +131,8 @@ initial onboarding.
 
 ### Other demo accounts
 
-- **Continue as demo client** signs in as `demo-client@fitnep.test`, which starts
-  without a package so you can demonstrate the selection and payment flow.
-- **Continue as demo admin** signs in as `demo-admin@fitnep.test` for admin tasks
-  such as reviewing package payments.
+- `demo-client@fitnep.test` starts without a package.
+- `demo-admin@fitnep.test` can review package payments.
 - `demo-staff@fitnep.test` and `demo-dietitian@fitnep.test` are also seeded. The
   generic dietitian starts with no assigned clients.
 
@@ -240,10 +239,6 @@ when this file is absent.
 
 The four-day work plan, Firebase teammate handoff and release-notes template are
 maintained separately in `D:\fitnep_plan`.
-
-The project budget is zero. No payment gateway, real charges, paid hosting or
-Firebase billing upgrade is required. [Run the free local demo](docs/free-demo.md)
-to complete the client selection → manual admin verification → Active journey.
 
 US 9 package catalog, Pending selection and membership screens are implemented
 at `/client/packages`, with protected server operations and verified-payment

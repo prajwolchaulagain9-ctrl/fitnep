@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { DocumentData, FieldValue, Firestore, Timestamp } from "firebase-admin/firestore";
 import { AccountInputError, accountFrom, accountMatchesActor, assignmentIncludesActor,
   getCurrentAssignment, identifier } from "./account_service";
@@ -6,6 +7,7 @@ import { FirestoreAuditWriter } from "./audit";
 import { PermissionDeniedError } from "./authorization_policy";
 import { AuthenticatedUser } from "./domain";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
+import { PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
 
 const transitions = {
@@ -19,6 +21,7 @@ export function publicDietPlan(id: string, data: DocumentData, owner: boolean) {
   const fields = owner && data.status !== "published" && data.status !== undefined ? data.published : data;
   if (!fields) return null;
   return { id, title: fields.title, description: fields.description, dietitian_name: fields.dietitian_name,
+    ...(fields.days === undefined ? {} : { days: fields.days }),
     status: fields.status ?? "published", version: fields.version ?? 1,
     ...(owner ? {} : { return_reason: fields.return_reason ?? null }),
     created_at: data.created_at instanceof Timestamp ? data.created_at.toDate().toISOString() : null };
@@ -34,17 +37,22 @@ export async function writeDietPlan(
   }
   const transition = action === undefined ? undefined : transitions[action as keyof typeof transitions];
   if (actor.role !== (transition?.role ?? "dietitian")) throw new PermissionDeniedError();
-  const allowed = transition ? ["action", "version", "reason"] : ["title", "description", "draft", "version", "request_id"];
+  const allowed = transition ? ["action", "version", "reason"] : ["title", "description", "draft", "version", "request_id", "days"];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
       (input.draft !== undefined && typeof input.draft !== "boolean")) {
     throw new AccountInputError("The plan includes an unsupported field.");
   }
+  if (input.days !== undefined && input.draft !== true) {
+    throw new AccountInputError("Save the 15-day plan as a draft.");
+  }
+  const days = input.days === undefined ? undefined : parsePlanDays(input.days);
   const title = typeof input.title === "string" ? input.title.trim() : "";
   const description = typeof input.description === "string" ? input.description.trim() : "";
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
-  if ((!transition && (!title || title.length > 120 || !description || description.length > 10000)) ||
+  if ((!transition && (!title || title.length > 120 || description.length > 10000 ||
+      (input.description !== undefined && typeof input.description !== "string"))) ||
       (action === "return" ? !reason || reason.length > 500 : input.reason !== undefined)) {
-    throw new AccountInputError(action === "return" ? "Enter a reason up to 500 characters." : "Supply a title and a diet plan description.");
+    throw new AccountInputError(action === "return" ? "Enter a reason up to 500 characters." : "Supply a plan title and valid plan notes.");
   }
   if ((transition || (input.draft && planId) || input.version !== undefined) &&
       (!Number.isSafeInteger(input.version) || Number(input.version) < 1)) {
@@ -70,10 +78,29 @@ export async function writeDietPlan(
         new FirestorePrivacyAcceptanceStore(db).hasCurrentAcceptance(clientId, transaction),
         new FirestorePrivacyPreferencesRepository(db).getForClient(clientId, transaction),
       ]);
-      if (!accepted || !sharing.shareNutritionRecords) throw new PermissionDeniedError();
+      if (!accepted) throw new PermissionDeniedError();
+      if (!sharing.shareNutritionRecords) {
+        throw new PrivateRecordAuthorizationError(
+          "The client has not enabled sharing for this category.", "shareNutritionRecords",
+        );
+      }
     }
-    if (!planId && current.exists) return; // Retry of the same scoped creation.
     const previous = current.data();
+    if (!planId && previous) {
+      // The same creation request can be replayed after a lost response.
+      if (days !== undefined && (previous.status !== "draft" || previous.title !== title ||
+          previous.description !== description || !isDeepStrictEqual(previous.days, days))) {
+        throw new AccountInputError("This draft was already saved. Open it from the diet plan list to make changes.");
+      }
+      return;
+    }
+    const planDays = days ?? previous?.days;
+    if (!transition && planDays === undefined && !description) {
+      throw new AccountInputError("Supply a title and a diet plan description.");
+    }
+    if (!transition && planDays !== undefined && input.draft !== true) {
+      throw new AccountInputError("Save the 15-day plan as a draft.");
+    }
     const priorVersion = (previous?.version ?? 1) as number;
     const priorStatus = (previous?.status ?? "published") as string;
     if (input.version !== undefined && input.version !== priorVersion) {
@@ -98,11 +125,13 @@ export async function writeDietPlan(
       title: transition ? previous!.title : title,
       description: transition ? previous!.description : description,
       dietitian_name: transition ? previous!.dietitian_name : account.full_name,
+      ...(planDays === undefined ? {} : { days: planDays }),
       status, version,
     };
     const updatedAt = FieldValue.serverTimestamp();
     const published = status === "published" ? content : previous?.published ??
       (previous && priorStatus === "published" ? { title: previous.title, description: previous.description,
+        ...(previous.days === undefined ? {} : { days: previous.days }),
         dietitian_name: previous.dietitian_name ?? "", status: "published", version: priorVersion } : undefined);
     const update = {
       ...content, client_id: clientId, assigned_by_id: assignment.team.dietitianId, assigned_by_role: "dietitian",
@@ -124,4 +153,55 @@ export async function writeDietPlan(
     }, "plan.published");
   });
   return publicDietPlan(ref.id, (await ref.get()).data()!, false);
+}
+
+const mealTypes = new Set(["breakfast", "lunch", "dinner", "snack"]);
+const mealTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+function parsePlanDays(value: unknown) {
+  if (!Array.isArray(value) || value.length !== 15) {
+    throw new AccountInputError("Supply all 15 days of the plan in order.");
+  }
+  const days = value.map((entry, index) => {
+    const day = index + 1;
+    const data = planFields(entry, ["day", "meals"]);
+    if (data.day !== day || !Array.isArray(data.meals) || data.meals.length > 12) {
+      throw new AccountInputError(`Day ${day} must be in order and can have up to 12 meals.`);
+    }
+    const meals = data.meals.map(entry => {
+      const { type, time, foods, notes } = planFields(entry, ["type", "time", "foods", "notes"]);
+      if (typeof type !== "string" || !mealTypes.has(type) || typeof time !== "string" || !mealTime.test(time)) {
+        throw new AccountInputError(`Each meal on day ${day} needs a valid meal type and time.`);
+      }
+      if (!Array.isArray(foods) || foods.length < 1 || foods.length > 12) {
+        throw new AccountInputError(`Each meal on day ${day} needs between 1 and 12 foods.`);
+      }
+      const items = foods.map(entry => {
+        const { name, portion } = planFields(entry, ["name", "portion"]);
+        return { name: planText(name, "Food name", 120), portion: planText(portion, "Portion", 80) };
+      });
+      return { type, time, foods: items, notes: planText(notes === undefined ? "" : notes, "Special notes", 500, true) };
+    });
+    return { day, meals };
+  });
+  if (days.every(day => day.meals.length === 0)) {
+    throw new AccountInputError("Add at least one meal before saving.");
+  }
+  return days;
+}
+
+function planFields(value: unknown, allowed: string[]): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      Object.keys(value).some(key => !allowed.includes(key))) {
+    throw new AccountInputError("A plan day, meal, or food contains an unsupported field.");
+  }
+  return value as Record<string, unknown>;
+}
+
+function planText(value: unknown, field: string, max: number, optional = false): string {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (typeof value !== "string" || (!optional && !text) || text.length > max) {
+    throw new AccountInputError(`${field} must ${optional ? "have at most" : "have between 1 and"} ${max} characters.`);
+  }
+  return text;
 }

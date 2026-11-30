@@ -4,10 +4,13 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../routes/route_access_gate.dart';
+import '../../../model/authorization/diet_plan.dart';
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
+import '../../routes/route_access_gate.dart';
+import '../widgets/diet_plan_meals.dart';
+import 'diet_plan_editor_page.dart';
 
 class ClientRecordsPage extends ConsumerStatefulWidget {
   const ClientRecordsPage({
@@ -33,7 +36,6 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   late Future<List<_WorkspaceSection>> contents;
   String? error;
   bool saving = false;
-  String? _newPlanRequestId;
   String get clientPath => 'clients/${Uri.encodeComponent(widget.clientId)}';
   @override
   void initState() {
@@ -60,18 +62,32 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   }
 
   Future<void> _editPlan([Map<String, dynamic>? plan]) async {
-    final submission = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (context) => _DietPlanEditor(plan: plan),
+    final viewer = ref.read(routeSessionProvider).value;
+    if (viewer == null || viewer.role != FitNepRole.dietitian) return;
+    final requestId = plan == null ? newPackageRequestId() : null;
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => DietPlanEditorPage(
+          clientId: widget.clientId,
+          viewerId: viewer.uid,
+          plan: plan,
+          onSave: (submission) => _requestPlan({
+            ...submission,
+            'draft': true,
+            if (plan != null) 'version': plan['version'] ?? 1,
+            'request_id': ?requestId,
+          }, plan: plan),
+        ),
+      ),
     );
-    if (submission == null || !mounted) return;
-    await _savePlan({
-      ...submission,
-      'draft': true,
-      if (plan != null) 'version': plan['version'] ?? 1,
-      if (plan == null)
-        'request_id': _newPlanRequestId ??= newPackageRequestId(),
-    }, plan: plan);
+    if (saved != true || !mounted) return;
+    setState(() {
+      error = null;
+      _load();
+    });
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Draft saved.')));
   }
 
   Future<void> _actOnPlan(Map<String, dynamic> plan, String action) async {
@@ -99,15 +115,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       error = null;
     });
     try {
-      await ref
-          .read(authorizationRepositoryProvider)
-          .request(
-            '$clientPath/diet-plans${plan == null ? '' : '/${Uri.encodeComponent(plan['id'] as String)}'}',
-            method: plan == null ? 'POST' : 'PATCH',
-            data: submission,
-          );
+      await _requestPlan(submission, plan: plan);
       if (mounted) {
-        if (plan == null) _newPlanRequestId = null;
         setState(_load);
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Diet plan saved.')));
@@ -117,6 +126,22 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     } finally {
       if (mounted) setState(() => saving = false);
     }
+  }
+
+  Future<void> _requestPlan(
+    Map<String, dynamic> submission, {
+    required Map<String, dynamic>? plan,
+  }) async {
+    final planPath = plan == null
+        ? ''
+        : '/${Uri.encodeComponent(plan['id'] as String)}';
+    await ref
+        .read(authorizationRepositoryProvider)
+        .request(
+          '$clientPath/diet-plans$planPath',
+          method: plan == null ? 'POST' : 'PATCH',
+          data: submission,
+        );
   }
 
   @override
@@ -252,6 +277,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
 
   Widget _planCard(Map<String, dynamic> plan, FitNepRole? role) {
     final status = plan['status'] as String? ?? 'published';
+    final description = plan['description'] as String? ?? '';
     final actions = switch ((role, status)) {
       (FitNepRole.dietitian, 'draft') => const {
         'edit': 'Edit plan',
@@ -268,6 +294,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       _ => const <String, String>{},
     };
     return Card(
+      key: ValueKey(plan['id']),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -280,8 +307,16 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             Text(
               'Version ${plan['version'] ?? 1} • ${status[0].toUpperCase()}${status.substring(1)}',
             ),
-            const SizedBox(height: 8),
-            Text(plan['description'] as String? ?? ''),
+            if (description.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(description),
+            ],
+            if (plan['days'] case final days?)
+              ExpansionTile(
+                title: const Text('Meal schedule'),
+                tilePadding: EdgeInsets.zero,
+                children: [DietPlanSchedule(days: DietPlanDay.fromJson(days))],
+              ),
             if (plan['return_reason'] case final String reason) ...[
               const SizedBox(height: 8),
               Text('Changes requested: $reason'),
@@ -388,91 +423,6 @@ class _ProtectedPhotoState extends ConsumerState<_ProtectedPhoto> {
       );
     },
   );
-}
-
-class _DietPlanEditor extends ConsumerStatefulWidget {
-  const _DietPlanEditor({this.plan});
-  final Map<String, dynamic>? plan;
-  @override
-  ConsumerState<_DietPlanEditor> createState() => _DietPlanEditorState();
-}
-
-class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
-  final formKey = GlobalKey<FormState>();
-  late final title = TextEditingController(
-    text: widget.plan?['title'] as String?,
-  );
-  late final description = TextEditingController(
-    text: widget.plan?['description'] as String?,
-  );
-  @override
-  void dispose() {
-    title.dispose();
-    description.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!AuthorizationService(ref.watch(routeSessionProvider).value?.role)
-        .hasPermission('manage_diet_plans')) {
-      return const AlertDialog(
-        title: Text('Access denied'),
-        content: Text('You do not have permission to access this feature.'),
-      );
-    }
-    return AlertDialog(
-      title: Text(widget.plan == null ? 'Create diet plan' : 'Edit diet plan'),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: title,
-                  maxLength: 120,
-                  decoration: const InputDecoration(labelText: 'Plan title'),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Enter a plan title.'
-                      : null,
-                ),
-                TextFormField(
-                  controller: description,
-                  maxLength: 10000,
-                  minLines: 4,
-                  maxLines: 8,
-                  decoration: const InputDecoration(labelText: 'Diet plan'),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Enter the diet plan.'
-                      : null,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (formKey.currentState!.validate()) {
-              Navigator.pop(context, <String, dynamic>{
-                'title': title.text.trim(),
-                'description': description.text.trim(),
-              });
-            }
-          },
-          child: const Text('Save plan'),
-        ),
-      ],
-    );
-  }
 }
 
 class _WorkspaceSection {

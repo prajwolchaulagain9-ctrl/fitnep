@@ -1,0 +1,54 @@
+import 'package:flutter/material.dart';
+
+import '../../../model/authorization/diet_plan.dart';
+
+TimeOfDay dietMealTime(String value) => TimeOfDay(
+  hour: int.parse(value.substring(0, 2)),
+  minute: int.parse(value.substring(3)),
+);
+
+class DietPlanSchedule extends StatelessWidget {
+  const DietPlanSchedule({required this.days, super.key});
+
+  final List<DietPlanDay> days;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      for (final day in days)
+        if (day.meals.isNotEmpty)
+          ExpansionTile(
+            key: ValueKey(day.number),
+            tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+            title: Text('Day ${day.number}'),
+            subtitle: Text(
+              '${day.meals.length} ${day.meals.length == 1 ? 'meal' : 'meals'}',
+            ),
+            children: [
+              for (final meal in day.meals)
+                ListTile(
+                  title: Text(meal.type.label),
+                  subtitle: DietPlanMealDetails(meal: meal),
+                ),
+            ],
+          ),
+    ],
+  );
+}
+
+class DietPlanMealDetails extends StatelessWidget {
+  const DietPlanMealDetails({required this.meal, super.key});
+
+  final DietPlanMeal meal;
+
+  @override
+  Widget build(BuildContext context) {
+    final time = dietMealTime(meal.time).format(context);
+    final details = [
+      time,
+      for (final food in meal.foods) '${food.name} · ${food.portion}',
+      if (meal.notes.isNotEmpty) meal.notes,
+    ];
+    return Text(details.join('\n'));
+  }
+}
