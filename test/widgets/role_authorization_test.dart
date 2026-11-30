@@ -113,6 +113,7 @@ class _Repository extends AuthorizationRepository {
   final auditQueries = <Map<String, dynamic>>[];
   bool denyRecords = false;
   int recordRequests = 0;
+  List<Map<String, dynamic>> foodOptions = [];
   @override
   Future<FitNepAccount> current() async => account;
   @override
@@ -246,6 +247,9 @@ class _Repository extends AuthorizationRepository {
         );
       }
       return {'records': [], 'next_cursor': null};
+    }
+    if (path.endsWith('/diet-plans/food-options') && method == 'GET') {
+      return {'foods': foodOptions, 'next_cursor': null};
     }
     if (path.endsWith('/diet-plans') && method == 'GET') {
       return {'plans': [], 'next_cursor': null};
@@ -718,6 +722,48 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('meal plan editor names and rejects a conflicting food', (
+    tester,
+  ) async {
+    final repository = _Repository(FitNepRole.dietitian)
+      ..foodOptions = [
+        {'id': 'peanut-bar', 'name': 'Peanut bar', 'conflicts': ['Peanuts']},
+        {'id': 'rice', 'name': 'Rice', 'conflicts': <String>[]},
+      ];
+    await _open(tester, repository, '/care/clients/client/records');
+    expect(find.text('Meal Plan Management'), findsOneWidget);
+    await tester.tap(find.text('Create plan'));
+    await tester.pumpAndSettle();
+    final picker = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(DropdownButton<String>),
+    );
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Peanut bar').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Allergy conflict detected: Peanut bar contains Peanuts. Food not added.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(InputChip), findsNothing);
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rice').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(InputChip), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).first, 'Weekly plan');
+    await tester.enterText(find.byType(TextFormField).last, 'Lunch plan');
+    await tester.tap(find.text('Save plan'));
+    await tester.pumpAndSettle();
+    expect(repository.updates.single['food_ids'], ['rice']);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'the client dashboard nutrition action opens their records and diet plans',
     (tester) async {

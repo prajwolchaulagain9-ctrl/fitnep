@@ -60,18 +60,21 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   }
 
   Future<void> _editPlan([Map<String, dynamic>? plan]) async {
-    final submission = await showDialog<Map<String, dynamic>>(
+    await showDialog<void>(
       context: context,
-      builder: (context) => _DietPlanEditor(plan: plan),
+      barrierDismissible: false,
+      builder: (context) => _DietPlanEditor(
+        plan: plan,
+        foodsPath: '$clientPath/diet-plans/food-options',
+        onSave: (submission) => _savePlan({
+          ...submission,
+          'draft': true,
+          if (plan != null) 'version': plan['version'] ?? 1,
+          if (plan == null)
+            'request_id': _newPlanRequestId ??= newPackageRequestId(),
+        }, plan: plan),
+      ),
     );
-    if (submission == null || !mounted) return;
-    await _savePlan({
-      ...submission,
-      'draft': true,
-      if (plan != null) 'version': plan['version'] ?? 1,
-      if (plan == null)
-        'request_id': _newPlanRequestId ??= newPackageRequestId(),
-    }, plan: plan);
   }
 
   Future<void> _actOnPlan(Map<String, dynamic> plan, String action) async {
@@ -83,11 +86,15 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       );
       if (!mounted || reason == null) return;
     }
-    await _savePlan({
-      'action': action,
-      'version': plan['version'] ?? 1,
-      'reason': ?reason,
-    }, plan: plan);
+    try {
+      await _savePlan({
+        'action': action,
+        'version': plan['version'] ?? 1,
+        'reason': ?reason,
+      }, plan: plan);
+    } catch (failure) {
+      if (mounted) setState(() => error = failure.toString());
+    }
   }
 
   Future<void> _savePlan(
@@ -112,8 +119,6 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Diet plan saved.')));
       }
-    } catch (failure) {
-      if (mounted) setState(() => error = failure.toString());
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -141,7 +146,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         children: [
           if (saving) const LinearProgressIndicator(),
           if (error != null)
-            Padding(padding: const EdgeInsets.all(16), child: Text(error!)),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: _PlanWarning(error!),
+            ),
           Expanded(
             child: FutureBuilder(
               future: contents,
@@ -168,7 +176,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                       children: [
                         Expanded(
                           child: Text(
-                            'Diet plans',
+                            mayManage ? 'Meal Plan Management' : 'Diet plans',
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
                         ),
@@ -282,6 +290,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             ),
             const SizedBox(height: 8),
             Text(plan['description'] as String? ?? ''),
+            if (plan['foods'] case final List foods when foods.isNotEmpty)
+              Text('Foods: ${foods.map((food) => food['name']).join(', ')}'),
             if (plan['return_reason'] case final String reason) ...[
               const SizedBox(height: 8),
               Text('Changes requested: $reason'),
@@ -391,20 +401,109 @@ class _ProtectedPhotoState extends ConsumerState<_ProtectedPhoto> {
 }
 
 class _DietPlanEditor extends ConsumerStatefulWidget {
-  const _DietPlanEditor({this.plan});
+  const _DietPlanEditor({
+    this.plan,
+    required this.foodsPath,
+    required this.onSave,
+  });
   final Map<String, dynamic>? plan;
+  final String foodsPath;
+  final Future<void> Function(Map<String, dynamic>) onSave;
   @override
   ConsumerState<_DietPlanEditor> createState() => _DietPlanEditorState();
 }
 
 class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
   final formKey = GlobalKey<FormState>();
+  late Future<List<Map<String, dynamic>>> foodOptions = _loadFoodOptions();
+  late final selectedFoods = <String, String>{
+    for (final food in widget.plan?['foods'] as List? ?? [])
+      food['id'] as String: food['name'] as String,
+  };
+  bool saving = false;
+  String? warning;
   late final title = TextEditingController(
     text: widget.plan?['title'] as String?,
   );
   late final description = TextEditingController(
     text: widget.plan?['description'] as String?,
   );
+
+  Future<List<Map<String, dynamic>>> _loadFoodOptions() =>
+      ref.read(authorizationRepositoryProvider).all(widget.foodsPath, 'foods');
+
+  Future<void> _submit() async {
+    if (!formKey.currentState!.validate()) return;
+    setState(() => saving = true);
+    try {
+      await widget.onSave({
+        'title': title.text.trim(),
+        'description': description.text.trim(),
+        'food_ids': selectedFoods.keys.toList(),
+      });
+      if (mounted) Navigator.pop(context);
+    } catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        saving = false;
+        warning = failure.toString();
+      });
+    }
+  }
+
+  Widget _foodPicker() => FutureBuilder(
+    future: foodOptions,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return Row(
+          children: [
+            Expanded(child: _PlanWarning(snapshot.error.toString())),
+            TextButton(
+              onPressed: saving
+                  ? null
+                  : () => setState(() => foodOptions = _loadFoodOptions()),
+              child: const Text('Retry'),
+            ),
+          ],
+        );
+      }
+      if (!snapshot.hasData) return const LinearProgressIndicator();
+      final available = {
+        for (final food in snapshot.data!)
+          if (!selectedFoods.containsKey(food['id']))
+            food['id'] as String: food,
+      };
+      if (selectedFoods.length >= 50) return const Text('50 foods selected.');
+      if (available.isEmpty) return const Text('No catalog foods to add.');
+      return DropdownButton<String>(
+        isExpanded: true,
+        hint: const Text('Add food'),
+        items: [
+          for (final entry in available.entries)
+            DropdownMenuItem(
+              value: entry.key,
+              child: Text(entry.value['name'] as String),
+            ),
+        ],
+        onChanged: saving
+            ? null
+            : (id) {
+                if (id == null) return;
+                final food = available[id]!;
+                final name = food['name'] as String;
+                final conflicts = food['conflicts'] as List;
+                setState(() {
+                  warning = conflicts.isEmpty
+                      ? null
+                      : 'Allergy conflict detected: $name contains '
+                            '${conflicts.join(', ')}. Food not added.';
+                  if (conflicts.isEmpty) selectedFoods[id] = name;
+                });
+              },
+      );
+    },
+  );
+
   @override
   void dispose() {
     title.dispose();
@@ -422,7 +521,18 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
       );
     }
     return AlertDialog(
-      title: Text(widget.plan == null ? 'Create diet plan' : 'Edit diet plan'),
+      title: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(widget.plan == null ? 'Create diet plan' : 'Edit diet plan'),
+          if (warning != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: _PlanWarning(warning!),
+            ),
+        ],
+      ),
       content: SizedBox(
         width: 420,
         child: Form(
@@ -430,9 +540,11 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TextFormField(
                   controller: title,
+                  enabled: !saving,
                   maxLength: 120,
                   decoration: const InputDecoration(labelText: 'Plan title'),
                   validator: (value) => value == null || value.trim().isEmpty
@@ -441,14 +553,36 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
                 ),
                 TextFormField(
                   controller: description,
+                  enabled: !saving,
                   maxLength: 10000,
                   minLines: 4,
                   maxLines: 8,
-                  decoration: const InputDecoration(labelText: 'Diet plan'),
+                  decoration: const InputDecoration(labelText: 'Plan notes'),
                   validator: (value) => value == null || value.trim().isEmpty
                       ? 'Enter the diet plan.'
                       : null,
                 ),
+                const Text(
+                  'Only foods added from the catalog are checked for allergies.',
+                ),
+                _foodPicker(),
+                if (selectedFoods.isNotEmpty)
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final entry in selectedFoods.entries)
+                        InputChip(
+                          label: Text(entry.value),
+                          deleteButtonTooltipMessage: 'Remove ${entry.value}',
+                          onDeleted: saving
+                              ? null
+                              : () => setState(() {
+                                  selectedFoods.remove(entry.key);
+                                  warning = null;
+                                }),
+                        ),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -456,23 +590,31 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: saving ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () {
-            if (formKey.currentState!.validate()) {
-              Navigator.pop(context, <String, dynamic>{
-                'title': title.text.trim(),
-                'description': description.text.trim(),
-              });
-            }
-          },
-          child: const Text('Save plan'),
+          onPressed: saving ? null : _submit,
+          child: Text(saving ? 'Saving...' : 'Save plan'),
         ),
       ],
     );
   }
+}
+
+class _PlanWarning extends StatelessWidget {
+  const _PlanWarning(this.message);
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Text(
+      message,
+      style: Theme.of(context).textTheme.bodyMedium
+          ?.copyWith(color: Theme.of(context).colorScheme.error),
+    ),
+  );
 }
 
 class _WorkspaceSection {

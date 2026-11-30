@@ -7,6 +7,7 @@ import { PermissionDeniedError } from "./authorization_policy";
 import { AuthenticatedUser } from "./domain";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
+import { checkedPlanFoods, planFoodIds } from "./meal_plan_foods";
 
 const transitions = {
   submit: { from: "draft", to: "submitted", role: "dietitian", event: "plan.submitted" },
@@ -19,6 +20,7 @@ export function publicDietPlan(id: string, data: DocumentData, owner: boolean) {
   const fields = owner && data.status !== "published" && data.status !== undefined ? data.published : data;
   if (!fields) return null;
   return { id, title: fields.title, description: fields.description, dietitian_name: fields.dietitian_name,
+    foods: fields.foods ?? [],
     status: fields.status ?? "published", version: fields.version ?? 1,
     ...(owner ? {} : { return_reason: fields.return_reason ?? null }),
     created_at: data.created_at instanceof Timestamp ? data.created_at.toDate().toISOString() : null };
@@ -34,13 +36,14 @@ export async function writeDietPlan(
   }
   const transition = action === undefined ? undefined : transitions[action as keyof typeof transitions];
   if (actor.role !== (transition?.role ?? "dietitian")) throw new PermissionDeniedError();
-  const allowed = transition ? ["action", "version", "reason"] : ["title", "description", "draft", "version", "request_id"];
+  const allowed = transition ? ["action", "version", "reason"] : ["title", "description", "draft", "version", "request_id", "food_ids"];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
       (input.draft !== undefined && typeof input.draft !== "boolean")) {
     throw new AccountInputError("The plan includes an unsupported field.");
   }
   const title = typeof input.title === "string" ? input.title.trim() : "";
   const description = typeof input.description === "string" ? input.description.trim() : "";
+  const requestedFoods = input.food_ids === undefined ? undefined : planFoodIds(input.food_ids);
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
   if ((!transition && (!title || title.length > 120 || !description || description.length > 10000)) ||
       (action === "return" ? !reason || reason.length > 500 : input.reason !== undefined)) {
@@ -64,8 +67,11 @@ export async function writeDietPlan(
         (current.exists && current.get("client_id") !== clientId) || (planId && !current.exists)) {
       throw new PermissionDeniedError();
     }
+    const previous = current.data();
+    const previousFoods = previous?.foods ?? [];
+    const foodIds = requestedFoods ?? previousFoods.map((food: { id: string }) => food.id);
     // Reviewing a plan requires the same current consent as opening its contents.
-    if (actor.role === "admin" || input.draft || transition) {
+    if (actor.role === "admin" || input.draft || transition || requestedFoods !== undefined || foodIds.length) {
       const [accepted, sharing] = await Promise.all([
         new FirestorePrivacyAcceptanceStore(db).hasCurrentAcceptance(clientId, transaction),
         new FirestorePrivacyPreferencesRepository(db).getForClient(clientId, transaction),
@@ -73,7 +79,6 @@ export async function writeDietPlan(
       if (!accepted || !sharing.shareNutritionRecords) throw new PermissionDeniedError();
     }
     if (!planId && current.exists) return; // Retry of the same scoped creation.
-    const previous = current.data();
     const priorVersion = (previous?.version ?? 1) as number;
     const priorStatus = (previous?.status ?? "published") as string;
     if (input.version !== undefined && input.version !== priorVersion) {
@@ -86,6 +91,8 @@ export async function writeDietPlan(
         (["submitted", "approved"].includes(priorStatus) || (!input.draft && priorStatus !== "published"))) {
       throw new AccountInputError("Wait for the current plan decision before editing.");
     }
+    const checkedFoods = !transition || action === "submit" || action === "publish"
+      ? await checkedPlanFoods(db, transaction, clientId, foodIds) : previousFoods;
     const version = transition ? priorVersion : previous ? priorVersion + 1 : 1;
     const versionRef = ref.collection("versions").doc(String(version));
     const scopedActor = { ...actor, displayName: account.full_name || actor.displayName || actor.uid };
@@ -98,12 +105,13 @@ export async function writeDietPlan(
       title: transition ? previous!.title : title,
       description: transition ? previous!.description : description,
       dietitian_name: transition ? previous!.dietitian_name : account.full_name,
+      foods: transition ? previousFoods : checkedFoods,
       status, version,
     };
     const updatedAt = FieldValue.serverTimestamp();
     const published = status === "published" ? content : previous?.published ??
       (previous && priorStatus === "published" ? { title: previous.title, description: previous.description,
-        dietitian_name: previous.dietitian_name ?? "", status: "published", version: priorVersion } : undefined);
+        dietitian_name: previous.dietitian_name ?? "", foods: previousFoods, status: "published", version: priorVersion } : undefined);
     const update = {
       ...content, client_id: clientId, assigned_by_id: assignment.team.dietitianId, assigned_by_role: "dietitian",
       updated_at: updatedAt, return_reason: action === "return" ? reason : null,

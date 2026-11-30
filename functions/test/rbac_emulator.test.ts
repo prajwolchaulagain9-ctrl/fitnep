@@ -418,6 +418,48 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       denied(await request(api).get(path).set(bearer(uid)));
     }
   });
+  it("blocks meal plan food conflicts and rechecks a saved draft before review", async () => {
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
+    const path = "/clients/client/diet-plans";
+    const options = path + "/food-options";
+    const intake = db.doc("client_intakes/client");
+    await Promise.all([
+      db.doc("food_catalog/peanut-bar").set({ name: "Peanut bar", allergens: ["Peanuts", "Milk"] }),
+      db.doc("food_catalog/egg-toast").set({ name: "Egg toast", allergens: ["Eggs", "Wheat"] }),
+      db.doc("food_catalog/untagged").set({ name: "No allergen data" }),
+    ]);
+    denied(await request(api).get(options).set(bearer("dietitian")));
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_nutrition_records: true }).expect(200);
+    denied(await request(api).get(options).set(bearer("staff")));
+    await request(api).get(options).set(bearer("dietitian")).expect(400);
+    await intake.set({ client_id: "client", status: "submitted", allergies: ["  PEANUTS; milk "] });
+    const catalog = await request(api).get(options).set(bearer("dietitian")).expect(200);
+    assert.deepEqual(catalog.body.data.foods, [
+      { id: "egg-toast", name: "Egg toast", conflicts: [] },
+      { id: "peanut-bar", name: "Peanut bar", conflicts: ["Peanuts", "Milk"] },
+    ]);
+    const draft = { title: "Week one", description: "Lunch plan.", draft: true };
+    const rejected = await request(api).post(path).set(bearer("dietitian"))
+      .send({ ...draft, food_ids: ["peanut-bar"] }).expect(400);
+    assert.match(rejected.body.error, /Allergy conflict detected: Peanut bar contains Peanuts, Milk/);
+    await request(api).post(path).set(bearer("dietitian"))
+      .send({ ...draft, food_ids: ["untagged"] }).expect(400);
+    assert.equal((await db.collection("diet_plans").get()).size, 0);
+
+    const created = await request(api).post(path).set(bearer("dietitian"))
+      .send({ ...draft, food_ids: ["egg-toast"] }).expect(201);
+    const { id, version, foods } = created.body.data.plan;
+    assert.deepEqual(foods, [{ id: "egg-toast", name: "Egg toast" }]);
+    const submit = () => request(api).patch(`${path}/${id}`).set(bearer("dietitian"))
+      .send({ action: "submit", version });
+    await intake.update({ allergies: ["Eggs"] });
+    assert.match((await submit().expect(400)).body.error, /Allergy conflict detected: Egg toast contains Eggs/);
+    assert.equal((await db.doc(`diet_plans/${id}`).get()).get("status"), "draft");
+    await intake.update({ allergies: [] });
+    assert.equal((await submit().expect(200)).body.data.plan.status, "submitted");
+  });
   it("denies direct Firestore role escalation, other-account reads and audit writes/deletes", async () => {
     const base = "http://" + dbHost + "/v1/projects/" + project + "/databases/(default)/documents/";
     const headers = { ...bearer("client"), "Content-Type": "application/json" };

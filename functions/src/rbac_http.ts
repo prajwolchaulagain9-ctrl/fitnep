@@ -11,6 +11,7 @@ import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./onboarding";
 import { publicDietPlan, writeDietPlan } from "./diet_plan_workflow";
+import { clientAllergies, foodCatalog, foodOption } from "./meal_plan_foods";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import type { CheckoutPayments } from "./checkout_payments";
 
@@ -148,6 +149,20 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       });
       return { data: { plans, next_cursor: rows.size === 50 ? rows.docs.at(-1)!.id : null },
         recordIds: plans.map(plan => plan.id) };
+    });
+    response.json({ data });
+  }));
+  router.get("/clients/:id/diet-plans/food-options", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const after = cursor(request);
+    const db = store().firestore;
+    const data = await readHealth(response, { clientId, category: "intakes" }, async transaction => {
+      const allergies = await clientAllergies(db, transaction, clientId);
+      let query = db.collection(foodCatalog).orderBy(FieldPath.documentId());
+      if (after) query = query.startAfter(after);
+      const rows = await transaction.get(query.limit(50));
+      const foods = rows.docs.map(doc => foodOption(doc, allergies)).filter(food => food !== null);
+      return { data: { foods, next_cursor: page(rows.docs) } };
     });
     response.json({ data });
   }));

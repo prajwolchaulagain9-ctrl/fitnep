@@ -4,6 +4,21 @@ This folder contains the mobile application's Firebase Cloud Functions backend.
 It exposes authenticated HTTPS APIs for the Flutter app; it does not contain a
 website or browser UI.
 
+### Meal plan food catalog
+
+Populate `food_catalog/{food_id}` in Firestore with verified records before
+using the Dietitian dashboard food picker. Use a document ID containing letters,
+digits, underscores or hyphens, a `name` string, and an `allergens` string array.
+Use `[]` only for a verified record with no applicable tags; missing tags are
+not treated as empty. Catalog writes are backend-only.
+
+The picker checks the client's submitted intake. Use consistent allergen labels
+in the catalog and intake (for example, `Peanuts` in both). Matching ignores case
+and spacing; intake lists may separate labels with commas, semicolons or line
+breaks. Free-text plan notes and allergen synonyms are not checked.
+
+### Runtime
+
 The shared project stays on **Spark**. These Functions are local emulator
 implementations; they are not deployed. Cloud Functions deployment requires a
 billing-enabled project and is outside the agreed scope. The Flutter API URL
