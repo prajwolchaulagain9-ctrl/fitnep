@@ -11,7 +11,7 @@ import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./onboarding";
 import { publicDietPlan, writeDietPlan } from "./diet_plan_workflow";
-import { clientAllergies, foodCatalog, foodOption } from "./meal_plan_foods";
+import { clientFoodRestrictions, foodCatalog, foodOption } from "./meal_plan_foods";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import type { CheckoutPayments } from "./checkout_payments";
 
@@ -157,11 +157,11 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     const after = cursor(request);
     const db = store().firestore;
     const data = await readHealth(response, { clientId, category: "intakes" }, async transaction => {
-      const allergies = await clientAllergies(db, transaction, clientId);
+      const intake = await clientFoodRestrictions(db, transaction, clientId);
       let query = db.collection(foodCatalog).orderBy(FieldPath.documentId());
       if (after) query = query.startAfter(after);
       const rows = await transaction.get(query.limit(50));
-      const foods = rows.docs.map(doc => foodOption(doc, allergies)).filter(food => food !== null);
+      const foods = rows.docs.map(doc => foodOption(doc, intake)).filter(food => food !== null);
       return { data: { foods, next_cursor: page(rows.docs) } };
     });
     response.json({ data });

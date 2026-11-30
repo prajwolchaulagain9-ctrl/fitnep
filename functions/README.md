@@ -8,21 +8,25 @@ website or browser UI.
 
 Populate `food_catalog/{food_id}` in Firestore with verified records before
 using the Dietitian dashboard food picker. Use a document ID containing letters,
-digits, underscores or hyphens, a `name` string, and an `allergens` string array.
-Use `[]` only for a verified record with no applicable tags; missing tags are
-not treated as empty. Catalog writes are backend-only.
+digits, underscores or hyphens, a `name` string, an `allergens` string array and
+a `restriction_conflicts` string array. `restriction_conflicts` names the diets
+the food is incompatible with, not the diets it suits. Use `[]` only for a
+verified record with no applicable tags; missing tags block the check. Catalog
+writes are backend-only.
 
-The picker checks the client's submitted intake. Use consistent allergen labels
-in the catalog and intake (for example, `Peanuts` in both). Matching ignores case
-and spacing; intake lists may separate labels with commas, semicolons or line
-breaks. Free-text plan notes and allergen synonyms are not checked.
+The picker and submission checks use the client's submitted allergy and dietary
+restriction records. Use consistent labels in the catalog and intake. Matching
+ignores case and spacing; intake lists may separate labels with commas,
+semicolons or line breaks. Free-text plan notes and synonyms are not checked.
 
 To keep a food that triggers a warning, the assigned dietitian must acknowledge
 the matching tags and give a written reason when saving the draft. FitNep
 records the reason, food, dietitian ID and server timestamp in the backend-only
-`plan.allergy_acknowledged` audit event. The reason is excluded from the general
-audit feed and client plan. Changed matching tags require a new acknowledgement
-or removal before review or publication.
+`plan.allergy_acknowledged` audit event, or `plan.food_conflict_acknowledged`
+when a dietary restriction is involved. The reason is excluded from the general
+audit feed and client plan. Submission rechecks every catalog food and lists
+unresolved conflicts. Changed matching tags require a new acknowledgement or
+removal before review or publication.
 
 ### Runtime
 

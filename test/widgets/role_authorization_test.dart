@@ -731,6 +731,7 @@ void main() {
             'id': 'peanut-bar',
             'name': 'Peanut bar',
             'conflicts': ['Peanuts'],
+            'restriction_conflicts': ['Dairy-free'],
           },
           {'id': 'rice', 'name': 'Rice', 'conflicts': <String>[]},
         ];
@@ -749,6 +750,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text('Allergy conflict detected: Peanut bar contains Peanuts.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Dietary restriction conflict: Peanut bar conflicts with Dairy-free.',
+        ),
         findsOneWidget,
       );
       final removeFood = find.text('Remove Food');
@@ -798,6 +805,7 @@ void main() {
         {
           'food_id': 'peanut-bar',
           'allergens': ['Peanuts'],
+          'restrictions': ['Dairy-free'],
           'reason': 'Synthetic test reason',
         },
       ]);

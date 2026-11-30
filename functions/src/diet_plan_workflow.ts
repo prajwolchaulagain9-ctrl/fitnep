@@ -47,7 +47,7 @@ export async function writeDietPlan(
   const requestedFoods = input.food_ids === undefined ? undefined : planFoodIds(input.food_ids);
   const requestedAcknowledgements = planFoodAcknowledgements(input.food_acknowledgements);
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
-  if ((!transition && (!title || title.length > 120 || !description || description.length > 10000)) ||
+  if ((!transition && !completePlan(title, description)) ||
       (action === "return" ? !reason || reason.length > 500 : input.reason !== undefined)) {
     throw new AccountInputError(action === "return" ? "Enter a reason up to 500 characters." : "Supply a title and a diet plan description.");
   }
@@ -89,6 +89,9 @@ export async function writeDietPlan(
     if (transition && priorStatus !== transition.from) {
       throw new AccountInputError("This plan status changed. Refresh before continuing.");
     }
+    if (action === "submit" && !completePlan(previous?.title, previous?.description)) {
+      throw new AccountInputError("Add a valid title and description before submitting this plan.");
+    }
     if (previous && !transition &&
         (priorStatus === "submitted" || (!input.draft && priorStatus !== "published"))) {
       throw new AccountInputError("Wait for the current plan decision before editing.");
@@ -129,10 +132,11 @@ export async function writeDietPlan(
       dietitian_id: assignment.team.dietitianId, created_at: updatedAt });
     if (!transition) auditPlan(current.exists ? "plan.revised" : "plan.created", status);
     else if (transition.event !== "plan.published") auditPlan(transition.event, status);
-    for (const allergyAcknowledgement of checked.acknowledged) {
-      audit.appendInTransaction(transaction, { actor: scopedActor, action: "plan.allergy_acknowledged",
+    for (const { includesRestriction, ...foodAcknowledgement } of checked.acknowledged) {
+      audit.appendInTransaction(transaction, { actor: scopedActor,
+        action: includesRestriction ? "plan.food_conflict_acknowledged" : "plan.allergy_acknowledged",
         targetType: "plan", targetId: ref.id, clientId, dietitianId: actor.uid, version, status,
-        outcome: "succeeded", correlationId, allergyAcknowledgement });
+        outcome: "succeeded", correlationId, foodAcknowledgement });
     }
     if (status === "published") audit.appendWithEvent(transaction, {
       actor: scopedActor, action: "plan.published", targetType: "plan", targetId: ref.id, clientId,
@@ -141,4 +145,9 @@ export async function writeDietPlan(
     }, "plan.published");
   });
   return publicDietPlan(ref.id, (await ref.get()).data()!, false);
+}
+
+function completePlan(title: unknown, description: unknown) {
+  return typeof title === "string" && !!title.trim() && title.length <= 120 &&
+    typeof description === "string" && !!description.trim() && description.length <= 10000;
 }

@@ -14,7 +14,7 @@ export const auditActions = [
   "intake.reviewed", "intake.information_requested",
   "plan.created", "plan.submitted", "plan.returned", "plan.approved",
   "plan.published", "plan.revised",
-  "plan.allergy_acknowledged",
+  "plan.allergy_acknowledged", "plan.food_conflict_acknowledged",
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 
@@ -40,7 +40,7 @@ export interface AuditEventInput {
   status?: string;
   version?: number;
   recordIds?: readonly string[];
-  allergyAcknowledgement?: { foodId: string; reason: string };
+  foodAcknowledgement?: { foodId: string; reason: string };
 }
 
 export interface AuditWriter {
@@ -109,7 +109,7 @@ export class FirestoreAuditWriter implements AuditWriter {
 function auditData(input: AuditEventInput): Record<string, unknown> {
   const allowed = ["actor", "action", "targetType", "targetId", "outcome", "correlationId",
     "operationId", "clientId", "dietitianId", "previousDietitianId", "status",
-    "version", "recordIds", "allergyAcknowledgement"];
+    "version", "recordIds", "foodAcknowledgement"];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
     !auditActions.includes(input.action) || !isUserRole(input.actor?.role) ||
     !["succeeded", "denied", "failed"].includes(input.outcome) ||
@@ -147,17 +147,17 @@ function auditData(input: AuditEventInput): Record<string, unknown> {
     if (!Array.isArray(input.recordIds) || input.recordIds.length > 50) throw new Error("Invalid audit record IDs.");
     data.record_ids = input.recordIds.map(id => boundedString(id, 128));
   }
-  if (input.action === "plan.allergy_acknowledged") {
-    const acknowledgement = input.allergyAcknowledgement;
+  if (input.action === "plan.allergy_acknowledged" || input.action === "plan.food_conflict_acknowledged") {
+    const acknowledgement = input.foodAcknowledgement;
     if (!acknowledgement || input.actor.role !== "dietitian" || input.actor.uid !== input.dietitianId ||
         input.targetType !== "plan" || input.outcome !== "succeeded" || input.version === undefined ||
         typeof acknowledgement.reason !== "string" || !acknowledgement.reason.trim() || acknowledgement.reason.length > 500) {
-      throw new Error("Invalid allergy acknowledgement audit event.");
+      throw new Error("Invalid food conflict acknowledgement audit event.");
     }
     data.food_id = boundedString(acknowledgement.foodId, 128);
     data.acknowledgement_reason = acknowledgement.reason;
-  } else if (input.allergyAcknowledgement !== undefined) {
-    throw new Error("Unexpected allergy acknowledgement audit data.");
+  } else if (input.foodAcknowledgement !== undefined) {
+    throw new Error("Unexpected food conflict acknowledgement audit data.");
   }
   return data;
 }

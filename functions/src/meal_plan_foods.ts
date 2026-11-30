@@ -3,8 +3,9 @@ import { AccountInputError, identifier } from "./account_service";
 import { ClientIntakeError } from "./client_intake_service";
 
 export const foodCatalog = "food_catalog";
-export type PlanFood = { id: string; name: string; acknowledgement?: { dietitian_id: string; allergens: string[] } };
-type FoodAcknowledgement = { allergens: string[]; reason: string };
+type ConflictTags = { allergens: string[]; restrictions?: string[] };
+export type PlanFood = { id: string; name: string; acknowledgement?: ConflictTags & { dietitian_id: string } };
+type FoodAcknowledgement = ConflictTags & { reason: string };
 
 export function planFoodIds(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > 50 || new Set(value).size !== value.length) {
@@ -21,69 +22,99 @@ export function planFoodAcknowledgements(value: unknown) {
   }
   for (const entry of value) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry) ||
-        Object.keys(entry).some(key => !["food_id", "allergens", "reason"].includes(key)) ||
-        !Array.isArray(entry.allergens) || !entry.allergens.length ||
-        !entry.allergens.every((tag: unknown) => typeof tag === "string" && tag.trim()) ||
+        Object.keys(entry).some(key => !["food_id", "allergens", "restrictions", "reason"].includes(key)) ||
+        !tagList(entry.allergens) || (entry.restrictions !== undefined && !tagList(entry.restrictions)) ||
+        (!entry.allergens.length && !entry.restrictions?.length) ||
         typeof entry.reason !== "string" || !entry.reason.trim() || entry.reason.trim().length > 500) {
-      throw new AccountInputError("Enter a written reason of up to 500 characters to acknowledge each allergy warning.");
+      throw new AccountInputError("Enter a written reason of up to 500 characters to acknowledge each food warning.");
     }
     const id = identifier(entry.food_id);
     if (acknowledgements.has(id)) throw new AccountInputError("Acknowledge each food only once.");
-    acknowledgements.set(id, { allergens: entry.allergens, reason: entry.reason.trim() });
+    acknowledgements.set(id, { allergens: entry.allergens, restrictions: entry.restrictions, reason: entry.reason.trim() });
   }
   return acknowledgements;
 }
 
-export async function clientAllergies(db: Firestore, transaction: Transaction, clientId: string) {
+export async function clientFoodRestrictions(db: Firestore, transaction: Transaction, clientId: string) {
   const intake = await transaction.get(db.doc(`client_intakes/${clientId}`));
   const owner = intake.get("client_id");
-  const raw = intake.get("allergies") ?? intake.get("food_allergies");
-  const entries = typeof raw === "string" ? [raw] : raw;
-  if (!intake.exists || intake.get("status") === "draft" || (owner !== undefined && owner !== clientId) ||
-      !Array.isArray(entries) || !entries.every(entry => typeof entry === "string" && entry.trim())) {
-    throw new ClientIntakeError(400, "Allergy check unavailable: the client needs a submitted food allergy record.");
+  const allergies = intakeTags(intake.get("allergies") ?? intake.get("food_allergies"));
+  const restrictions = intakeTags(intake.get("restrictions.dietary_restrictions") ??
+    intake.get("dietary_restrictions") ?? intake.get("restrictions"));
+  if (!intake.exists || intake.get("status") === "draft" || (owner !== undefined && owner !== clientId) || !allergies || !restrictions) {
+    throw new ClientIntakeError(400, "Food conflict check unavailable: the client needs submitted allergy and dietary restriction records.");
   }
-  return new Set(entries.flatMap((entry: string) => entry.split(/[,;\n]/).map(normalizeAllergen)).filter(Boolean));
+  return { allergies, restrictions };
 }
 
-export function foodOption(doc: DocumentSnapshot, allergies: ReadonlySet<string>) {
+export function foodOption(doc: DocumentSnapshot, intake: Awaited<ReturnType<typeof clientFoodRestrictions>>) {
   const name = doc.get("name");
   const allergens = doc.get("allergens");
-  if (typeof name !== "string" || !name.trim() || !Array.isArray(allergens) ||
-      !allergens.every(tag => typeof tag === "string" && tag.trim())) return null;
-  const conflicts = [...new Set((allergens as string[]).map(tag => tag.trim())
-    .filter(tag => allergies.has(normalizeAllergen(tag))))];
-  return { id: doc.id, name: name.trim(), conflicts };
+  const restrictions = doc.get("restriction_conflicts");
+  if (typeof name !== "string" || !name.trim() || !tagList(allergens) || !tagList(restrictions)) return null;
+  const matches = (tags: string[], reported: ReadonlySet<string>) =>
+    [...new Set(tags.map(tag => tag.trim()).filter(tag => reported.has(normalizeTag(tag))))];
+  return { id: doc.id, name: name.trim(), conflicts: matches(allergens, intake.allergies),
+    restriction_conflicts: matches(restrictions, intake.restrictions) };
 }
 
 export async function checkedPlanFoods(db: Firestore, transaction: Transaction, clientId: string,
   ids: string[], dietitianId: string, previous: PlanFood[], requested: ReadonlyMap<string, FoodAcknowledgement>) {
   if ([...requested.keys()].some(id => !ids.includes(id))) {
-    throw new AccountInputError("Only selected foods can have allergy warnings acknowledged.");
+    throw new AccountInputError("Only selected foods can have warnings acknowledged.");
   }
-  const acknowledged: { foodId: string; reason: string }[] = [];
+  const acknowledged: { foodId: string; reason: string; includesRestriction: boolean }[] = [];
   if (ids.length === 0) return { foods: [], acknowledged };
-  const [allergies, foods] = await Promise.all([
-    clientAllergies(db, transaction, clientId),
+  const [intake, foods] = await Promise.all([
+    clientFoodRestrictions(db, transaction, clientId),
     transaction.getAll(...ids.map(id => db.collection(foodCatalog).doc(id))),
   ]);
-  const checked: PlanFood[] = foods.map(doc => {
-    const food = foodOption(doc, allergies);
-    if (!food) throw new AccountInputError("A selected food has no verified catalog record. Remove or replace it.");
-    const selected = { id: food.id, name: food.name };
-    if (!food.conflicts.length) return selected;
-    const existing = previous.find(entry => entry.id === food.id)?.acknowledgement;
-    const supplied = requested.get(food.id);
-    const allergens = supplied?.allergens ?? (existing?.dietitian_id === dietitianId ? existing.allergens : []);
-    if (allergens.length !== food.conflicts.length || !food.conflicts.every(tag => allergens.includes(tag))) {
-      throw new AccountInputError(`Allergy conflict detected: ${food.name} contains ${food.conflicts.join(", ")}. Edit the draft to remove the food or acknowledge the warning.`);
+  const issues: string[] = [];
+  const checked: PlanFood[] = [];
+  for (const doc of foods) {
+    const priorFood = previous.find(entry => entry.id === doc.id);
+    const food = foodOption(doc, intake);
+    if (!food) {
+      issues.push(`${priorFood?.name ?? doc.id} has no complete, verified food catalog record.`);
+      continue;
     }
-    if (supplied) acknowledged.push({ foodId: food.id, reason: supplied.reason });
-    return { ...selected, acknowledgement: { dietitian_id: dietitianId, allergens: food.conflicts } };
-  });
+    const selected: PlanFood = { id: food.id, name: food.name };
+    const allergens = food.conflicts;
+    const restrictions = food.restriction_conflicts;
+    if (!allergens.length && !restrictions.length) {
+      checked.push(selected);
+      continue;
+    }
+    const existing = priorFood?.acknowledgement;
+    const supplied = requested.get(food.id);
+    const accepted = supplied ?? (existing?.dietitian_id === dietitianId ? existing : undefined);
+    if (!sameTags(allergens, accepted?.allergens) || !sameTags(restrictions, accepted?.restrictions)) {
+      if (allergens.length) issues.push(`Allergy conflict detected: ${food.name} contains ${allergens.join(", ")}.`);
+      if (restrictions.length) issues.push(`Dietary restriction conflict: ${food.name} conflicts with ${restrictions.join(", ")}.`);
+      continue;
+    }
+    if (supplied) acknowledged.push({ foodId: food.id, reason: supplied.reason, includesRestriction: restrictions.length > 0 });
+    checked.push({ ...selected, acknowledgement: { dietitian_id: dietitianId, allergens,
+      ...(restrictions.length ? { restrictions } : {}) } });
+  }
+  if (issues.length) throw new AccountInputError(`${issues.join("\n")}\nEdit the draft to remove or replace unchecked foods, or acknowledge each conflict.`);
   return { foods: checked, acknowledged };
 }
 
-function normalizeAllergen(value: string) {
+function tagList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(tag => typeof tag === "string" && tag.trim());
+}
+
+function intakeTags(value: unknown) {
+  const entries = typeof value === "string" ? [value] : value;
+  if (!tagList(entries)) return null;
+  return new Set(entries.flatMap(entry => entry.split(/[,;\n]/).map(normalizeTag)).filter(tag => tag && tag !== "none"));
+}
+
+function sameTags(current: string[], accepted: string[] = []) {
+  return current.length === accepted.length && current.every(tag => accepted.includes(tag));
+}
+
+function normalizeTag(value: string) {
   return value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 }

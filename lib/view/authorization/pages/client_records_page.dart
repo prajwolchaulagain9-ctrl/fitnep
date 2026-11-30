@@ -120,8 +120,15 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       if (mounted) {
         if (plan == null) _newPlanRequestId = null;
         setState(_load);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Diet plan saved.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              submission['action'] == 'submit'
+                  ? 'Diet plan submitted for review.'
+                  : 'Diet plan saved.',
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => saving = false);
@@ -152,7 +159,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           if (error != null)
             Padding(
               padding: const EdgeInsets.all(16),
-              child: _PlanWarning(error!),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 150),
+                child: SingleChildScrollView(child: _PlanWarning(error!)),
+              ),
             ),
           Expanded(
             child: FutureBuilder(
@@ -302,8 +312,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               for (final food in foods)
                 if (food['acknowledgement'] case final Map acknowledgement)
                   Text(
-                    'Allergy warning acknowledged: ${food['name']} '
-                    '(${(acknowledgement['allergens'] as List).join(', ')})',
+                    'Food warning acknowledged: ${food['name']} '
+                    '(${[...(acknowledgement['allergens'] as List), ...?(acknowledgement['restrictions'] as List?)].join(', ')})',
                   ),
             ],
             if (plan['return_reason'] case final String reason) ...[
@@ -466,11 +476,15 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
     warning = null;
   });
 
-  Future<void> _acknowledge(String id, List<String> allergens) async {
+  Future<void> _acknowledge(
+    String id,
+    List<String> allergens,
+    List<String> restrictions,
+  ) async {
     final reason = await showDialog<String>(
       context: context,
       builder: (_) => const _PlanReasonDialog(
-        title: 'Acknowledge allergy warning',
+        title: 'Acknowledge food warning',
         label: 'Reason for keeping this food (required)',
         actionLabel: 'Confirm acknowledgement',
       ),
@@ -480,34 +494,48 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
       pendingAcknowledgements[id] = {
         'food_id': id,
         'allergens': allergens,
+        if (restrictions.isNotEmpty) 'restrictions': restrictions,
         'reason': reason,
       };
       warning = null;
     });
   }
 
-  Widget _foodConflict(String id, List<String> allergens) {
+  Widget _foodConflict(String id, Map<String, dynamic> food) {
+    final allergens = (food['conflicts'] as List).cast<String>();
+    final restrictions = (food['restriction_conflicts'] as List? ?? [])
+        .cast<String>();
+    if (allergens.isEmpty && restrictions.isEmpty)
+      return const SizedBox.shrink();
     final saved = savedAcknowledgements[id];
-    final savedTags =
-        saved?['dietitian_id'] == ref.read(routeSessionProvider).value?.uid
-        ? (saved?['allergens'] as List?)
-        : null;
+    final pending = pendingAcknowledgements[id];
     final acknowledged =
-        (pendingAcknowledgements[id]?['allergens'] as List?) ?? savedTags;
+        pending ??
+        (saved?['dietitian_id'] == ref.read(routeSessionProvider).value?.uid
+            ? saved
+            : null);
+    bool matches(List<String> tags, List? accepted) =>
+        tags.length == (accepted?.length ?? 0) &&
+        tags.every((tag) => accepted!.contains(tag));
     if (acknowledged != null &&
-        acknowledged.length == allergens.length &&
-        acknowledged.toSet().containsAll(allergens)) {
-      final note = pendingAcknowledgements.containsKey(id)
+        matches(allergens, acknowledged['allergens'] as List?) &&
+        matches(restrictions, acknowledged['restrictions'] as List?)) {
+      final note = pending != null
           ? 'Acknowledgement will be recorded when you save the draft.'
-          : 'Allergy warning acknowledged.';
+          : 'Food warning acknowledged.';
       return Text('${selectedFoods[id]}: $note');
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _PlanWarning(
-          'Allergy conflict detected: ${selectedFoods[id]} contains ${allergens.join(', ')}.',
-        ),
+        if (allergens.isNotEmpty)
+          _PlanWarning(
+            'Allergy conflict detected: ${selectedFoods[id]} contains ${allergens.join(', ')}.',
+          ),
+        if (restrictions.isNotEmpty)
+          _PlanWarning(
+            'Dietary restriction conflict: ${selectedFoods[id]} conflicts with ${restrictions.join(', ')}.',
+          ),
         Wrap(
           spacing: 8,
           children: [
@@ -516,7 +544,9 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
               child: const Text('Remove Food'),
             ),
             TextButton(
-              onPressed: saving ? null : () => _acknowledge(id, allergens),
+              onPressed: saving
+                  ? null
+                  : () => _acknowledge(id, allergens, restrictions),
               child: const Text('Acknowledge'),
             ),
           ],
@@ -601,9 +631,7 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
                     },
             ),
           for (final id in selectedFoods.keys)
-            if (options[id]?['conflicts'] case final List conflicts
-                when conflicts.isNotEmpty)
-              _foodConflict(id, conflicts.cast<String>()),
+            if (options[id] case final food?) _foodConflict(id, food),
         ],
       );
     },
@@ -634,7 +662,10 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
           if (warning != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: _PlanWarning(warning!),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 100),
+                child: SingleChildScrollView(child: _PlanWarning(warning!)),
+              ),
             ),
         ],
       ),
@@ -668,7 +699,7 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
                       : null,
                 ),
                 const Text(
-                  'Only foods added from the catalog are checked for allergies.',
+                  'Only catalog foods are checked for allergy and dietary restriction conflicts.',
                 ),
                 _foodPicker(),
                 if (selectedFoods.isNotEmpty)
