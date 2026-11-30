@@ -519,6 +519,57 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       .send({ action: "submit", version: revised.body.data.plan.version }).expect(200);
     assert.equal(submitted.body.data.plan.status, "submitted");
   });
+  it("checks vegetarian and vegan meal plan food tags before adding and submitting", async () => {
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_nutrition_records: true }).expect(200);
+    const path = "/clients/client/diet-plans";
+    const intake = db.doc("client_intakes/client");
+    const catalog = (id: string) => db.doc(`food_catalog/${id}`);
+    const food = (name: string, dietary_tags: string[]) => ({ name, dietary_tags, allergens: [], restriction_conflicts: [] });
+    await Promise.all([
+      intake.set({ client_id: "client", status: "submitted", allergies: [],
+        restrictions: { dietary_restrictions: "  Vegetarian diet " } }),
+      catalog("custard").set(food("Custard", ["vegetarian", "Contains dairy", "contains_eggs"])),
+      catalog("vegan-bowl").set(food("Vegan bowl", ["vegan"])),
+      catalog("meat-pie").set(food("Meat pie", ["vegetarian", "contains meat"])),
+      catalog("unknown").set(food("Unverified bowl", [])),
+    ]);
+    const options = async () => Object.fromEntries((await request(api)
+      .get(`${path}/food-options`).set(bearer("dietitian")).expect(200)).body.data.foods
+      .map((option: { id: string; restriction_conflicts: string[] }) => [option.id, option.restriction_conflicts]));
+    assert.deepEqual(await options(), {
+      custard: [], "vegan-bowl": [], "meat-pie": ["Vegetarian (contains meat)"],
+      unknown: ["Vegetarian (compatibility not verified)"],
+    });
+    const draft = { title: "Lunch plan", description: "Synthetic test meal plan.", draft: true };
+    const blockedAdd = await request(api).post(path).set(bearer("dietitian"))
+      .send({ ...draft, food_ids: ["meat-pie"] }).expect(400);
+    assert.match(blockedAdd.body.error, /Vegetarian \(contains meat\)/);
+    const created = await request(api).post(path).set(bearer("dietitian"))
+      .send({ ...draft, food_ids: ["custard", "vegan-bowl"] }).expect(201);
+    const { id, version } = created.body.data.plan;
+
+    await intake.update({ "restrictions.dietary_restrictions": "None", responses: { food_preferences: "Rice; Vegan" } });
+    const veganWarning = "Vegan (contains dairy, contains eggs)";
+    assert.deepEqual(await options(), {
+      custard: [veganWarning], "vegan-bowl": [], "meat-pie": ["Vegan (contains meat)"],
+      unknown: ["Vegan (compatibility not verified)"],
+    });
+    const submit = (planVersion: number) => request(api).patch(`${path}/${id}`).set(bearer("dietitian"))
+      .send({ action: "submit", version: planVersion });
+    assert.match((await submit(version).expect(400)).body.error, /Vegan \(contains dairy, contains eggs\)/);
+    const revised = await request(api).patch(`${path}/${id}`).set(bearer("dietitian"))
+      .send({ ...draft, version, food_acknowledgements: [
+        { food_id: "custard", allergens: [], restrictions: [veganWarning], reason: "Synthetic test reason" },
+      ] }).expect(200);
+    const revisedVersion = revised.body.data.plan.version;
+    await catalog("custard").update({ dietary_tags: ["vegetarian", "contains eggs"] });
+    assert.match((await submit(revisedVersion).expect(400)).body.error, /Vegan \(contains eggs\)/);
+    await catalog("custard").update({ dietary_tags: ["vegetarian", "contains dairy", "contains eggs"] });
+    assert.equal((await submit(revisedVersion).expect(200)).body.data.plan.status, "submitted");
+  });
   it("denies direct Firestore role escalation, other-account reads and audit writes/deletes", async () => {
     const base = "http://" + dbHost + "/v1/projects/" + project + "/databases/(default)/documents/";
     const headers = { ...bearer("client"), "Content-Type": "application/json" };

@@ -14,10 +14,19 @@ the food is incompatible with, not the diets it suits. Use `[]` only for a
 verified record with no applicable tags; missing tags block the check. Catalog
 writes are backend-only.
 
+Use `dietary_tags` to describe a verified food: `vegetarian`, `vegan`,
+`contains-meat`, `contains-fish`, `contains-dairy`, `contains-eggs`, and
+`contains-other-animal-products`. A `vegan` tag also satisfies `vegetarian`.
+Incompatible ingredient tags take precedence over suitability tags. An entry
+without a suitable tag or explicit conflict warns that compatibility is not
+verified. Use `restriction_conflicts` for other diets and specific exclusions.
+
 The picker and submission checks use the client's submitted allergy and dietary
 restriction records. Use consistent labels in the catalog and intake. Matching
 ignores case and spacing; intake lists may separate labels with commas,
-semicolons or line breaks. Free-text plan notes and synonyms are not checked.
+semicolons or line breaks. Standalone `Vegetarian` and `Vegan` labels (including
+`Vegetarian diet` and `Vegan diet`) also count in food preferences. Free-text
+plan notes and synonyms are not checked.
 
 To keep a food that triggers a warning, the assigned dietitian must acknowledge
 the matching tags and give a written reason when saving the draft. FitNep

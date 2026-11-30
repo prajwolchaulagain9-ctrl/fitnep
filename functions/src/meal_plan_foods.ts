@@ -6,6 +6,12 @@ export const foodCatalog = "food_catalog";
 type ConflictTags = { allergens: string[]; restrictions?: string[] };
 export type PlanFood = { id: string; name: string; acknowledgement?: ConflictTags & { dietitian_id: string } };
 type FoodAcknowledgement = ConflictTags & { reason: string };
+const meatTags = ["contains-meat", "contains-fish"];
+const dietRules = [
+  { diet: "vegetarian", name: "Vegetarian", compatible: ["vegetarian", "vegan"], incompatible: meatTags },
+  { diet: "vegan", name: "Vegan", compatible: ["vegan"],
+    incompatible: [...meatTags, "contains-dairy", "contains-eggs", "contains-other-animal-products"] },
+];
 
 export function planFoodIds(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > 50 || new Set(value).size !== value.length) {
@@ -39,10 +45,15 @@ export async function clientFoodRestrictions(db: Firestore, transaction: Transac
   const intake = await transaction.get(db.doc(`client_intakes/${clientId}`));
   const owner = intake.get("client_id");
   const allergies = intakeTags(intake.get("allergies") ?? intake.get("food_allergies"));
-  const restrictions = intakeTags(intake.get("restrictions.dietary_restrictions") ??
+  const reportedRestrictions = intakeTags(intake.get("restrictions.dietary_restrictions") ??
     intake.get("dietary_restrictions") ?? intake.get("restrictions"));
-  if (!intake.exists || intake.get("status") === "draft" || (owner !== undefined && owner !== clientId) || !allergies || !restrictions) {
+  if (!intake.exists || intake.get("status") === "draft" || (owner !== undefined && owner !== clientId) || !allergies || !reportedRestrictions) {
     throw new ClientIntakeError(400, "Food conflict check unavailable: the client needs submitted allergy and dietary restriction records.");
+  }
+  const restrictions = new Set([...reportedRestrictions].map(normalizeRestriction));
+  const preferences = intakeTags(intake.get("responses.food_preferences") ?? intake.get("food_preferences"));
+  for (const { diet } of dietRules) {
+    if (preferences?.has(diet) || preferences?.has(`${diet} diet`)) restrictions.add(diet);
   }
   return { allergies, restrictions };
 }
@@ -51,11 +62,26 @@ export function foodOption(doc: DocumentSnapshot, intake: Awaited<ReturnType<typ
   const name = doc.get("name");
   const allergens = doc.get("allergens");
   const restrictions = doc.get("restriction_conflicts");
-  if (typeof name !== "string" || !name.trim() || !tagList(allergens) || !tagList(restrictions)) return null;
-  const matches = (tags: string[], reported: ReadonlySet<string>) =>
-    [...new Set(tags.map(tag => tag.trim()).filter(tag => reported.has(normalizeTag(tag))))];
+  const rawDietaryTags = doc.get("dietary_tags");
+  if (typeof name !== "string" || !name.trim() || !tagList(allergens) || !tagList(restrictions) ||
+      (rawDietaryTags !== undefined && !tagList(rawDietaryTags))) return null;
+  const tags = new Set((rawDietaryTags ?? []).map((tag: string) => normalizeTag(tag).replace(/[ _]+/g, "-")));
+  const matches = (labels: string[], reported: ReadonlySet<string>, normalize = normalizeTag) =>
+    [...new Set(labels.map(label => label.trim()).filter(label => reported.has(normalize(label))))];
+  const restrictionConflicts = new Set(matches(restrictions, intake.restrictions, normalizeRestriction));
+  for (const rule of dietRules) {
+    if (!intake.restrictions.has(rule.diet)) continue;
+    const explicit = [...restrictionConflicts].filter(label => normalizeRestriction(label) === rule.diet);
+    const conflictingTags = rule.incompatible.filter(tag => tags.has(tag));
+    if (conflictingTags.length) {
+      for (const label of explicit) restrictionConflicts.delete(label);
+      restrictionConflicts.add(`${rule.name} (${conflictingTags.map(tag => tag.replaceAll("-", " ")).join(", ")})`);
+    } else if (!explicit.length && !rule.compatible.some(tag => tags.has(tag))) {
+      restrictionConflicts.add(`${rule.name} (compatibility not verified)`);
+    }
+  }
   return { id: doc.id, name: name.trim(), conflicts: matches(allergens, intake.allergies),
-    restriction_conflicts: matches(restrictions, intake.restrictions) };
+    restriction_conflicts: [...restrictionConflicts] };
 }
 
 export async function checkedPlanFoods(db: Firestore, transaction: Transaction, clientId: string,
@@ -117,4 +143,8 @@ function sameTags(current: string[], accepted: string[] = []) {
 
 function normalizeTag(value: string) {
   return value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function normalizeRestriction(value: string) {
+  return normalizeTag(value).replace(/^(vegetarian|vegan) diet$/, "$1");
 }
