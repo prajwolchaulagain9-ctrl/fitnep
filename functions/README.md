@@ -17,6 +17,13 @@ in the catalog and intake (for example, `Peanuts` in both). Matching ignores cas
 and spacing; intake lists may separate labels with commas, semicolons or line
 breaks. Free-text plan notes and allergen synonyms are not checked.
 
+To keep a food that triggers a warning, the assigned dietitian must acknowledge
+the matching tags and give a written reason when saving the draft. FitNep
+records the reason, food, dietitian ID and server timestamp in the backend-only
+`plan.allergy_acknowledged` audit event. The reason is excluded from the general
+audit feed and client plan. Changed matching tags require a new acknowledgement
+or removal before review or publication.
+
 ### Runtime
 
 The shared project stays on **Spark**. These Functions are local emulator

@@ -7,7 +7,7 @@ import { PermissionDeniedError } from "./authorization_policy";
 import { AuthenticatedUser } from "./domain";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
-import { checkedPlanFoods, planFoodIds } from "./meal_plan_foods";
+import { checkedPlanFoods, PlanFood, planFoodAcknowledgements, planFoodIds } from "./meal_plan_foods";
 
 const transitions = {
   submit: { from: "draft", to: "submitted", role: "dietitian", event: "plan.submitted" },
@@ -20,7 +20,7 @@ export function publicDietPlan(id: string, data: DocumentData, owner: boolean) {
   const fields = owner && data.status !== "published" && data.status !== undefined ? data.published : data;
   if (!fields) return null;
   return { id, title: fields.title, description: fields.description, dietitian_name: fields.dietitian_name,
-    foods: fields.foods ?? [],
+    foods: ((fields.foods ?? []) as PlanFood[]).map(food => owner ? { id: food.id, name: food.name } : food),
     status: fields.status ?? "published", version: fields.version ?? 1,
     ...(owner ? {} : { return_reason: fields.return_reason ?? null }),
     created_at: data.created_at instanceof Timestamp ? data.created_at.toDate().toISOString() : null };
@@ -36,14 +36,16 @@ export async function writeDietPlan(
   }
   const transition = action === undefined ? undefined : transitions[action as keyof typeof transitions];
   if (actor.role !== (transition?.role ?? "dietitian")) throw new PermissionDeniedError();
-  const allowed = transition ? ["action", "version", "reason"] : ["title", "description", "draft", "version", "request_id", "food_ids"];
+  const allowed = transition ? ["action", "version", "reason"] : ["title", "description", "draft", "version", "request_id", "food_ids", "food_acknowledgements"];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
-      (input.draft !== undefined && typeof input.draft !== "boolean")) {
+      (input.draft !== undefined && typeof input.draft !== "boolean") ||
+      (input.food_acknowledgements !== undefined && input.draft !== true)) {
     throw new AccountInputError("The plan includes an unsupported field.");
   }
   const title = typeof input.title === "string" ? input.title.trim() : "";
   const description = typeof input.description === "string" ? input.description.trim() : "";
   const requestedFoods = input.food_ids === undefined ? undefined : planFoodIds(input.food_ids);
+  const requestedAcknowledgements = planFoodAcknowledgements(input.food_acknowledgements);
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
   if ((!transition && (!title || title.length > 120 || !description || description.length > 10000)) ||
       (action === "return" ? !reason || reason.length > 500 : input.reason !== undefined)) {
@@ -68,8 +70,8 @@ export async function writeDietPlan(
       throw new PermissionDeniedError();
     }
     const previous = current.data();
-    const previousFoods = previous?.foods ?? [];
-    const foodIds = requestedFoods ?? previousFoods.map((food: { id: string }) => food.id);
+    const previousFoods: PlanFood[] = previous?.foods ?? [];
+    const foodIds = requestedFoods ?? previousFoods.map(food => food.id);
     // Reviewing a plan requires the same current consent as opening its contents.
     if (actor.role === "admin" || input.draft || transition || requestedFoods !== undefined || foodIds.length) {
       const [accepted, sharing] = await Promise.all([
@@ -88,11 +90,13 @@ export async function writeDietPlan(
       throw new AccountInputError("This plan status changed. Refresh before continuing.");
     }
     if (previous && !transition &&
-        (["submitted", "approved"].includes(priorStatus) || (!input.draft && priorStatus !== "published"))) {
+        (priorStatus === "submitted" || (!input.draft && priorStatus !== "published"))) {
       throw new AccountInputError("Wait for the current plan decision before editing.");
     }
-    const checkedFoods = !transition || action === "submit" || action === "publish"
-      ? await checkedPlanFoods(db, transaction, clientId, foodIds) : previousFoods;
+    const checked = !transition || action === "submit" || action === "publish"
+      ? await checkedPlanFoods(db, transaction, clientId, foodIds, actor.uid,
+        input.draft || transition ? previousFoods : [], requestedAcknowledgements)
+      : { foods: previousFoods, acknowledged: [] };
     const version = transition ? priorVersion : previous ? priorVersion + 1 : 1;
     const versionRef = ref.collection("versions").doc(String(version));
     const scopedActor = { ...actor, displayName: account.full_name || actor.displayName || actor.uid };
@@ -105,7 +109,7 @@ export async function writeDietPlan(
       title: transition ? previous!.title : title,
       description: transition ? previous!.description : description,
       dietitian_name: transition ? previous!.dietitian_name : account.full_name,
-      foods: transition ? previousFoods : checkedFoods,
+      foods: transition ? previousFoods : checked.foods,
       status, version,
     };
     const updatedAt = FieldValue.serverTimestamp();
@@ -125,6 +129,11 @@ export async function writeDietPlan(
       dietitian_id: assignment.team.dietitianId, created_at: updatedAt });
     if (!transition) auditPlan(current.exists ? "plan.revised" : "plan.created", status);
     else if (transition.event !== "plan.published") auditPlan(transition.event, status);
+    for (const allergyAcknowledgement of checked.acknowledged) {
+      audit.appendInTransaction(transaction, { actor: scopedActor, action: "plan.allergy_acknowledged",
+        targetType: "plan", targetId: ref.id, clientId, dietitianId: actor.uid, version, status,
+        outcome: "succeeded", correlationId, allergyAcknowledgement });
+    }
     if (status === "published") audit.appendWithEvent(transaction, {
       actor: scopedActor, action: "plan.published", targetType: "plan", targetId: ref.id, clientId,
       dietitianId: assignment.team.dietitianId, version, status, outcome: "succeeded", correlationId,

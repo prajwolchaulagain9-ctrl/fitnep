@@ -13,6 +13,7 @@ import { ClientAssignmentAlreadyExistsError } from "../src/client_assignment_ser
 import { UserRole } from "../src/domain";
 import { createFitnepApi, createFitnepDependencies } from "../src/api_factory";
 import { PrivateRecordsError } from "../src/private_records";
+import { listAuditEvents } from "../src/audit_reader";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -448,6 +449,40 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       .send({ ...draft, food_ids: ["untagged"] }).expect(400);
     assert.equal((await db.collection("diet_plans").get()).size, 0);
 
+    const keep = (reason: string, allergens = ["Peanuts", "Milk"]) => ({
+      ...draft, food_ids: ["peanut-bar"],
+      food_acknowledgements: [{ food_id: "peanut-bar", allergens, reason }],
+    });
+    await request(api).post(path).set(bearer("dietitian")).send(keep("   ")).expect(400);
+    await request(api).post(path).set(bearer("dietitian")).send(keep("Test reason", ["Peanuts"])).expect(400);
+    const kept = await request(api).post(path).set(bearer("dietitian"))
+      .send(keep("  Synthetic test reason  ")).expect(201);
+    const keptPlan = kept.body.data.plan;
+    assert.deepEqual(keptPlan.foods[0].acknowledgement, {
+      dietitian_id: "dietitian", allergens: ["Peanuts", "Milk"],
+    });
+    const audit = db.collection("audit_events").where("action", "==", "plan.allergy_acknowledged");
+    const events = await audit.get();
+    assert.equal(events.size, 1);
+    const event = events.docs[0]!.data();
+    assert.equal(event.actor_id, "dietitian");
+    assert.equal(event.dietitian_id, "dietitian");
+    assert.equal(event.target_id, keptPlan.id);
+    assert.equal(event.food_id, "peanut-bar");
+    assert.equal(event.version, keptPlan.version);
+    assert.equal(event.acknowledgement_reason, "Synthetic test reason");
+    assert(event.occurred_at instanceof Timestamp);
+    const auditFeed = await listAuditEvents(db, { action: "plan.allergy_acknowledged" });
+    assert.equal(auditFeed.events.length, 1);
+    assert(!JSON.stringify(auditFeed).includes("Synthetic test reason"));
+    const submitKept = () => request(api).patch(`${path}/${keptPlan.id}`).set(bearer("dietitian"))
+      .send({ action: "submit", version: keptPlan.version });
+    await intake.update({ allergies: ["Peanuts"] });
+    await submitKept().expect(400);
+    await intake.update({ allergies: ["Peanuts", "Milk"] });
+    await submitKept().expect(200);
+    assert.equal((await audit.get()).size, 1);
+
     const created = await request(api).post(path).set(bearer("dietitian"))
       .send({ ...draft, food_ids: ["egg-toast"] }).expect(201);
     const { id, version, foods } = created.body.data.plan;
@@ -457,8 +492,12 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await intake.update({ allergies: ["Eggs"] });
     assert.match((await submit().expect(400)).body.error, /Allergy conflict detected: Egg toast contains Eggs/);
     assert.equal((await db.doc(`diet_plans/${id}`).get()).get("status"), "draft");
-    await intake.update({ allergies: [] });
-    assert.equal((await submit().expect(200)).body.data.plan.status, "submitted");
+    const removed = await request(api).patch(`${path}/${id}`).set(bearer("dietitian"))
+      .send({ ...draft, version, food_ids: [] }).expect(200);
+    assert.deepEqual(removed.body.data.plan.foods, []);
+    const submitted = await request(api).patch(`${path}/${id}`).set(bearer("dietitian"))
+      .send({ action: "submit", version: removed.body.data.plan.version }).expect(200);
+    assert.equal(submitted.body.data.plan.status, "submitted");
   });
   it("denies direct Firestore role escalation, other-account reads and audit writes/deletes", async () => {
     const base = "http://" + dbHost + "/v1/projects/" + project + "/databases/(default)/documents/";

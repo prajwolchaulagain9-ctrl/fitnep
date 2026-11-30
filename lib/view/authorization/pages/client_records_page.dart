@@ -82,7 +82,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     if (action == 'return') {
       reason = await showDialog<String>(
         context: context,
-        builder: (_) => const _PlanReturnDialog(),
+        builder: (_) => const _PlanReasonDialog(
+          title: 'Return for changes',
+          label: 'Changes requested',
+          actionLabel: 'Return plan',
+        ),
       );
       if (!mounted || reason == null) return;
     }
@@ -268,7 +272,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       (FitNepRole.dietitian, 'returned' || 'published') => const {
         'edit': 'Revise plan',
       },
-      (FitNepRole.dietitian, 'approved') => const {'publish': 'Publish plan'},
+      (FitNepRole.dietitian, 'approved') => const {
+        'edit': 'Revise plan',
+        'publish': 'Publish plan',
+      },
       (FitNepRole.admin, 'submitted') => const {
         'return': 'Return for changes',
         'approve': 'Approve plan',
@@ -290,8 +297,15 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             ),
             const SizedBox(height: 8),
             Text(plan['description'] as String? ?? ''),
-            if (plan['foods'] case final List foods when foods.isNotEmpty)
+            if (plan['foods'] case final List foods when foods.isNotEmpty) ...[
               Text('Foods: ${foods.map((food) => food['name']).join(', ')}'),
+              for (final food in foods)
+                if (food['acknowledgement'] case final Map acknowledgement)
+                  Text(
+                    'Allergy warning acknowledged: ${food['name']} '
+                    '(${(acknowledgement['allergens'] as List).join(', ')})',
+                  ),
+            ],
             if (plan['return_reason'] case final String reason) ...[
               const SizedBox(height: 8),
               Text('Changes requested: $reason'),
@@ -322,24 +336,31 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   }
 }
 
-class _PlanReturnDialog extends StatefulWidget {
-  const _PlanReturnDialog();
+class _PlanReasonDialog extends StatefulWidget {
+  const _PlanReasonDialog({
+    required this.title,
+    required this.label,
+    required this.actionLabel,
+  });
+  final String title;
+  final String label;
+  final String actionLabel;
 
   @override
-  State<_PlanReturnDialog> createState() => _PlanReturnDialogState();
+  State<_PlanReasonDialog> createState() => _PlanReasonDialogState();
 }
 
-class _PlanReturnDialogState extends State<_PlanReturnDialog> {
+class _PlanReasonDialogState extends State<_PlanReasonDialog> {
   String reason = '';
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Return for changes'),
+    title: Text(widget.title),
     content: TextField(
       autofocus: true,
       maxLength: 500,
       maxLines: 3,
-      decoration: const InputDecoration(labelText: 'Changes requested'),
+      decoration: InputDecoration(labelText: widget.label),
       onChanged: (value) => setState(() => reason = value.trim()),
     ),
     actions: [
@@ -349,7 +370,7 @@ class _PlanReturnDialogState extends State<_PlanReturnDialog> {
       ),
       FilledButton(
         onPressed: reason.isEmpty ? null : () => Navigator.pop(context, reason),
-        child: const Text('Return plan'),
+        child: Text(widget.actionLabel),
       ),
     ],
   );
@@ -416,6 +437,12 @@ class _DietPlanEditor extends ConsumerStatefulWidget {
 class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
   final formKey = GlobalKey<FormState>();
   late Future<List<Map<String, dynamic>>> foodOptions = _loadFoodOptions();
+  final pendingAcknowledgements = <String, Map<String, dynamic>>{};
+  late final savedAcknowledgements = <String, Map>{
+    for (final food in widget.plan?['foods'] as List? ?? [])
+      if (food['acknowledgement'] case final Map acknowledgement)
+        food['id'] as String: acknowledgement,
+  };
   late final selectedFoods = <String, String>{
     for (final food in widget.plan?['foods'] as List? ?? [])
       food['id'] as String: food['name'] as String,
@@ -432,6 +459,72 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
   Future<List<Map<String, dynamic>>> _loadFoodOptions() =>
       ref.read(authorizationRepositoryProvider).all(widget.foodsPath, 'foods');
 
+  void _removeFood(String id) => setState(() {
+    selectedFoods.remove(id);
+    pendingAcknowledgements.remove(id);
+    savedAcknowledgements.remove(id);
+    warning = null;
+  });
+
+  Future<void> _acknowledge(String id, List<String> allergens) async {
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (_) => const _PlanReasonDialog(
+        title: 'Acknowledge allergy warning',
+        label: 'Reason for keeping this food (required)',
+        actionLabel: 'Confirm acknowledgement',
+      ),
+    );
+    if (!mounted || reason == null) return;
+    setState(() {
+      pendingAcknowledgements[id] = {
+        'food_id': id,
+        'allergens': allergens,
+        'reason': reason,
+      };
+      warning = null;
+    });
+  }
+
+  Widget _foodConflict(String id, List<String> allergens) {
+    final saved = savedAcknowledgements[id];
+    final savedTags =
+        saved?['dietitian_id'] == ref.read(routeSessionProvider).value?.uid
+        ? (saved?['allergens'] as List?)
+        : null;
+    final acknowledged =
+        (pendingAcknowledgements[id]?['allergens'] as List?) ?? savedTags;
+    if (acknowledged != null &&
+        acknowledged.length == allergens.length &&
+        acknowledged.toSet().containsAll(allergens)) {
+      final note = pendingAcknowledgements.containsKey(id)
+          ? 'Acknowledgement will be recorded when you save the draft.'
+          : 'Allergy warning acknowledged.';
+      return Text('${selectedFoods[id]}: $note');
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _PlanWarning(
+          'Allergy conflict detected: ${selectedFoods[id]} contains ${allergens.join(', ')}.',
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            TextButton(
+              onPressed: saving ? null : () => _removeFood(id),
+              child: const Text('Remove Food'),
+            ),
+            TextButton(
+              onPressed: saving ? null : () => _acknowledge(id, allergens),
+              child: const Text('Acknowledge'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Future<void> _submit() async {
     if (!formKey.currentState!.validate()) return;
     setState(() => saving = true);
@@ -440,6 +533,8 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
         'title': title.text.trim(),
         'description': description.text.trim(),
         'food_ids': selectedFoods.keys.toList(),
+        if (pendingAcknowledgements.isNotEmpty)
+          'food_acknowledgements': pendingAcknowledgements.values.toList(),
       });
       if (mounted) Navigator.pop(context);
     } catch (failure) {
@@ -447,6 +542,7 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
       setState(() {
         saving = false;
         warning = failure.toString();
+        foodOptions = _loadFoodOptions();
       });
     }
   }
@@ -467,39 +563,48 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
           ],
         );
       }
-      if (!snapshot.hasData) return const LinearProgressIndicator();
-      final available = {
-        for (final food in snapshot.data!)
-          if (!selectedFoods.containsKey(food['id']))
-            food['id'] as String: food,
+      if (snapshot.connectionState == ConnectionState.waiting) {
+        return const LinearProgressIndicator();
+      }
+      final options = {
+        for (final food in snapshot.data!) food['id'] as String: food,
       };
-      if (selectedFoods.length >= 50) return const Text('50 foods selected.');
-      if (available.isEmpty) return const Text('No catalog foods to add.');
-      return DropdownButton<String>(
-        isExpanded: true,
-        hint: const Text('Add food'),
-        items: [
-          for (final entry in available.entries)
-            DropdownMenuItem(
-              value: entry.key,
-              child: Text(entry.value['name'] as String),
+      final available = options.keys.where(
+        (id) => !selectedFoods.containsKey(id),
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (selectedFoods.length >= 50)
+            const Text('50 foods selected.')
+          else if (available.isEmpty)
+            const Text('No catalog foods to add.')
+          else
+            DropdownButton<String>(
+              isExpanded: true,
+              hint: const Text('Add food'),
+              items: [
+                for (final id in available)
+                  DropdownMenuItem(
+                    value: id,
+                    child: Text(options[id]!['name'] as String),
+                  ),
+              ],
+              onChanged: saving
+                  ? null
+                  : (id) {
+                      if (id == null) return;
+                      setState(() {
+                        selectedFoods[id] = options[id]!['name'] as String;
+                        warning = null;
+                      });
+                    },
             ),
+          for (final id in selectedFoods.keys)
+            if (options[id]?['conflicts'] case final List conflicts
+                when conflicts.isNotEmpty)
+              _foodConflict(id, conflicts.cast<String>()),
         ],
-        onChanged: saving
-            ? null
-            : (id) {
-                if (id == null) return;
-                final food = available[id]!;
-                final name = food['name'] as String;
-                final conflicts = food['conflicts'] as List;
-                setState(() {
-                  warning = conflicts.isEmpty
-                      ? null
-                      : 'Allergy conflict detected: $name contains '
-                            '${conflicts.join(', ')}. Food not added.';
-                  if (conflicts.isEmpty) selectedFoods[id] = name;
-                });
-              },
       );
     },
   );
@@ -576,10 +681,7 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
                           deleteButtonTooltipMessage: 'Remove ${entry.value}',
                           onDeleted: saving
                               ? null
-                              : () => setState(() {
-                                  selectedFoods.remove(entry.key);
-                                  warning = null;
-                                }),
+                              : () => _removeFood(entry.key),
                         ),
                     ],
                   ),

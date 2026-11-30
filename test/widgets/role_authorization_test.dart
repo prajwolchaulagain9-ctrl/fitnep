@@ -722,47 +722,88 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
-  testWidgets('meal plan editor names and rejects a conflicting food', (
-    tester,
-  ) async {
-    final repository = _Repository(FitNepRole.dietitian)
-      ..foodOptions = [
-        {'id': 'peanut-bar', 'name': 'Peanut bar', 'conflicts': ['Peanuts']},
-        {'id': 'rice', 'name': 'Rice', 'conflicts': <String>[]},
-      ];
-    await _open(tester, repository, '/care/clients/client/records');
-    expect(find.text('Meal Plan Management'), findsOneWidget);
-    await tester.tap(find.text('Create plan'));
-    await tester.pumpAndSettle();
-    final picker = find.descendant(
-      of: find.byType(AlertDialog),
-      matching: find.byType(DropdownButton<String>),
-    );
-    await tester.ensureVisible(picker);
-    await tester.tap(picker);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Peanut bar').last);
-    await tester.pumpAndSettle();
-    expect(
-      find.text(
-        'Allergy conflict detected: Peanut bar contains Peanuts. Food not added.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.byType(InputChip), findsNothing);
-    await tester.ensureVisible(picker);
-    await tester.tap(picker);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Rice').last);
-    await tester.pumpAndSettle();
-    expect(find.byType(InputChip), findsOneWidget);
-    await tester.enterText(find.byType(TextFormField).first, 'Weekly plan');
-    await tester.enterText(find.byType(TextFormField).last, 'Lunch plan');
-    await tester.tap(find.text('Save plan'));
-    await tester.pumpAndSettle();
-    expect(repository.updates.single['food_ids'], ['rice']);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  testWidgets(
+    'meal plan editor lets a dietitian remove or acknowledge a conflict',
+    (tester) async {
+      final repository = _Repository(FitNepRole.dietitian)
+        ..foodOptions = [
+          {
+            'id': 'peanut-bar',
+            'name': 'Peanut bar',
+            'conflicts': ['Peanuts'],
+          },
+          {'id': 'rice', 'name': 'Rice', 'conflicts': <String>[]},
+        ];
+      await _open(tester, repository, '/care/clients/client/records');
+      expect(find.text('Meal Plan Management'), findsOneWidget);
+      await tester.tap(find.text('Create plan'));
+      await tester.pumpAndSettle();
+      final picker = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(DropdownButton<String>),
+      );
+      await tester.ensureVisible(picker);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Peanut bar').last);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Allergy conflict detected: Peanut bar contains Peanuts.'),
+        findsOneWidget,
+      );
+      final removeFood = find.text('Remove Food');
+      await tester.ensureVisible(removeFood);
+      await tester.tap(removeFood);
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), findsNothing);
+      expect(find.textContaining('Allergy conflict detected'), findsNothing);
+      await tester.ensureVisible(picker);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Peanut bar').last);
+      await tester.pumpAndSettle();
+      final acknowledge = find.text('Acknowledge');
+      await tester.ensureVisible(acknowledge);
+      await tester.tap(acknowledge);
+      await tester.pumpAndSettle();
+      final confirm = find.widgetWithText(
+        FilledButton,
+        'Confirm acknowledgement',
+      );
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.enterText(
+        find.widgetWithText(
+          TextField,
+          'Reason for keeping this food (required)',
+        ),
+        'Synthetic test reason',
+      );
+      await tester.pump();
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(confirm, findsNothing);
+      await tester.ensureVisible(picker);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rice').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), findsNWidgets(2));
+      await tester.enterText(find.byType(TextFormField).first, 'Weekly plan');
+      await tester.enterText(find.byType(TextFormField).last, 'Lunch plan');
+      await tester.tap(find.text('Save plan'));
+      await tester.pumpAndSettle();
+      expect(repository.updates.single['food_ids'], ['peanut-bar', 'rice']);
+      expect(repository.updates.single['food_acknowledgements'], [
+        {
+          'food_id': 'peanut-bar',
+          'allergens': ['Peanuts'],
+          'reason': 'Synthetic test reason',
+        },
+      ]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets(
     'the client dashboard nutrition action opens their records and diet plans',
