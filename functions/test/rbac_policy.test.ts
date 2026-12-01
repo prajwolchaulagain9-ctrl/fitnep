@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { it } from "node:test";
+import { describe, it } from "node:test";
 import { Timestamp } from "firebase-admin/firestore";
 import express, { Request, Response, NextFunction } from "express";
 import request from "supertest";
 import { accountFrom } from "../src/account_service";
 import { canReadWorkflowRecord, hasPermission, PermissionDeniedError, rolePermissions } from "../src/authorization_policy";
-import { userRoles } from "../src/domain";
+import { isUserRole, userRoles } from "../src/domain";
+import { AuthenticationError } from "../src/auth";
 import { endpointAccess } from "../src/endpoint_access";
 import { createRbacRouter } from "../src/rbac_http";
 import { createNotificationApp } from "../src/http_app";
 import { UnconfiguredNotificationRepository } from "../src/notification_repository";
+import { foodCatalogueSeed } from "../src/food_catalogue_seed";
 
 it("each of the four roles has a distinct dashboard and least-privilege permissions", () => {
   assert.deepEqual([...userRoles].sort(), ["admin", "client", "dietitian", "staff"]);
@@ -111,4 +113,58 @@ it("record ownership uses the specific workflow schema without granting a sender
   assert.equal(canReadWorkflowRecord(staff, "messages", data), true);
   assert.equal(canReadWorkflowRecord({ uid: "client", role: "client" }, "payments", data), true);
   assert.equal(canReadWorkflowRecord({ uid: "ceo", role: "admin" }, "payments", data), true);
+});
+
+describe("food catalogue search", () => {
+  const app = createNotificationApp({
+    authVerifier: {
+      async verifyIdToken(token) {
+        if (token === "unverified-dietitian") {
+          return { uid: token, role: "dietitian", emailVerified: false };
+        }
+        if (!isUserRole(token)) throw new AuthenticationError("Invalid token.");
+        return { uid: token, role: token, emailVerified: true };
+      },
+    },
+    notificationRepository: new UnconfiguredNotificationRepository(),
+  });
+  const search = () => request(app).get("/food-catalogue").set("Authorization", "Bearer dietitian");
+
+  it("finds the same food by English name, Romanized spelling and Nepali script", async () => {
+    const chiura = foodCatalogueSeed.find(food => food.id === "chiura-taichin");
+    assert(chiura);
+    for (const text of ["Beaten Rice", "  CHURA  ", "चिउरा", "चिउ", "chura rice"]) {
+      const result = await search().query({ search: text }).expect(200);
+      assert.deepEqual(result.body.data.foods, [chiura], text);
+    }
+  });
+
+  it("ranks exact aliases above broader matches and distinguishes preparations", async () => {
+    const yogurt = await search().query({ search: "yogurt" }).expect(200);
+    assert.deepEqual(yogurt.body.data.foods.map((food: { id: string }) => food.id),
+      ["dahi-plain", "greek-yogurt-plain-nonfat"]);
+    const oats = await search().query({ search: "water oatmeal" }).expect(200);
+    assert.equal(oats.body.data.foods.length, 1);
+    assert.equal(oats.body.data.foods[0].id, "oatmeal-cooked-water");
+    const pasta = await search().query({ search: "WHOLE WHEAT pasta" }).expect(200);
+    assert.equal(pasta.body.data.foods[0].id, "whole-wheat-pasta-cooked");
+  });
+
+  it("browses the catalogue for a blank query and returns an empty list when nothing matches", async () => {
+    const browse = await search().query({ search: "   " }).expect(200);
+    assert.equal(browse.body.data.foods.length, foodCatalogueSeed.length);
+    for (const text of ["no such catalogue food", "---"]) {
+      const result = await search().query({ search: text }).expect(200);
+      assert.deepEqual(result.body.data.foods, []);
+    }
+  });
+
+  it("rejects malformed search parameters and requires a verified dietitian", async () => {
+    await search().query({ search: "x".repeat(121) }).expect(400);
+    await search().query("search=dal&search=rice").expect(400);
+    await request(app).get("/food-catalogue").expect(401);
+    for (const token of ["client", "staff", "admin", "unverified-dietitian"]) {
+      await request(app).get("/food-catalogue").set("Authorization", `Bearer ${token}`).expect(403);
+    }
+  });
 });

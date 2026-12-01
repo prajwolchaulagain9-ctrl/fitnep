@@ -15,6 +15,7 @@ class AppConstants {
 
   static const purchasesEndpoint = 'purchases';
   static const currentPurchaseEndpoint = '$purchasesEndpoint/current';
+  static const foodCatalogueEndpoint = 'food-catalogue';
 
   static String notificationReadEndpoint(String notificationId) =>
       '$notificationsEndpoint/${Uri.encodeComponent(notificationId)}/read';

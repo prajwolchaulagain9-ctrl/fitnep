@@ -11,6 +11,7 @@ import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./onboarding";
 import { publicDietPlan, writeDietPlan } from "./diet_plan_workflow";
+import { searchFoodCatalogue } from "./food_catalogue";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import type { CheckoutPayments } from "./checkout_payments";
 
@@ -134,6 +135,9 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     const client = await store().get(id);
     if (client.role !== "client" || client.account_status !== "active") throw new PermissionDeniedError();
     response.json({ data: { client: { id, full_name: client.full_name, email: client.email } } });
+  }));
+  router.get("/food-catalogue", wrap(async (request, response) => {
+    response.json({ data: { foods: searchFoodCatalogue(request.query) } });
   }));
   router.get("/clients/:id/diet-plans", wrap(async (request, response) => {
     const id = identifier(request.params.id);
