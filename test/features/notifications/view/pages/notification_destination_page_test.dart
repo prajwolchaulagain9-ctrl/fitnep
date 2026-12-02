@@ -1,5 +1,6 @@
 import 'package:fitnep/repo/notifications/notification_destination_remote_datasource.dart';
 import 'package:fitnep/model/notifications/notification_destination_record.dart';
+import 'package:fitnep/model/notifications/notification_destination_record_model.dart';
 import 'package:fitnep/model/notifications/notification_entity.dart';
 import 'package:fitnep/repo/notifications/notification_destination_repository.dart';
 import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
@@ -9,6 +10,55 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('diet-plan notifications show the published food portions', (
+    tester,
+  ) async {
+    final record = NotificationDestinationRecordModel.fromJson(
+      {
+        'id': 'plan-17',
+        'title': 'Lunch plan',
+        'status': 'published',
+        'food_items': [
+          {
+            'food_id': 'bhat-cooked',
+            'name': 'Cooked rice',
+            'amount': 150,
+            'unit': 'g',
+          },
+          {
+            'food_id': 'custom-soup',
+            'name': 'Lentil soup',
+            'amount': 125.5,
+            'unit': 'ml',
+          },
+        ],
+      },
+      type: NotificationType.dietPlan,
+      referenceId: 'plan-17',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          notificationDestinationRepositoryProvider.overrideWithValue(
+            _FakeDestinationRepository(record),
+          ),
+        ],
+        child: const MaterialApp(
+          home: NotificationDestinationPage(
+            type: NotificationType.dietPlan,
+            referenceId: 'plan-17',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Food portions'), findsOneWidget);
+    expect(find.text('Cooked rice · 150 g'), findsOneWidget);
+    expect(find.text('Lentil soup · 125.5 ml · Custom'), findsOneWidget);
+  });
+
   testWidgets('loads and displays the referenced record', (tester) async {
     final repository = _FakeDestinationRepository(
       const NotificationDestinationRecord(

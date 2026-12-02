@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../model/nutrition/diet_plan_food.dart';
 import '../../nutrition/widgets/diet_plan_editor.dart';
+import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../routes/route_access_gate.dart';
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/packages/package_repository.dart'
@@ -299,14 +300,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             Text(plan['description'] as String? ?? ''),
             if (foods.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Text(
-                'Food portions',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              for (final food in foods)
-                Text(
-                  '${food.name} · ${food.portionLabel}${food.isCustom ? ' · Custom' : ''}',
-                ),
+              DietPlanPortions(foods: foods),
             ],
             if (plan['return_reason'] case final String reason) ...[
               const SizedBox(height: 8),

@@ -193,3 +193,14 @@ it("matches complete allergen names in multilingual intake answers", () => {
   assert.deepEqual(foodsMatchingReportedAllergies(foods, "Tree nuts"), ["walnut-kernels"]);
   assert.deepEqual(foodsMatchingReportedAllergies(foods, ["Eggplant", "None"]), []);
 });
+
+it("prefers a specific ingredient phrase and recognizes generic nut and custom tags", () => {
+  const foods = ["peanuts-roasted", "almonds-plain", "prawn-raw", "rohu-raw", "dahi-plain"]
+    .map(food_id => ({ food_id, name: food_id, unit: "g", amount: 100 }));
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, "भुइँ बदाम, झिँगे माछा"), ["peanuts-roasted", "prawn-raw"]);
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, "Nuts and दही"), ["peanuts-roasted", "almonds-plain", "dahi-plain"]);
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, "Tree nuts and fish"), ["almonds-plain", "rohu-raw"]);
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, "Almond milk"), ["almonds-plain"]);
+  const custom = { ...foods[0]!, food_id: "custom-fruit", name: "Custom fruit", allergen_tags: ["dragon fruit"] };
+  assert.deepEqual(foodsMatchingReportedAllergies([custom], "Dragon fruit"), ["Custom fruit"]);
+});
