@@ -10,7 +10,7 @@ import { endpointAccess } from "./endpoint_access";
 import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./onboarding";
-import { dietPlanSnapshot, legacyPublishedSnapshot, publicDietPlan, writeDietPlan } from "./diet_plan_workflow";
+import { dietPlanSnapshot, legacyPublishedSnapshot, publicDietPlan, readPlanVersionAttribution, writeDietPlan } from "./diet_plan_workflow";
 import { clientFoodRestrictions, foodCatalog, foodOption } from "./meal_plan_foods";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import type { CheckoutPayments } from "./checkout_payments";
@@ -220,7 +220,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
         const snapshot = stored?.status === "draft" ? undefined : stored;
         const visible = snapshot ?? (legacy?.version === version ? legacy : undefined);
         if (!visible) throw new PermissionDeniedError("The requested version is unavailable.");
-        return { data: { diet_plan: dietPlanSnapshot(planId, visible) } };
+        const [attribution] = await readPlanVersionAttribution(transaction, ref, clientId, [visible]);
+        return { data: { diet_plan: { ...dietPlanSnapshot(planId, visible), ...attribution } } };
       }
       let query = versions.orderBy("version", "desc");
       if (after !== undefined) query = query.startAfter(after);
@@ -233,9 +234,10 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
         entries.push(legacy);
         entries.sort((first, second) => second.version - first.version);
       }
-      const history = entries.map(doc => {
+      const attributions = await readPlanVersionAttribution(transaction, ref, clientId, entries);
+      const history = entries.map((doc, index) => {
         const { version, status, created_at } = dietPlanSnapshot(planId, doc);
-        return { version, status, created_at };
+        return { version, status, created_at, ...attributions[index] };
       });
       return { data: { versions: history, next_cursor: next === null ? null : String(next) },
         recordIds: history.map(snapshot => String(snapshot.version)) };

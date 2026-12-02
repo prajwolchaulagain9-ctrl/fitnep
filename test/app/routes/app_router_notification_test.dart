@@ -38,8 +38,24 @@ class _DietPlanApi extends Fake implements AuthorizationRepository {
     expect(path, 'diet-plans/record-99/versions');
     expect(key, 'versions');
     return [
-      {'version': 3, 'status': 'published'},
-      {'version': 2, 'status': 'submitted'},
+      {
+        'version': 3,
+        'status': 'published',
+        'saved_by_name': 'Dietitian A',
+        'saved_at': '2026-11-30T12:00:00Z',
+      },
+      {
+        'version': 2,
+        'status': 'submitted',
+        'saved_by_name': 'Dietitian A',
+        'saved_at': '2026-11-28T12:00:00Z',
+      },
+      {
+        'version': 1,
+        'status': 'published',
+        'saved_by_name': 'Dietitian B',
+        'saved_at': '2026-11-25T12:00:00Z',
+      },
     ];
   }
 
@@ -62,6 +78,8 @@ class _DietPlanApi extends Fake implements AuthorizationRepository {
         ],
         'status': 'submitted',
         'version': 2,
+        'saved_by_name': 'Dietitian A',
+        'saved_at': '2026-11-28T12:00:00Z',
       },
     };
   }
@@ -157,14 +175,29 @@ void main() {
       if (testCase.$2 == NotificationType.dietPlan) {
         await tester.tap(find.text('Version History'));
         await tester.pumpAndSettle();
-        expect(find.text('Version History'), findsOneWidget);
-        await tester.tap(find.text('Version 2'));
+        expect(find.text('Plan Version History'), findsOneWidget);
+        expect(find.text('Current'), findsOneWidget);
+        expect(
+          find.text('November 30, 2026 · Updated by Dietitian A'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('November 28, 2026 · Updated by Dietitian A'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('November 25, 2026 · Created by Dietitian B'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('View Version 2'));
         await tester.pumpAndSettle();
 
         expect(find.text('Original lunch plan'), findsOneWidget);
         expect(find.text('Rice and vegetables for lunch.'), findsOneWidget);
         await tester.scrollUntilVisible(find.text('Rice'), 150);
         expect(find.text('Rice'), findsOneWidget);
+        expect(find.text('Dietitian A'), findsOneWidget);
+        expect(find.textContaining('November 28, 2026'), findsOneWidget);
         expect(find.text('Edit plan'), findsNothing);
         expect(find.text('Version History'), findsNothing);
       }

@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { App, deleteApp, initializeApp } from "firebase-admin/app";
 import { Auth, getAuth } from "firebase-admin/auth";
-import { Firestore, getFirestore, Timestamp } from "firebase-admin/firestore";
+import { FieldValue, Firestore, getFirestore, Timestamp } from "firebase-admin/firestore";
 import request from "supertest";
 import { FirestoreAuditWriter } from "../src/audit";
 import { FirestoreAccountService } from "../src/account_service";
@@ -559,6 +559,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const batch = db.batch();
     batch.update(db.doc("users/client"), { full_name: "Hari Sharma", last_activity_at: activity });
     batch.update(db.doc("users/other-client"), { full_name: "Asha Sharma" });
+    batch.update(db.doc("users/dietitian"), { full_name: "Dietitian A" });
+    batch.update(db.doc("users/replacement"), { full_name: "Dietitian B" });
     batch.set(db.doc("client_intakes/other-client"), {
       review_action: "missing_information", review_updated_at: time, review_note: "Private legacy note",
     });
@@ -673,7 +675,6 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(supportedDraft.body.data.clients[0].plan_status, "draft");
     assert.equal(supportedDraft.body.data.clients[0].package_status, "unavailable");
     const planPath = `/clients/other-client/diet-plans/${planId}`;
-    const adminToken = await intakeTestToken(auth, "admin");
     const clientToken = await intakeTestToken(auth, "other-client");
     const act = (token: string, action: string, revision: number, reason?: string) =>
       api.patch(planPath).auth(token, { type: "bearer" }).send({ action, revision, ...(reason ? { reason } : {}) });
@@ -685,30 +686,46 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const submitted = (await act(dietitian, "submit", firstDraft.body.data.plan.revision).expect(200)).body.data.plan;
     assert.equal(submitted.version, 2);
     await act(dietitian, "submit", firstDraft.body.data.plan.revision).expect(400);
+    const secondRef = db.doc(`diet_plans/${planId}/versions/2`);
+    const storedSecond = (await secondRef.get()).data()!;
+    assert.equal(storedSecond.saved_by_id, "dietitian");
+    assert.equal(storedSecond.saved_by_name, "Dietitian A");
+    await secondRef.update({ saved_by_id: FieldValue.delete(), saved_by_name: FieldValue.delete(), created_at: time });
     const secondSnapshot = (await history(`${historyPath}/2`).expect(200)).body.data.diet_plan;
     assert.equal(secondSnapshot.title, "Updated training plan");
-    await act(adminToken, "approve", submitted.revision).expect(403);
+    assert.equal(secondSnapshot.saved_by_name, "Dietitian A");
+    assert.equal(secondSnapshot.saved_at, storedSecond.created_at.toDate().toISOString());
+    await act(admin, "approve", submitted.revision).expect(403);
     await db.doc("client_assignments/other-client").update({
       team_member_ids: ["admin"], team_member_role_revisions: { admin: 0 },
     });
-    const returned = (await act(adminToken, "return", submitted.revision, "Add the client's requested foods.").expect(200)).body.data.plan;
+    const returned = (await act(admin, "return", submitted.revision, "Add the client's requested foods.").expect(200)).body.data.plan;
     const beforePublish = await api.get(`/diet-plans/${planId}`).auth(clientToken, { type: "bearer" }).expect(200);
     assert.equal(beforePublish.body.data.diet_plan.title, "Training plan");
     const revised = (await api.patch(planPath).auth(dietitian, { type: "bearer" })
       .send({ title: "Revised training plan", description: "New synthetic details", draft: true, revision: returned.revision }).expect(200)).body.data.plan;
     const resubmitted = (await act(dietitian, "submit", revised.revision).expect(200)).body.data.plan;
     assert.equal(resubmitted.version, 3);
-    await act(adminToken, "approve", returned.revision).expect(400);
-    const approved = (await act(adminToken, "approve", resubmitted.revision).expect(200)).body.data.plan;
+    await act(admin, "approve", returned.revision).expect(400);
+    const approved = (await act(admin, "approve", resubmitted.revision).expect(200)).body.data.plan;
     assert.equal(approved.version, 3);
-    const publishedUpdate = (await act(dietitian, "publish", approved.revision).expect(200)).body.data.plan;
+    await assign("other-client", "replacement").expect(200);
+    const publishedUpdate = (await act(replacement, "publish", approved.revision).expect(200)).body.data.plan;
     assert.equal(publishedUpdate.version, 4);
     await expectPlanNotice(4);
     const published = await api.get(`/diet-plans/${planId}`).auth(clientToken, { type: "bearer" }).expect(200);
     assert.equal(published.body.data.diet_plan.title, "Revised training plan");
-    assert.deepEqual((await history(`${historyPath}/2`).expect(200)).body.data.diet_plan, secondSnapshot);
-    assert.deepEqual((await history().expect(200)).body.data.versions.map((entry: { version: number; status: string }) =>
-      [entry.version, entry.status]), [[4, "published"], [3, "submitted"], [2, "submitted"], [1, "published"]]);
+    assert.equal(published.body.data.diet_plan.saved_by_name, undefined);
+    await history().expect(403);
+    assert.deepEqual((await history(`${historyPath}/2`, replacement).expect(200)).body.data.diet_plan, secondSnapshot);
+    const versions = (await history(historyPath, replacement).expect(200)).body.data.versions;
+    assert.deepEqual(versions.map((entry: { version: number; status: string; saved_by_name: string }) =>
+      [entry.version, entry.status, entry.saved_by_name]), [
+      [4, "published", "Dietitian B"], [3, "submitted", "Dietitian A"],
+      [2, "submitted", "Dietitian A"], [1, "published", "Dietitian A"],
+    ]);
+    assert.equal(versions[0].saved_at, versions[0].created_at);
+    assert.equal(versions[2].saved_at, secondSnapshot.saved_at);
     const planTrail = await db.collection("audit_events").where("target_id", "==", planId).get();
     const planActions = planTrail.docs.filter(doc => String(doc.get("action")).startsWith("plan."));
     assert.deepEqual(new Set(planActions.map(doc => doc.get("action"))), new Set([

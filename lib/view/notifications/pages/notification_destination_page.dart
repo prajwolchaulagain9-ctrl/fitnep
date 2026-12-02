@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 import '../../../constants/app_constants.dart';
 import '../../../model/notifications/notification_destination_record_model.dart';
@@ -158,7 +159,7 @@ class _PlanHistoryPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = _planHistoryProvider(planId);
     return Scaffold(
-      appBar: AppBar(title: const Text('Version History')),
+      appBar: AppBar(title: const Text('Plan Version History')),
       body: SafeArea(
         child: ref
             .watch(provider)
@@ -176,24 +177,56 @@ class _PlanHistoryPage extends ConsumerWidget {
                     )
                   : ListView(
                       children: [
-                        for (final entry in versions)
-                          ListTile(
-                            title: Text('Version ${entry['version']}'),
-                            subtitle: Text(entry['status'] as String),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) =>
-                                    NotificationDestinationPage._planVersion(
-                                      planId,
-                                      entry['version'] as int,
-                                    ),
-                              ),
-                            ),
-                          ),
+                        for (final (index, entry) in versions.indexed)
+                          _versionTile(context, entry, isCurrent: index == 0),
                       ],
                     ),
             ),
+      ),
+    );
+  }
+
+  Widget _versionTile(
+    BuildContext context,
+    Map<String, dynamic> entry, {
+    required bool isCurrent,
+  }) {
+    final version = entry['version'] as int;
+    final status = entry['status'] as String;
+    final date = DateTime.tryParse(
+      (entry['saved_at'] ?? entry['created_at']) as String? ?? '',
+    );
+    final dateLabel = date == null
+        ? 'Date not recorded'
+        : DateFormat.yMMMMd().format(date.toLocal());
+    final name = entry['saved_by_name'] as String?;
+    final attribution = name == null
+        ? 'Dietitian not recorded'
+        : '${version == 1 ? 'Created' : 'Updated'} by $name';
+    return ListTile(
+      title: Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('Version $version'),
+          if (isCurrent) const Badge(label: Text('Current')),
+        ],
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('$dateLabel · $attribution'),
+          Text('${status[0].toUpperCase()}${status.substring(1)}'),
+          TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    NotificationDestinationPage._planVersion(planId, version),
+              ),
+            ),
+            child: Text('View Version $version'),
+          ),
+        ],
       ),
     );
   }

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { DocumentData, FieldValue, Firestore, Timestamp } from "firebase-admin/firestore";
+import { DocumentData, DocumentReference, FieldValue, Firestore, Timestamp, Transaction } from "firebase-admin/firestore";
 import { AccountInputError, accountFrom, accountMatchesActor, assignmentIncludesActor,
   getCurrentAssignment, identifier } from "./account_service";
 import { FirestoreAuditWriter } from "./audit";
@@ -39,6 +39,42 @@ export function legacyPublishedSnapshot(data: DocumentData) {
     dietitian_name: published.dietitian_name ?? "", foods: published.foods ?? [],
     status: "published", version: (published.version ?? 1) as number,
     created_at: data.published_at ?? data.created_at ?? null };
+}
+
+export async function readPlanVersionAttribution(
+  transaction: Transaction, plan: DocumentReference, clientId: string, snapshots: DocumentData[],
+) {
+  const missing = new Map<number, string>();
+  for (const snapshot of snapshots) {
+    if (!snapshot.saved_by_name || !(snapshot.created_at instanceof Timestamp)) {
+      missing.set(snapshot.version ?? 1, (snapshot.status ?? "published") === "published" ? "plan.published" : "plan.submitted");
+    }
+  }
+  const audited = new Map<number, { name: string; at: Timestamp }>();
+  const versions = [...missing.keys()];
+  for (let offset = 0; offset < versions.length; offset += 30) {
+    const events = await transaction.get(plan.firestore.collection("audit_events")
+      .where("target_id", "==", plan.id).where("version", "in", versions.slice(offset, offset + 30))
+      .select("version", "client_id", "target_type", "outcome", "action", "actor_role", "actor_name", "occurred_at"));
+    for (const event of events.docs) {
+      const data = event.data();
+      if (data.client_id !== clientId || data.target_type !== "plan" || data.outcome !== "succeeded" ||
+          data.actor_role !== "dietitian" || data.action !== missing.get(data.version) ||
+          typeof data.actor_name !== "string" || !(data.occurred_at instanceof Timestamp)) continue;
+      const prior = audited.get(data.version);
+      if (!prior || data.occurred_at.toMillis() > prior.at.toMillis()) {
+        audited.set(data.version, { name: data.actor_name, at: data.occurred_at });
+      }
+    }
+  }
+  return snapshots.map(snapshot => {
+    const event = audited.get(snapshot.version ?? 1);
+    const savedAt = event?.at ?? snapshot.created_at;
+    return {
+      saved_by_name: snapshot.saved_by_name || event?.name || snapshot.dietitian_name || null,
+      saved_at: savedAt instanceof Timestamp ? savedAt.toDate().toISOString() : null,
+    };
+  });
 }
 
 export async function writeDietPlan(
@@ -149,7 +185,9 @@ export async function writeDietPlan(
     else transaction.create(ref, { ...update, created_at: updatedAt });
     const snapshotScope = { client_id: clientId, plan_id: ref.id, dietitian_id: assignment.team.dietitianId };
     if (preserveLegacy) transaction.create(legacyRef!, { ...legacy, ...snapshotScope });
-    if (snapshot) transaction.create(versions.doc(String(version)), { ...content, ...snapshotScope, created_at: updatedAt });
+    if (snapshot) transaction.create(versions.doc(String(version)), {
+      ...content, ...snapshotScope, saved_by_id: actor.uid, saved_by_name: scopedActor.displayName, created_at: updatedAt,
+    });
     if (!transition) auditPlan(current.exists ? "plan.revised" : "plan.created");
     else if (transition.event !== "plan.published") auditPlan(transition.event);
     for (const { includesRestriction, ...foodAcknowledgement } of checked.acknowledged) {

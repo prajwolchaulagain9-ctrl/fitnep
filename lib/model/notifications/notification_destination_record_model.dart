@@ -1,3 +1,5 @@
+import 'package:intl/intl.dart';
+
 import 'notification_destination_record.dart';
 import 'notification_entity.dart';
 
@@ -89,6 +91,18 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
       case NotificationType.dietPlan:
         add('Version', const ['version']);
         add('Status', const ['status']);
+        add('Saved by', const ['saved_by_name']);
+        final savedAt = DateTime.tryParse(
+          _firstString(json, const ['saved_at']) ?? '',
+        );
+        if (savedAt != null) {
+          fields.add(
+            NotificationDestinationField(
+              label: 'Saved on',
+              value: DateFormat.yMMMMd().add_jm().format(savedAt.toLocal()),
+            ),
+          );
+        }
         add('Dietitian', const ['dietitian_name', 'created_by_name']);
         add('Changes requested', const ['return_reason']);
         if (json['foods'] case final List foods) {

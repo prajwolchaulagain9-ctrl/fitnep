@@ -59,7 +59,8 @@ async function seedNutrition(clientId: string, dietitian: AuthenticatedUser, sha
     description: "Breakfast: Oats, banana and yogurt.\nLunch: Rice, lentils and greens.\nDinner: Vegetable soup and toast.",
     version: 2,
   };
-  const scope = { plan_id: planId, client_id: clientId, dietitian_id: dietitian.uid };
+  const scope = { plan_id: planId, client_id: clientId, dietitian_id: dietitian.uid,
+    saved_by_id: dietitian.uid, saved_by_name: first.dietitian_name };
   const recordPath = `client_records/${clientId}/nutrition-records`;
   const documents: Record<string, DocumentData> = {
     [planPath]: {
