@@ -32,7 +32,7 @@ void main() {
       final dark = brightness == Brightness.dark;
       await tester.runAsync(() async {
         await (FontLoader('Inter')..addFont(
-              rootBundle.load('lib/shared/assets/fonts/Inter-Variable.ttf'),
+              rootBundle.load('lib/view/assets/fonts/Inter-Variable.ttf'),
             ))
             .load();
       });

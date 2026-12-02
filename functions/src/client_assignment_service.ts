@@ -27,10 +27,15 @@ export interface ClientAssignmentAuditContext {
   correlationId: string;
 }
 
+export interface ClientAssignmentOptions {
+  onlyIfMissing?: boolean;
+}
+
 export interface ClientAssignmentRepository {
   assign(
     record: ClientAssignmentRecord,
     audit: ClientAssignmentAuditContext,
+    options?: ClientAssignmentOptions,
   ): Promise<ClientAssignmentRecord>;
   currentClientCounts(): Promise<Record<string, number>>;
   getCurrent(clientId: string, actor?: AuthenticatedUser): Promise<ClientAssignmentRecord | null>;
@@ -64,6 +69,12 @@ export class ClientAssignmentError extends Error {
   }
 }
 
+export class ClientAssignmentAlreadyExistsError extends ClientAssignmentError {
+  constructor() {
+    super(409, "This client already has a saved assignment.");
+  }
+}
+
 export class ClientAssignmentService {
   constructor(
     private readonly repository: ClientAssignmentRepository,
@@ -93,6 +104,7 @@ export class ClientAssignmentService {
     clientIdInput: unknown,
     dietitianIdInput: unknown,
     correlationId: string,
+    options?: ClientAssignmentOptions,
   ): Promise<ClientAssignmentRecord> {
     this.requireAdmin(actor);
     const clientId = requiredIdentifier(clientIdInput, "Client id");
@@ -113,6 +125,7 @@ export class ClientAssignmentService {
         version: 0,
       },
       { actor, correlationId },
+      options,
     );
     if (this.notifications !== null && !this.durableNotifications) {
       await this.notifications.clientAssigned(actor, {

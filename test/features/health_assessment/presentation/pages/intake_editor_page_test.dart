@@ -12,7 +12,7 @@ void main() {
     (tester) async {
       final api = _IntakeApi()..profileReady = false;
       await _open(tester, api);
-      expect(find.text('Step 1 of 3'), findsOneWidget);
+      expect(find.text('Step 1 of 4'), findsOneWidget);
       await tester.enterText(find.byKey(const ValueKey('height_cm')), '175');
       await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
       await _tap(tester, 'Next');
@@ -30,7 +30,7 @@ void main() {
       expect(find.text('Parent or guardian consent'), findsOneWidget);
       expect(api.lastDraft, isNull);
       await _tap(tester, 'Confirm permission');
-      expect(find.text('Step 2 of 3'), findsOneWidget);
+      expect(find.text('Step 2 of 4'), findsOneWidget);
       expect(api.profileUpdate, {
         'expected_client_id': 'client-1',
         'date_of_birth': '$year-01-01',
@@ -48,9 +48,10 @@ void main() {
   ) async {
     final api = _IntakeApi()..prepareRequestedRevision();
     await _open(tester, api);
-    for (var i = 0; i < 2; i++) {
-      await _tap(tester, 'Next');
-    }
+    // The draft already answers "None", which collapses the free-text field
+    // behind the chip, so clearing the chip is what makes the answer blank.
+    await _advanceTo(tester, find.text('No allergies'));
+    await _tap(tester, 'No allergies');
     final allergies = find.byKey(const ValueKey('allergies'));
     await tester.ensureVisible(allergies);
     await tester.enterText(allergies, '');
@@ -77,6 +78,7 @@ void main() {
       await tester.pumpAndSettle();
       await _tap(tester, 'Next');
 
+      await _advanceTo(tester, find.text('Submit updated intake'));
       await _tap(tester, 'Submit updated intake');
       await _tap(tester, 'Submit updated intake');
       expect(api.submissions, hasLength(2));
@@ -96,7 +98,7 @@ void main() {
     (tester) async {
       final api = _IntakeApi()..membershipActive = false;
       await _open(tester, api);
-      expect(find.text('Step 1 of 3'), findsOneWidget);
+      expect(find.text('Step 1 of 4'), findsOneWidget);
       expect(find.byKey(const ValueKey('full_name')), findsNothing);
       expect(find.byKey(const ValueKey('waist_cm')), findsNothing);
       expect(find.byKey(const ValueKey('hip_cm')), findsNothing);
@@ -115,14 +117,14 @@ void main() {
       await tester.pump();
       expect(find.text('22.9 kg/m²'), findsOneWidget);
       await _tap(tester, 'Next');
-      expect(find.text('Step 2 of 3'), findsOneWidget);
+      expect(find.text('Step 2 of 4'), findsOneWidget);
       expect(api.lastDraft?['answers'], {
         'height_cm': '175',
         'weight_kg': '70',
       });
       await tester.pumpWidget(const SizedBox.shrink());
       await _open(tester, api);
-      expect(find.text('Step 2 of 3'), findsOneWidget);
+      expect(find.text('Step 2 of 4'), findsOneWidget);
       await _tap(tester, 'Back');
       expect(find.text('22.9 kg/m²'), findsOneWidget);
     },
@@ -165,6 +167,14 @@ Future<void> _tap(WidgetTester tester, String label) async {
   await tester.ensureVisible(button);
   await tester.tap(button);
   await tester.pumpAndSettle();
+}
+
+/// Walks forward through the intake steps until [target] is on screen.
+Future<void> _advanceTo(WidgetTester tester, Finder target) async {
+  for (var step = 0; step < 6 && target.evaluate().isEmpty; step++) {
+    await _tap(tester, 'Next');
+  }
+  expect(target, findsWidgets);
 }
 
 class _ProfileApi extends Fake implements AuthorizationRepository {

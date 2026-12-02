@@ -298,9 +298,12 @@ String _formatValue(String field, Object? value) {
       decimalDigits: value % 1 == 0 ? 0 : 2,
     ).format(value);
   }
-  if (field == 'duration_months' && value is num) {
-    final months = value.toInt();
-    return '$months ${months == 1 ? 'month' : 'months'}';
+  if (field == 'duration_months') {
+    if (value == null) return 'Goal-based';
+    if (value is num) {
+      final months = value.toInt();
+      return '$months ${months == 1 ? 'month' : 'months'}';
+    }
   }
   if (field == 'is_active' && value is bool) {
     return value ? 'Active' : 'Inactive';

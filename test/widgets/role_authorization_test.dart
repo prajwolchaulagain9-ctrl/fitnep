@@ -320,17 +320,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Health information'));
     await tester.pumpAndSettle();
-    expect(find.text('Step 1 of 3'), findsOneWidget);
+    expect(find.text('Step 1 of 4'), findsOneWidget);
     expect(find.text('175'), findsOneWidget);
   });
 
   testWidgets('the dashboard opens the intake form directly', (tester) async {
     await _open(tester, _Repository(FitNepRole.client), AppRoutes.clientHome);
     final intake = find.text('Health intake');
-    await tester.ensureVisible(intake);
+    await tester.scrollUntilVisible(intake, 200);
     await tester.tap(intake);
     await tester.pumpAndSettle();
-    expect(find.text('Step 1 of 3'), findsOneWidget);
+    expect(find.text('Step 1 of 4'), findsOneWidget);
     expect(find.text('175'), findsOneWidget);
   });
 
@@ -568,7 +568,7 @@ void main() {
         AppRoutes.clientHome,
       );
       expect(find.text('Target Client'), findsNothing);
-      expect(find.text('Your FitNep updates'), findsOneWidget);
+      expect(find.text('Welcome back'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

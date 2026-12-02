@@ -30,7 +30,7 @@ class PackageRepositoryImpl implements PackageRepository {
   Future<PackageEntity> createPackage({
     required String requestId,
     required String name,
-    required int durationMonths,
+    required int? durationMonths,
     required double price,
     required String featureDescription,
   }) {
@@ -47,7 +47,7 @@ class PackageRepositoryImpl implements PackageRepository {
   Future<PackageEntity> updatePackage({
     required String id,
     required String name,
-    required int durationMonths,
+    required int? durationMonths,
     required double price,
     required String featureDescription,
   }) {

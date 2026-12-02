@@ -1,0 +1,171 @@
+import 'package:fitnep/repo/notifications/notification_destination_remote_datasource.dart';
+import 'package:fitnep/model/notifications/notification_destination_record.dart';
+import 'package:fitnep/model/notifications/notification_destination_record_model.dart';
+import 'package:fitnep/model/notifications/notification_entity.dart';
+import 'package:fitnep/repo/notifications/notification_destination_repository.dart';
+import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
+import 'package:fitnep/view/notifications/pages/notification_destination_page.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('diet-plan notifications show the published food portions', (
+    tester,
+  ) async {
+    final record = NotificationDestinationRecordModel.fromJson(
+      {
+        'id': 'plan-17',
+        'title': 'Lunch plan',
+        'status': 'published',
+        'food_items': [
+          {
+            'food_id': 'bhat-cooked',
+            'name': 'Cooked rice',
+            'amount': 150,
+            'unit': 'g',
+          },
+          {
+            'food_id': 'custom-soup',
+            'name': 'Lentil soup',
+            'amount': 125.5,
+            'unit': 'ml',
+          },
+        ],
+      },
+      type: NotificationType.dietPlan,
+      referenceId: 'plan-17',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          notificationDestinationRepositoryProvider.overrideWithValue(
+            _FakeDestinationRepository(record),
+          ),
+        ],
+        child: const MaterialApp(
+          home: NotificationDestinationPage(
+            type: NotificationType.dietPlan,
+            referenceId: 'plan-17',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Food portions'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Cooked rice'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, '150 g'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Lentil soup'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, '125.5 ml · Custom'), findsOneWidget);
+  });
+
+  testWidgets('loads and displays the referenced record', (tester) async {
+    final repository = _FakeDestinationRepository(
+      const NotificationDestinationRecord(
+        id: 'task-17',
+        title: 'Record weekly weight',
+        description: 'Add the latest measurement before Friday.',
+        fields: [
+          NotificationDestinationField(label: 'Status', value: 'Pending'),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          notificationDestinationRepositoryProvider.overrideWithValue(
+            repository,
+          ),
+        ],
+        child: const MaterialApp(
+          home: NotificationDestinationPage(
+            type: NotificationType.task,
+            referenceId: 'task-17',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Task Details'), findsOneWidget);
+    expect(find.text('Record weekly weight'), findsOneWidget);
+    expect(find.text('Reference: task-17'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+    expect(repository.lastType, NotificationType.task);
+    expect(repository.lastReferenceId, 'task-17');
+  });
+
+  final errors = <(NotificationDestinationFailure, String, String)>[
+    (
+      NotificationDestinationFailure.notFound,
+      'This task is no longer available. It may have been deleted.',
+      'Record not found',
+    ),
+    (
+      NotificationDestinationFailure.forbidden,
+      'You do not have permission to view this task.',
+      'Access denied',
+    ),
+    (
+      NotificationDestinationFailure.network,
+      'Could not load this task. Check your connection and try again.',
+      'Could not load details',
+    ),
+  ];
+
+  for (final testCase in errors) {
+    testWidgets('shows ${testCase.$1.name} errors without crashing', (
+      tester,
+    ) async {
+      final repository = _FakeDestinationRepository.error(
+        NotificationDestinationException(testCase.$1, testCase.$2),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            notificationDestinationRepositoryProvider.overrideWithValue(
+              repository,
+            ),
+          ],
+          child: const MaterialApp(
+            home: NotificationDestinationPage(
+              type: NotificationType.task,
+              referenceId: 'task-17',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(testCase.$3), findsOneWidget);
+      expect(find.text(testCase.$2), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+}
+
+class _FakeDestinationRepository implements NotificationDestinationRepository {
+  final NotificationDestinationRecord? record;
+  final Object? error;
+  NotificationType? lastType;
+  String? lastReferenceId;
+
+  _FakeDestinationRepository(this.record) : error = null;
+
+  _FakeDestinationRepository.error(this.error) : record = null;
+
+  @override
+  Future<NotificationDestinationRecord> getRecord(
+    NotificationType type,
+    String referenceId,
+  ) async {
+    lastType = type;
+    lastReferenceId = referenceId;
+    if (error != null) throw error!;
+    return record!;
+  }
+}

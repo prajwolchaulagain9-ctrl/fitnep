@@ -14,6 +14,7 @@ import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
+import 'package:fitnep/model/shared/app_config.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
 import 'package:flutter/material.dart';
@@ -160,6 +161,11 @@ void main() {
     final auth = _Auth();
     final preferences = MemorySessionPreferenceStore();
     await _open(tester, auth, preferences);
+
+    if (AppConfig.useFirebaseEmulators) {
+      await tester.tap(find.text('View welcome screen'));
+      await tester.pumpAndSettle();
+    }
 
     await tester.tap(find.byKey(const Key('welcome_login_button')));
     await tester.pumpAndSettle();

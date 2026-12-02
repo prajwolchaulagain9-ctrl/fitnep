@@ -76,7 +76,7 @@ export interface CreateNotificationResult {
 export interface PackageRecord {
   id: string;
   name: string;
-  durationMonths: number;
+  durationMonths: number | null;
   price: number;
   featureDescription: string;
   isActive: boolean;
@@ -87,7 +87,7 @@ export interface PackageRecord {
 
 export interface NewPackage {
   name: string;
-  durationMonths: number;
+  durationMonths: number | null;
   price: number;
   featureDescription: string;
   createdBy: string;
@@ -97,7 +97,7 @@ export interface NewPackage {
 
 export interface UpdatePackageInput {
   name: string;
-  durationMonths: number;
+  durationMonths: number | null;
   price: number;
   featureDescription: string;
   updatedBy: string;
@@ -120,7 +120,7 @@ export type PackageHistoryAction = (typeof packageHistoryActions)[number];
 
 export interface PackageHistoryValues {
   name?: string;
-  durationMonths?: number;
+  durationMonths?: number | null;
   price?: number;
   featureDescription?: string;
   isActive?: boolean;
@@ -149,7 +149,7 @@ export interface PurchaseRecord {
   packageId: string;
   packageName: string;
   pricePaid: number;
-  durationMonths: number;
+  durationMonths: number | null;
   featureDescription: string;
   purchasedAt: string | null;
   expiresAt: string | null;

@@ -2,7 +2,7 @@ class AppConstants {
   AppConstants._();
 
   static const notificationsEndpoint = 'notifications';
-  static const notificationsReadAllEndpoint = 'notifications/read-all';
+  static const notificationsReadAllEndpoint = '$notificationsEndpoint/read-all';
 
   /// Customer-facing packages endpoint (active packages only).
   static const packagesEndpoint = 'packages';
@@ -14,7 +14,9 @@ class AppConstants {
   static const adminPackageHistoryEndpoint = 'admin/package-history';
 
   static const purchasesEndpoint = 'purchases';
-  static const currentPurchaseEndpoint = 'purchases/current';
+  static const currentPurchaseEndpoint = '$purchasesEndpoint/current';
+  static const foodCatalogueEndpoint = 'food-catalogue';
+  static const customFoodEndpoint = '$foodCatalogueEndpoint/custom';
 
   static String notificationReadEndpoint(String notificationId) =>
       '$notificationsEndpoint/${Uri.encodeComponent(notificationId)}/read';
@@ -33,11 +35,11 @@ class AppConstants {
 
   /// Admin endpoint to edit a specific package.
   static String packageEndpoint(String packageId) =>
-      'packages/${Uri.encodeComponent(packageId)}';
+      '$packagesEndpoint/${Uri.encodeComponent(packageId)}';
 
   /// Admin endpoint to activate/deactivate a specific package.
   static String packageActiveEndpoint(String packageId) =>
-      'packages/${Uri.encodeComponent(packageId)}/active';
+      '${packageEndpoint(packageId)}/active';
 
   /// Dietitian endpoint to view an assigned client's profile.
   static String dietitianAssignedClientEndpoint(String clientId) =>

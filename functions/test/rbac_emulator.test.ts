@@ -9,6 +9,7 @@ import { createNotificationApp } from "../src/http_app";
 import { FirestorePrivateRecordsStore } from "../src/firestore_private_records_store";
 import { FirestorePrivacyAcceptanceStore, privacyPolicyVersion } from "../src/privacy_policy_acceptance";
 import { AuditUnavailableError } from "../src/audit";
+import { ClientAssignmentAlreadyExistsError } from "../src/client_assignment_service";
 import { UserRole } from "../src/domain";
 import { createFitnepApi, createFitnepDependencies } from "../src/api_factory";
 import { PrivateRecordsError } from "../src/private_records";
@@ -85,6 +86,30 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       await db.collection("users").doc("client").update({ role });
       denied(await request(api).get("/session").set(bearer("client")));
     }
+  });
+
+  it("creates a default assignment once and preserves a saved reassignment", async () => {
+    const alternate = await auth.createUser({
+      uid: "alternate-dietitian", email: "alternate-dietitian@fitnep.test", emailVerified: true,
+    });
+    await auth.setCustomUserClaims(alternate.uid, { role: "dietitian" });
+    await accounts.provision(await auth.getUser(alternate.uid));
+    const dependencies = createFitnepDependencies(auth, db);
+    const token = tokens.ceo;
+    assert.ok(token);
+    const admin = await dependencies.authVerifier.verifyIdToken(token);
+    const seedAssignment = () => dependencies.clientAssignmentService.assign(
+      admin, "client", "dietitian", "seed-assignment", { onlyIfMissing: true },
+    );
+
+    assert.equal((await seedAssignment()).dietitianId, "dietitian");
+    await request(api).put("/admin/client-assignments/client").set(bearer("ceo"))
+      .send({ dietitian_id: alternate.uid }).expect(200);
+    const assignment = db.doc("client_assignments/client");
+    const reassigned = (await assignment.get()).data();
+    assert.equal(reassigned?.dietitian_id, alternate.uid);
+    await assert.rejects(seedAssignment, ClientAssignmentAlreadyExistsError);
+    assert.deepEqual((await assignment.get()).data(), reassigned);
   });
 
   it("keeps all hosted photo uploads private and recovers an upload after a lost response", async () => {

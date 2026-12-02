@@ -1,8 +1,23 @@
-# Where to find Flutter code
+# Flutter structure
 
-- `app/` starts the app and contains routes and the theme.
-- `features/` groups screens and related code by what they do. Open `onboarding/` for client setup, `packages/` for packages and membership, or `admin/` for the admin workspace.
-- Inside a feature, `pages/` contains screens, `data/` contains API calls and models, and `widgets/` contains widgets specific to that feature. Feature controllers sit at the feature root.
-- `shared/` contains the API client, Firebase setup, and other cross-feature Dart helpers. Shared widgets live in `shared/widgets/`, and images, icons, and fonts live in `shared/assets/`.
+FitNEP organizes Flutter code by Model–View–ViewModel (MVVM) layer. Each layer
+groups related files in feature subfolders such as `authentication/`,
+`health_assessment/`, and `packages/`.
 
-The backend is in the top-level `functions/` directory. Firebase uses the top-level `firestore.rules` and `firestore.indexes.json`.
+| Layer | Folder | Owns |
+| --- | --- | --- |
+| Model | `model/` | Entities, data models, and validation |
+| View | `view/` | Screens, widgets, routes, themes, and assets |
+| ViewModel | `viewmodel/` | Controllers, providers for UI state, and use cases |
+| Repository | `repo/` | Repositories, services, data sources, and shared API and Firebase clients |
+
+`main.dart` starts the Flutter app. `view/app.dart` wires startup and routing.
+Shared asset paths and API endpoints are in `constants/`. Reusable UI is in
+`widgets/`, and feature-specific widgets live under `view/<feature>/widgets/`.
+Use package imports such as `package:fitnep/constants/app_assets.dart` and
+`package:fitnep/widgets/app_page.dart` to reference shared files from tests.
+Feature tests are grouped under `test/features/`, and app-wide flows are tested
+in `test/widgets/`.
+
+The backend lives in the top-level `functions/` directory. Firebase rules and
+indexes are in `firestore.rules` and `firestore.indexes.json` at the repository root.

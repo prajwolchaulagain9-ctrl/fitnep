@@ -107,7 +107,7 @@ class _ClientIntakePageState extends ConsumerState<ClientIntakePage> {
             showingOwnIntake: widget.viewerId == widget.clientId,
             onOpenEditor: widget.readOnly && version == null
                 ? () async {
-                    await context.pushNamed(AppRoutes.intakeEditorName);
+                    await context.push(AppRoutes.ownProfile);
                     if (mounted) _reload();
                   }
                 : null,

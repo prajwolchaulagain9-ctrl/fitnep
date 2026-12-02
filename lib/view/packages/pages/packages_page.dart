@@ -139,11 +139,16 @@ class _PackageContentState extends ConsumerState<_PackageContent> {
     final hasPending = records.any(
       (item) => item.status == MembershipStatus.pending,
     );
+    final pendingGoal = records.any(
+      (item) =>
+          item.status == MembershipStatus.pending && item.package.goalBased,
+    );
     final hasPaid = records.any(
       (item) =>
           item.status == MembershipStatus.active ||
           item.status == MembershipStatus.scheduled,
     );
+    final openGoal = records.any((member) => member.isOpenGoal);
     return AppPage(
       title: 'Packages',
       alignment: Alignment.topCenter,
@@ -217,9 +222,17 @@ class _PackageContentState extends ConsumerState<_PackageContent> {
             ],
           ),
           const SizedBox(height: 12),
-          if (hasPending)
+          if (pendingGoal)
+            const Text(
+              'Finish checkout for your goal-based program. You can choose another plan after completing it.',
+            )
+          else if (hasPending)
             const Text(
               'Finish checkout and wait for verification before choosing another package.',
+            )
+          else if (openGoal)
+            const Text(
+              'You can choose another plan once your goal-based program is complete.',
             )
           else if (hasPaid)
             const Text(
@@ -265,7 +278,9 @@ class _PackageContentState extends ConsumerState<_PackageContent> {
                                     style: theme.textTheme.headlineMedium,
                                   ),
                                   Text(
-                                    '${item.durationLabel} of support',
+                                    item.goalBased
+                                        ? item.durationLabel
+                                        : '${item.durationLabel} of support',
                                     style: theme.textTheme.bodySmall,
                                   ),
                                   const SizedBox(height: 16),
@@ -292,6 +307,7 @@ class _PackageContentState extends ConsumerState<_PackageContent> {
                                     onPressed:
                                         _busyId != null ||
                                             hasPending ||
+                                            openGoal ||
                                             memberships.isLoading ||
                                             !memberships.hasValue ||
                                             memberships.hasError

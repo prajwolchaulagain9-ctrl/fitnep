@@ -10,6 +10,7 @@ import { createFitnepDependencies } from "../src/api_factory";
 import { FirestoreNotificationRepository } from "../src/firestore_notification_repository";
 import { createNotificationApp } from "../src/http_app";
 import { FirestorePackageService, PackageError } from "../src/package_membership_service";
+import { enrollmentPrograms } from "../src/enrollment_programs";
 import { HostedWorkflowDelivery } from "../src/workflow_delivery";
 
 const projectId = "demo-fitnep";
@@ -120,7 +121,7 @@ suite("US 9 package catalog, selection and verified activation", () => {
     assert.equal(members.find(member => member.id === first.id)?.days_remaining, 30);
     assert.equal(members.find(member => member.id === second.id)?.status, "scheduled");
   });
-  it("US10/US11: onboarding gates real checkout and immutable proofs, decisions and adjustments survive retries", async () => {
+  it("US10/US11: checkout works before intake and proofs, decisions and adjustments survive retries", async () => {
     const dependencies = createFitnepDependencies(auth, db);
     let checkoutApi = createNotificationApp(dependencies);
     const apiFor = () => request(checkoutApi);
@@ -130,16 +131,7 @@ suite("US 9 package catalog, selection and verified activation", () => {
     const getCheckout = () => apiFor().get("/payments/checkout").set(bearer(a)).expect(200);
     const profile = await apiFor().get("/profile/me").set(bearer(a)).expect(200);
     assert.equal(profile.body.data.onboarding.status, "required");
-    await select().expect(409);
     await apiFor().post("/purchases").set(bearer(a)).send({ package_id: "basic", request_id: "checkout-old-purchase" }).expect(409);
-    await updateOnboarding({ status: "completed", heightCm: 170, weightKg: 71, expected_client_id: "package-b" }).expect(403);
-    await updateOnboarding({ status: "completed", heightCm: 170, weightKg: 501 }).expect(400);
-    await updateOnboarding({ status: "draft", heightCm: 170 }).expect(200);
-    await select().expect(409);
-    const completed = await updateOnboarding({ status: "completed", weightKg: 71 }).expect(200);
-    assert.deepEqual(completed.body.data.onboarding, { status: "completed", heightCm: 170, weightKg: 71, bmi: 24.6 });
-    const skipped = await apiFor().put("/profile/me/onboarding").set(bearer(b)).send({ status: "skipped" }).expect(200);
-    assert.equal(skipped.body.data.onboarding.status, "skipped");
     assert.equal((await getCheckout()).body.data.checkout, null);
     const selected = (await select().expect(200)).body.data.membership;
     const alias = await select("checkout-retry-00001").expect(200);
@@ -162,6 +154,15 @@ suite("US 9 package catalog, selection and verified activation", () => {
     assert.equal(firstPayment.status, "pending");
     assert.equal(firstPayment.qr_payload, first.qr_payload);
     assert.equal(firstPayment.proof_digest, undefined);
+    const beforeIntake = await apiFor().get("/profile/me").set(bearer(a)).expect(200);
+    assert.equal(beforeIntake.body.data.onboarding.status, "required");
+    await updateOnboarding({ status: "completed", heightCm: 170, weightKg: 71, expected_client_id: "package-b" }).expect(403);
+    await updateOnboarding({ status: "completed", heightCm: 170, weightKg: 501 }).expect(400);
+    await updateOnboarding({ status: "draft", heightCm: 170 }).expect(200);
+    const completed = await updateOnboarding({ status: "completed", weightKg: 71 }).expect(200);
+    assert.deepEqual(completed.body.data.onboarding, { status: "completed", heightCm: 170, weightKg: 71, bmi: 24.6 });
+    const skipped = await apiFor().put("/profile/me/onboarding").set(bearer(b)).send({ status: "skipped" }).expect(200);
+    assert.equal(skipped.body.data.onboarding.status, "skipped");
     await db.doc("package_catalog/premium").set({ ...basic, name: "Premium", price_npr: 6250 });
     await select("checkout-selection-02", "premium").expect(409);
     await apiFor().get("/admin/payments").set(bearer(staff)).expect(403);
@@ -231,6 +232,52 @@ suite("US 9 package catalog, selection and verified activation", () => {
     const paymentUrl = `http://${firestoreHost}/v1/projects/${projectId}/databases/(default)/documents/payments/${paid.id}`;
     assert.equal((await fetch(paymentUrl, { headers: bearer(a) })).status, 403);
     assert.equal((await fetch(paymentUrl, { method: "DELETE", headers: bearer(admin) })).status, 403);
+  });
+  it("keeps Transformation active until an administrator confirms the goal", async () => {
+    const api = request(createNotificationApp(createFitnepDependencies(auth, db)));
+    for (const [id, program] of Object.entries(enrollmentPrograms)) {
+      const created = await api.post("/packages").set(bearer(admin)).send({
+        request_id: `program-${id}-2026`, name: program.name, price: program.price,
+        duration_months: program.durationMonths, feature_description: program.features.join("\n"),
+      }).expect(201);
+      assert.equal(created.body.data.package.duration_months, program.durationMonths);
+    }
+    const catalog = await api.get("/packages").set(bearer(a)).expect(200);
+    assert.deepEqual(catalog.body.data.packages.map((item: { price: number }) => item.price).sort((x: number, y: number) => x - y),
+      [7000, 18500, 31000, 51000]);
+    const select = (id: string, requestId: string) => api.post("/memberships").set(bearer(a))
+      .send({ package_id: id, request_id: requestId });
+    const selected = (await select("program-transformation-2026", "transformation-selection-0001").expect(200)).body.data.membership;
+    assert.equal(selected.package.duration_days, null);
+    const checkout = (await api.get("/payments/checkout").set(bearer(a)).expect(200)).body.data.checkout;
+    assert.equal(checkout.amount_npr, 51000);
+    const proof = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jPZkAAAAASUVORK5CYII=";
+    const payment = (await api.post(`/payments/${selected.id}/proof`).set(bearer(a)).send({
+      proof_base64: proof, content_type: "image/png", request_id: "transformation-proof-0001", expected_reference: checkout.reference,
+    }).expect(200)).body.data.payment;
+    const path = `/admin/payments/${payment.id}/complete-goal`;
+    await api.post(path).set(bearer(admin)).expect(409);
+    const active = (await api.post(`/admin/payments/${payment.id}/verify`).set(bearer(admin)).send({
+      revision: 1, proof_reviewed: true,
+    }).expect(200)).body.data.membership;
+    assert.equal(active.status, "active");
+    assert.equal(active.end_at, undefined);
+    assert.equal(active.days_remaining, null);
+    const current = (await api.get("/purchases/current").set(bearer(a)).expect(200)).body.data.purchase;
+    assert.equal(current.duration_months, null);
+    assert.equal(current.expires_at, null);
+    await select("program-basic-2026", "after-transformation-0001").expect(409);
+    await api.post(path).set(bearer(a)).expect(403);
+    await api.post(path).set(bearer(staff)).expect(403);
+    const completed = (await api.post(path).set(bearer(admin)).expect(200)).body.data.membership;
+    assert.equal(completed.status, "expired");
+    assert.ok(completed.end_at);
+    const replay = (await api.post(path).set(bearer(admin)).expect(200)).body.data.membership;
+    assert.equal(replay.end_at, completed.end_at);
+    const detail = (await api.get(`/payments/${payment.id}`).set(bearer(a)).expect(200)).body.data.payment;
+    assert.equal(detail.goal_membership_status, "expired");
+    await select("program-basic-2026", "after-transformation-0001").expect(200);
+    assert.equal((await db.collection("audit_events").where("action", "==", "membership.goal_completed").get()).size, 1);
   });
   it("rejects malformed catalogs and revoked Firebase session tokens", async () => {
     await db.collection("package_catalog").doc("basic").update({ price_npr: -1 });

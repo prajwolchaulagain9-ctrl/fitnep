@@ -7,18 +7,27 @@ const { getFirestore } = require('firebase-admin/firestore');
 const { deleteApp } = require('firebase-admin/app');
 const { FirestorePackageRepository } = require('../lib/firestore_package_repository');
 const { PackageService } = require('../lib/package_service');
+const { enrollmentPrograms } = require('../lib/enrollment_programs');
 
 // Explicit operator setup; this never runs automatically on server startup.
-const defaults = [
-  { id: 'pkg_1795454194021389_cnx9lz', name: 'Basic', durationMonths: 1, price: 2500,
+const previousDefaults = {
+  basic:
+  { id: 'pkg_1795454194021389_cnx9lz', name: 'Basic', durationMonths: 1, price: 2000, previousDefaultPrice: 2500,
     featureDescription: 'Personalized nutrition guidance\nWeekly check-ins\nHealthy meal planning tips',
     previous: { name: 'basic', durationMonths: 2, price: 250, featureDescription: 'jxhbxujx' } },
+  standard:
   { id: 'fitnep-default-standard-v1', name: 'Standard', durationMonths: 2, price: 4500,
     featureDescription: 'Personalized nutrition and activity guidance\nProgress reviews\nCare team support' },
+  premium:
   { id: 'pkg_1795455195356329_54kiku', name: 'Premium', durationMonths: 3, price: 8000,
     featureDescription: 'Personalized nutrition and fitness coaching\nWeekly progress reviews\nPriority care team support',
     previous: { name: 'premium', durationMonths: 12, price: 25000000, featureDescription: 'everything' } },
-];
+};
+const defaults = Object.entries(enrollmentPrograms).map(([key, { name, durationMonths, price, features }]) => ({
+  id: previousDefaults[key]?.id ?? 'fitnep-transformation-v1',
+  previousDefault: previousDefaults[key],
+  name, durationMonths, price, featureDescription: features.join('\n'),
+}));
 const fields = ['name', 'durationMonths', 'price', 'featureDescription'];
 const values = data => ({ name: data.name, durationMonths: data.duration_months, price: data.price, featureDescription: data.feature_description });
 const matches = (left, right) => fields.every(key => left[key] === right[key]);
@@ -43,12 +52,18 @@ async function main() {
     const selected = new Map(catalogue.docs.map(doc => [doc.id, doc]));
     for (const item of defaults) {
       const existing = selected.get(item.id);
-      if (item.previous) assert(existing, `The inspected temporary ${item.name} package is missing.`);
-      if (existing) assert(matches(values(existing.data()), item) || (item.previous && matches(values(existing.data()), item.previous)),
-        `The ${item.name} package changed since inspection; review it before replacing it.`);
+      if (!existing) continue;
+      const current = values(existing.data());
+      const previous = item.previousDefault;
+      assert(matches(current, item) || (previous && (
+        matches(current, previous) ||
+        (previous.previousDefaultPrice !== undefined && matches(current, { ...previous, price: previous.previousDefaultPrice })) ||
+        (previous.previous && matches(current, previous.previous))
+      )), `The ${item.name} package has unexpected values; review it before replacing it.`);
     }
-    console.log(JSON.stringify({ apply: process.argv.includes('--apply'), defaults: defaults.map(({ name, durationMonths, price, featureDescription }) =>
-      ({ name, durationMonths, priceNpr: price, features: featureDescription.split('\n') })) }, null, 2));
+    console.log(JSON.stringify({ apply: process.argv.includes('--apply'), defaults: defaults.map(({ id, name, durationMonths, price, featureDescription }) =>
+      ({ id, current: selected.has(id) ? values(selected.get(id).data()) : null,
+        name, durationMonths, priceNpr: price, features: featureDescription.split('\n') })) }, null, 2));
     if (!process.argv.includes('--apply')) return;
 
     const memberships = await db.collection('package_memberships').get();

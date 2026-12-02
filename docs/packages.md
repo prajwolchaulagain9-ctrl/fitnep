@@ -118,7 +118,7 @@ checks from asynchronous workflow execution:
 
 ```powershell
 firebase emulators:exec --only auth,firestore --project demo-fitnep --non-interactive "npm --prefix functions run test:packages:emulator"
-flutter test test/features/packages/packages_page_test.dart
+flutter test test/features/packages/view/pages/packages_page_test.dart
 ```
 
 The full backend emulator suite also checks the real verified-payment trigger.

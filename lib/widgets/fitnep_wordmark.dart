@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../view/theme/app_theme.dart';
 import '../constants/app_assets.dart';
+import '../view/theme/app_theme.dart';
 
 // Keep the original mark while adapting its colors and tagline to the app.
 class FitNepWordmark extends StatelessWidget {

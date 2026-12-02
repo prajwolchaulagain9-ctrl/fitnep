@@ -248,7 +248,7 @@ Future<void> _loadCaptureFonts() async {
   await icons.load();
   final inter = FontLoader('Inter')
     ..addFont(
-      File('lib/assets/fonts/Inter-Variable.ttf')
+      File('lib/view/assets/fonts/Inter-Variable.ttf')
           .readAsBytes()
           .then(ByteData.sublistView),
     );
@@ -329,7 +329,7 @@ Future<ProviderContainer> _open(
   if (const bool.fromEnvironment('FITNEP_CAPTURE_AUTH_UI')) {
     await tester.runAsync(() async {
       await precacheImage(
-        const AssetImage('lib/assets/icons/google_g.png'),
+        const AssetImage('lib/view/assets/icons/google_g.png'),
         tester.element(find.byType(FitNepApp)),
       );
       await precacheImage(
@@ -727,6 +727,7 @@ void main() {
       expect(find.text('Available packages'), findsOneWidget);
       router.go(AppRoutes.clientHome);
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Finish onboarding'), 200);
       expect(find.text('Finish onboarding'), findsOneWidget);
       router.go(AppRoutes.ownProfile);
       await tester.pumpAndSettle();

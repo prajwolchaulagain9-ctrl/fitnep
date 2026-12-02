@@ -34,7 +34,8 @@ class PackageRepository {
           (item) =>
               PackageOption.fromJson(Map<String, dynamic>.from(item as Map)),
         )
-        .toList();
+        .toList()
+      ..sort((first, second) => first.priceNpr.compareTo(second.priceNpr));
   }
 
   Future<List<PackageMembership>> memberships() async {
@@ -124,6 +125,13 @@ class PackageRepository {
             (item) => PaymentAdjustment.fromJson(item as Map<String, dynamic>),
           )
           .toList(),
+    );
+  }
+
+  Future<void> completeGoal(String paymentId) async {
+    await _request(
+      'POST',
+      '/admin/payments/${Uri.encodeComponent(paymentId)}/complete-goal',
     );
   }
 

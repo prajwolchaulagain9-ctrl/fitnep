@@ -16,6 +16,8 @@ import { getConsultation, listConsultations, listDietitianConsultations, schedul
   updateConsultation } from "./consultation_scheduling";
 import { NotificationWorkflowService } from "./notification_service";
 import type { NotificationRepository } from "./notification_repository";
+import { searchFoodCatalogue } from "./food_catalogue";
+import { createCustomFood, listCustomFoods } from "./custom_foods";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import type { CheckoutPayments } from "./checkout_payments";
 
@@ -209,6 +211,14 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     if (client.role !== "client" || client.account_status !== "active") throw new PermissionDeniedError();
     response.json({ data: { client: { id, full_name: client.full_name, email: client.email } } });
   }));
+  router.get("/food-catalogue", wrap(async (request, response) => {
+    const custom = accounts ? await listCustomFoods(accounts.firestore, actor(response).uid) : [];
+    response.json({ data: { foods: searchFoodCatalogue(request.query, custom) } });
+  }));
+  router.post("/food-catalogue/custom", wrap(async (request, response) => {
+    const food = await createCustomFood(store().firestore, actor(response), body(request));
+    response.status(201).json({ data: { food } });
+  }));
   router.get("/clients/:id/diet-plans", wrap(async (request, response) => {
     const id = identifier(request.params.id);
     const after = cursor(request);
@@ -373,8 +383,8 @@ async function clientView(store: FirestoreAccountService, account: Account,
     ];
   }
   if (payments && memberships.length) {
-    const terms = memberships.flatMap(member => member.start_at && member.end_at ? [{
-      packageId: member.package.id, packageName: member.package.name, startDate: member.start_at, endDate: member.end_at,
+    const terms = memberships.flatMap(member => member.start_at && (member.end_at || member.package.duration_months === null) ? [{
+      packageId: member.package.id, packageName: member.package.name, startDate: member.start_at, endDate: member.end_at ?? null,
     }] : []);
     const legacy = Array.isArray(profile.packageHistory) ? profile.packageHistory : [];
     businessProfile.packageHistory = [

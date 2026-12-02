@@ -59,6 +59,7 @@ class PackagePayment {
     this.reviewedAt,
     this.reviewedByName,
     this.rejectionReason,
+    this.goalMembershipStatus,
   });
 
   final String id;
@@ -74,6 +75,7 @@ class PackagePayment {
   final DateTime? reviewedAt;
   final String? reviewedByName;
   final String? rejectionReason;
+  final MembershipStatus? goalMembershipStatus;
 
   factory PackagePayment.fromJson(Map<String, dynamic> json) => PackagePayment(
     id: json['id'] as String,
@@ -91,6 +93,11 @@ class PackagePayment {
         : DateTime.parse(json['reviewed_at'] as String),
     reviewedByName: json['reviewed_by_name'] as String?,
     rejectionReason: json['rejection_reason'] as String?,
+    goalMembershipStatus: json['goal_membership_status'] == null
+        ? null
+        : MembershipStatus.values.byName(
+            json['goal_membership_status'] as String,
+          ),
   );
 }
 

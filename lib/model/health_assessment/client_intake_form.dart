@@ -7,6 +7,12 @@ enum IntakeField {
   hip('hip_cm', 'Hips (cm)', 16, range: (1, 500)),
   chest('chest_cm', 'Chest (cm)', 16, range: (1, 500)),
   goals('fitness_goals', 'Fitness goals', 1000, required: true),
+  trainingLocation('training_location', 'Training location', 32),
+  gymName('gym_name', 'Gym name', 120),
+  trainingExperience('training_experience', 'Training experience', 32),
+  workoutDays('workout_days', 'Workout days', 40),
+  sessionDuration('session_duration', 'Time per workout', 32),
+  workoutPlan('workout_plan', 'Workout plan notes', 1000),
   medicalHistory('medical_history', 'Medical history', 1000, required: true),
   allergies('allergies', 'Food allergies', 1000, required: true),
   restrictions(
@@ -46,10 +52,16 @@ enum IntakeStep {
     IntakeField.height,
     IntakeField.weight,
   ]),
-  goalsAndHealth('Goals and health information', [
+  training('Training and goals', [
     IntakeField.goals,
-    IntakeField.medicalHistory,
+    IntakeField.trainingLocation,
+    IntakeField.gymName,
+    IntakeField.trainingExperience,
+    IntakeField.workoutDays,
+    IntakeField.sessionDuration,
+    IntakeField.workoutPlan,
   ]),
+  health('Health history', [IntakeField.medicalHistory]),
   food('Food and dietary information', [
     IntakeField.allergies,
     IntakeField.restrictions,
@@ -83,6 +95,37 @@ typedef IntakeFormChange = ({
   int version,
   int draftRevision,
 });
+
+const centimetersPerInch = 2.54;
+const inchesPerFoot = 12;
+
+({String feet, String inches}) heightInFeetAndInches(String centimeters) {
+  final height = IntakeField.height.measurement(centimeters);
+  if (height == null) return (feet: '', inches: '');
+
+  final hundredths = (height / centimetersPerInch * 100).round();
+  const hundredthsPerFoot = inchesPerFoot * 100;
+  return (
+    feet: '${hundredths ~/ hundredthsPerFoot}',
+    inches: (hundredths % hundredthsPerFoot / 100).toString(),
+  );
+}
+
+String? heightInCentimeters(String feet, String inches) {
+  if (!RegExp(r'^\d+$').hasMatch(feet) ||
+      (inches.isNotEmpty && !RegExp(r'^\d+(?:\.\d+)?$').hasMatch(inches))) {
+    return null;
+  }
+  final wholeFeet = int.tryParse(feet);
+  final remainingInches = inches.isEmpty ? 0 : double.tryParse(inches);
+  if (wholeFeet == null ||
+      remainingInches == null ||
+      remainingInches >= inchesPerFoot) {
+    return null;
+  }
+  return ((wholeFeet * inchesPerFoot + remainingInches) * centimetersPerInch)
+      .toStringAsFixed(2);
+}
 
 double? intakeBmi(String height, String weight) {
   final cm = IntakeField.height.measurement(height);

@@ -25,7 +25,9 @@ class PackageModel extends PackageEntity {
     if (name is! String || name.trim().isEmpty) {
       throw const FormatException('Package name is invalid.');
     }
-    if (duration is! num || duration <= 0 || duration % 1 != 0) {
+    final goalBased = json.containsKey('duration_months') && duration == null;
+    if (!goalBased &&
+        (duration is! num || duration <= 0 || duration % 1 != 0)) {
       throw const FormatException('Package duration is invalid.');
     }
     if (price is! num || !price.isFinite || price <= 0) {
@@ -46,7 +48,7 @@ class PackageModel extends PackageEntity {
     return PackageModel(
       id: id,
       name: name,
-      durationMonths: duration.toInt(),
+      durationMonths: (duration as num?)?.toInt(),
       price: price.toDouble(),
       featureDescription: featureDescription,
       isActive: isActive,

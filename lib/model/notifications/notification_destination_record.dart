@@ -1,3 +1,4 @@
+import '../nutrition/diet_plan_food.dart';
 import 'notification_entity.dart';
 
 class NotificationDestinationRequest {
@@ -25,12 +26,14 @@ class NotificationDestinationRecord {
   final String title;
   final String? description;
   final List<NotificationDestinationField> fields;
+  final List<DietPlanFood> planFoods;
 
   const NotificationDestinationRecord({
     required this.id,
     required this.title,
     required this.description,
     required this.fields,
+    this.planFoods = const [],
   });
 }
 

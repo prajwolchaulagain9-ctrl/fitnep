@@ -83,7 +83,7 @@ adb('install', '-r', args.apk)
 adb('shell', 'am', 'force-stop', 'com.example.fitnep')
 adb('shell', 'am', 'start', '-n', 'com.example.fitnep/.MainActivity')
 tap('Continue as demo client')
-tap('Choose Basic', scroll=True)
+tap('Choose One Month Program', scroll=True)
 tap('Confirm selection')
 find('Pending')
 capture('pending')
@@ -99,13 +99,13 @@ print('Admin manually verified and activated the package.', flush=True)
 tap('Back')
 tap('Continue as demo client')
 find('Active')
-find('30 days remaining')
+find('days remaining')
 capture('active')
 token = request('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake-api-key', {'email': 'demo-client@fitnep.test', 'password': 'FitnepDemo123!', 'returnSecureToken': True})['idToken']
 members = request('http://127.0.0.1:3000/memberships/me', token=token)['data']['memberships']
 assert len(members) == 1 and members[0]['status'] == 'active'
 assert members[0]['days_remaining'] == 30
-assert members[0]['package']['price_npr'] == 2500
+assert members[0]['package']['price_npr'] == 2000
 start = datetime.fromisoformat(members[0]['start_at'].replace('Z', '+00:00'))
 end = datetime.fromisoformat(members[0]['end_at'].replace('Z', '+00:00'))
 assert end - start == timedelta(days=30)

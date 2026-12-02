@@ -47,6 +47,8 @@ const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/clients\/assigned$/, "view_assigned_clients"],
   ["GET", /^\/clients\/([^/]+)\/profile$/, "view_assigned_clients"],
   ["GET", /^\/clients\/([^/]+)\/diet-plans$/, "view_own_diet_plans"],
+  ["GET", /^\/food-catalogue$/, "manage_diet_plans"],
+  ["POST", /^\/food-catalogue\/custom$/, "manage_diet_plans"],
   ["GET", /^\/clients\/([^/]+)\/weight-history$/, "view_client_records"],
   ["POST", /^\/clients\/([^/]+)\/diet-plans$/, "manage_diet_plans"],
   ["PATCH", /^\/clients\/([^/]+)\/diet-plans\/([^/]+)$/, "view_own_diet_plans"],
@@ -79,7 +81,7 @@ const endpoints: [string, RegExp, Permission][] = [
   ["POST", /^\/payments\/([^/]+)\/proof$/, "manage_own_membership"],
   ["GET", /^\/admin\/payments(?:\/([^/]+))?$/, "verify_payments"],
   ["POST", /^\/admin\/payments\/([^/]+)\/(?:verify|reject)$/, "verify_payments"],
-  ["POST", /^\/admin\/payments\/([^/]+)\/adjustments$/, "manage_business_settings"],
+  ["POST", /^\/admin\/payments\/([^/]+)\/(?:adjustments|complete-goal)$/, "manage_business_settings"],
   ["GET", /^\/(diet-plans|conversations|messages|tasks|payments)\/([^/]+)$/, "view_own_workflow"],
 ];
 // Express routes are case-insensitive, accept one trailing slash, and use GET

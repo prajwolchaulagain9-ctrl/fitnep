@@ -1,10 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { getFirestore } from "firebase-admin/firestore";
+import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { createFitnepDependencies } from "./api_factory";
+import { ClientAssignmentAlreadyExistsError } from "./client_assignment_service";
+import type { AuthenticatedUser, UserRole } from "./domain";
+import { enrollmentPrograms } from "./enrollment_programs";
 import { createNotificationApp } from "./http_app";
+import { saveOnboarding } from "./onboarding";
 import { startWorkflowRecovery } from "./workflow_delivery";
-import { Timestamp } from "firebase-admin/firestore";
 
 // This runner is deliberately emulator-only: it cannot seed a live project.
 for (const name of ["FIREBASE_AUTH_EMULATOR_HOST", "FIRESTORE_EMULATOR_HOST"]) {
@@ -16,29 +20,62 @@ const firebase = initializeApp({ projectId: "demo-fitnep" });
 const auth = getAuth(firebase);
 const db = getFirestore(firebase);
 
-async function main() {
-  const dependencies = createFitnepDependencies(auth, db);
-  for (const [uid, role] of [["demo-client", "client"], ["demo-admin", "admin"],
-    ["demo-staff", "staff"], ["demo-dietitian", "dietitian"]] as const) {
-    try { await auth.getUser(uid); } catch (error) {
-      if ((error as { code?: string }).code !== "auth/user-not-found") throw error;
-      await auth.createUser({ uid, email: `${uid}@fitnep.test`, password: "FitnepDemo123!", displayName: role === "client" ? "Demo Client" : "Demo Admin" });
-    }
-    await auth.setCustomUserClaims(uid, { role });
-    await auth.updateUser(uid, { emailVerified: true });
-    await dependencies.accounts.provision(await auth.getUser(uid));
+const dependencies = createFitnepDependencies(auth, db);
+
+async function seedAccount(uid: string, role: UserRole, displayName: string): Promise<AuthenticatedUser> {
+  try {
+    await auth.getUser(uid);
+  } catch (error) {
+    if ((error as { code?: string }).code !== "auth/user-not-found") throw error;
+    await auth.createUser({
+      uid,
+      email: `${uid}@fitnep.test`,
+      password: "FitnepDemo123!",
+      displayName,
+    });
   }
-  for (const [id, name, days, price, features] of [
-    ["basic", "Basic", 30, 2500, ["Personalized nutrition plan", "Weekly check-ins"]],
-    ["standard", "Standard", 60, 4500, ["Nutrition and workout plans", "Weekly progress reviews", "Care team support"]],
-    ["premium", "Premium", 90, 8000, ["Personalized coaching", "Nutrition and workout plans", "Progress reviews", "Priority care team support"]],
-  ] as const) {
-    await db.collection("package_catalog").doc(id).set({ name, duration_days: days, price_npr: price, features: [...features], active: true });
+  await auth.setCustomUserClaims(uid, { role });
+  const identity = await auth.updateUser(uid, { emailVerified: true });
+  const account = await dependencies.accounts.provision(identity);
+  if (account.role !== role || account.account_status !== "active") {
+    throw new Error(`Demo account ${uid} must be an active ${role}.`);
+  }
+  return { uid, role, displayName: account.full_name, emailVerified: true, roleRevision: account.role_revision };
+}
+
+async function main() {
+  const admin = await seedAccount("demo-admin", "admin", "Demo Admin");
+  await seedAccount("demo-client", "client", "Demo Client");
+  await seedAccount("demo-staff", "staff", "Demo Staff");
+  await seedAccount("demo-dietitian", "dietitian", "Demo Dietitian");
+
+  for (const [id, { name, durationMonths, price, features }] of Object.entries(enrollmentPrograms)) {
+    await db.collection("package_catalog").doc(id).set({
+      name, duration_days: durationMonths === null ? null : durationMonths * 30,
+      duration_months: durationMonths, price_npr: price, features, active: true,
+    });
     await db.collection("packages").doc(id).set({
-      name, duration_months: days / 30, price, feature_description: features.join("\n"), is_active: true,
+      name, duration_months: durationMonths, price, feature_description: features.join("\n"), is_active: true,
       created_at: Timestamp.now(), created_by: "demo-admin", created_by_name: "Demo Admin",
       request_id: `demo-catalog-${id}`,
     });
+
+    // Use the demo client's verified checkout to exercise goal completion.
+    if (durationMonths === null) continue;
+    const client = await seedAccount(`demo-${id}-client`, "client", `Demo ${name} Client`);
+    const dietitian = await seedAccount(`demo-${id}-dietitian`, "dietitian", `Demo ${name} Dietitian`);
+    await saveOnboarding(db, client, { status: "skipped" });
+    const membership = await dependencies.packageService.select(
+      client.uid, id, `demo-membership-${id}`, client,
+    );
+    await dependencies.packageService.verifyManually(admin, membership.id, `DEMO-${id.toUpperCase()}`);
+    try {
+      await dependencies.clientAssignmentService.assign(
+        admin, client.uid, dietitian.uid, randomUUID(), { onlyIfMissing: true },
+      );
+    } catch (error) {
+      if (!(error instanceof ClientAssignmentAlreadyExistsError)) throw error;
+    }
   }
   const recovery = startWorkflowRecovery(db, auth);
   const api = createNotificationApp({ ...dependencies, recoverCommittedEvents: recovery.drain });

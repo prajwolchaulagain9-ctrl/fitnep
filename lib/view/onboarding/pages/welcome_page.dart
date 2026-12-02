@@ -80,11 +80,12 @@ class _WelcomePageState extends State<WelcomePage> {
                           ),
                         ),
                       ),
-                      TextButton(
-                        key: const Key('welcome_skip_button'),
-                        onPressed: () => context.pushNamed(AppRoutes.login),
-                        child: const Text('Skip'),
-                      ),
+                      if (!lastPage)
+                        TextButton(
+                          key: const Key('welcome_skip_button'),
+                          onPressed: () => context.pushNamed(AppRoutes.signup),
+                          child: const Text('Skip'),
+                        ),
                       const ThemeModeButton(),
                     ],
                   ),

@@ -1,5 +1,5 @@
+import '../../../constants/app_assets.dart';
 import '../../../widgets/wellness_illustration.dart';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -17,6 +17,7 @@ import '../../../model/onboarding/client_onboarding_status.dart';
 import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
+import '../widgets/today_focus_card.dart';
 
 class ClientHomePage extends ConsumerWidget {
   static const notificationButtonKey = Key('client_notification_button');
@@ -28,6 +29,7 @@ class ClientHomePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
     final unreadCount = ref.watch(unreadNotificationCountProvider);
     final purchase = ref.watch(membershipControllerProvider).purchase;
     final showOnboarding =
@@ -105,6 +107,34 @@ class ClientHomePage extends ConsumerWidget {
               ClientOnboardingProgressCard(clientId: clientId),
               const SizedBox(height: 16),
               ConsultationCard(clientId: clientId, compact: true),
+              const SizedBox(height: 20),
+              Semantics(
+                header: true,
+                child: Text(
+                  'Your plan today',
+                  style: theme.textTheme.titleLarge,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const TodayFocusCard(
+                title: 'Training',
+                summary: 'Strength, mobility and movement',
+                photo: AppAssets.training,
+                icon: Icons.fitness_center_rounded,
+              ),
+              const SizedBox(height: 12),
+              TodayFocusCard(
+                title: 'Nutrition',
+                summary: 'Diet plans and meal records',
+                photo: AppAssets.nutrition,
+                icon: Icons.restaurant_menu_rounded,
+                action: TextButton.icon(
+                  onPressed: () => context.push(AppRoutes.clientRecords),
+                  label: const Text('View nutrition'),
+                  icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                  iconAlignment: IconAlignment.end,
+                ),
+              ),
               const SizedBox(height: 16),
               if (purchase != null) ...[
                 Card(

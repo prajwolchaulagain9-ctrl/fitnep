@@ -1,39 +1,43 @@
-# Default live packages
+# Default packages
 
-Configured in the existing `fitnep-88908` Firestore project on 25 November 2026.
-The app and existing Render API use the managed `packages` collection.
+The app reads the managed `packages` collection through the Render API. These
+defaults follow the FitNEP enrollment form. Each listed total includes the
+NPR 1,000 doctor consultation fee.
 
 | Package | Duration | Total price (NPR) | Included guidance |
 | --- | --- | --- | --- |
-| Basic | 1 calendar month | 2,500 | Personalized nutrition guidance, weekly check-ins, healthy meal planning tips |
-| Standard | 2 calendar months | 4,500 | Personalized nutrition and activity guidance, progress reviews, care team support |
-| Premium | 3 calendar months | 8,000 | Personalized nutrition and fitness coaching, weekly progress reviews, priority care team support |
+| One Month Program | 1 calendar month | 7,000 | Personalized diet plan and ongoing guidance |
+| 3 Months Program | 3 calendar months | 18,500 | Regular plan updates and support for healthier habits |
+| 6 Months Program | 6 calendar months | 31,000 | Ongoing monitoring and personalized nutrition support |
+| Transformation Program | Until the client's agreed goal is reached | 51,000 | Personalized support and diet planning |
 
-The two inspected temporary Basic/Premium documents were updated using the
-existing package service, keeping their IDs and original creation metadata.
-Standard was created as `fitnep-default-standard-v1`. Package change history
-records the actual signed-in administrator and the before/after values.
+Goal-based catalog entries store `duration_months: null`. A verified
+Transformation membership has a start date. When the client reaches the agreed
+goal, an administrator opens the verified payment in **Payment review** and
+selects **Mark goal complete**. The API records the end time and an audit event.
+New selections are available once the goal-based membership is complete.
 
-Both existing Pending memberships were compared before and after the update;
-their complete persisted contents remained unchanged. Their saved old terms
-remain valid snapshots until their normal payment/membership workflow resolves
-them. No membership, payment, assignment or historic package entry was deleted.
+The catalog update reuses the Basic, Standard, and Premium document IDs and
+creates a separate Transformation entry. Package history records the
+administrator and the before/after values. Existing memberships and pending
+payments use the package terms captured when each client selected a package.
 
 `functions/scripts/configure-default-packages.cjs` previews changes by default.
 An explicit `--apply` enables writes. It uses the operator's existing Firebase
 CLI login, requires an active app administrator, refuses emulators and refuses
-to overwrite package values that differ from the inspected temporary values or
-these defaults. It does not run automatically during app/server startup.
+to overwrite package values that differ from the known previous terms or
+these defaults. It runs only when invoked by an operator.
 
-Run from the repository root after compiling the backend:
+Deploy the updated API and distribute the updated app before publishing the
+catalog. From the repository root, build and preview the changes. An active
+administrator can apply the catalog after checking the preview.
 
-```powershell
+```bash
+npm --prefix functions run build
 node functions/scripts/configure-default-packages.cjs
 node functions/scripts/configure-default-packages.cjs --apply
 ```
 
 The pre-change catalogue backup is retained in the ignored
-`.dart_tool/default-packages` directory. Independent Firestore inspection
-confirmed all three packages active, with the configured prices, durations and
-feature lists. Existing package service regression coverage was retained;
-the live setup also asserts every saved default and unchanged memberships.
+`.dart_tool/default-packages` directory. The script checks the saved catalog
+and compares existing membership snapshots after applying it.

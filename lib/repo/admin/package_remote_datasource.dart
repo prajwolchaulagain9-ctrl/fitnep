@@ -17,7 +17,7 @@ abstract class PackageRemoteDatasource {
   Future<PackageModel> createPackage({
     required String requestId,
     required String name,
-    required int durationMonths,
+    required int? durationMonths,
     required double price,
     required String featureDescription,
   });
@@ -25,7 +25,7 @@ abstract class PackageRemoteDatasource {
   Future<PackageModel> updatePackage({
     required String id,
     required String name,
-    required int durationMonths,
+    required int? durationMonths,
     required double price,
     required String featureDescription,
   });
@@ -99,7 +99,7 @@ class PackageRemoteDatasourceImpl implements PackageRemoteDatasource {
   Future<PackageModel> createPackage({
     required String requestId,
     required String name,
-    required int durationMonths,
+    required int? durationMonths,
     required double price,
     required String featureDescription,
   }) async {
@@ -129,7 +129,7 @@ class PackageRemoteDatasourceImpl implements PackageRemoteDatasource {
   Future<PackageModel> updatePackage({
     required String id,
     required String name,
-    required int durationMonths,
+    required int? durationMonths,
     required double price,
     required String featureDescription,
   }) async {
