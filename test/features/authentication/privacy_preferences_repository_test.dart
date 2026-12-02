@@ -1,9 +1,9 @@
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:fitnep/shared/api_client.dart';
-import 'package:fitnep/shared/token_storage.dart';
-import 'package:fitnep/features/authentication/data/privacy_preferences_repository_impl.dart';
-import 'package:fitnep/features/authentication/data/privacy_preferences.dart';
+import 'package:fitnep/repo/shared/api_client.dart';
+import 'package:fitnep/repo/shared/token_storage.dart';
+import 'package:fitnep/repo/authentication/privacy_preferences_repository_impl.dart';
+import 'package:fitnep/model/authentication/privacy_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

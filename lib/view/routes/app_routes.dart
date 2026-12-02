@@ -1,0 +1,101 @@
+abstract final class AppRoutes {
+  static const welcome = 'welcome';
+  static const about = 'about';
+  static const login = 'login';
+  static const signup = 'signup';
+  static const changeStaffPassword = 'change-staff-password';
+  static const changeStaffPasswordPath = '/change-staff-password';
+  static const verifyEmail = 'verifyEmail';
+  static const appUnderDevelopment = 'appUnderDevelopment';
+  static const forgotPassword = 'forgotPassword';
+  static const resetPassword = 'resetPassword';
+  static const privacyPolicy = 'privacyPolicy';
+
+  static const welcomePath = '/';
+  static const aboutPath = '/about';
+  static const loginPath = '/login';
+  static const signupPath = '/signup';
+  static const verifyEmailPath = '/verify-email';
+  static const appUnderDevelopmentPath = '/app-under-development';
+  static const forgotPasswordPath = '/forgot-password';
+  static const resetPasswordPath = '/reset-password';
+  static const privacyPolicyPath = '/privacy-policy';
+  static const termsPath = '/terms-and-conditions';
+  static const demoEntry = '/demo';
+  static const dashboard = '/dashboard';
+  static const staffHome = '/staff/home';
+  static const dietitianHome = '/dietitian/home';
+  static const adminHome = '/admin/home';
+  static const ownProfile = '/account/profile';
+  static const adminUsers = '/admin/users';
+  static const adminStaffAccounts = '/admin/staff-accounts';
+  static const adminStaffHistory = '/admin/staff-accounts/history';
+  static const assignedClients = '/care/clients';
+  static const clientRecords = '/client/records';
+  static const assignedClientRecords = '/care/clients/:id/records';
+  static const assignedClientRecordsName = 'assigned-client-records';
+  static const accessDenied = '/access-denied';
+
+  // Shared
+  static const notifications = '/notifications';
+  static const consultationDetails = '/consultations/:id';
+  static const consultationDetailsName = 'consultation-details';
+  static const dietPlanDetails = '/diet-plans/:id';
+  static const messageThread = '/messages/:id';
+  static const taskDetails = '/tasks/:id';
+  static const paymentDetails = '/payments/:id';
+  static const dietitianAssignedClient = '/dietitian/assigned-clients/:id';
+  static const dietitianClientIntake = '/dietitian/assigned-clients/:id/intake';
+  static const dietitianConsultations = '/dietitian/consultations';
+  static const dietitianConsultationsName = 'dietitian-consultations';
+
+  // Client
+  static const clientHome = '/client/home';
+  static const clientNotifications = '/client/notifications';
+  static const clientPrivacyPreferences = '/client/privacy-preferences';
+  static const clientOnboarding = '/client/onboarding';
+  static const clientOnboardingName = 'client-onboarding';
+  static const clientPackages = '/client/packages';
+  static const packagesFromInitialOnboarding =
+      'packages-from-initial-onboarding';
+  static const clientCheckout = '/client/checkout/:membershipId';
+  static const clientCheckoutName = 'client-checkout';
+  static const clientMembership = '/client/membership';
+  static const clientIntake = '/client/intake';
+  static const clientIntakeName = 'client-intake';
+  static const intakeEditor = '/client/intake/edit';
+  static const intakeEditorName = 'intake-editor';
+  static const ownIntakeHistory = '/client/intake/history';
+  static const ownIntakeHistoryName = 'own-intake-history';
+  static const ownIntakeVersionName = 'own-intake-version';
+  static const dietitianIntakeHistory =
+      '/dietitian/assigned-clients/:id/intake/history';
+  static const dietitianIntakeHistoryName = 'dietitian-intake-history';
+  static const dietitianIntakeVersionName = 'dietitian-intake-version';
+
+  static const dietPlanDetailsName = 'diet-plan-details';
+  static const messageThreadName = 'message-thread';
+  static const taskDetailsName = 'task-details';
+  static const paymentDetailsName = 'payment-details';
+  static const dietitianAssignedClientName = 'dietitian-assigned-client';
+  static const dietitianClientIntakeName = 'dietitian-client-intake';
+  static const clientHomeName = 'client-home';
+  static const clientNotificationsName = 'client-notifications';
+  static const clientPackagesName = 'client-packages';
+  static const clientMembershipName = 'client-membership';
+
+  // Admin
+  static const adminClients = '/admin/clients';
+  static const clientProfile = '/admin/clients/:id';
+  static const adminClientPlansName = 'admin-client-plans';
+  static const auditLog = '/admin/audit-log';
+  static const legacyAuditLog = '/admin/audit-log/legacy';
+  static const adminPackageApprovals = '/admin/package-approvals';
+  static const adminPackages = '/admin/packages';
+  static const adminCreatePackage = '/admin/packages/create';
+  static const adminPackageHistory = '/admin/packages/history';
+
+  /// Returns the path for editing a specific package.
+  static String adminEditPackage(String packageId) =>
+      '/admin/packages/$packageId/edit';
+}

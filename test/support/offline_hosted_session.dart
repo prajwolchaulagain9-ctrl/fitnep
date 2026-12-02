@@ -1,4 +1,4 @@
-import 'package:fitnep/features/authentication/data/hosted_session_service.dart';
+import 'package:fitnep/repo/authentication/hosted_session_service.dart';
 
 // Widget fixtures replace network sessions explicitly; the app defaults to Render.
 final offlineHostedSessionOverride = hostedSessionServiceProvider.overrideWith((

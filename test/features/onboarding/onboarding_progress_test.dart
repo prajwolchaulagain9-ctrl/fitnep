@@ -1,5 +1,5 @@
-import 'package:fitnep/features/onboarding/data/onboarding_journey.dart';
-import 'package:fitnep/features/onboarding/widgets/onboarding_progress_panel.dart';
+import 'package:fitnep/model/onboarding/onboarding_journey.dart';
+import 'package:fitnep/view/onboarding/widgets/onboarding_progress_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

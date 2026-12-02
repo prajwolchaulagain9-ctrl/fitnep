@@ -1,5 +1,5 @@
-import 'package:fitnep/features/authorization/data/profile_age.dart';
-import 'package:fitnep/features/health_assessment/data/client_intake_form.dart';
+import 'package:fitnep/model/authorization/profile_age.dart';
+import 'package:fitnep/model/health_assessment/client_intake_form.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

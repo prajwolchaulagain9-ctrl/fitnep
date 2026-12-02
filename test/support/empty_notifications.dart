@@ -1,5 +1,5 @@
-import 'package:fitnep/features/notifications/notification_controller.dart';
-import 'package:fitnep/features/notifications/data/notification_entity.dart';
+import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
+import 'package:fitnep/model/notifications/notification_entity.dart';
 
 class EmptyNotifications extends NotificationController {
   @override

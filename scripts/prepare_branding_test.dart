@@ -5,8 +5,8 @@ library;
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:fitnep/app/theme/app_theme.dart';
-import 'package:fitnep/shared/widgets/fitnep_wordmark.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/widgets/fitnep_wordmark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';

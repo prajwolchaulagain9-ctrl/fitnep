@@ -3,31 +3,31 @@ import '../support/offline_hosted_session.dart';
 
 import 'dart:async';
 
-import 'package:fitnep/shared/authorization_refresh.dart';
+import 'package:fitnep/viewmodel/authorization/authorization_refresh.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:fitnep/features/authentication/data/registration_privacy.dart';
-import 'package:fitnep/app/routes/app_router.dart';
-import 'package:fitnep/app/routes/app_routes.dart';
-import 'package:fitnep/app/routes/route_access_gate.dart';
-import 'package:fitnep/features/authorization/data/authorization_repository.dart';
-import 'package:fitnep/features/authorization/data/account.dart';
-import 'package:fitnep/features/authorization/role_home_page.dart';
-import 'package:fitnep/features/authentication/authentication_controller.dart';
-import 'package:fitnep/features/health_assessment/data/intake_workspace_repository.dart';
-import 'package:fitnep/features/health_assessment/data/client_intake_remote_datasource.dart';
-import 'package:fitnep/features/health_assessment/data/client_intake_form.dart';
-import 'package:fitnep/features/health_assessment/client_intake_controller.dart';
-import 'package:fitnep/features/notifications/notification_controller.dart';
+import 'package:fitnep/repo/authentication/registration_privacy.dart';
+import 'package:fitnep/view/routes/app_router.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/model/authorization/account.dart';
+import 'package:fitnep/view/authorization/pages/role_home_page.dart';
+import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
+import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
+import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
+import 'package:fitnep/model/health_assessment/client_intake_form.dart';
+import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
+import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/empty_notifications.dart';
 
-import 'package:fitnep/features/packages/membership_controller.dart';
+import 'package:fitnep/viewmodel/packages/membership_controller.dart';
 
 class _EmptyMembership extends MembershipController {
   @override

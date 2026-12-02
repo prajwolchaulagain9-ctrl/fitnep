@@ -1,5 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:fitnep/features/authentication/data/password_recovery_service.dart';
+import 'package:fitnep/repo/authentication/password_recovery_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class TestPasswordStatus extends Fake implements PasswordValidationStatus {

@@ -1,7 +1,7 @@
-import 'package:fitnep/features/admin/data/package_entity.dart';
-import 'package:fitnep/features/admin/data/package_repository.dart';
-import 'package:fitnep/features/admin/package_management_controller.dart';
-import 'package:fitnep/features/packages/membership_controller.dart';
+import 'package:fitnep/model/admin/package_entity.dart';
+import 'package:fitnep/repo/admin/package_repository.dart';
+import 'package:fitnep/viewmodel/admin/package_management_controller.dart';
+import 'package:fitnep/viewmodel/packages/membership_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final emptyPackageCatalogOverride = packageRepositoryProvider.overrideWithValue(

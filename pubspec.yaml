@@ -25,6 +25,7 @@ dependencies:
   google_sign_in: ^7.2.0
   image_picker: ^1.2.4
   qr_flutter: ^4.1.0
+  nepali_utils: ^4.0.0
 
 dev_dependencies:
   flutter_test:
@@ -42,10 +43,12 @@ flutter:
   uses-material-design: true
 
   assets:
-    - lib/shared/assets/icons/google_g.png
-    - lib/shared/assets/images/fitnep_logo.png
-    - lib/shared/assets/fonts/Inter-LICENSE.txt
+    - lib/assets/icons/google_g.png
+    - lib/assets/images/fitnep_logo.png
+    - lib/assets/images/training.webp
+    - lib/assets/images/nutrition.webp
+    - lib/assets/fonts/Inter-LICENSE.txt
   fonts:
     - family: Inter
       fonts:
-        - asset: lib/shared/assets/fonts/Inter-Variable.ttf
+        - asset: lib/assets/fonts/Inter-Variable.ttf

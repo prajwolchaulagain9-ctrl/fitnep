@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:fitnep/app/theme/app_theme.dart';
-import 'package:fitnep/app/routes/app_routes.dart';
-import 'package:fitnep/features/packages/data/package_repository.dart';
-import 'package:fitnep/features/packages/data/package_models.dart';
-import 'package:fitnep/features/packages/pages/packages_page.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/repo/packages/package_repository.dart';
+import 'package:fitnep/model/packages/package_models.dart';
+import 'package:fitnep/view/packages/pages/packages_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

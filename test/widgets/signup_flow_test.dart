@@ -1,5 +1,5 @@
-import 'package:fitnep/features/client/pages/client_home_page.dart';
-import 'package:fitnep/features/packages/data/package_repository.dart';
+import 'package:fitnep/view/client/pages/client_home_page.dart';
+import 'package:fitnep/repo/packages/package_repository.dart';
 
 import '../support/empty_package_catalog.dart';
 import '../support/offline_hosted_session.dart';
@@ -12,23 +12,23 @@ import 'dart:ui' as ui;
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:fitnep/features/authentication/data/registration_privacy.dart';
-import 'package:fitnep/app/app.dart';
-import 'package:fitnep/app/routes/app_router.dart';
-import 'package:fitnep/app/routes/app_routes.dart';
-import 'package:fitnep/app/routes/route_access_gate.dart';
-import 'package:fitnep/features/notifications/notification_controller.dart';
-import 'package:fitnep/shared/firebase_providers.dart';
-import 'package:fitnep/features/authentication/data/authentication_service.dart';
-import 'package:fitnep/features/authentication/data/email_verification_service.dart';
-import 'package:fitnep/features/authentication/data/google_credential_provider.dart';
-import 'package:fitnep/features/authentication/authentication_controller.dart';
-import 'package:fitnep/features/authorization/data/authorization_repository.dart';
-import 'package:fitnep/features/health_assessment/data/intake_workspace_repository.dart';
-import 'package:fitnep/features/health_assessment/data/client_intake_remote_datasource.dart';
-import 'package:fitnep/features/health_assessment/data/client_intake_form.dart';
-import 'package:fitnep/features/health_assessment/client_intake_controller.dart';
-import 'package:fitnep/shared/widgets/fitnep_wordmark.dart';
+import 'package:fitnep/repo/authentication/registration_privacy.dart';
+import 'package:fitnep/view/app.dart';
+import 'package:fitnep/view/routes/app_router.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
+import 'package:fitnep/repo/shared/firebase_providers.dart';
+import 'package:fitnep/repo/authentication/authentication_service.dart';
+import 'package:fitnep/repo/authentication/email_verification_service.dart';
+import 'package:fitnep/repo/authentication/google_credential_provider.dart';
+import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
+import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
+import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
+import 'package:fitnep/model/health_assessment/client_intake_form.dart';
+import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
+import 'package:fitnep/widgets/fitnep_wordmark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -248,7 +248,7 @@ Future<void> _loadCaptureFonts() async {
   await icons.load();
   final inter = FontLoader('Inter')
     ..addFont(
-      File('lib/shared/assets/fonts/Inter-Variable.ttf')
+      File('lib/assets/fonts/Inter-Variable.ttf')
           .readAsBytes()
           .then(ByteData.sublistView),
     );
@@ -329,7 +329,7 @@ Future<ProviderContainer> _open(
   if (const bool.fromEnvironment('FITNEP_CAPTURE_AUTH_UI')) {
     await tester.runAsync(() async {
       await precacheImage(
-        const AssetImage('lib/shared/assets/icons/google_g.png'),
+        const AssetImage('lib/assets/icons/google_g.png'),
         tester.element(find.byType(FitNepApp)),
       );
       await precacheImage(

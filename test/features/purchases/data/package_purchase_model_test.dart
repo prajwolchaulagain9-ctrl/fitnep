@@ -1,4 +1,4 @@
-import 'package:fitnep/features/packages/data/package_purchase_model.dart';
+import 'package:fitnep/model/packages/package_purchase_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

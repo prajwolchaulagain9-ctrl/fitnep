@@ -1,5 +1,5 @@
-import 'package:fitnep/features/notifications/data/notification_entity.dart';
-import 'package:fitnep/features/notifications/notification_navigation.dart';
+import 'package:fitnep/model/notifications/notification_entity.dart';
+import 'package:fitnep/viewmodel/notifications/notification_navigation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 NotificationEntity _notification({

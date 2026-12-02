@@ -1,11 +1,11 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
-import 'package:fitnep/app/routes/app_routes.dart';
-import 'package:fitnep/features/authorization/data/account.dart';
-import 'package:fitnep/features/authorization/data/authorization_repository.dart';
-import 'package:fitnep/features/authorization/role_home_page.dart';
-import 'package:fitnep/features/consultations/pages/dietitian_consultation_agenda_page.dart';
-import 'package:fitnep/shared/role_permissions.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/model/authorization/account.dart';
+import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/view/authorization/pages/role_home_page.dart';
+import 'package:fitnep/view/consultations/pages/dietitian_consultation_agenda_page.dart';
+import 'package:fitnep/model/authorization/role_permissions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

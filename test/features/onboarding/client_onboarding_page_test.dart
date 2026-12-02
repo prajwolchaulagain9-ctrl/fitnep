@@ -1,9 +1,10 @@
-import 'package:fitnep/app/routes/app_routes.dart';
-import 'package:fitnep/app/theme/app_theme.dart';
-import 'package:fitnep/features/authorization/data/account.dart';
-import 'package:fitnep/features/authorization/data/authorization_repository.dart';
-import 'package:fitnep/features/onboarding/data/client_onboarding_status.dart';
-import 'package:fitnep/features/onboarding/pages/client_onboarding_page.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/model/authorization/account.dart';
+import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
+import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
+import 'package:fitnep/view/onboarding/pages/client_onboarding_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

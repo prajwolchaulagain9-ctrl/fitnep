@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:fitnep/app/routes/app_routes.dart';
-import 'package:fitnep/features/notifications/data/notification_entity.dart';
-import 'package:fitnep/features/notifications/data/notification_repository.dart';
-import 'package:fitnep/features/notifications/notification_controller.dart';
-import 'package:fitnep/features/notifications/pages/notifications_page.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/model/notifications/notification_entity.dart';
+import 'package:fitnep/repo/notifications/notification_repository.dart';
+import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
+import 'package:fitnep/view/notifications/pages/notifications_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

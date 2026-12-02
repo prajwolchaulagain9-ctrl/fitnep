@@ -1,5 +1,6 @@
-import 'package:fitnep/features/consultations/data/consultation.dart';
-import 'package:fitnep/features/consultations/widgets/consultation_card.dart';
+import 'package:fitnep/model/consultations/consultation.dart';
+import 'package:fitnep/viewmodel/consultations/consultation_controller.dart';
+import 'package:fitnep/view/consultations/widgets/consultation_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

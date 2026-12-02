@@ -1,25 +1,25 @@
-import 'package:fitnep/features/packages/data/package_repository.dart';
+import 'package:fitnep/repo/packages/package_repository.dart';
 
 import '../../support/offline_hosted_session.dart';
 
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:fitnep/app/routes/app_router.dart';
-import 'package:fitnep/app/routes/app_routes.dart';
-import 'package:fitnep/app/routes/route_access_gate.dart';
-import 'package:fitnep/shared/firebase_providers.dart';
-import 'package:fitnep/features/health_assessment/data/client_intake.dart';
-import 'package:fitnep/features/health_assessment/data/client_intake_repository.dart';
-import 'package:fitnep/features/health_assessment/client_intake_controller.dart';
-import 'package:fitnep/features/notifications/data/notification_destination_record.dart';
-import 'package:fitnep/features/notifications/data/notification_entity.dart';
-import 'package:fitnep/features/notifications/data/notification_destination_repository.dart';
-import 'package:fitnep/features/notifications/notification_destination_controller.dart';
+import 'package:fitnep/view/routes/app_router.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:fitnep/repo/shared/firebase_providers.dart';
+import 'package:fitnep/model/health_assessment/client_intake.dart';
+import 'package:fitnep/repo/health_assessment/client_intake_repository.dart';
+import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
+import 'package:fitnep/model/notifications/notification_destination_record.dart';
+import 'package:fitnep/model/notifications/notification_entity.dart';
+import 'package:fitnep/repo/notifications/notification_destination_repository.dart';
+import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fitnep/features/authorization/data/authorization_repository.dart';
+import 'package:fitnep/repo/authorization/authorization_repository.dart';
 
 import '../../support/denied_permission_repository.dart';
 

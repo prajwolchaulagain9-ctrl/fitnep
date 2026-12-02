@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart';
-import 'package:fitnep/features/authorization/data/authorization_repository.dart';
-import 'package:fitnep/features/health_assessment/data/intake_workspace_repository.dart';
-import 'package:fitnep/features/health_assessment/pages/intake_editor_page.dart';
+import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
+import 'package:fitnep/view/health_assessment/pages/intake_editor_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
