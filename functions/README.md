@@ -178,7 +178,7 @@ denied.
 
 ## Diet plan versions
 
-Draft saves only update the working plan. Updates to a draft and workflow actions send the current `revision` from the plan response to reject stale changes. Submitting or publishing creates the next numbered, read-only snapshot; approving or returning a plan does not change a snapshot. Clients continue to see only the latest published plan.
+Draft saves only update the working plan. Every update to an existing plan requires the current `revision` from the working plan response, not a version number from history. Submitting or publishing creates the next numbered snapshot with a create-only write. Editing, approving, and returning a working plan never alters a saved snapshot. The history endpoints reject writes, and Firestore rules deny direct client writes to plans and their versions. Clients continue to see only the latest published plan.
 
 An assigned dietitian can list `GET /diet-plans/:id/versions` (newest first, paginated with `after`) and open a complete snapshot with `GET /diet-plans/:id/versions/:version`. Both include `saved_by_name` and `saved_at`, captured when the dietitian submitted or published the version. For older snapshots, the API uses the matching plan audit event when available, otherwise the stored author and date. Both reads require current nutrition-record sharing. Existing historical numbers are preserved, so older histories can have gaps where drafts previously consumed a number.
 

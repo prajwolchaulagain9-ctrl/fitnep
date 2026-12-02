@@ -177,6 +177,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Plan Version History'), findsOneWidget);
         expect(find.text('Current'), findsOneWidget);
+        expect(find.text('Previous version'), findsNWidgets(2));
         expect(
           find.text('November 30, 2026 · Updated by Dietitian A'),
           findsOneWidget,
@@ -192,6 +193,12 @@ void main() {
         await tester.tap(find.text('View Version 2'));
         await tester.pumpAndSettle();
 
+        expect(find.text('Version 2 – Historical Plan'), findsOneWidget);
+        expect(find.text('Read only'), findsOneWidget);
+        expect(
+          find.text('Previous version\nEditing and deletion are disabled.'),
+          findsOneWidget,
+        );
         expect(find.text('Original lunch plan'), findsOneWidget);
         expect(find.text('Rice and vegetables for lunch.'), findsOneWidget);
         await tester.scrollUntilVisible(find.text('Rice'), 150);
@@ -199,6 +206,8 @@ void main() {
         expect(find.text('Dietitian A'), findsOneWidget);
         expect(find.textContaining('November 28, 2026'), findsOneWidget);
         expect(find.text('Edit plan'), findsNothing);
+        expect(find.text('Revise plan'), findsNothing);
+        expect(find.text('Delete plan'), findsNothing);
         expect(find.text('Version History'), findsNothing);
       }
     });

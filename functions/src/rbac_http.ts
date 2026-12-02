@@ -200,7 +200,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   };
   router.post("/clients/:id/diet-plans", wrap(savePlan));
   router.patch("/clients/:id/diet-plans/:planId", wrap(savePlan));
-  router.get("/diet-plans/:id/versions/:version?", wrap(async (request, response) => {
+  const versionPath = "/diet-plans/:id/versions/:version?";
+  router.get(versionPath, wrap(async (request, response) => {
     requirePermission(actor(response).role, "manage_diet_plans");
     const planId = identifier(request.params.id);
     const version = planVersionNumber(request.params.version);
@@ -244,6 +245,10 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     });
     response.json({ data });
   }));
+  router.all(versionPath, (_request, response) => {
+    response.set("Allow", "GET, HEAD").status(405)
+      .json({ code: "method-not-allowed", error: "Saved plan versions are read-only and cannot be deleted." });
+  });
   router.get("/diet-plans/:id", wrap(async (request, response) => {
     const doc = await store().firestore.collection("diet_plans").doc(identifier(request.params.id)).get();
     if (!doc.exists) throw new PermissionDeniedError("The requested plan is unavailable to this account.");

@@ -400,12 +400,38 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     denied(await request(api).post("/clients/other/diet-plans").set(bearer("dietitian")).send(fields));
     const created = await request(api).post(path).set(bearer("dietitian")).send(fields).expect(201);
     const id = created.body.data.plan.id as string;
-    await request(api).patch(path + "/" + id).set(bearer("dietitian")).send({ ...fields, title: "Updated plan" }).expect(200);
+    const edit = (input: object) => request(api).patch(`${path}/${id}`).set(bearer("dietitian")).send(input);
+    const updated = { ...fields, title: "Updated plan" };
+    await edit(updated).expect(400);
+    const published = await edit({ ...updated, revision: created.body.data.plan.revision }).expect(200);
+    await edit({ ...updated, revision: created.body.data.plan.revision }).expect(400);
     await request(api).get("/diet-plans/" + id).set(bearer("client")).expect(200);
     denied(await request(api).get("/diet-plans/" + id).set(bearer("dietitian")));
     await request(api).patch("/privacy/preferences").set(bearer("client"))
       .send({ share_nutrition_records: true }).expect(200);
     await request(api).get("/DIET-PLANS/" + id + "/").set(bearer("dietitian")).expect(200);
+    const versionPath = `/diet-plans/${id}/versions/1`;
+    const openVersion = () => request(api).get(versionPath).set(bearer("dietitian")).expect(200);
+    const firstVersion = (await openVersion()).body.data.diet_plan;
+    assert.equal(firstVersion.title, fields.title);
+    const storedVersions = db.collection(`diet_plans/${id}/versions`).orderBy("version");
+    const snapshotsBeforeDraft = (await storedVersions.get()).docs.map(doc => doc.data());
+    assert.equal(snapshotsBeforeDraft.length, 2);
+    await request(api).head(versionPath).set(bearer("dietitian")).expect(200);
+    const directVersion = `http://${dbHost}/v1/projects/${project}/databases/(default)/documents/diet_plans/${id}/versions/1`;
+    await request(api).patch(versionPath).set(bearer("dietitian")).send(updated).expect("Allow", "GET, HEAD").expect(405);
+    await request(api).delete(versionPath).set(bearer("dietitian")).expect(405);
+    assert.equal((await fetch(`${directVersion}?updateMask.fieldPaths=title`, {
+      method: "PATCH", headers: { ...bearer("dietitian"), "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: { title: { stringValue: "Overwrite version 1" } } }),
+    })).status, 403);
+    assert.equal((await fetch(directVersion, { method: "DELETE", headers: bearer("dietitian") })).status, 403);
+    const draft = await edit({ ...fields, title: "Next draft", draft: true, revision: published.body.data.plan.revision }).expect(200);
+    assert.equal(draft.body.data.plan.version, null);
+    assert.deepEqual((await storedVersions.get()).docs.map(doc => doc.data()), snapshotsBeforeDraft);
+    assert.deepEqual((await openVersion()).body.data.diet_plan, firstVersion);
+    const customerPlan = await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200);
+    assert.equal(customerPlan.body.data.diet_plan.title, updated.title);
     const legacy = db.doc("diet_plans/legacy");
     await legacy.create({ ...fields, client_id: "client", created_at: Timestamp.now() });
     const legacyHistory = "/diet-plans/legacy/versions";

@@ -71,8 +71,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         onSave: (submission) => _savePlan({
           ...submission,
           'draft': true,
-          if (plan != null)
-            'revision': plan['revision'] ?? plan['version'] ?? 1,
+          if (plan != null) 'revision': plan['revision'],
           if (plan == null)
             'request_id': _newPlanRequestId ??= newPackageRequestId(),
         }, plan: plan),
@@ -96,7 +95,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     try {
       await _savePlan({
         'action': action,
-        'revision': plan['revision'] ?? plan['version'] ?? 1,
+        'revision': plan['revision'],
         'reason': ?reason,
       }, plan: plan);
     } catch (failure) {
@@ -685,12 +684,17 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
         content: Text('You do not have permission to access this feature.'),
       );
     }
+    final isRevision = widget.plan != null && widget.plan!['status'] != 'draft';
     return AlertDialog(
       title: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(widget.plan == null ? 'Create diet plan' : 'Edit diet plan'),
+          Text(switch (widget.plan) {
+            null => 'Create diet plan',
+            _ when isRevision => 'Revise diet plan',
+            _ => 'Edit diet plan',
+          }),
           if (warning != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -710,6 +714,10 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (isRevision)
+                  const Text(
+                    'Your changes are saved as a draft. Saved versions stay unchanged.',
+                  ),
                 TextFormField(
                   controller: title,
                   enabled: !saving,
@@ -760,7 +768,7 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
         ),
         FilledButton(
           onPressed: saving ? null : _submit,
-          child: Text(saving ? 'Saving...' : 'Save plan'),
+          child: Text(saving ? 'Saving...' : 'Save draft'),
         ),
       ],
     );

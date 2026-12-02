@@ -46,17 +46,21 @@ class NotificationDestinationPage extends ConsumerWidget {
   final NotificationType type;
   final String referenceId;
   final int? _version;
+  final bool _isPreviousVersion;
 
   const NotificationDestinationPage({
     super.key,
     required this.type,
     required this.referenceId,
-  }) : _version = null;
+  }) : _version = null,
+       _isPreviousVersion = false;
 
   const NotificationDestinationPage._planVersion(
     this.referenceId,
-    this._version,
-  ) : type = NotificationType.dietPlan;
+    this._version, {
+    required bool isPreviousVersion,
+  }) : type = NotificationType.dietPlan,
+       _isPreviousVersion = isPreviousVersion;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -79,7 +83,11 @@ class NotificationDestinationPage extends ConsumerWidget {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        title: Text(version == null ? _pageTitle : 'Version $version'),
+        title: Text(
+          version == null
+              ? _pageTitle
+              : 'Version $version${_isPreviousVersion ? ' – Historical Plan' : ''}',
+        ),
         actions: [
           if (canViewHistory)
             TextButton.icon(
@@ -99,6 +107,11 @@ class NotificationDestinationPage extends ConsumerWidget {
           data: (record) => _RecordView(
             type: type,
             record: record,
+            versionLabel: version == null
+                ? null
+                : _isPreviousVersion
+                ? 'Previous version'
+                : 'Current version',
             onOpenIntake: type == NotificationType.assignment
                 ? () => context.pushNamed(
                     AppRoutes.dietitianClientIntakeName,
@@ -209,19 +222,22 @@ class _PlanHistoryPage extends ConsumerWidget {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text('Version $version'),
-          if (isCurrent) const Badge(label: Text('Current')),
+          Badge(label: Text(isCurrent ? 'Current' : 'Previous version')),
         ],
       ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('$dateLabel · $attribution'),
-          Text('${status[0].toUpperCase()}${status.substring(1)}'),
+          Text('${status[0].toUpperCase()}${status.substring(1)} · Read only'),
           TextButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) =>
-                    NotificationDestinationPage._planVersion(planId, version),
+                builder: (_) => NotificationDestinationPage._planVersion(
+                  planId,
+                  version,
+                  isPreviousVersion: !isCurrent,
+                ),
               ),
             ),
             child: Text('View Version $version'),
@@ -235,6 +251,7 @@ class _PlanHistoryPage extends ConsumerWidget {
 class _RecordView extends StatelessWidget {
   final NotificationType type;
   final NotificationDestinationRecord record;
+  final String? versionLabel;
   final Future<void> Function() onRefresh;
   final VoidCallback? onOpenIntake;
   final VoidCallback? onOpenRecords;
@@ -242,6 +259,7 @@ class _RecordView extends StatelessWidget {
   const _RecordView({
     required this.type,
     required this.record,
+    required this.versionLabel,
     required this.onRefresh,
     required this.onOpenIntake,
     required this.onOpenRecords,
@@ -261,6 +279,19 @@ class _RecordView extends StatelessWidget {
           24 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
+          if (versionLabel != null) ...[
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.lock_outline),
+                title: const Text('Read only'),
+                subtitle: Text(
+                  '$versionLabel\nEditing and deletion are disabled.',
+                ),
+                isThreeLine: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (onOpenRecords != null) ...[
             FilledButton.icon(
               onPressed: onOpenRecords,

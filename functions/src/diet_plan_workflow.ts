@@ -102,7 +102,7 @@ export async function writeDietPlan(
       (action === "return" ? !reason || reason.length > 500 : input.reason !== undefined)) {
     throw new AccountInputError(action === "return" ? "Enter a reason up to 500 characters." : "Supply a title and a diet plan description.");
   }
-  if ((transition || (input.draft && planId) || input.revision !== undefined) &&
+  if ((planId !== undefined || input.revision !== undefined) &&
       (!Number.isSafeInteger(input.revision) || Number(input.revision) < 1)) {
     throw new AccountInputError("Reload the plan before making changes.");
   }

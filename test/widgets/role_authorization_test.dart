@@ -114,6 +114,7 @@ class _Repository extends AuthorizationRepository {
   bool denyRecords = false;
   int recordRequests = 0;
   List<Map<String, dynamic>> foodOptions = [];
+  List<Map<String, dynamic>> plans = [];
   @override
   Future<FitNepAccount> current() async => account;
   @override
@@ -252,9 +253,10 @@ class _Repository extends AuthorizationRepository {
       return {'foods': foodOptions, 'next_cursor': null};
     }
     if (path.endsWith('/diet-plans') && method == 'GET') {
-      return {'plans': [], 'next_cursor': null};
+      return {'plans': plans, 'next_cursor': null};
     }
-    if (path.endsWith('/diet-plans') && method == 'POST') {
+    if ((path.endsWith('/diet-plans') && method == 'POST') ||
+        (path == 'clients/client/diet-plans/plan' && method == 'PATCH')) {
       updates.add(data!);
       return {
         'plan': {'id': 'plan'},
@@ -698,7 +700,7 @@ void main() {
       expect(repository.recordRequests, 1);
       await tester.tap(find.text('Create plan'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Save plan'));
+      await tester.tap(find.text('Save draft'));
       await tester.pumpAndSettle();
       expect(find.text('Enter a plan title.'), findsOneWidget);
       expect(find.text('Enter the diet plan.'), findsOneWidget);
@@ -707,7 +709,7 @@ void main() {
         find.byType(TextFormField).last,
         'Assigned client nutrition plan.',
       );
-      await tester.tap(find.text('Save plan'));
+      await tester.tap(find.text('Save draft'));
       await tester.pumpAndSettle();
       expect(
         repository.updates.single,
@@ -722,6 +724,45 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('revising the current plan saves a draft, not a snapshot', (
+    tester,
+  ) async {
+    final repository = _Repository(FitNepRole.dietitian)
+      ..plans = [
+        {
+          'id': 'plan',
+          'title': 'Current meal plan',
+          'description': 'Current meal plan details.',
+          'status': 'published',
+          'version': 3,
+          'revision': 7,
+        },
+      ];
+    await _open(tester, repository, '/care/clients/client/records');
+    await tester.ensureVisible(find.text('Revise plan'));
+    await tester.tap(find.text('Revise plan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Revise diet plan'), findsOneWidget);
+    expect(
+      find.textContaining('Saved versions stay unchanged.'),
+      findsOneWidget,
+    );
+    expect(find.text('Current meal plan details.'), findsWidgets);
+    await tester.enterText(
+      find.byType(TextFormField).first,
+      'Revised meal plan',
+    );
+    await tester.tap(find.text('Save draft'));
+    await tester.pumpAndSettle();
+    expect(repository.updates.single, {
+      'title': 'Revised meal plan',
+      'description': 'Current meal plan details.',
+      'food_ids': [],
+      'draft': true,
+      'revision': 7,
+    });
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets(
     'meal plan editor lets a dietitian remove or acknowledge a conflict',
     (tester) async {
@@ -798,7 +839,7 @@ void main() {
       expect(find.byType(InputChip), findsNWidgets(2));
       await tester.enterText(find.byType(TextFormField).first, 'Weekly plan');
       await tester.enterText(find.byType(TextFormField).last, 'Lunch plan');
-      await tester.tap(find.text('Save plan'));
+      await tester.tap(find.text('Save draft'));
       await tester.pumpAndSettle();
       expect(repository.updates.single['food_ids'], ['peanut-bar', 'rice']);
       expect(repository.updates.single['food_acknowledgements'], [
