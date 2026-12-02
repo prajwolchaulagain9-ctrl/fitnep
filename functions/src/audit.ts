@@ -8,7 +8,7 @@ export const auditActions = [
   "account.created", "account.updated", "account.role_changed",
   "account.deactivated", "account.reactivated", "privacy.accepted", "privacy.updated",
   "account.auth_synchronized",
-  "membership.selected", "membership.activated", "payment.submitted",
+  "membership.selected", "membership.activated", "membership.goal_completed", "payment.submitted",
   "payment.verified", "payment.rejected", "payment.adjusted",
   "client.assigned", "client.reassigned", "intake.submitted", "intake.revised",
   "intake.reviewed", "intake.information_requested",

@@ -637,7 +637,7 @@ class InMemoryPurchaseRepository implements PurchaseRepository {
       durationMonths: source.durationMonths,
       featureDescription: source.featureDescription,
       purchasedAt: purchasedAt.toISOString(),
-      expiresAt: addCalendarMonths(
+      expiresAt: source.durationMonths === null ? null : addCalendarMonths(
         purchasedAt,
         source.durationMonths,
       ).toISOString(),

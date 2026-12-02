@@ -114,9 +114,14 @@ credentials in the local `demo-fitnep` emulator build.
 
 | Active package | Client login | Assigned dietitian login |
 | --- | --- | --- |
-| Basic | `demo-basic-client@fitnep.test` | `demo-basic-dietitian@fitnep.test` |
-| Standard | `demo-standard-client@fitnep.test` | `demo-standard-dietitian@fitnep.test` |
-| Premium | `demo-premium-client@fitnep.test` | `demo-premium-dietitian@fitnep.test` |
+| One Month Program | `demo-basic-client@fitnep.test` | `demo-basic-dietitian@fitnep.test` |
+| 3 Months Program | `demo-standard-client@fitnep.test` | `demo-standard-dietitian@fitnep.test` |
+| 6 Months Program | `demo-premium-client@fitnep.test` | `demo-premium-dietitian@fitnep.test` |
+
+Seeded memberships retain the terms captured when they were created. Open the
+catalog or use a fresh emulator dataset to see the current program terms.
+Use the demo client and payment review to try Transformation from selection
+through goal completion.
 
 1. On the demo screen, select **View welcome screen → Log in** and use a client
    email from the table. On the dashboard, open **Membership** to see the active

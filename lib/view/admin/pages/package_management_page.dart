@@ -144,7 +144,9 @@ class _PackageCard extends ConsumerWidget {
                 titleStyle: Theme.of(context).textTheme.titleMedium
                     ?.copyWith(fontWeight: FontWeight.w700),
                 subtitle: Text(
-                  '${package.durationMonths} ${package.durationMonths == 1 ? 'month' : 'months'}',
+                  package.durationMonths == null
+                      ? 'Goal-based'
+                      : '${package.durationMonths} ${package.durationMonths == 1 ? 'month' : 'months'}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 trailing: Wrap(

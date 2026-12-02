@@ -309,8 +309,8 @@ async function clientView(store: FirestoreAccountService, account: Account,
     ];
   }
   if (payments && memberships.length) {
-    const terms = memberships.flatMap(member => member.start_at && member.end_at ? [{
-      packageId: member.package.id, packageName: member.package.name, startDate: member.start_at, endDate: member.end_at,
+    const terms = memberships.flatMap(member => member.start_at && (member.end_at || member.package.duration_months === null) ? [{
+      packageId: member.package.id, packageName: member.package.name, startDate: member.start_at, endDate: member.end_at ?? null,
     }] : []);
     const legacy = Array.isArray(profile.packageHistory) ? profile.packageHistory : [];
     businessProfile.packageHistory = [

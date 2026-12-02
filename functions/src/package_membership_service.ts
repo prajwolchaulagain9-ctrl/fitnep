@@ -13,10 +13,10 @@ export class PackageError extends Error {
 export interface PackageRecord {
   id: string;
   name: string;
-  duration_days: number;
+  duration_days: number | null;
   price_npr: number;
   features: string[];
-  duration_months?: number;
+  duration_months?: number | null;
 }
 
 export interface MembershipRecord {
@@ -181,6 +181,11 @@ export class FirestorePackageService {
           throw new PackageError(409, "You already have a package awaiting payment verification.");
         }
       }
+      const active = await tx.get(this.db.collection("package_memberships")
+        .where("client_id", "==", uid).where("status", "==", "active"));
+      if (active.docs.some(doc => doc.get("package.duration_months") === null && doc.get("end_at") === undefined)) {
+        throw new PackageError(409, "Complete your current goal-based program before choosing another package.");
+      }
       const selectedCatalog = managedCatalog.exists ? managedCatalog : catalog;
       if (!selectedCatalog.exists || selectedCatalog.get(managedCatalog.exists ? "is_active" : "active") !== true) {
         throw new PackageError(409, "This package is no longer available. Refresh the catalog.");
@@ -262,15 +267,10 @@ export class FirestorePackageService {
     if (!Number.isFinite(inputStart.getTime()) || inputStart < now) {
       throw new PackageError(400, "The membership start must be a valid current or future date.");
     }
-    const intervals = active.docs.map(doc => {
-      const other = doc.data() as MembershipRecord;
-      const start = Date.parse(other.start_at!);
-      const end = Date.parse(other.end_at!);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
-        throw new PackageError(503, "An existing membership needs attention before activation.");
-      }
-      return { start, end };
-    });
+    const intervals = active.docs.map(doc => membershipInterval(doc.data() as MembershipRecord));
+    if (intervals.some(interval => interval.end === Infinity)) {
+      throw new PackageError(409, "Complete the current goal-based program before activating another package.");
+    }
     for (const doc of historical.docs) {
       if (doc.get("is_active") === false) continue;
       const otherStart = doc.get("purchased_at");
@@ -283,16 +283,38 @@ export class FirestorePackageService {
     const start = new Date(queueAfterPaid
       ? intervals.reduce((latest, interval) => Math.max(latest, interval.end), inputStart.getTime())
       : inputStart.getTime());
-    const end = member.package.duration_months === undefined
-      ? new Date(start.getTime() + member.package.duration_days * day)
-      : addCalendarMonths(start, member.package.duration_months);
-    if (intervals.some(interval => start.getTime() < interval.end && interval.start < end.getTime())) {
+    const end = member.package.duration_months === null ? null
+      : member.package.duration_months === undefined
+        ? new Date(start.getTime() + member.package.duration_days! * day)
+        : addCalendarMonths(start, member.package.duration_months);
+    if (intervals.some(interval => start.getTime() < interval.end && interval.start < (end?.getTime() ?? Infinity))) {
       throw new PackageError(409, "An active package already covers these dates.");
     }
-    const activated: MembershipRecord = { ...member, status: "active", start_at: start.toISOString(), end_at: end.toISOString(), payment_id: paymentId };
+    const activated: MembershipRecord = { ...member, status: "active", start_at: start.toISOString(),
+      ...(end ? { end_at: end.toISOString() } : {}), payment_id: paymentId };
     tx.set(this.db.collection("package_memberships").doc(member.id), activated);
     tx.set(guardRef, { pending_id: guard.get("pending_id") === member.id ? null : (guard.get("pending_id") ?? null), updated_at: now.toISOString() }, { merge: true });
     return this.toApi(activated);
+  }
+
+  goalStatus(member: MembershipRecord) {
+    if (member.package.duration_months !== null) throw new PackageError(409, "This is not a goal-based program.");
+    return this.toApi(member).status;
+  }
+
+  completeGoalInTransaction(tx: Transaction, actor: AuthenticatedUser, member: MembershipRecord, correlationId: string) {
+    requirePermission(actor.role, "manage_business_settings");
+    const status = this.goalStatus(member);
+    if (status === "expired") return this.toApi(member);
+    if (status !== "active") throw new PackageError(409, "Only a started program can be completed.");
+    const endedAt = this.now().toISOString();
+    tx.update(this.db.doc(`package_memberships/${member.id}`), { end_at: endedAt });
+    tx.set(this.db.doc(`package_membership_guards/${member.client_id}`), { updated_at: endedAt }, { merge: true });
+    new FirestoreAuditWriter(this.db).appendInTransaction(tx, {
+      actor, action: "membership.goal_completed", targetType: "membership", targetId: member.id,
+      clientId: member.client_id, status: "goal_completed", outcome: "succeeded", correlationId,
+    });
+    return this.toApi({ ...member, end_at: endedAt });
   }
 
   private toApi(member: MembershipRecord) {
@@ -303,41 +325,50 @@ export class FirestorePackageService {
     if (member.status === "pending") {
       return { ...summary, status: "pending" as const, days_remaining: 0 };
     }
-
-    const start = Date.parse(member.start_at ?? "");
-    const end = Date.parse(member.end_at ?? "");
-    if (member.status !== "active" || !Number.isFinite(start) ||
-        !Number.isFinite(end) || end <= start ||
-        !Number.isSafeInteger(member.package?.duration_days) || member.package.duration_days < 1) {
+    if (member.status !== "active" || typeof member.package?.id !== "string") {
       throw new PackageError(503, "An existing membership needs attention.");
     }
+    parsePackage(member.package.id, member.package as unknown as Record<string, unknown>);
+    const { start, end } = membershipInterval(member);
     const now = this.now().getTime();
     const status = now >= end ? "expired" : now < start ? "scheduled" : "active";
-    const daysRemaining = status === "active" ? Math.ceil((end - now) / day)
+    const daysRemaining = end === Infinity ? null : status === "active" ? Math.ceil((end - now) / day)
       : status === "scheduled" ? Math.ceil((end - start) / day) : 0;
     return { ...summary, status, days_remaining: daysRemaining };
   }
 }
 
+function membershipInterval(member: MembershipRecord) {
+  const start = Date.parse(member.start_at ?? "");
+  const goalBased = member.package?.duration_months === null;
+  const end = goalBased && member.end_at === undefined ? Infinity : Date.parse(member.end_at ?? "");
+  if (!Number.isFinite(start) || Number.isNaN(end) || end < start || (!goalBased && end === start)) {
+    throw new PackageError(503, "An existing membership needs attention.");
+  }
+  return { start, end };
+}
+
 function parsePackage(id: string, data: Record<string, unknown>): PackageRecord {
+  const goalBased = data.duration_months === null;
   if (typeof data.name !== "string" || !data.name.trim() || data.name.length > 100 ||
-      !Number.isSafeInteger(data.duration_days) || Number(data.duration_days) < 1 || Number(data.duration_days) > 3650 ||
+      (goalBased ? data.duration_days !== null
+        : !Number.isSafeInteger(data.duration_days) || Number(data.duration_days) < 1 || Number(data.duration_days) > 3650) ||
       typeof data.price_npr !== "number" || !Number.isFinite(data.price_npr) || data.price_npr <= 0 || data.price_npr > 1_000_000_000 ||
       !Array.isArray(data.features) || data.features.length === 0 || data.features.length > 100 ||
       !data.features.every(feature => typeof feature === "string" && feature.trim().length > 0 && feature.length <= 1000) ||
-      (data.duration_months !== undefined && (!Number.isInteger(data.duration_months) || Number(data.duration_months) < 1 || Number(data.duration_months) > 120))) {
+      (!goalBased && data.duration_months !== undefined && (!Number.isInteger(data.duration_months) || Number(data.duration_months) < 1 || Number(data.duration_months) > 120))) {
     throw new PackageError(503, "The package catalog needs attention. Please try again later.");
   }
-  return { id, name: data.name.trim(), duration_days: Number(data.duration_days), price_npr: data.price_npr, features: data.features as string[], ...(data.duration_months === undefined ? {} : { duration_months: Number(data.duration_months) }) };
+  return { id, name: data.name.trim(), duration_days: goalBased ? null : Number(data.duration_days), price_npr: data.price_npr, features: data.features as string[], ...(data.duration_months === undefined ? {} : { duration_months: goalBased ? null : Number(data.duration_months) }) };
 }
 
 function parseManagedPackage(id: string, data: Record<string, unknown>): PackageRecord {
   return parsePackage(id, {
     name: data.name,
-    duration_days: Number(data.duration_months) * 30,
+    duration_days: data.duration_months === null ? null : Number(data.duration_months) * 30,
     duration_months: data.duration_months,
     price_npr: data.price,
-    features: [data.feature_description],
+    features: typeof data.feature_description === "string" ? data.feature_description.split("\n").map(line => line.trim()).filter(Boolean) : [],
   });
 }
 

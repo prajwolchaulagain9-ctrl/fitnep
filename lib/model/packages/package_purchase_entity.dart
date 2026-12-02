@@ -5,7 +5,7 @@ class PackagePurchaseEntity {
   final String packageId;
   final String packageName;
   final double pricePaid;
-  final int durationMonths;
+  final int? durationMonths;
   final String featureDescription;
   final DateTime? purchasedAt;
   final DateTime? expiresAt;
@@ -36,6 +36,8 @@ class PackagePurchaseEntity {
       : status == MembershipStatus.scheduled
       ? 'Scheduled'
       : isExpired
-      ? 'Expired'
+      ? durationMonths == null
+            ? 'Goal completed'
+            : 'Expired'
       : 'Active';
 }

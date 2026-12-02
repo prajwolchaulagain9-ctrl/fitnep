@@ -27,13 +27,15 @@ class _EditPackagePageState extends ConsumerState<EditPackagePage> {
   bool _submitting = false;
   String? _submitError;
   bool _isDirty = false;
+  late bool _goalBased;
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.package.name);
+    _goalBased = widget.package.durationMonths == null;
     _durationController = TextEditingController(
-      text: widget.package.durationMonths.toString(),
+      text: widget.package.durationMonths?.toString(),
     );
     _priceController = TextEditingController(
       text: widget.package.price % 1 == 0
@@ -106,20 +108,35 @@ class _EditPackagePageState extends ConsumerState<EditPackagePage> {
                   validator: _validateName,
                 ),
                 const SizedBox(height: 14),
-                TextFormField(
-                  key: const Key('edit_package_duration_field'),
-                  controller: _durationController,
-                  enabled: !_submitting,
-                  textInputAction: TextInputAction.next,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(
-                    labelText: 'Duration (months)',
-                    hintText: 'e.g. 3',
-                    prefixIcon: Icon(Icons.calendar_month_outlined),
+                SwitchListTile(
+                  title: const Text('Goal-based program'),
+                  subtitle: const Text(
+                    'Ends when an admin confirms the goal is reached',
                   ),
-                  validator: _validateDuration,
+                  contentPadding: EdgeInsets.zero,
+                  value: _goalBased,
+                  onChanged: _submitting
+                      ? null
+                      : (value) => setState(() {
+                          _goalBased = value;
+                          _isDirty = true;
+                        }),
                 ),
+                if (!_goalBased)
+                  TextFormField(
+                    key: const Key('edit_package_duration_field'),
+                    controller: _durationController,
+                    enabled: !_submitting,
+                    textInputAction: TextInputAction.next,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: const InputDecoration(
+                      labelText: 'Duration (months)',
+                      hintText: 'e.g. 3',
+                      prefixIcon: Icon(Icons.calendar_month_outlined),
+                    ),
+                    validator: _validateDuration,
+                  ),
                 const SizedBox(height: 14),
                 TextFormField(
                   key: const Key('edit_package_price_field'),
@@ -216,7 +233,9 @@ class _EditPackagePageState extends ConsumerState<EditPackagePage> {
           .updatePackage(
             id: widget.package.id,
             name: _nameController.text.trim(),
-            durationMonths: int.parse(_durationController.text.trim()),
+            durationMonths: _goalBased
+                ? null
+                : int.parse(_durationController.text.trim()),
             price: double.parse(_priceController.text.trim()),
             featureDescription: _featureController.text.trim(),
           );

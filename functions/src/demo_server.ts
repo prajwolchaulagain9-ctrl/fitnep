@@ -5,6 +5,7 @@ import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { createFitnepDependencies } from "./api_factory";
 import { ClientAssignmentAlreadyExistsError } from "./client_assignment_service";
 import type { AuthenticatedUser, UserRole } from "./domain";
+import { enrollmentPrograms } from "./enrollment_programs";
 import { createNotificationApp } from "./http_app";
 import { saveOnboarding } from "./onboarding";
 import { startWorkflowRecovery } from "./workflow_delivery";
@@ -48,25 +49,26 @@ async function main() {
   await seedAccount("demo-staff", "staff", "Demo Staff");
   await seedAccount("demo-dietitian", "dietitian", "Demo Dietitian");
 
-  for (const [id, name, days, price, features] of [
-    ["basic", "Basic", 30, 2000, ["Personalized nutrition plan", "Weekly check-ins"]],
-    ["standard", "Standard", 60, 4500, ["Nutrition and workout plans", "Weekly progress reviews", "Care team support"]],
-    ["premium", "Premium", 90, 8000, ["Personalized coaching", "Nutrition and workout plans", "Progress reviews", "Priority care team support"]],
-  ] as const) {
-    await db.collection("package_catalog").doc(id).set({ name, duration_days: days, price_npr: price, features: [...features], active: true });
+  for (const [id, { name, durationMonths, price, features }] of Object.entries(enrollmentPrograms)) {
+    await db.collection("package_catalog").doc(id).set({
+      name, duration_days: durationMonths === null ? null : durationMonths * 30,
+      duration_months: durationMonths, price_npr: price, features, active: true,
+    });
     await db.collection("packages").doc(id).set({
-      name, duration_months: days / 30, price, feature_description: features.join("\n"), is_active: true,
+      name, duration_months: durationMonths, price, feature_description: features.join("\n"), is_active: true,
       created_at: Timestamp.now(), created_by: "demo-admin", created_by_name: "Demo Admin",
       request_id: `demo-catalog-${id}`,
     });
 
+    // Use the demo client's verified checkout to exercise goal completion.
+    if (durationMonths === null) continue;
     const client = await seedAccount(`demo-${id}-client`, "client", `Demo ${name} Client`);
     const dietitian = await seedAccount(`demo-${id}-dietitian`, "dietitian", `Demo ${name} Dietitian`);
     await saveOnboarding(db, client, { status: "skipped" });
     const membership = await dependencies.packageService.select(
       client.uid, id, `demo-membership-${id}`, client,
     );
-    await dependencies.packageService.verifyManually(admin, membership.id, `DEMO-${name.toUpperCase()}`);
+    await dependencies.packageService.verifyManually(admin, membership.id, `DEMO-${id.toUpperCase()}`);
     try {
       await dependencies.clientAssignmentService.assign(
         admin, client.uid, dietitian.uid, randomUUID(), { onlyIfMissing: true },

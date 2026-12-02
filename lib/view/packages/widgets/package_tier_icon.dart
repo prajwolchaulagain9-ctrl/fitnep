@@ -15,10 +15,10 @@ class PackageTierIcon extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final tier = packageName.trim().toLowerCase().split(RegExp(r'\s+')).first;
     final icon = switch (tier) {
-      'basic' => Icons.spa_outlined,
-      'standard' => Icons.insights_rounded,
-      'premium' => Icons.diamond_outlined,
-      'elite' => Icons.emoji_events_outlined,
+      'basic' || 'one' => Icons.spa_outlined,
+      'standard' || '3' => Icons.insights_rounded,
+      'premium' || '6' => Icons.diamond_outlined,
+      'elite' || 'transformation' => Icons.emoji_events_outlined,
       _ => Icons.inventory_2_outlined,
     };
 

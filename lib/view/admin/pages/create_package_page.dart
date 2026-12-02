@@ -23,6 +23,7 @@ class _CreatePackagePageState extends ConsumerState<CreatePackagePage> {
   final _featureController = TextEditingController();
   late final String _requestId;
   bool _submitting = false;
+  bool _goalBased = false;
   String? _submitError;
 
   @override
@@ -72,20 +73,32 @@ class _CreatePackagePageState extends ConsumerState<CreatePackagePage> {
                 validator: _validateName,
               ),
               const SizedBox(height: 14),
-              TextFormField(
-                key: const Key('package_duration_field'),
-                controller: _durationController,
-                enabled: !_submitting,
-                textInputAction: TextInputAction.next,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(
-                  labelText: 'Duration (months)',
-                  hintText: 'e.g. 3',
-                  prefixIcon: Icon(Icons.calendar_month_outlined),
+              SwitchListTile(
+                title: const Text('Goal-based program'),
+                subtitle: const Text(
+                  'Ends when an admin confirms the goal is reached',
                 ),
-                validator: _validateDuration,
+                contentPadding: EdgeInsets.zero,
+                value: _goalBased,
+                onChanged: _submitting
+                    ? null
+                    : (value) => setState(() => _goalBased = value),
               ),
+              if (!_goalBased)
+                TextFormField(
+                  key: const Key('package_duration_field'),
+                  controller: _durationController,
+                  enabled: !_submitting,
+                  textInputAction: TextInputAction.next,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    labelText: 'Duration (months)',
+                    hintText: 'e.g. 3',
+                    prefixIcon: Icon(Icons.calendar_month_outlined),
+                  ),
+                  validator: _validateDuration,
+                ),
               const SizedBox(height: 14),
               TextFormField(
                 key: const Key('package_price_field'),
@@ -178,7 +191,9 @@ class _CreatePackagePageState extends ConsumerState<CreatePackagePage> {
           .createPackage(
             requestId: _requestId,
             name: _nameController.text.trim(),
-            durationMonths: int.parse(_durationController.text.trim()),
+            durationMonths: _goalBased
+                ? null
+                : int.parse(_durationController.text.trim()),
             price: double.parse(_priceController.text.trim()),
             featureDescription: _featureController.text.trim(),
           );

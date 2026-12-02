@@ -65,7 +65,7 @@ class MembershipPage extends ConsumerWidget {
                     MembershipCard(member: item),
                     const SizedBox(height: 8),
                   ],
-                  if (!pending)
+                  if (!pending && !items.any((item) => item.isOpenGoal))
                     FilledButton(
                       onPressed: () => context.push(AppRoutes.clientPackages),
                       child: Text(

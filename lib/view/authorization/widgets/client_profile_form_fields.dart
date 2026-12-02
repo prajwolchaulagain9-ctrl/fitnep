@@ -136,6 +136,11 @@ class ClientProfileFormFields extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 18),
+        if (journey) ...[
+          Text('Sign-in email', style: theme.textTheme.labelLarge),
+          Text(signInEmail),
+          const SizedBox(height: 12),
+        ],
         TextFormField(
           key: fieldKeys[ClientProfileField.email],
           controller: email,
@@ -147,6 +152,10 @@ class ClientProfileFormFields extends StatelessWidget {
           decoration: InputDecoration(
             labelText: 'Contact email (optional)',
             hintText: 'e.g. asha@example.com',
+            helperText: journey
+                ? 'Leave blank to use your sign-in email.'
+                : null,
+            helperMaxLines: 2,
             prefixIcon: const Icon(Icons.mail_outline),
             errorText: _errorFor(ClientProfileField.email),
             errorMaxLines: 3,

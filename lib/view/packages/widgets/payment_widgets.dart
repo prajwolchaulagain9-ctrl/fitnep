@@ -119,7 +119,8 @@ class MembershipCard extends StatelessWidget {
                 MembershipStatus.pending => 'Pending',
                 MembershipStatus.scheduled => 'Scheduled',
                 MembershipStatus.active => 'Active',
-                MembershipStatus.expired => 'Expired',
+                MembershipStatus.expired =>
+                  member.package.goalBased ? 'Goal completed' : 'Expired',
               }),
             ),
             const SizedBox(height: 8),
@@ -141,13 +142,23 @@ class MembershipCard extends StatelessWidget {
               ),
             ] else ...[
               Text('Starts: ${paymentDate(member.startAt!)}'),
-              Text('Ends: ${paymentDate(member.endAt!)}'),
+              if (member.endAt case final end?)
+                Text(
+                  member.package.goalBased
+                      ? 'Goal completed: ${paymentDate(end)}'
+                      : 'Ends: ${paymentDate(end)}',
+                ),
               const SizedBox(height: 8),
               Text(switch (status) {
                 MembershipStatus.active =>
-                  '${member.daysRemaining} days remaining',
+                  member.package.goalBased
+                      ? 'Active until your goal is confirmed'
+                      : '${member.daysRemaining} days remaining',
                 MembershipStatus.scheduled => 'Payment verified. This package starts after your earlier paid packages end.',
-                _ => 'This package has ended.',
+                _ =>
+                  member.package.goalBased
+                      ? 'Your goal-based program is complete.'
+                      : 'This package has ended.',
               }, style: theme.textTheme.titleMedium),
             ],
             const SizedBox(height: 12),

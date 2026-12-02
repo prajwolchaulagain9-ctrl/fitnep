@@ -83,7 +83,7 @@ void main() {
       await tester.tap(find.text('Continue your onboarding'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Step 6 of 6'), findsOneWidget);
-      final submit = find.text('Finish setup');
+      final submit = find.text('Finish health intake');
       await tester.ensureVisible(submit);
       await tester.tap(submit);
       await tester.pumpAndSettle();

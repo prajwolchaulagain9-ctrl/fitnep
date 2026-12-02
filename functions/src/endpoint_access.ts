@@ -71,7 +71,7 @@ const endpoints: [string, RegExp, Permission][] = [
   ["POST", /^\/payments\/([^/]+)\/proof$/, "manage_own_membership"],
   ["GET", /^\/admin\/payments(?:\/([^/]+))?$/, "verify_payments"],
   ["POST", /^\/admin\/payments\/([^/]+)\/(?:verify|reject)$/, "verify_payments"],
-  ["POST", /^\/admin\/payments\/([^/]+)\/adjustments$/, "manage_business_settings"],
+  ["POST", /^\/admin\/payments\/([^/]+)\/(?:adjustments|complete-goal)$/, "manage_business_settings"],
   ["GET", /^\/(diet-plans|conversations|messages|tasks|payments)\/([^/]+)$/, "view_own_workflow"],
 ];
 // Express routes are case-insensitive, accept one trailing slash, and use GET

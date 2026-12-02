@@ -13,6 +13,7 @@ import '../../../model/notifications/notification_entity.dart';
 import '../../notifications/pages/notification_destination_page.dart';
 import '../../../repo/packages/package_repository.dart';
 import '../../../model/packages/payment_models.dart';
+import '../../../model/packages/package_models.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
 import '../widgets/package_card_header.dart';
 import '../widgets/payment_widgets.dart';
@@ -136,6 +137,38 @@ class _PaymentRecordState extends ConsumerState<_PaymentRecord> {
     });
   }
 
+  Future<void> _completeGoal() async {
+    if (_busy || !widget.canAdjust) return;
+    setState(() => _busy = true);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Complete this program?'),
+        content: const Text(
+          'Confirm that the client reached their agreed goal. This ends their membership.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Confirm completion'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (confirmed != true || !widget.canAdjust) {
+      setState(() => _busy = false);
+      return;
+    }
+    await _save(
+      () => ref.read(packageRepositoryProvider).completeGoal(_payment.id),
+    );
+  }
+
   Future<void> _save(Future<void> Function() operation) async {
     setState(() {
       _saving = true;
@@ -221,8 +254,10 @@ class _PaymentRecordState extends ConsumerState<_PaymentRecord> {
         if (payment.reviewedByName case final name?) Text('Reviewed by $name'),
         if (payment.status == PaymentStatus.pending && !widget.canReview) ...[
           const SizedBox(height: 8),
-          const Text(
-            'Your proof is awaiting review. You can choose another package once this payment is verified.',
+          Text(
+            payment.package.goalBased
+                ? 'Your proof is awaiting review. You can choose another package after completing this program.'
+                : 'Your proof is awaiting review. You can choose another package once this payment is verified.',
           ),
         ],
         if (payment.rejectionReason case final reason?) ...[
@@ -305,6 +340,19 @@ class _PaymentRecordState extends ConsumerState<_PaymentRecord> {
             onPressed: _busy ? null : () => _decide(reject: true),
             child: const Text('Reject payment'),
           ),
+        ],
+        if (payment.goalMembershipStatus case final goalStatus?) ...[
+          const SizedBox(height: 16),
+          Text(switch (goalStatus) {
+            MembershipStatus.expired => 'Goal completed',
+            MembershipStatus.active => 'Goal-based membership is active',
+            _ => 'Goal-based membership is scheduled',
+          }, style: theme.textTheme.titleMedium),
+          if (widget.canAdjust && goalStatus == MembershipStatus.active)
+            OutlinedButton(
+              onPressed: _busy ? null : _completeGoal,
+              child: const Text('Mark goal complete'),
+            ),
         ],
         if (payment.status == PaymentStatus.verified &&
             (widget.canAdjust || widget.details.adjustments.isNotEmpty)) ...[

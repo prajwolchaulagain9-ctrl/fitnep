@@ -61,7 +61,7 @@ to load/save records. This is a local assessment/demo build, not an internet ser
 
 ## Demonstrate US 9
 
-1. Choose **Continue as demo client** and select Basic, Standard, or Premium.
+1. Choose **Continue as demo client** and select one of the four programs.
 2. Confirm selection. The package displays **Pending** and has no Active dates.
 3. Go back and choose **Continue as demo admin**.
 4. Open **Review payment** and choose **Verify and activate**. The prefilled

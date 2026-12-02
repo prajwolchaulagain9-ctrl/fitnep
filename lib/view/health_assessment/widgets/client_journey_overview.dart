@@ -6,8 +6,8 @@ import '../../onboarding/widgets/journey_step_heading.dart';
 enum ClientJourneyStep {
   about('About you'),
   measurements('Measurements', IntakeStep.measurements),
+  health('Health history', IntakeStep.health),
   training('Training', IntakeStep.training),
-  health('Health', IntakeStep.health),
   food('Nutrition', IntakeStep.food),
   review('Review');
 
@@ -29,7 +29,7 @@ class ClientJourneyProgress extends StatelessWidget {
     final steps = ClientJourneyStep.values;
     final current = step.index + 1;
     return Semantics(
-      label: 'Setup progress',
+      label: 'Health intake progress',
       value: '${step.label}, step $current of ${steps.length}',
       excludeSemantics: true,
       child: Column(
@@ -71,11 +71,13 @@ class ClientJourneyReview extends StatelessWidget {
     super.key,
     required this.answers,
     required this.personalDetails,
+    this.heightInImperial,
     this.onEdit,
   });
 
   final Map<IntakeField, String> answers;
   final String personalDetails;
+  final String? heightInImperial;
   final ValueChanged<ClientJourneyStep>? onEdit;
 
   String? _describe(IntakeField field, String none) {
@@ -89,7 +91,7 @@ class ClientJourneyReview extends StatelessWidget {
     final weight = answers[IntakeField.weight] ?? '';
     final bmi = intakeBmi(height, weight);
     final measurements = [
-      if (height.isNotEmpty) '$height\u00a0cm',
+      if (height.isNotEmpty) heightInImperial ?? '$height\u00a0cm',
       if (weight.isNotEmpty) '$weight\u00a0kg',
       if (bmi != null) 'BMI ${bmi.toStringAsFixed(1)}\u00a0kg/m²',
     ].join(' · ');
@@ -115,21 +117,22 @@ class ClientJourneyReview extends StatelessWidget {
         measurements,
       ),
       (
-        ClientJourneyStep.training,
-        Icons.fitness_center_rounded,
-        'Your workout plan',
-        [
-          if (location.isNotEmpty) location,
-          if (schedule.isNotEmpty) schedule,
-          ?answers[IntakeField.goals],
-          ?answers[IntakeField.workoutPlan],
-        ].join('\n'),
-      ),
-      (
         ClientJourneyStep.health,
         Icons.medical_services_outlined,
         'Health history',
         _describe(IntakeField.medicalHistory, 'No medical history') ?? '',
+      ),
+      (
+        ClientJourneyStep.training,
+        Icons.fitness_center_rounded,
+        IntakeStep.training.label,
+        [
+          if (location.isNotEmpty) location,
+          ?answers[IntakeField.trainingExperience],
+          if (schedule.isNotEmpty) schedule,
+          ?answers[IntakeField.goals],
+          ?answers[IntakeField.workoutPlan],
+        ].join('\n'),
       ),
       (
         ClientJourneyStep.food,
@@ -158,9 +161,7 @@ class ClientJourneyReview extends StatelessWidget {
             child: ListTile(
               leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
               title: Text(title),
-              subtitle: summary.isEmpty
-                  ? null
-                  : Text(summary, maxLines: 3, overflow: TextOverflow.ellipsis),
+              subtitle: summary.isEmpty ? null : Text(summary),
               trailing: IconButton(
                 tooltip: 'Edit ${step.label.toLowerCase()}',
                 onPressed: onEdit == null ? null : () => onEdit!(step),

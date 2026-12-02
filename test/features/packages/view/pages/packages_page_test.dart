@@ -117,9 +117,13 @@ void main() {
       'Standard': Icons.insights_rounded,
       'Premium': Icons.diamond_outlined,
       'Elite Plus': Icons.emoji_events_outlined,
+      'One Month Program': Icons.spa_outlined,
+      '3 Months Program': Icons.insights_rounded,
+      '6 Months Program': Icons.diamond_outlined,
+      'Transformation Program': Icons.emoji_events_outlined,
       'Custom': Icons.inventory_2_outlined,
     };
-    tester.view.physicalSize = const Size(430, 2000);
+    tester.view.physicalSize = const Size(430, 3200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
