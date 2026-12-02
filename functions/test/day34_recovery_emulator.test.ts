@@ -709,6 +709,61 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert(planActions.every(doc => doc.get("version") > 0 && doc.get("actor_id") && doc.get("occurred_at")));
   });
 
+  it("keeps custom foods private and checks the current intake before submit and publish", async () => {
+    const api = request(createNotificationApp({ accounts, authVerifier: new FirebaseAuthVerifier(accounts),
+      notificationRepository: new InMemoryNotificationRepository(),
+      privateRecordsStore: new FirestorePrivateRecordsStore(db, new FirestorePrivacyPreferencesRepository(db)),
+    }));
+    const [dietitian, replacement, admin, client] = await Promise.all(
+      ["dietitian", "replacement", "admin", "client"].map(uid => intakeTestToken(auth, uid)));
+    await new FirestorePrivacyAcceptanceStore(db).recordForClient("client", {
+      age: 21, privacy_policy_accepted: true, privacy_policy_version: privacyPolicyVersion,
+    });
+    await new FirestorePrivacyPreferencesRepository(db).updateSharing("client", { shareNutritionRecords: true });
+    await db.doc("client_assignments/client").update({ team_member_ids: ["admin"], team_member_role_revisions: { admin: 0 } });
+    const intake = db.doc("client_intakes/client");
+    await intake.update({ allergies: ["Dairy"] });
+
+    const details = { name: "Custom yoghurt smoothie", standard_portion_size: 200, standard_portion_unit: "ml",
+      calories_kcal: 150, protein_g: 7, carbohydrates_g: 12, fat_g: 5, allergen_tags: ["Milk", "milk"] };
+    const customPath = "/food-catalogue/custom";
+    await api.post(customPath).auth(client!, { type: "bearer" }).send(details).expect(403);
+    await api.post(customPath).auth(dietitian!, { type: "bearer" }).send({ ...details, fat_g: -1 }).expect(400);
+    const saved = await api.post(customPath).auth(dietitian!, { type: "bearer" }).send(details).expect(201);
+    const food = saved.body.data.food;
+    assert.equal(food.is_custom, true);
+    assert.deepEqual(food.allergen_tags, ["milk"]);
+    const duplicate = await api.post(customPath).auth(dietitian!, { type: "bearer" }).send(details).expect(201);
+    assert.equal(duplicate.body.data.food.id, food.id);
+    const search = (token: string) => api.get("/food-catalogue").auth(token, { type: "bearer" })
+      .query({ search: "smoothie" }).expect(200);
+    assert.deepEqual((await search(dietitian!)).body.data.foods, [food]);
+    assert.deepEqual((await search(replacement!)).body.data.foods, []);
+
+    const plan = { title: "Lunch", description: "Lunch notes", draft: true,
+      food_items: [{ food_id: food.id, amount: 175 }] };
+    const created = await api.post("/clients/client/diet-plans").auth(dietitian!, { type: "bearer" }).send(plan).expect(201);
+    const planId = created.body.data.plan.id;
+    const path = `/clients/client/diet-plans/${planId}`;
+    const act = (token: string, action: string, version: number) => api.patch(path)
+      .auth(token, { type: "bearer" }).send({ action, version });
+    assert.equal(created.body.data.plan.food_items[0].unit, "ml");
+    const conflict = await act(dietitian!, "submit", 1).expect(400);
+    assert.match(conflict.body.error, /Custom yoghurt smoothie/);
+    assert.equal((await db.doc(`diet_plans/${planId}`).get()).get("status"), "draft");
+
+    await intake.update({ allergies: [] });
+    await act(dietitian!, "submit", 1).expect(200);
+    await act(admin!, "approve", 1).expect(200);
+    await intake.update({ allergies: ["दूध"] });
+    await act(dietitian!, "publish", 1).expect(400);
+    await api.patch(path).auth(dietitian!, { type: "bearer" }).send({ ...plan, version: 1,
+      food_items: [{ food_id: "bhat-cooked", amount: 150 }] }).expect(200);
+    await act(dietitian!, "submit", 2).expect(200);
+    await act(admin!, "approve", 2).expect(200);
+    await act(dietitian!, "publish", 2).expect(200);
+  });
+
   it("accepts unpaid intake submissions and sends one notice after assignment", async () => {
     const { draft, submit } = await submissionFixture();
     const clientNotices = async () => {

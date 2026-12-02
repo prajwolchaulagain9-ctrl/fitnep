@@ -5,12 +5,21 @@ type NutritionPerPortion = Readonly<{
   fat_g: number;
 }>;
 
+export type FoodCatalogueEntry = NutritionPerPortion & Readonly<{
+  id: string;
+  name: string;
+  standard_portion_size: number;
+  standard_portion_unit: string;
+  allergen_tags: readonly string[];
+  is_custom: boolean;
+}>;
+
 function foodPer100Grams(
   id: string,
   name: string,
   nutrition: NutritionPerPortion,
   allergenTags: readonly string[] = [],
-) {
+): FoodCatalogueEntry {
   return {
     id,
     name,
@@ -197,7 +206,7 @@ export const foodCatalogueSeed = [
   }, ["prawn", "crustacean"]),
   foodPer100Grams("rohu-raw", "Rahu machha (raw rohu)", {
     calories_kcal: 97, protein_g: 16.7, carbohydrates_g: 4.4, fat_g: 1.4,
-  }, ["fish"]),
+  }, ["fish", "rohu"]),
   foodPer100Grams("milk-buffalo", "Bhainsi ko dudh (buffalo milk)", {
     calories_kcal: 105, protein_g: 4.3, carbohydrates_g: 7.4, fat_g: 6.5,
   }, ["milk"]),

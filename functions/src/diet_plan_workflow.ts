@@ -7,7 +7,9 @@ import { PermissionDeniedError } from "./authorization_policy";
 import { AuthenticatedUser } from "./domain";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
-import { resolvePlanFoodItems } from "./food_catalogue";
+import { parsePlanFoodSelections, PlanFoodItem, resolvePlanFoodItems } from "./food_catalogue";
+import { customFoodsForPlan } from "./custom_foods";
+import { foodsMatchingReportedAllergies } from "./plan_food_allergies";
 
 const transitions = {
   submit: { from: "draft", to: "submitted", role: "dietitian", event: "plan.submitted" },
@@ -51,7 +53,7 @@ export async function writeDietPlan(
   if (input.food_items !== undefined && input.draft !== true) {
     throw new AccountInputError("Save food portions as a draft before submitting the plan.");
   }
-  const foodItems = input.food_items === undefined ? undefined : resolvePlanFoodItems(input.food_items);
+  const selections = input.food_items === undefined ? undefined : parsePlanFoodSelections(input.food_items);
   if ((transition || (input.draft && planId) || input.version !== undefined) &&
       (!Number.isSafeInteger(input.version) || Number(input.version) < 1)) {
     throw new AccountInputError("Reload the plan to get the current version.");
@@ -70,8 +72,10 @@ export async function writeDietPlan(
         (current.exists && current.get("client_id") !== clientId) || (planId && !current.exists)) {
       throw new PermissionDeniedError();
     }
-    // Reviewing a plan requires the same current consent as opening its contents.
-    if (actor.role === "admin" || input.draft || transition) {
+    const previous = current.data();
+    const previousFoods = previous?.food_items as PlanFoodItem[] | undefined;
+    // Plan writes that read intake data require the same current sharing consent.
+    if (actor.role === "admin" || input.draft || transition || previousFoods?.length) {
       const [accepted, sharing] = await Promise.all([
         new FirestorePrivacyAcceptanceStore(db).hasCurrentAcceptance(clientId, transaction),
         new FirestorePrivacyPreferencesRepository(db).getForClient(clientId, transaction),
@@ -79,7 +83,6 @@ export async function writeDietPlan(
       if (!accepted || !sharing.shareNutritionRecords) throw new PermissionDeniedError();
     }
     if (!planId && current.exists) return; // Retry of the same scoped creation.
-    const previous = current.data();
     const priorVersion = (previous?.version ?? 1) as number;
     const priorStatus = (previous?.status ?? "published") as string;
     if (input.version !== undefined && input.version !== priorVersion) {
@@ -89,8 +92,23 @@ export async function writeDietPlan(
       throw new AccountInputError("This plan status changed. Refresh before continuing.");
     }
     if (previous && !transition &&
-        (["submitted", "approved"].includes(priorStatus) || (!input.draft && priorStatus !== "published"))) {
+        (priorStatus === "submitted" || (priorStatus === "approved" && !previousFoods?.length) ||
+         (!input.draft && priorStatus !== "published"))) {
       throw new AccountInputError("Wait for the current plan decision before editing.");
+    }
+    // Older editors omit this field. An explicit empty list removes the foods.
+    const selectedFoods = selections === undefined ? previousFoods : resolvePlanFoodItems(selections,
+      await customFoodsForPlan(db, transaction, actor.uid, selections, previousFoods ?? []));
+    if (selectedFoods?.length && action !== "return" && input.draft !== true) {
+      const intake = (await transaction.get(db.doc(`client_intakes/${clientId}`))).data();
+      if (intake && intake.status !== "draft" && (intake.client_id ?? clientId) === clientId) {
+        const conflicts = foodsMatchingReportedAllergies(selectedFoods, intake.allergies ?? intake.food_allergies);
+        if (conflicts.length) {
+          const names = conflicts.slice(0, 4).join(", ");
+          const extra = conflicts.length > 4 ? ` and ${conflicts.length - 4} more` : "";
+          throw new AccountInputError(`Potential allergy conflict with ${names}${extra}. Review and replace these foods before continuing.`);
+        }
+      }
     }
     const version = transition ? priorVersion : previous ? priorVersion + 1 : 1;
     const versionRef = ref.collection("versions").doc(String(version));
@@ -100,8 +118,6 @@ export async function writeDietPlan(
         targetId: ref.id, clientId, dietitianId: assignment.team.dietitianId, version, status,
         outcome: "succeeded", correlationId });
     const status = transition?.to ?? (input.draft ? "draft" : "published");
-    // Older editors omit this field. An explicit empty list removes the foods.
-    const selectedFoods = foodItems ?? previous?.food_items;
     const content = {
       title: transition ? previous!.title : title,
       description: transition ? previous!.description : description,

@@ -35,6 +35,7 @@ class DietPlanFood {
   }
 
   String get portionLabel => '${formatFoodNumber(amount)} $unit';
+  bool get isCustom => foodId.startsWith('custom-');
 
   Map<String, Object> toSelection() => {'food_id': foodId, 'amount': amount};
 }

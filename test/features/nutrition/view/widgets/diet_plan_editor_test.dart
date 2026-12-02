@@ -11,6 +11,7 @@ const _name = 'Chiura (Taichin beaten rice)';
 
 class _CatalogueApi extends Fake implements AuthorizationRepository {
   final queries = <String>[];
+  Map<String, dynamic>? customFood;
 
   @override
   Future<Map<String, dynamic>> request(
@@ -19,11 +20,17 @@ class _CatalogueApi extends Fake implements AuthorizationRepository {
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
   }) async {
+    if (path == 'food-catalogue/custom') {
+      expect(method, 'POST');
+      customFood = {'id': 'custom-smoothie', ...data!, 'is_custom': true};
+      return {'food': customFood};
+    }
     expect(path, 'food-catalogue');
     final search = query!['search'] as String;
     queries.add(search);
     return {
       'foods': [
+        if (customFood case final food? when food['name'] == search) food,
         if (search == '' || search == 'चिउरा')
           {
             'id': 'chiura-taichin',
@@ -90,6 +97,60 @@ Future<void> _openEditor(
 }
 
 void main() {
+  testWidgets('adds a labelled custom food from the no-results state', (
+    tester,
+  ) async {
+    final api = _CatalogueApi();
+    await _openEditor(
+      tester,
+      theme: AppTheme.dark,
+      size: const Size(360, 690),
+      api: api,
+      onSave: (_) async => null,
+    );
+    await tester.ensureVisible(find.text('Add food'));
+    await tester.tap(find.text('Add food'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Search foods'),
+      'Berry smoothie',
+    );
+    await tester.pump(const Duration(milliseconds: 260));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add custom food'));
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(TextFormField, 'Berry smoothie'),
+      findsOneWidget,
+    );
+    final fields = {
+      'Standard portion size': '200',
+      'Calories (kcal)': '150',
+      'Protein (g)': '7',
+      'Carbs (g)': '12',
+      'Fat (g)': '5',
+      'Allergens (comma-separated)': 'milk',
+    };
+    for (final field in fields.entries) {
+      final input = find.widgetWithText(TextFormField, field.key);
+      await tester.ensureVisible(input);
+      await tester.enterText(input, field.value);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Save custom food'));
+    await tester.pumpAndSettle();
+    expect(api.customFood, containsPair('standard_portion_size', 200.0));
+    expect(api.customFood, containsPair('allergen_tags', ['milk']));
+    expect(find.text('Custom'), findsOneWidget);
+    expect(find.text('Allergens: milk'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ListTile, 'Berry smoothie'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use amount'));
+    await tester.pumpAndSettle();
+    expect(find.text('200 g · Custom'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'searches, previews the reference portion and saves a chosen amount on mobile',
     (tester) async {

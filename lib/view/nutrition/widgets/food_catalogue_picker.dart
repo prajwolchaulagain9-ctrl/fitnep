@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../model/nutrition/diet_plan_food.dart';
 import '../../../model/nutrition/food_catalogue_item.dart';
 import '../../../repo/nutrition/food_catalogue_repository.dart';
+import 'custom_food_dialog.dart';
 
 class FoodCataloguePicker extends ConsumerStatefulWidget {
   const FoodCataloguePicker({super.key});
@@ -62,6 +63,17 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
     if (item != null && mounted) Navigator.of(context).pop(item);
   }
 
+  Future<void> _createCustom() async {
+    FocusScope.of(context).unfocus();
+    final food = await showDialog<FoodCatalogueItem>(
+      context: context,
+      builder: (_) => CustomFoodDialog(initialName: _query.text.trim()),
+    );
+    if (food == null || !mounted) return;
+    _query.text = food.name;
+    _search();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -79,6 +91,11 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
                     'Food catalogue',
                     style: theme.textTheme.titleLarge,
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Add a custom food',
+                  onPressed: _createCustom,
+                  icon: const Icon(Icons.add),
                 ),
                 IconButton(
                   tooltip: 'Close catalogue',
@@ -160,10 +177,24 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
     }
     final foods = snapshot.data ?? const <FoodCatalogueItem>[];
     if (foods.isEmpty) {
-      return const SingleChildScrollView(
-        key: ValueKey('catalogue-empty'),
-        padding: EdgeInsets.all(20),
-        child: Text('No foods found. Try another name or spelling.'),
+      return SingleChildScrollView(
+        key: const ValueKey('catalogue-empty'),
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'No foods found. Try another name or spelling.',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            FilledButton.tonalIcon(
+              onPressed: _createCustom,
+              icon: const Icon(Icons.add),
+              label: const Text('Add custom food'),
+            ),
+          ],
+        ),
       );
     }
     return ListView.separated(
@@ -200,6 +231,13 @@ class _FoodResult extends StatelessWidget {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (food.isCustom)
+              Text(
+                'Custom',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.primary,
+                ),
+              ),
             Text('Per $portion ${food.standardPortionUnit}'),
             const SizedBox(height: 4),
             Wrap(
@@ -216,6 +254,11 @@ class _FoodResult extends StatelessWidget {
                 Text(grams(food.fatGrams, 'fat')),
               ],
             ),
+            if (food.allergenTags.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('Allergens: ${food.allergenTags.join(', ')}'),
+              ),
           ],
         ),
         trailing: Icon(

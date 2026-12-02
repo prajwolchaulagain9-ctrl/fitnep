@@ -1,5 +1,5 @@
 import { AccountInputError } from "./account_service";
-import { foodCatalogueSeed } from "./food_catalogue_seed";
+import { FoodCatalogueEntry, foodCatalogueSeed } from "./food_catalogue_seed";
 
 const aliases: Readonly<Record<string, readonly string[]>> = {
   "bhat-cooked": ["bhaat", "cooked rice", "भात", "पकाएको भात"],
@@ -89,50 +89,82 @@ const aliases: Readonly<Record<string, readonly string[]>> = {
   "olive-oil": ["जैतुनको तेल", "जैतूनको तेल"],
 };
 
-function normalizeName(value: string): string {
+export function normalizeFoodName(value: string): string {
   return value.normalize("NFKC").toLowerCase()
     .replace(/[\u200C\u200D]/g, "")
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
 }
 
-const catalogue = foodCatalogueSeed.map(food => {
-  const names = [food.name, ...(aliases[food.id] ?? [])].map(normalizeName);
+function indexFood(food: FoodCatalogueEntry) {
+  const names = [food.name, ...(aliases[food.id] ?? [])].map(normalizeFoodName);
   return { food, names, words: names.flatMap(name => name.split(" ")) };
-}).sort((a, b) => a.food.name.localeCompare(b.food.name, "en"));
+}
+
+const catalogue = foodCatalogueSeed.map(indexFood);
 
 const foodsById = new Map(foodCatalogueSeed.map(food => [food.id, food]));
 
-export function resolvePlanFoodItems(input: unknown) {
+export function isCustomFoodId(id: string): boolean {
+  return /^custom-[a-f0-9]{64}$/.test(id);
+}
+
+type PlanFoodSelection = { food_id: string; amount: number };
+export type PlanFoodItem = PlanFoodSelection & {
+  name: string;
+  unit: string;
+  allergen_tags?: readonly string[];
+};
+
+export function parsePlanFoodSelections(input: unknown): PlanFoodSelection[] {
   if (!Array.isArray(input)) throw new AccountInputError("Supply a list of food portions.");
   return input.map((item: unknown) => {
     if (!item || typeof item !== "object" || Array.isArray(item) || Object.keys(item).length !== 2) {
       throw new AccountInputError("Each food needs a catalogue ID and an amount.");
     }
     const { food_id, amount } = item as Record<string, unknown>;
-    const food = typeof food_id === "string" ? foodsById.get(food_id) : undefined;
-    if (!food) throw new AccountInputError("Choose a food from the catalogue.");
+    if (typeof food_id !== "string" || (!foodsById.has(food_id) && !isCustomFoodId(food_id))) {
+      throw new AccountInputError("Choose a food from the catalogue.");
+    }
     if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
       throw new AccountInputError("Enter a positive amount for each food.");
     }
-    return { food_id: food.id, name: food.name, amount, unit: food.standard_portion_unit };
+    return { food_id, amount };
   });
 }
 
-export function searchFoodCatalogue(query: Record<string, unknown>) {
+export function resolvePlanFoodItems(
+  selections: readonly PlanFoodSelection[], customFoods: ReadonlyMap<string, PlanFoodItem> = new Map(),
+): PlanFoodItem[] {
+  return selections.map(({ food_id, amount }) => {
+    const food = foodsById.get(food_id);
+    if (food) return { food_id, name: food.name, amount, unit: food.standard_portion_unit };
+    const custom = customFoods.get(food_id);
+    if (!custom) throw new AccountInputError("Choose a food from your catalogue.");
+    return { ...custom, amount };
+  });
+}
+
+export function planFoodAllergenTags(item: PlanFoodItem): readonly string[] {
+  return item.allergen_tags ?? foodsById.get(item.food_id)?.allergen_tags ?? [];
+}
+
+export function searchFoodCatalogue(query: Record<string, unknown>, customFoods: readonly FoodCatalogueEntry[] = []) {
   const { search } = query;
   if (Object.keys(query).some(key => key !== "search") ||
       (search !== undefined && (typeof search !== "string" || search.length > 120))) {
     throw new AccountInputError("Use a food name or alias of up to 120 characters.");
   }
 
+  const entries = [...catalogue, ...customFoods.map(indexFood)]
+    .sort((a, b) => a.food.name.localeCompare(b.food.name, "en"));
   const searchText = typeof search === "string" ? search.trim() : "";
-  if (!searchText) return catalogue.map(({ food }) => food);
-  const name = normalizeName(searchText);
+  if (!searchText) return entries.map(({ food }) => food);
+  const name = normalizeFoodName(searchText);
   if (!name) return [];
 
   const terms = name.split(" ");
-  return catalogue.map(entry => ({ food: entry.food, rank: matchRank(entry, name, terms) }))
+  return entries.map(entry => ({ food: entry.food, rank: matchRank(entry, name, terms) }))
     .filter(({ rank }) => Number.isFinite(rank))
     .sort((a, b) => a.rank - b.rank)
     .map(({ food }) => food);

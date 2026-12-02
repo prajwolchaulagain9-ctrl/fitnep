@@ -13,7 +13,8 @@ import { createRbacRouter } from "../src/rbac_http";
 import { createNotificationApp } from "../src/http_app";
 import { UnconfiguredNotificationRepository } from "../src/notification_repository";
 import { foodCatalogueSeed } from "../src/food_catalogue_seed";
-import { resolvePlanFoodItems } from "../src/food_catalogue";
+import { parsePlanFoodSelections, resolvePlanFoodItems } from "../src/food_catalogue";
+import { foodsMatchingReportedAllergies } from "../src/plan_food_allergies";
 
 it("each of the four roles has a distinct dashboard and least-privilege permissions", () => {
   assert.deepEqual([...userRoles].sort(), ["admin", "client", "dietitian", "staff"]);
@@ -171,7 +172,7 @@ describe("food catalogue search", () => {
 });
 
 it("validates assigned amounts and takes food labels and units from the catalogue", () => {
-  assert.deepEqual(resolvePlanFoodItems([{ food_id: "bhat-cooked", amount: 150.5 }]), [
+  assert.deepEqual(resolvePlanFoodItems(parsePlanFoodSelections([{ food_id: "bhat-cooked", amount: 150.5 }])), [
     { food_id: "bhat-cooked", name: "Bhat (cooked rice)", amount: 150.5, unit: "g" },
   ]);
   assert.deepEqual(resolvePlanFoodItems([]), []);
@@ -180,5 +181,15 @@ it("validates assigned amounts and takes food labels and units from the catalogu
     [{ food_id: "bhat-cooked", amount: 0 }], [{ food_id: "bhat-cooked", amount: Infinity }],
     [{ food_id: "bhat-cooked", amount: "150" }],
     [{ food_id: "bhat-cooked", amount: 150, unit: "kg" }],
-  ]) assert.throws(() => resolvePlanFoodItems(invalid), AccountInputError);
+  ]) assert.throws(() => parsePlanFoodSelections(invalid), AccountInputError);
+});
+
+it("matches complete allergen names in multilingual intake answers", () => {
+  const foods = ["dahi-plain", "phapar-flour", "peanuts-roasted", "walnut-kernels", "egg-hard-boiled"]
+    .map(food_id => ({ food_id, name: food_id, unit: "g", amount: 100 }));
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, ["Dairy, groundnuts; अण्डा"]),
+    ["dahi-plain", "peanuts-roasted", "egg-hard-boiled"]);
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, "Buckwheat"), ["phapar-flour"]);
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, "Tree nuts"), ["walnut-kernels"]);
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, ["Eggplant", "None"]), []);
 });

@@ -14,6 +14,19 @@ class FoodCatalogueRepository {
 
   final AuthorizationRepository _api;
 
+  Future<FoodCatalogueItem> createCustom(Map<String, dynamic> details) async {
+    final data = await _api.request(
+      AppConstants.customFoodEndpoint,
+      method: 'POST',
+      data: details,
+    );
+    try {
+      return _parseFood(data['food']);
+    } on FormatException {
+      throw const AuthorizationFailure('Could not read the saved custom food.');
+    }
+  }
+
   Future<List<FoodCatalogueItem>> search(String query) async {
     try {
       final data = await _api.request(
@@ -25,16 +38,16 @@ class FoodCatalogueRepository {
         throw const FormatException('Missing catalogue foods.');
       }
 
-      return List.unmodifiable(
-        foods.map((food) {
-          if (food is! Map<String, dynamic>) {
-            throw const FormatException('Invalid catalogue entry.');
-          }
-          return FoodCatalogueItem.fromJson(food);
-        }),
-      );
+      return List.unmodifiable(foods.map(_parseFood));
     } on FormatException {
       throw const AuthorizationFailure('Could not read the food catalogue.');
     }
+  }
+
+  FoodCatalogueItem _parseFood(Object? food) {
+    if (food is! Map<String, dynamic>) {
+      throw const FormatException('Invalid catalogue entry.');
+    }
+    return FoodCatalogueItem.fromJson(food);
   }
 }

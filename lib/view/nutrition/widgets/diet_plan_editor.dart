@@ -122,7 +122,11 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
                       semanticLabel: 'Edit amount',
                     ),
                     title: Text(food.name),
-                    subtitle: Text(food.portionLabel),
+                    subtitle: Text(
+                      food.isCustom
+                          ? '${food.portionLabel} · Custom'
+                          : food.portionLabel,
+                    ),
                     onTap: _saving ? null : () => _changeAmount(index),
                     trailing: IconButton(
                       tooltip: 'Remove ${food.name}',

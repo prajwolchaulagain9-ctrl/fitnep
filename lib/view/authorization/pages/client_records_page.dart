@@ -272,7 +272,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       (FitNepRole.dietitian, 'returned' || 'published') => const {
         'edit': 'Revise plan',
       },
-      (FitNepRole.dietitian, 'approved') => const {'publish': 'Publish plan'},
+      (FitNepRole.dietitian, 'approved') => {
+        if (foods.isNotEmpty) 'edit': 'Revise plan',
+        'publish': 'Publish plan',
+      },
       (FitNepRole.admin, 'submitted') => const {
         'return': 'Return for changes',
         'approve': 'Approve plan',
@@ -301,7 +304,9 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                 style: Theme.of(context).textTheme.titleSmall,
               ),
               for (final food in foods)
-                Text('${food.name} · ${food.portionLabel}'),
+                Text(
+                  '${food.name} · ${food.portionLabel}${food.isCustom ? ' · Custom' : ''}',
+                ),
             ],
             if (plan['return_reason'] case final String reason) ...[
               const SizedBox(height: 8),
