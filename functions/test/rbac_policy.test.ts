@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { Timestamp } from "firebase-admin/firestore";
 import express, { Request, Response, NextFunction } from "express";
 import request from "supertest";
-import { accountFrom } from "../src/account_service";
+import { AccountInputError, accountFrom } from "../src/account_service";
 import { canReadWorkflowRecord, hasPermission, PermissionDeniedError, rolePermissions } from "../src/authorization_policy";
 import { isUserRole, userRoles } from "../src/domain";
 import { AuthenticationError } from "../src/auth";
@@ -13,6 +13,7 @@ import { createRbacRouter } from "../src/rbac_http";
 import { createNotificationApp } from "../src/http_app";
 import { UnconfiguredNotificationRepository } from "../src/notification_repository";
 import { foodCatalogueSeed } from "../src/food_catalogue_seed";
+import { resolvePlanFoodItems } from "../src/food_catalogue";
 
 it("each of the four roles has a distinct dashboard and least-privilege permissions", () => {
   assert.deepEqual([...userRoles].sort(), ["admin", "client", "dietitian", "staff"]);
@@ -167,4 +168,17 @@ describe("food catalogue search", () => {
       await request(app).get("/food-catalogue").set("Authorization", `Bearer ${token}`).expect(403);
     }
   });
+});
+
+it("validates assigned amounts and takes food labels and units from the catalogue", () => {
+  assert.deepEqual(resolvePlanFoodItems([{ food_id: "bhat-cooked", amount: 150.5 }]), [
+    { food_id: "bhat-cooked", name: "Bhat (cooked rice)", amount: 150.5, unit: "g" },
+  ]);
+  assert.deepEqual(resolvePlanFoodItems([]), []);
+  for (const invalid of [
+    null, {}, [null], [{ food_id: "unknown", amount: 150 }],
+    [{ food_id: "bhat-cooked", amount: 0 }], [{ food_id: "bhat-cooked", amount: Infinity }],
+    [{ food_id: "bhat-cooked", amount: "150" }],
+    [{ food_id: "bhat-cooked", amount: 150, unit: "kg" }],
+  ]) assert.throws(() => resolvePlanFoodItems(invalid), AccountInputError);
 });

@@ -1,0 +1,217 @@
+import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/repo/nutrition/food_catalogue_repository.dart';
+import 'package:fitnep/view/nutrition/widgets/diet_plan_editor.dart';
+import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const _name = 'Chiura (Taichin beaten rice)';
+
+class _CatalogueApi extends Fake implements AuthorizationRepository {
+  final queries = <String>[];
+
+  @override
+  Future<Map<String, dynamic>> request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? query,
+  }) async {
+    expect(path, 'food-catalogue');
+    final search = query!['search'] as String;
+    queries.add(search);
+    return {
+      'foods': [
+        if (search == '' || search == 'चिउरा')
+          {
+            'id': 'chiura-taichin',
+            'name': _name,
+            'standard_portion_size': 100,
+            'standard_portion_unit': 'g',
+            'calories_kcal': 360,
+            'protein_g': 7.68,
+            'carbohydrates_g': 77.9,
+            'fat_g': 1.94,
+            'allergen_tags': <String>[],
+            'is_custom': false,
+          },
+      ],
+    };
+  }
+}
+
+Future<void> _openEditor(
+  WidgetTester tester, {
+  required ThemeData theme,
+  required Size size,
+  required _CatalogueApi api,
+  required Future<String?> Function(Map<String, dynamic>) onSave,
+  Map<String, dynamic>? plan,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        routeSessionProvider.overrideWith(
+          (_) async => (
+            uid: 'dietitian',
+            role: FitNepRole.dietitian,
+            auditRead: false,
+            paymentsVerify: false,
+          ),
+        ),
+        foodCatalogueRepositoryProvider.overrideWithValue(
+          FoodCatalogueRepository(api),
+        ),
+      ],
+      child: MaterialApp(
+        theme: theme,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => DietPlanEditor(plan: plan, onSave: onSave),
+              ),
+              child: const Text('Open editor'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('Open editor'));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets(
+    'searches, previews the reference portion and saves a chosen amount on mobile',
+    (tester) async {
+      final api = _CatalogueApi();
+      final submissions = <Map<String, dynamic>>[];
+      await _openEditor(
+        tester,
+        theme: AppTheme.light,
+        size: const Size(360, 690),
+        api: api,
+        onSave: (data) async {
+          submissions.add(data);
+          return null;
+        },
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Plan title'),
+        'Lunch',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Diet plan'),
+        'Client lunch plan',
+      );
+      await tester.ensureVisible(find.text('Add food'));
+      await tester.tap(find.text('Add food'));
+      await tester.pumpAndSettle();
+
+      final search = find.widgetWithText(TextField, 'Search foods');
+      await tester.enterText(search, 'not a food');
+      await tester.pump(const Duration(milliseconds: 260));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No foods found. Try another name or spelling.'),
+        findsOneWidget,
+      );
+      await tester.enterText(search, 'चिउरा');
+      await tester.pump(const Duration(milliseconds: 260));
+      await tester.pumpAndSettle();
+      expect(api.queries, ['', 'not a food', 'चिउरा']);
+      for (final label in [
+        'Per 100 g',
+        '360 kcal',
+        '7.68 g protein',
+        '77.9 g carbs',
+        '1.94 g fat',
+      ]) {
+        expect(find.text(label), findsOneWidget);
+      }
+      await tester.tap(find.text(_name));
+      await tester.pumpAndSettle();
+
+      final amount = find.widgetWithText(TextFormField, 'Assigned amount');
+      await tester.enterText(amount, '0');
+      await tester.tap(find.text('Use amount'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter an amount greater than zero.'), findsOneWidget);
+      await tester.enterText(amount, '150.5');
+      await tester.tap(find.text('Use amount'));
+      await tester.pumpAndSettle();
+      expect(find.text('150.5 g'), findsOneWidget);
+      await tester.tap(find.text('Save plan'));
+      await tester.pumpAndSettle();
+      expect(submissions.single, {
+        'title': 'Lunch',
+        'description': 'Client lunch plan',
+        'food_items': [
+          {'food_id': 'chiura-taichin', 'amount': 150.5},
+        ],
+      });
+      expect(find.byType(DietPlanEditor), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'reopens saved amounts, keeps edits on failure and can clear the list in dark mode',
+    (tester) async {
+      final submissions = <Map<String, dynamic>>[];
+      await _openEditor(
+        tester,
+        theme: AppTheme.dark,
+        size: const Size(900, 660),
+        api: _CatalogueApi(),
+        plan: {
+          'title': 'Lunch',
+          'description': 'Client lunch plan',
+          'food_items': [
+            {
+              'food_id': 'chiura-taichin',
+              'name': _name,
+              'unit': 'g',
+              'amount': 150.5,
+            },
+          ],
+        },
+        onSave: (data) async {
+          submissions.add(data);
+          return submissions.length == 1 ? 'Try saving again.' : null;
+        },
+      );
+      await tester.tap(find.text(_name));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Assigned amount'),
+        '75',
+      );
+      await tester.tap(find.text('Use amount'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save plan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Try saving again.'), findsOneWidget);
+      expect(find.text('75 g'), findsOneWidget);
+      expect(submissions.single['food_items'], [
+        {'food_id': 'chiura-taichin', 'amount': 75.0},
+      ]);
+      await tester.tap(find.byTooltip('Remove $_name'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save plan'));
+      await tester.pumpAndSettle();
+      expect(submissions.last['food_items'], isEmpty);
+      expect(find.byType(DietPlanEditor), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

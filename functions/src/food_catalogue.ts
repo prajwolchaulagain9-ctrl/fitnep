@@ -101,6 +101,24 @@ const catalogue = foodCatalogueSeed.map(food => {
   return { food, names, words: names.flatMap(name => name.split(" ")) };
 }).sort((a, b) => a.food.name.localeCompare(b.food.name, "en"));
 
+const foodsById = new Map(foodCatalogueSeed.map(food => [food.id, food]));
+
+export function resolvePlanFoodItems(input: unknown) {
+  if (!Array.isArray(input)) throw new AccountInputError("Supply a list of food portions.");
+  return input.map((item: unknown) => {
+    if (!item || typeof item !== "object" || Array.isArray(item) || Object.keys(item).length !== 2) {
+      throw new AccountInputError("Each food needs a catalogue ID and an amount.");
+    }
+    const { food_id, amount } = item as Record<string, unknown>;
+    const food = typeof food_id === "string" ? foodsById.get(food_id) : undefined;
+    if (!food) throw new AccountInputError("Choose a food from the catalogue.");
+    if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+      throw new AccountInputError("Enter a positive amount for each food.");
+    }
+    return { food_id: food.id, name: food.name, amount, unit: food.standard_portion_unit };
+  });
+}
+
 export function searchFoodCatalogue(query: Record<string, unknown>) {
   const { search } = query;
   if (Object.keys(query).some(key => key !== "search") ||

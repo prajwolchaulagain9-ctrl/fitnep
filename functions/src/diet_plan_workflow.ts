@@ -7,6 +7,7 @@ import { PermissionDeniedError } from "./authorization_policy";
 import { AuthenticatedUser } from "./domain";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
+import { resolvePlanFoodItems } from "./food_catalogue";
 
 const transitions = {
   submit: { from: "draft", to: "submitted", role: "dietitian", event: "plan.submitted" },
@@ -20,6 +21,7 @@ export function publicDietPlan(id: string, data: DocumentData, owner: boolean) {
   if (!fields) return null;
   return { id, title: fields.title, description: fields.description, dietitian_name: fields.dietitian_name,
     status: fields.status ?? "published", version: fields.version ?? 1,
+    ...(fields.food_items === undefined ? {} : { food_items: fields.food_items }),
     ...(owner ? {} : { return_reason: fields.return_reason ?? null }),
     created_at: data.created_at instanceof Timestamp ? data.created_at.toDate().toISOString() : null };
 }
@@ -34,7 +36,7 @@ export async function writeDietPlan(
   }
   const transition = action === undefined ? undefined : transitions[action as keyof typeof transitions];
   if (actor.role !== (transition?.role ?? "dietitian")) throw new PermissionDeniedError();
-  const allowed = transition ? ["action", "version", "reason"] : ["title", "description", "draft", "version", "request_id"];
+  const allowed = transition ? ["action", "version", "reason"] : ["title", "description", "draft", "version", "request_id", "food_items"];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
       (input.draft !== undefined && typeof input.draft !== "boolean")) {
     throw new AccountInputError("The plan includes an unsupported field.");
@@ -46,6 +48,10 @@ export async function writeDietPlan(
       (action === "return" ? !reason || reason.length > 500 : input.reason !== undefined)) {
     throw new AccountInputError(action === "return" ? "Enter a reason up to 500 characters." : "Supply a title and a diet plan description.");
   }
+  if (input.food_items !== undefined && input.draft !== true) {
+    throw new AccountInputError("Save food portions as a draft before submitting the plan.");
+  }
+  const foodItems = input.food_items === undefined ? undefined : resolvePlanFoodItems(input.food_items);
   if ((transition || (input.draft && planId) || input.version !== undefined) &&
       (!Number.isSafeInteger(input.version) || Number(input.version) < 1)) {
     throw new AccountInputError("Reload the plan to get the current version.");
@@ -94,16 +100,20 @@ export async function writeDietPlan(
         targetId: ref.id, clientId, dietitianId: assignment.team.dietitianId, version, status,
         outcome: "succeeded", correlationId });
     const status = transition?.to ?? (input.draft ? "draft" : "published");
+    // Older editors omit this field. An explicit empty list removes the foods.
+    const selectedFoods = foodItems ?? previous?.food_items;
     const content = {
       title: transition ? previous!.title : title,
       description: transition ? previous!.description : description,
       dietitian_name: transition ? previous!.dietitian_name : account.full_name,
+      ...(selectedFoods === undefined ? {} : { food_items: selectedFoods }),
       status, version,
     };
     const updatedAt = FieldValue.serverTimestamp();
     const published = status === "published" ? content : previous?.published ??
       (previous && priorStatus === "published" ? { title: previous.title, description: previous.description,
-        dietitian_name: previous.dietitian_name ?? "", status: "published", version: priorVersion } : undefined);
+        dietitian_name: previous.dietitian_name ?? "", status: "published", version: priorVersion,
+        ...(previous.food_items === undefined ? {} : { food_items: previous.food_items }) } : undefined);
     const update = {
       ...content, client_id: clientId, assigned_by_id: assignment.team.dietitianId, assigned_by_role: "dietitian",
       updated_at: updatedAt, return_reason: action === "return" ? reason : null,
