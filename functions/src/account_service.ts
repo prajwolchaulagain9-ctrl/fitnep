@@ -5,6 +5,7 @@ import { FieldPath, FieldValue, Firestore, Timestamp, Transaction } from "fireba
 import { AuthenticatedUser, isUserRole, UserRole } from "./domain";
 import { Permission, PermissionDeniedError, rolePermissions, requirePermission } from "./authorization_policy";
 import { currentAssignedTeam } from "./nutrition_record_access_service";
+import { onboardingProgressSummary, readClientOnboardingProgress } from "./client_onboarding_progress";
 import { intakeAge, isObject } from "./client_intake_answers";
 import { hasValidPrivacyAcceptance } from "./privacy_policy_acceptance";
 
@@ -402,7 +403,8 @@ export class FirestoreAccountService {
         actor.role === "dietitian" ? "==" : "array-contains", actor.uid).orderBy(FieldPath.documentId());
     if (after) query = query.startAfter(identifier(after));
     const rows = await query.limit(50).get();
-    const result: { id: string; full_name: string; email: string }[] = [];
+    const result: { id: string; full_name: string; email: string;
+      onboarding: ReturnType<typeof onboardingProgressSummary> }[] = [];
     for (const row of rows.docs) {
       try { await this.assertAssigned(actor, row.id); } catch (error) {
         if (error instanceof PermissionDeniedError) continue;
@@ -410,7 +412,9 @@ export class FirestoreAccountService {
       }
       const client = await this.get(row.id);
       if (client.role === "client" && client.account_status === "active") {
-        result.push({ id: client.id, full_name: client.full_name, email: client.email });
+        const progress = await readClientOnboardingProgress(this.firestore, client.id, { assignedStaff: true });
+        result.push({ id: client.id, full_name: client.full_name, email: client.email,
+          onboarding: onboardingProgressSummary(progress) });
       }
     }
     return { clients: result, next_cursor: rows.size === 50 ? rows.docs.at(-1)!.id : null };

@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/routes/app_routes.dart';
 import '../../authorization/data/authorization_repository.dart';
 import '../../authorization/data/account.dart';
+import '../../onboarding/data/onboarding_journey.dart';
 import '../../onboarding/data/client_onboarding_status.dart';
 import '../data/client_intake_remote_datasource.dart';
 import '../data/intake_workspace_repository.dart';
@@ -260,7 +261,10 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
           : await _repository.saveDraft(widget.clientId, change);
       if (!mounted) return false;
       setState(() => _applyWorkspace(saved));
-      if (submit) ref.invalidate(ownClientIntakeProvider(widget.clientId));
+      if (submit) {
+        ref.invalidate(ownClientIntakeProvider(widget.clientId));
+        ref.invalidate(clientOnboardingJourneyProvider(widget.clientId));
+      }
       if (announce) {
         final router = GoRouter.maybeOf(context);
         _announce(

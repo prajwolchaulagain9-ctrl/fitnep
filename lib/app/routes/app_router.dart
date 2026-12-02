@@ -42,6 +42,8 @@ import '../../features/client/pages/client_home_page.dart';
 import '../../features/notifications/pages/notifications_page.dart';
 import '../../features/notifications/data/notification_entity.dart';
 import '../../features/notifications/pages/notification_destination_page.dart';
+import '../../features/consultations/pages/consultation_details_page.dart';
+import '../../features/consultations/pages/dietitian_consultation_agenda_page.dart';
 import '../../features/packages/pages/checkout_page.dart';
 import '../../features/packages/pages/payment_details_page.dart';
 import '../../features/packages/pages/membership_page.dart';
@@ -338,6 +340,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: AppRoutes.dietitianConsultations,
+        name: AppRoutes.dietitianConsultationsName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: 'view_consultation_agenda',
+          builder: (_) => const DietitianConsultationAgendaPage(),
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.clientRecords,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: 'view_own_client_records',
@@ -350,7 +360,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.assignedClientRecords,
         name: AppRoutes.assignedClientRecordsName,
         builder: (context, state) => RouteAccessGate(
-          requiredPermission: 'view_assigned_client_records',
+          // Read-only records for assigned staff; clinical intake stays on
+          // view_assigned_client_records.
+          requiredPermission: 'view_assigned_clients',
           builder: (_) =>
               ClientRecordsPage(clientId: state.pathParameters['id']!),
         ),
@@ -499,6 +511,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
           builder: (_) => const NotificationsPage(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.consultationDetails,
+        name: AppRoutes.consultationDetailsName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: 'view_consultations',
+          builder: (_) => ConsultationDetailsPage(
+            consultationId: state.pathParameters['id']!,
+          ),
         ),
       ),
       GoRoute(

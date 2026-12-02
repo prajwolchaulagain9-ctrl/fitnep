@@ -3,6 +3,8 @@ import { AccountInputError, accountFrom, accountMatchesActor, getCurrentAssignme
 import { FirestoreAuditWriter } from "./audit";
 import { healthAuditTarget } from "./audited_health_reads";
 import { PermissionDeniedError } from "./authorization_policy";
+import { deriveClientOnboardingProgress, onboardingProgressSummary } from "./client_onboarding_progress";
+import { consultationState } from "./consultation_scheduling";
 import { submittedIntakeStatus } from "./client_intake_service";
 import { AuthenticatedUser } from "./domain";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
@@ -61,14 +63,24 @@ export async function listAssignedDietitianClients(
     const page = matches.slice(0, limit);
     const summaries = await Promise.all(page.map(async entry => {
       const id = entry.client.id;
-      const [packageStatus, intake] = await Promise.all([
+      const [packageStatus, intake, consultation] = await Promise.all([
         packages.membershipStatusForDisplay(id, transaction),
         entry.shared ? currentIntake(db, transaction, id) : null,
+        consultationState(db, id, transaction),
       ]);
+      const onboarding = onboardingProgressSummary(deriveClientOnboardingProgress({
+        registered: true,
+        membershipStatus: packageStatus,
+        intakeStatus: intake?.status ?? null,
+        planStatuses: entry.planStatus === "no_plan" || entry.planStatus === "unavailable"
+          ? [] : [entry.planStatus],
+        shared: entry.shared,
+        consultationStatus: consultation,
+      }));
       return { entry, row: {
         id, full_name: entry.client.full_name, email: entry.client.email,
         package_status: packageStatus, plan_status: entry.planStatus,
-        intake_status: intake?.status ?? null,
+        intake_status: intake?.status ?? null, onboarding,
         last_activity_at: latestDate(
           entry.lastActivityAt, entry.data.assigned_at, entry.data.updated_at,
           entry.plan?.updatedAt, intake?.updatedAt,

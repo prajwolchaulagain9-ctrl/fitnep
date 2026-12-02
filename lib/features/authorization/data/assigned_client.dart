@@ -1,3 +1,5 @@
+import '../../onboarding/data/onboarding_journey.dart';
+
 enum AssignedClientPlanStatus {
   noPlan('no_plan', 'No plan yet'),
   draft('draft', 'Draft'),
@@ -38,6 +40,9 @@ class AssignedClient {
         'information_requested' => 'Pending information',
         _ => null,
       },
+      onboarding = json['onboarding'] is Map
+          ? OnboardingProgressSummary.fromJson(json['onboarding'])
+          : null,
       lastActivityAt = DateTime.tryParse(
         json['last_activity_at'] as String? ?? '',
       );
@@ -48,6 +53,7 @@ class AssignedClient {
   final AssignedClientPlanStatus planStatus;
   final String packageStatus;
   final String? intakeStatus;
+  final OnboardingProgressSummary? onboarding;
   final DateTime? lastActivityAt;
 }
 

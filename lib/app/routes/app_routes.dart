@@ -38,10 +38,14 @@ abstract final class AppRoutes {
 
   // Shared
   static const notifications = '/notifications';
+  static const consultationDetails = '/consultations/:id';
+  static const consultationDetailsName = 'consultation-details';
   static const dietPlanDetails = '/diet-plans/:id';
   static const messageThread = '/messages/:id';
   static const taskDetails = '/tasks/:id';
   static const paymentDetails = '/payments/:id';
+  static const dietitianConsultations = '/dietitian/consultations';
+  static const dietitianConsultationsName = 'dietitian-consultations';
   static const dietitianAssignedClient = '/dietitian/assigned-clients/:id';
   static const dietitianClientIntake = '/dietitian/assigned-clients/:id/intake';
 

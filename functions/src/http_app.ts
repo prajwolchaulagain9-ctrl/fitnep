@@ -21,6 +21,7 @@ import { AccountInputError, FirestoreAccountService, FirestoreAuditStore } from 
 import { PermissionDeniedError, requirePermission } from "./authorization_policy";
 import { endpointAccess } from "./endpoint_access";
 import { BackendUnavailableError, createRbacRouter } from "./rbac_http";
+import { ConsultationError } from "./consultation_scheduling";
 import {
   AuthenticatedUser,
   NotificationRecord,
@@ -233,7 +234,8 @@ export function createNotificationApp(
     const adjustment = await checkout().adjust(currentUser(response), request.params.id!, request.body, response.locals.correlationId);
     response.json({ data: { adjustment } });
   }));
-  app.use(createRbacRouter(dependencies.accounts, dependencies.audit, dependencies.privateRecordsStore, dependencies.checkoutPayments));
+  app.use(createRbacRouter(dependencies.accounts, dependencies.audit, dependencies.privateRecordsStore,
+    dependencies.checkoutPayments, dependencies.notificationRepository));
   app.use(rejectRecipientOverrides);
 
   app.get(
@@ -823,6 +825,10 @@ export function createNotificationApp(
       }
       if (error instanceof AccountInputError) {
         response.status(400).json({ code: "invalid-argument", error: error.message });
+        return;
+      }
+      if (error instanceof ConsultationError) {
+        response.status(error.statusCode).json({ error: error.message });
         return;
       }
       if (error instanceof BackendUnavailableError) {

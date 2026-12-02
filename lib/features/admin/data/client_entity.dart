@@ -1,3 +1,5 @@
+import '../../onboarding/data/onboarding_journey.dart';
+
 enum ClientStatus { active, inactive }
 
 enum Gender { male, female, other }
@@ -30,6 +32,7 @@ class ClientEntity {
   final DateTime? lastPaymentDate;
   final List<PaymentHistoryEntry> paymentHistory;
   final List<PackageHistoryEntry> packageHistory;
+  final ClientOnboardingJourney? onboardingProgress;
 
   const ClientEntity({
     required this.id,
@@ -54,6 +57,7 @@ class ClientEntity {
     this.lastPaymentDate,
     required this.paymentHistory,
     required this.packageHistory,
+    this.onboardingProgress,
   });
 
   ClientEntity copyWith({
@@ -77,6 +81,7 @@ class ClientEntity {
     DateTime? lastPaymentDate,
     List<PaymentHistoryEntry>? paymentHistory,
     List<PackageHistoryEntry>? packageHistory,
+    ClientOnboardingJourney? onboardingProgress,
   }) {
     return ClientEntity(
       id: id ?? this.id,
@@ -102,6 +107,7 @@ class ClientEntity {
       lastPaymentDate: lastPaymentDate ?? this.lastPaymentDate,
       paymentHistory: paymentHistory ?? this.paymentHistory,
       packageHistory: packageHistory ?? this.packageHistory,
+      onboardingProgress: onboardingProgress ?? this.onboardingProgress,
     );
   }
 

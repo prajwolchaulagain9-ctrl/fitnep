@@ -62,6 +62,7 @@ class NotificationDestinationRemoteDatasourceImpl
         AppConstants.dietitianAssignedClientEndpoint(referenceId),
       NotificationType.intake ||
       NotificationType.membership ||
+      NotificationType.consultation ||
       NotificationType.other => throw const NotificationDestinationException(
         NotificationDestinationFailure.invalidReference,
         'This notification does not have a supported destination.',
@@ -86,6 +87,7 @@ class NotificationDestinationRemoteDatasourceImpl
       NotificationType.assignment => 'client',
       NotificationType.intake ||
       NotificationType.membership ||
+      NotificationType.consultation ||
       NotificationType.other => 'record',
     };
 
@@ -142,6 +144,7 @@ class NotificationDestinationRemoteDatasourceImpl
     NotificationType.assignment => 'assigned client',
     NotificationType.intake ||
     NotificationType.membership ||
+    NotificationType.consultation ||
     NotificationType.other => 'record',
   };
 }

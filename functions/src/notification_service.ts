@@ -13,6 +13,7 @@ import {
   PermissionDeniedError,
 } from "./authorization_policy";
 import { NotificationRepository } from "./notification_repository";
+import { formatNepalDateTime } from "./nepal_time";
 
 export class NotificationNotFoundError extends PermissionDeniedError {
   constructor() {
@@ -120,6 +121,20 @@ export type PaymentStatus =
   | "pending"
   | "failed";
 
+export interface ConsultationScheduledEvent {
+  consultationId: string;
+  clientId: string;
+  scheduledAt: string;
+}
+
+export interface ConsultationCancelledEvent {
+  consultationId: string;
+  clientId: string;
+  dietitianId: string | null;
+  scheduledAt: string;
+  clientName?: string;
+}
+
 export interface PaymentStatusChangedEvent {
   paymentId: string;
   recipientId: string;
@@ -220,6 +235,63 @@ export class NotificationWorkflowService {
         ? `${clientName} has been assigned to you.`
         : "A new client has been assigned to you.",
     });
+  }
+
+  consultationScheduled(
+    actor: AuthenticatedUser,
+    event: ConsultationScheduledEvent,
+  ): Promise<CreateNotificationResult> {
+    requireWorkflowAction(actor, "createConsultationNotification");
+    const consultationId = requireIdentifier(event.consultationId, "consultationId");
+    const clientId = requireIdentifier(event.clientId, "clientId");
+    const scheduledAt = requireIdentifier(event.scheduledAt, "scheduledAt");
+    return this.create({
+      recipientId: clientId,
+      type: "consultation",
+      referenceId: consultationId,
+      eventKey: `consultation:${consultationId}:scheduled:${clientId}:${scheduledAt}`,
+      title: "Consultation scheduled",
+      message: `Your care team scheduled a consultation for ${formatNepalDateTime(scheduledAt)}.`,
+    });
+  }
+
+  /**
+   * Tells the client and the assigned dietitian that an appointment was
+   * cancelled. Each recipient has its own event key, so retries and repeated
+   * requests cannot deliver a duplicate notification.
+   */
+  async consultationCancelled(
+    actor: AuthenticatedUser,
+    event: ConsultationCancelledEvent,
+  ): Promise<CreateNotificationResult[]> {
+    requireWorkflowAction(actor, "createConsultationNotification");
+    const consultationId = requireIdentifier(event.consultationId, "consultationId");
+    const clientId = requireIdentifier(event.clientId, "clientId");
+    const scheduledAt = requireIdentifier(event.scheduledAt, "scheduledAt");
+    const when = formatNepalDateTime(scheduledAt);
+    const results = [await this.create({
+      recipientId: clientId,
+      type: "consultation",
+      referenceId: consultationId,
+      eventKey: `consultation:${consultationId}:cancelled:${clientId}`,
+      title: "Consultation cancelled",
+      message: `Your consultation on ${when} was cancelled.`,
+    })];
+    const dietitianId = event.dietitianId?.trim();
+    if (dietitianId) {
+      const clientName = event.clientName?.trim();
+      results.push(await this.create({
+        recipientId: requireIdentifier(dietitianId, "dietitianId"),
+        type: "consultation",
+        referenceId: consultationId,
+        eventKey: `consultation:${consultationId}:cancelled:${dietitianId}`,
+        title: "Consultation cancelled",
+        message: clientName
+          ? `The consultation with ${clientName} on ${when} was cancelled.`
+          : `A consultation on ${when} was cancelled.`,
+      }));
+    }
+    return results;
   }
 
   paymentStatusChanged(

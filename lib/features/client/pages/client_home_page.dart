@@ -7,10 +7,14 @@ import 'package:go_router/go_router.dart';
 import '../../../app/routes/app_routes.dart';
 import '../../../shared/widgets/fitnep_wordmark.dart';
 import '../../authorization/role_home_page.dart';
+import '../../consultations/data/consultation.dart';
+import '../../consultations/widgets/consultation_card.dart';
 import '../../health_assessment/data/client_intake_remote_datasource.dart';
 import '../../health_assessment/client_intake_controller.dart';
 import '../../notifications/notification_controller.dart';
+import '../../onboarding/data/onboarding_journey.dart';
 import '../../onboarding/data/client_onboarding_status.dart';
+import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../packages/membership_controller.dart';
 
 class ClientHomePage extends ConsumerWidget {
@@ -76,72 +80,88 @@ class ClientHomePage extends ConsumerWidget {
       ),
       body: SafeArea(
         top: false,
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            12,
-            16,
-            24 + MediaQuery.paddingOf(context).bottom,
-          ),
-          children: [
-            const _WelcomeCard(),
-            const SizedBox(height: 16),
-            if (purchase != null) ...[
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.card_membership_rounded),
-                  title: Text(purchase.packageName),
-                  subtitle: Text(
-                    purchase.isPending
-                        ? 'Payment needed or under review'
-                        : purchase.statusLabel,
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => context.push(AppRoutes.clientMembership),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            const _MembershipActions(),
-            if (showOnboarding) ...[
-              const SizedBox(height: 12),
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.monitor_weight_outlined),
-                  title: const Text('Finish onboarding'),
-                  subtitle: const Text(
-                    'Add your height and weight to see your BMI',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () =>
-                      context.pushNamed(AppRoutes.clientOnboardingName),
-                ),
-              ),
-            ],
-            if (showIntake) ...[
-              const SizedBox(height: 12),
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.assignment_outlined),
-                  title: const Text('Health intake'),
-                  subtitle: const Text('Start or resume your intake form'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => context.pushNamed(AppRoutes.intakeEditorName),
-                ),
-              ),
-            ],
-            const SizedBox(height: 20),
-            Text(
-              'Your FitNep updates',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurface,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
+        child: RefreshIndicator(
+          onRefresh: () async {
+            ref.invalidate(clientOnboardingJourneyProvider(clientId));
+            ref.invalidate(ownConsultationsProvider(clientId));
+            try {
+              await ref.read(clientOnboardingJourneyProvider(clientId).future);
+              await ref.read(ownConsultationsProvider(clientId).future);
+            } catch (_) {
+              // The card shows its own error and retry action.
+            }
+          },
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              24 + MediaQuery.paddingOf(context).bottom,
             ),
-            const SizedBox(height: 12),
-            const _UpdateTypesCard(),
-          ],
+            children: [
+              const _WelcomeCard(),
+              const SizedBox(height: 16),
+              ClientOnboardingProgressCard(clientId: clientId),
+              const SizedBox(height: 16),
+              ConsultationCard(clientId: clientId, compact: true),
+              const SizedBox(height: 16),
+              if (purchase != null) ...[
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.card_membership_rounded),
+                    title: Text(purchase.packageName),
+                    subtitle: Text(
+                      purchase.isPending
+                          ? 'Payment needed or under review'
+                          : purchase.statusLabel,
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => context.push(AppRoutes.clientMembership),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              const _MembershipActions(),
+              if (showOnboarding) ...[
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.monitor_weight_outlined),
+                    title: const Text('Finish onboarding'),
+                    subtitle: const Text(
+                      'Add your height and weight to see your BMI',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () =>
+                        context.pushNamed(AppRoutes.clientOnboardingName),
+                  ),
+                ),
+              ],
+              if (showIntake) ...[
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.assignment_outlined),
+                    title: const Text('Health intake'),
+                    subtitle: const Text('Start or resume your intake form'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => context.pushNamed(AppRoutes.intakeEditorName),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 20),
+              Text(
+                'Your FitNep updates',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const _UpdateTypesCard(),
+            ],
+          ),
         ),
       ),
     );

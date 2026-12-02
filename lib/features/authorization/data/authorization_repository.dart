@@ -46,7 +46,7 @@ class AuthorizationRepository {
       throw AuthorizationFailure(switch (error.response?.statusCode) {
         401 => 'Your session has ended. Please sign in again.',
         403 => 'You do not have permission to access this feature.',
-        400 =>
+        400 || 409 || 404 =>
           error.response?.data is Map
               ? (error.response!.data['error'] as String? ??
                     'Check the information and try again.')

@@ -11,12 +11,18 @@ import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./onboarding";
 import { publicDietPlan, writeDietPlan } from "./diet_plan_workflow";
+import { readClientOnboardingProgress } from "./client_onboarding_progress";
+import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
+  updateConsultation } from "./consultation_scheduling";
+import { NotificationWorkflowService } from "./notification_service";
+import type { NotificationRepository } from "./notification_repository";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import type { CheckoutPayments } from "./checkout_payments";
 
 export class BackendUnavailableError extends Error {}
 export function createRbacRouter(accounts?: FirestoreAccountService, audit?: FirestoreAuditStore,
-  healthReads?: PrivateRecordsStore, payments?: Pick<CheckoutPayments, "listClientPayments">): Router {
+  healthReads?: PrivateRecordsStore, payments?: Pick<CheckoutPayments, "listClientPayments">,
+  notifications?: NotificationRepository): Router {
   const router = Router();
   const store = () => { if (!accounts) throw new BackendUnavailableError(); return accounts; };
   const actor = (response: Response) => response.locals.user as AuthenticatedUser;
@@ -59,6 +65,74 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   router.put("/profile/me/onboarding", wrap(async (request, response) => {
     const value = await saveOnboarding(store().firestore, actor(response), body(request));
     response.json({ data: { onboarding: value } });
+  }));
+  router.get("/onboarding/me", wrap(async (_request, response) => {
+    const user = actor(response);
+    if (user.role !== "client") throw new PermissionDeniedError();
+    const progress = await readClientOnboardingProgress(store().firestore, user.uid);
+    response.json({ data: { onboarding: progress } });
+  }));
+  router.get("/clients/:id/onboarding", wrap(async (request, response) => {
+    const user = actor(response);
+    const clientId = identifier(request.params.id);
+    await store().assertAssigned(user, clientId);
+    const progress = await readClientOnboardingProgress(store().firestore, clientId, { assignedStaff: true });
+    response.json({ data: { onboarding: progress } });
+  }));
+  router.get("/consultations/me", wrap(async (_request, response) => {
+    const user = actor(response);
+    if (user.role !== "client") throw new PermissionDeniedError();
+    response.json({ data: { consultations: await listConsultations(store().firestore, user.uid) } });
+  }));
+  router.get("/dietitian/consultations", wrap(async (_request, response) => {
+    response.json({ data: {
+      consultations: await listDietitianConsultations(store().firestore, actor(response)),
+    } });
+  }));
+  router.get("/consultations/:id", wrap(async (request, response) => {
+    const consultation = await getConsultation(store().firestore, actor(response),
+      identifier(request.params.id));
+    response.json({ data: { consultation } });
+  }));
+  router.get("/clients/:id/consultations", wrap(async (request, response) => {
+    const user = actor(response);
+    const clientId = identifier(request.params.id);
+    if (user.role === "dietitian") await store().assertAssigned(user, clientId);
+    else if (user.role !== "admin") throw new PermissionDeniedError();
+    response.json({ data: { consultations: await listConsultations(store().firestore, clientId) } });
+  }));
+  router.post("/clients/:id/consultations", wrap(async (request, response) => {
+    const user = actor(response);
+    const clientId = identifier(request.params.id);
+    if (user.role === "dietitian") await store().assertAssigned(user, clientId);
+    const consultation = await scheduleConsultation(store().firestore, user, clientId, body(request));
+    if (notifications) await new NotificationWorkflowService(notifications).consultationScheduled(user, {
+      consultationId: consultation.id, clientId, scheduledAt: consultation.scheduled_at,
+    });
+    response.status(201).json({ data: { consultation } });
+  }));
+  router.patch("/consultations/:id", wrap(async (request, response) => {
+    const user = actor(response);
+    const consultation = await updateConsultation(store().firestore, user,
+      identifier(request.params.id), body(request));
+    if (notifications && consultation.status === "scheduled") {
+      await new NotificationWorkflowService(notifications).consultationScheduled(user, {
+        consultationId: consultation.id, clientId: consultation.client_id,
+        scheduledAt: consultation.scheduled_at,
+      });
+    } else if (notifications && consultation.status === "cancelled") {
+      const profile = await store().firestore.collection("users")
+        .doc(consultation.client_id).get();
+      const clientName = profile.get("full_name");
+      const assignment = await getCurrentAssignment(store().firestore, consultation.client_id);
+      await new NotificationWorkflowService(notifications).consultationCancelled(user, {
+        consultationId: consultation.id, clientId: consultation.client_id,
+        dietitianId: consultation.dietitian_id ?? assignment?.team.dietitianId ?? null,
+        scheduledAt: consultation.scheduled_at,
+        clientName: typeof clientName === "string" ? clientName : undefined,
+      });
+    }
+    response.json({ data: { consultation } });
   }));
   router.patch("/profile/me", wrap(async (request, response) => {
     if (["role", "permissions", "account_status"].some(key => Object.hasOwn(body(request), key))) {
@@ -311,6 +385,7 @@ async function clientView(store: FirestoreAccountService, account: Account,
   return { ...businessProfile, id: account.id, name: account.full_name, email: account.email,
     status: account.account_status, joinDate: account.created_at,
     deactivatedAt: account.deactivated_at, deactivationReason: account.deactivation_reason,
+    ...(payments ? { onboardingProgress: await readClientOnboardingProgress(db, account.id) } : {}),
     assignedDietitianId: assignment?.team.dietitianId ?? "",
     assignedDietitianName: assignment ? assignment.dietitian.full_name || assignment.dietitian.email || assignment.dietitian.id : "" };
 }

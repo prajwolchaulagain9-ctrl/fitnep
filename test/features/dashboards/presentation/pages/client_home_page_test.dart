@@ -1,3 +1,4 @@
+import 'package:fitnep/features/onboarding/data/onboarding_journey.dart';
 import 'package:fitnep/features/onboarding/data/client_onboarding_status.dart';
 
 import '../../../../support/offline_hosted_session.dart';
@@ -29,12 +30,16 @@ void main() {
     (tester) async {
       final workspace = _DraftIntake();
       final container = ProviderContainer(
+        retry: (_, _) => null,
         overrides: [
           offlineHostedSessionOverride,
           clientOnboardingProgressProvider.overrideWith(
             (ref, uid) async => const ClientOnboardingProgress(
               status: ClientOnboardingStatus.completed,
             ),
+          ),
+          clientOnboardingJourneyProvider.overrideWith(
+            (ref, uid) async => _journey(),
           ),
           registrationAcceptedProvider.overrideWith((ref, uid) async => true),
           routeSessionProvider.overrideWith(
@@ -75,7 +80,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Health intake'));
+      final intakeCard = find.text('Health intake');
+      await tester.scrollUntilVisible(intakeCard, 200);
+      await tester.tap(intakeCard);
       await tester.pumpAndSettle();
       final submit = find.text('Submit intake');
       await tester.ensureVisible(submit);
@@ -112,6 +119,7 @@ void main() {
       _notification('older-unread', isRead: false, day: 16),
     ]);
     final container = ProviderContainer(
+      retry: (_, _) => null,
       overrides: [
         offlineHostedSessionOverride,
         clientOnboardingProgressProvider.overrideWith(
@@ -268,6 +276,44 @@ class _FakeNotificationRepository implements NotificationRepository {
         .toList(growable: false);
   }
 }
+
+ClientOnboardingJourney _journey() => const ClientOnboardingJourney(
+  steps: [
+    ClientOnboardingStep(
+      key: 'registration',
+      label: 'Registration',
+      state: OnboardingStepState.completed,
+    ),
+    ClientOnboardingStep(
+      key: 'package',
+      label: 'Package Selected',
+      state: OnboardingStepState.notStarted,
+    ),
+    ClientOnboardingStep(
+      key: 'payment',
+      label: 'Payment Verified',
+      state: OnboardingStepState.notStarted,
+    ),
+    ClientOnboardingStep(
+      key: 'intake',
+      label: 'Intake Submitted',
+      state: OnboardingStepState.notStarted,
+    ),
+    ClientOnboardingStep(
+      key: 'consultation',
+      label: 'Consultation Scheduled',
+      state: OnboardingStepState.notStarted,
+    ),
+    ClientOnboardingStep(
+      key: 'plan',
+      label: 'Plan Published',
+      state: OnboardingStepState.notStarted,
+    ),
+  ],
+  currentStepKey: 'package',
+  completedCount: 1,
+  total: 6,
+);
 
 NotificationEntity _notification(
   String id, {

@@ -9,6 +9,8 @@ import '../widgets/deactivation_dialog.dart';
 import '../widgets/payment_history_tile.dart';
 import '../widgets/audit_log_tile.dart';
 import '../widgets/empty_state_widget.dart';
+import '../../consultations/widgets/consultation_card.dart';
+import '../../onboarding/data/onboarding_journey.dart';
 import '../data/client_entity.dart';
 import '../data/staff_account_entity.dart';
 import '../data/client_assignment_repository.dart';
@@ -106,6 +108,15 @@ class ClientProfilePage extends ConsumerWidget {
                           _PersonalInfoSection(client: state.client!),
                           const SizedBox(height: 16),
                           _PackageSection(client: state.client!),
+                          const SizedBox(height: 16),
+                          _OnboardingSection(client: state.client!),
+                          const SizedBox(height: 16),
+                          ConsultationCard(
+                            clientId: state.client!.id,
+                            manage: true,
+                            assigned: true,
+                            compact: true,
+                          ),
                           const SizedBox(height: 16),
                           if (state.client!.hasFinancialSummary)
                             _PaymentSummarySection(client: state.client!),
@@ -414,6 +425,61 @@ class _PackageSection extends StatelessWidget {
             'Membership status',
             status[0].toUpperCase() + status.substring(1),
             Icons.schedule_outlined,
+          ),
+      ],
+    );
+  }
+}
+
+class _OnboardingSection extends StatelessWidget {
+  final ClientEntity client;
+  const _OnboardingSection({required this.client});
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = client.onboardingProgress;
+    if (progress == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return _SectionCard(
+      title: 'Onboarding Progress',
+      icon: Icons.timeline_rounded,
+      children: [
+        LinearProgressIndicator(
+          value: progress.total == 0
+              ? 0
+              : progress.completedCount / progress.total,
+          minHeight: 6,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        const SizedBox(height: 12),
+        for (final step in progress.steps)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              children: [
+                Icon(
+                  switch (step.state) {
+                    OnboardingStepState.completed => Icons.check_circle_rounded,
+                    OnboardingStepState.inProgress => Icons.pending_rounded,
+                    OnboardingStepState.notStarted =>
+                      Icons.radio_button_unchecked_rounded,
+                  },
+                  size: 18,
+                  color: step.state == OnboardingStepState.completed
+                      ? colors.primary
+                      : colors.outline,
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Text(step.label)),
+                Text(
+                  step.redacted ? 'Not shared' : step.state.label,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           ),
       ],
     );
