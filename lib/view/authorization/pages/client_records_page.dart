@@ -4,7 +4,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../model/nutrition/diet_plan_day.dart';
 import '../../../model/nutrition/diet_plan_food.dart';
+import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_editor.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../routes/route_access_gate.dart';
@@ -348,16 +350,19 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final theme = Theme.of(context);
     final status = plan['status'] as String? ?? 'published';
     final foods = DietPlanFood.readList(plan['food_items']);
+    final days = DietPlanDay.readList(plan['days']);
+    final hasStructuredDays = days.isNotEmpty;
     final actions = switch ((role, status)) {
-      (FitNepRole.dietitian, 'draft') => const {
-        'edit': 'Edit plan',
+      (FitNepRole.dietitian, 'draft') => {
+        if (!hasStructuredDays) 'edit': 'Edit plan',
         'submit': 'Submit for review',
       },
-      (FitNepRole.dietitian, 'returned' || 'published') => const {
-        'edit': 'Revise plan',
+      (FitNepRole.dietitian, 'returned' || 'published') => {
+        // Day-wise editing arrives with the structured editor.
+        if (!hasStructuredDays) 'edit': 'Revise plan',
       },
       (FitNepRole.dietitian, 'approved') => {
-        if (foods.isNotEmpty) 'edit': 'Revise plan',
+        if (!hasStructuredDays && foods.isNotEmpty) 'edit': 'Revise plan',
         'publish': 'Publish plan',
       },
       (FitNepRole.admin, 'submitted') => const {
@@ -388,7 +393,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               ],
             ),
             Text(plan['description'] as String? ?? ''),
-            if (foods.isNotEmpty) DietPlanPortions(foods: foods),
+            if (days.isNotEmpty)
+              DietPlanDaysView(days: days)
+            else if (foods.isNotEmpty)
+              DietPlanPortions(foods: foods),
             if (plan['return_reason'] case final String reason)
               Text('Changes requested: $reason'),
             if (actions.isNotEmpty)

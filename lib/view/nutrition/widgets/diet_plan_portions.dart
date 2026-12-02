@@ -8,6 +8,7 @@ class DietPlanPortions extends StatelessWidget {
     this.onEdit,
     this.onRemove,
     this.enabled = true,
+    this.showHeader = true,
     super.key,
   });
 
@@ -15,6 +16,9 @@ class DietPlanPortions extends StatelessWidget {
   final ValueChanged<int>? onEdit;
   final ValueChanged<int>? onRemove;
   final bool enabled;
+
+  /// Hidden when a parent (for example a meal heading) already labels the list.
+  final bool showHeader;
 
   @override
   Widget build(BuildContext context) {
@@ -26,10 +30,11 @@ class DietPlanPortions extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
-        Semantics(
-          header: true,
-          child: Text('Food portions', style: theme.textTheme.titleSmall),
-        ),
+        if (showHeader)
+          Semantics(
+            header: true,
+            child: Text('Food portions', style: theme.textTheme.titleSmall),
+          ),
         for (final (index, food) in foods.indexed)
           Material(
             color: theme.colorScheme.surfaceContainerHighest,

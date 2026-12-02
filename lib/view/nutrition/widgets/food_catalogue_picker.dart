@@ -290,7 +290,7 @@ Future<DietPlanFood?> showFoodAmountDialog(
   DietPlanFood food,
 ) {
   final form = GlobalKey<FormState>();
-  var amount = food.amount;
+  var amount = food.amount ?? 0;
   return showDialog<DietPlanFood>(
     context: context,
     builder: (context) => NutritionFormDialog(
@@ -298,7 +298,9 @@ Future<DietPlanFood?> showFoodAmountDialog(
       content: Form(
         key: form,
         child: TextFormField(
-          initialValue: formatFoodNumber(amount),
+          initialValue: food.amount == null
+              ? ''
+              : formatFoodNumber(food.amount!),
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: InputDecoration(
             labelText: 'Assigned amount',

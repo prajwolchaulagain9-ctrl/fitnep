@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../routes/app_routes.dart';
 import '../../theme/app_theme.dart';
@@ -156,7 +157,10 @@ class _RecordView extends StatelessWidget {
                         ?.copyWith(height: 1.5),
                   ),
                 ],
-                if (record.planFoods.isNotEmpty) ...[
+                if (record.planDays.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  DietPlanDaysView(days: record.planDays),
+                ] else if (record.planFoods.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   DietPlanPortions(foods: record.planFoods),
                 ],

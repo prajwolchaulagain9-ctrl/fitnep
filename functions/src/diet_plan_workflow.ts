@@ -8,6 +8,8 @@ import { AuthenticatedUser } from "./domain";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
 import { parsePlanFoodSelections, PlanFoodItem, resolvePlanFoodItems } from "./food_catalogue";
+import { parsePlanDays, PlanDay, PlanDaySelection, planDayFoodItems, planDaySelectionFoodIds,
+  resolvePlanDays } from "./diet_plan_days";
 import { customFoodsForPlan } from "./custom_foods";
 import { foodsMatchingReportedAllergies } from "./plan_food_allergies";
 
@@ -24,6 +26,7 @@ export function publicDietPlan(id: string, data: DocumentData, owner: boolean) {
   return { id, title: fields.title, description: fields.description, dietitian_name: fields.dietitian_name,
     status: fields.status ?? "published", version: fields.version ?? 1,
     ...(fields.food_items === undefined ? {} : { food_items: fields.food_items }),
+    ...(fields.days === undefined ? {} : { days: fields.days }),
     ...(owner ? {} : { return_reason: fields.return_reason ?? null }),
     created_at: data.created_at instanceof Timestamp ? data.created_at.toDate().toISOString() : null };
 }
@@ -38,7 +41,8 @@ export async function writeDietPlan(
   }
   const transition = action === undefined ? undefined : transitions[action as keyof typeof transitions];
   if (actor.role !== (transition?.role ?? "dietitian")) throw new PermissionDeniedError();
-  const allowed = transition ? ["action", "version", "reason"] : ["title", "description", "draft", "version", "request_id", "food_items"];
+  const allowed = transition ? ["action", "version", "reason"] :
+    ["title", "description", "draft", "version", "request_id", "food_items", "days"];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
       (input.draft !== undefined && typeof input.draft !== "boolean")) {
     throw new AccountInputError("The plan includes an unsupported field.");
@@ -50,10 +54,14 @@ export async function writeDietPlan(
       (action === "return" ? !reason || reason.length > 500 : input.reason !== undefined)) {
     throw new AccountInputError(action === "return" ? "Enter a reason up to 500 characters." : "Supply a title and a diet plan description.");
   }
-  if (input.food_items !== undefined && input.draft !== true) {
+  if (input.days !== undefined && input.food_items !== undefined) {
+    throw new AccountInputError("Use either day-wise meals or a flat food list, not both.");
+  }
+  if ((input.food_items !== undefined || input.days !== undefined) && input.draft !== true) {
     throw new AccountInputError("Save food portions as a draft before submitting the plan.");
   }
   const selections = input.food_items === undefined ? undefined : parsePlanFoodSelections(input.food_items);
+  const daySelections = input.days === undefined ? undefined : parsePlanDays(input.days);
   if ((transition || (input.draft && planId) || input.version !== undefined) &&
       (!Number.isSafeInteger(input.version) || Number(input.version) < 1)) {
     throw new AccountInputError("Reload the plan to get the current version.");
@@ -74,8 +82,15 @@ export async function writeDietPlan(
     }
     const previous = current.data();
     const previousFoods = previous?.food_items as PlanFoodItem[] | undefined;
+    const previousDays = previous?.days as PlanDay[] | undefined;
+    // A plan keeps one content layout for its lifetime. Converting a flat plan
+    // to day-wise content (or the reverse) would silently reorganize it.
+    if ((input.days !== undefined && previousFoods !== undefined) ||
+        (input.food_items !== undefined && previousDays !== undefined)) {
+      throw new AccountInputError("This plan already uses a different meal layout. Start a new plan to use this content.");
+    }
     // Plan writes that read intake data require the same current sharing consent.
-    if (actor.role === "admin" || input.draft || transition || previousFoods?.length) {
+    if (actor.role === "admin" || input.draft || transition || previousFoods?.length || previousDays?.length) {
       const [accepted, sharing] = await Promise.all([
         new FirestorePrivacyAcceptanceStore(db).hasCurrentAcceptance(clientId, transaction),
         new FirestorePrivacyPreferencesRepository(db).getForClient(clientId, transaction),
@@ -99,10 +114,15 @@ export async function writeDietPlan(
     // Older editors omit this field. An explicit empty list removes the foods.
     const selectedFoods = selections === undefined ? previousFoods : resolvePlanFoodItems(selections,
       await customFoodsForPlan(db, transaction, actor.uid, selections, previousFoods ?? []));
-    if (selectedFoods?.length && action !== "return" && input.draft !== true) {
+    const selectedDays = daySelections === undefined ? previousDays : resolvePlanDays(daySelections,
+      await customFoodsForPlan(db, transaction, actor.uid, planDaySelectionFoodIds(daySelections)
+        .map(food_id => ({ food_id })),
+        [...(previousFoods ?? []), ...(previousDays === undefined ? [] : planDayFoodItems(previousDays))]));
+    const allSelectedFoods = selectedFoods ?? (selectedDays === undefined ? undefined : planDayFoodItems(selectedDays));
+    if (allSelectedFoods?.length && action !== "return" && input.draft !== true) {
       const intake = (await transaction.get(db.doc(`client_intakes/${clientId}`))).data();
       if (intake && intake.status !== "draft" && (intake.client_id ?? clientId) === clientId) {
-        const conflicts = foodsMatchingReportedAllergies(selectedFoods, intake.allergies ?? intake.food_allergies);
+        const conflicts = foodsMatchingReportedAllergies(allSelectedFoods, intake.allergies ?? intake.food_allergies);
         if (conflicts.length) {
           const names = conflicts.slice(0, 4).join(", ");
           const extra = conflicts.length > 4 ? ` and ${conflicts.length - 4} more` : "";
@@ -123,13 +143,15 @@ export async function writeDietPlan(
       description: transition ? previous!.description : description,
       dietitian_name: transition ? previous!.dietitian_name : account.full_name,
       ...(selectedFoods === undefined ? {} : { food_items: selectedFoods }),
+      ...(selectedDays === undefined ? {} : { days: selectedDays }),
       status, version,
     };
     const updatedAt = FieldValue.serverTimestamp();
     const published = status === "published" ? content : previous?.published ??
       (previous && priorStatus === "published" ? { title: previous.title, description: previous.description,
         dietitian_name: previous.dietitian_name ?? "", status: "published", version: priorVersion,
-        ...(previous.food_items === undefined ? {} : { food_items: previous.food_items }) } : undefined);
+        ...(previous.food_items === undefined ? {} : { food_items: previous.food_items }),
+        ...(previous.days === undefined ? {} : { days: previous.days }) } : undefined);
     const update = {
       ...content, client_id: clientId, assigned_by_id: assignment.team.dietitianId, assigned_by_role: "dietitian",
       updated_at: updatedAt, return_reason: action === "return" ? reason : null,

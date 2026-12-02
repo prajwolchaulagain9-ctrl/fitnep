@@ -1,0 +1,261 @@
+import assert from "node:assert/strict";
+import { after, before, beforeEach, describe, it } from "node:test";
+import { App, deleteApp, initializeApp } from "firebase-admin/app";
+import { Auth, getAuth } from "firebase-admin/auth";
+import { Firestore, getFirestore, Timestamp } from "firebase-admin/firestore";
+import request from "supertest";
+import { FirestoreAccountService } from "../src/account_service";
+import { createNotificationApp } from "../src/http_app";
+import { createFitnepDependencies } from "../src/api_factory";
+import { FirestorePrivacyAcceptanceStore, privacyPolicyVersion } from "../src/privacy_policy_acceptance";
+import { FirestorePrivacyPreferencesRepository } from "../src/firestore_privacy_preferences_repository";
+
+const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
+(authHost && firestoreHost ? describe : describe.skip)("Day-wise diet plan content across the real workflow", () => {
+  let app: App, auth: Auth, db: Firestore, accounts: FirestoreAccountService;
+  let api: ReturnType<typeof createNotificationApp>;
+  const tokens: Record<string, string> = {};
+  const password = "FitNEP-emulator-test-123!";
+
+  before(() => {
+    assert(/^(localhost|127\.0\.0\.1):\d+$/.test(authHost!));
+    assert(/^(localhost|127\.0\.0\.1):\d+$/.test(firestoreHost!));
+    app = initializeApp({ projectId: "demo-fitnep" }, "diet-plan-days");
+    auth = getAuth(app); db = getFirestore(app);
+    const dependencies = createFitnepDependencies(auth, db);
+    accounts = dependencies.accounts;
+    api = createNotificationApp(dependencies);
+  });
+
+  beforeEach(async () => {
+    const reset = await Promise.all([
+      fetch(`http://${authHost}/emulator/v1/projects/demo-fitnep/accounts`, { method: "DELETE" }),
+      fetch(`http://${firestoreHost}/emulator/v1/projects/demo-fitnep/databases/(default)/documents`, { method: "DELETE" }),
+    ]);
+    assert(reset.every(result => result.ok));
+    for (const uid of ["dietitian", "admin", "client"]) {
+      await auth.createUser({ uid, email: `${uid}@fitnep.test`, password, emailVerified: true });
+      await auth.setCustomUserClaims(uid, { role: uid === "client" ? "client" : uid === "admin" ? "admin" : "dietitian" });
+      await accounts.provision(await auth.getUser(uid));
+      const signedIn = await fetch(`http://${authHost}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake-api-key`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: `${uid}@fitnep.test`, password, returnSecureToken: true }),
+      });
+      tokens[uid] = (await signedIn.json() as { idToken: string }).idToken;
+    }
+    await db.doc("client_assignments/client").set({
+      active: true, client_id: "client", dietitian_id: "dietitian", version: 1,
+      assigned_at: new Date(Date.now()).toISOString(), assigned_by_id: "admin",
+      team_member_ids: ["admin"], team_member_role_revisions: { admin: 0 },
+    });
+    await db.doc("client_intakes/client").set({
+      client_id: "client", version: 1, status: "submitted", allergies: [],
+    });
+    await new FirestorePrivacyAcceptanceStore(db).recordForClient("client", {
+      age: 21, privacy_policy_accepted: true, privacy_policy_version: privacyPolicyVersion,
+    });
+    await new FirestorePrivacyPreferencesRepository(db).updateSharing("client", { shareNutritionRecords: true });
+  });
+  after(() => deleteApp(app));
+
+  const bearer = (uid: string) => ({ Authorization: "Bearer " + tokens[uid] });
+  const planPath = (id: string) => `/clients/client/diet-plans/${id}`;
+  const act = (id: string, uid: string, action: string, version: number) =>
+    request(api).patch(planPath(id)).set(bearer(uid)).send({ action, version });
+
+  function fifteenDays() {
+    return Array.from({ length: 15 }, (_, index) => ({
+      meals: [
+        { title: "Breakfast", ...(index === 3 ? { note: "Oat porridge with milk" } : {}), items: [
+          { food_id: "oatmeal-cooked-water", amount: 50 },
+          { food_id: "dudh-cow", amount_text: "150–200 ml" },
+        ] },
+        { title: "Lunch", items: [
+          { food_id: "bhat-cooked", amount: 150.5 },
+          { food_id: "dal-cooked", amount_text: "1 bowl" },
+        ] },
+        { title: "Dinner", items: [
+          { food_id: "chiura-taichin", amount_text: "50–60 gms" },
+          { food_id: "rohu-raw", amount: 120 + index },
+        ] },
+      ],
+    }));
+  }
+
+  it("creates, edits, versions and publishes a 15-day plan without losing any content", async () => {
+    const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+      .send({ title: "Fifteen-day plan", description: "General dietary guidance.", draft: true,
+        days: fifteenDays() }).expect(201);
+    const id = created.body.data.plan.id as string;
+    assert.deepEqual(created.body.data.plan.days[0].meals[0].items, [
+      { food_id: "oatmeal-cooked-water", amount: 50, name: "Oatmeal (cooked in water)", unit: "g" },
+      { food_id: "dudh-cow", amount_text: "150–200 ml", name: "Dudh (cow's milk)", unit: "g" },
+    ]);
+    assert.deepEqual(created.body.data.plan.days[0].meals[2].items[0],
+      { food_id: "chiura-taichin", amount_text: "50–60 gms", name: "Chiura (Taichin beaten rice)", unit: "g" });
+    assert.equal(created.body.data.plan.days[3].meals[0].note, "Oat porridge with milk");
+    assert.equal(created.body.data.plan.days.length, 15);
+    assert.equal(created.body.data.plan.days[14].meals[2].items[1].amount, 134);
+
+    const edited = fifteenDays();
+    edited[4]!.meals[2]!.items[1] = { food_id: "rohu-raw", amount: 175 };
+    edited[4]!.meals[2]!.note = "Updated dinner";
+    edited[9]!.meals[1]!.items[0] = { food_id: "bhat-cooked", amount_text: "1–1.5 cups" };
+    const saved = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Fifteen-day plan", description: "General dietary guidance.", draft: true,
+        version: 1, days: edited }).expect(200);
+    assert.equal(saved.body.data.plan.version, 2);
+    assert.deepEqual(saved.body.data.plan.days[4].meals[2], {
+      title: "Dinner", note: "Updated dinner", items: [
+        { food_id: "chiura-taichin", amount_text: "50–60 gms", name: "Chiura (Taichin beaten rice)", unit: "g" },
+        { food_id: "rohu-raw", amount: 175, name: "Rahu machha (raw rohu)", unit: "g" },
+      ],
+    });
+    assert.deepEqual(saved.body.data.plan.days[9].meals[1].items[0],
+      { food_id: "bhat-cooked", amount_text: "1–1.5 cups", name: "Bhat (cooked rice)", unit: "g" });
+
+    const firstVersion = (await db.doc(`diet_plans/${id}/versions/1`).get()).data()!;
+    assert.equal(firstVersion.status, "draft");
+    assert.equal(firstVersion.food_items, undefined);
+    assert.deepEqual(firstVersion.days[4].meals[2].items[1].amount, 124);
+    assert.equal(firstVersion.days[4].meals[2].note, undefined);
+
+    await act(id, "dietitian", "submit", 2).expect(200);
+    await act(id, "admin", "approve", 2).expect(200);
+    await act(id, "dietitian", "publish", 2).expect(200);
+
+    const secondVersion = (await db.doc(`diet_plans/${id}/versions/2`).get()).data()!;
+    assert.equal(secondVersion.status, "published");
+    assert.deepEqual(secondVersion.days, saved.body.data.plan.days);
+
+    const stored = (await db.doc(`diet_plans/${id}`).get()).data()!;
+    assert.equal(stored.status, "published");
+    assert.equal(stored.food_items, undefined);
+    assert.equal(stored.title, "Fifteen-day plan");
+    assert.equal(stored.description, "General dietary guidance.");
+    assert.deepEqual(stored.published.days, saved.body.data.plan.days);
+    assert.equal(stored.published.days.length, 15);
+
+    const clientView = await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200);
+    assert.deepEqual(clientView.body.data.diet_plan.days, saved.body.data.plan.days);
+    assert.equal(clientView.body.data.diet_plan.title, "Fifteen-day plan");
+    assert.equal(clientView.body.data.diet_plan.description, "General dietary guidance.");
+
+    const listed = await request(api).get("/clients/client/diet-plans").set(bearer("dietitian")).expect(200);
+    assert.deepEqual(listed.body.data.plans[0].days, saved.body.data.plan.days);
+  });
+
+  it("keeps legacy flat plans unchanged and refuses to convert their layout", async () => {
+    const foods = [{ food_id: "bhat-cooked", amount: 150.5 }, { food_id: "dal-cooked", amount_text: "1 bowl" }];
+    const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+      .send({ title: "Flat plan", description: "Legacy layout.", draft: true, food_items: foods }).expect(201);
+    const id = created.body.data.plan.id as string;
+    assert.equal(created.body.data.plan.days, undefined);
+    assert.deepEqual(created.body.data.plan.food_items, [
+      { food_id: "bhat-cooked", amount: 150.5, name: "Bhat (cooked rice)", unit: "g" },
+      { food_id: "dal-cooked", amount_text: "1 bowl", name: "Dal (cooked pulses)", unit: "g" },
+    ]);
+
+    const saved = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Flat plan", description: "Legacy layout.", draft: true, version: 1,
+        food_items: [{ food_id: "bhat-cooked", amount: 175 }] }).expect(200);
+    assert.equal(saved.body.data.plan.version, 2);
+    assert.equal(saved.body.data.plan.days, undefined);
+
+    await act(id, "dietitian", "submit", 2).expect(200);
+    await act(id, "admin", "approve", 2).expect(200);
+    await act(id, "dietitian", "publish", 2).expect(200);
+
+    const published = (await db.doc(`diet_plans/${id}`).get()).data()!;
+    assert.equal(published.days, undefined);
+    assert.deepEqual(published.food_items, saved.body.data.plan.food_items);
+    assert.deepEqual(published.published.food_items, saved.body.data.plan.food_items);
+    assert.equal(published.published.days, undefined);
+
+    const incompatible = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Flat plan", description: "Legacy layout.", draft: true, version: 3,
+        days: fifteenDays() });
+    assert.equal(incompatible.status, 400);
+    assert.match(incompatible.body.error, /different meal layout/);
+    const unchanged = (await db.doc(`diet_plans/${id}`).get()).data()!;
+    assert.equal(unchanged.version, 2);
+    assert.equal(unchanged.days, undefined);
+    assert.deepEqual(unchanged.food_items, saved.body.data.plan.food_items);
+
+    // A plan record written before day-wise support is served as-is.
+    await db.doc("diet_plans/pre-days-plan").set({
+      client_id: "client", title: "Stored legacy plan", description: "No migration required.",
+      status: "published", version: 1, food_items: saved.body.data.plan.food_items,
+      published: { title: "Stored legacy plan", description: "No migration required.",
+        status: "published", version: 1, dietitian_name: "Dietitian",
+        food_items: saved.body.data.plan.food_items },
+      created_at: Timestamp.fromMillis(Date.now() - 86_400_000),
+    });
+    const legacyView = await request(api).get("/diet-plans/pre-days-plan").set(bearer("client")).expect(200);
+    assert.equal(legacyView.body.data.diet_plan.title, "Stored legacy plan");
+    assert.equal(legacyView.body.data.diet_plan.days, undefined);
+    assert.deepEqual(legacyView.body.data.diet_plan.food_items, saved.body.data.plan.food_items);
+    const legacyList = await request(api).get("/clients/client/diet-plans").set(bearer("dietitian")).expect(200);
+    const storedLegacy = legacyList.body.data.plans.find((plan: { id: string }) => plan.id === "pre-days-plan");
+    assert.equal(storedLegacy.days, undefined);
+    assert.deepEqual(storedLegacy.food_items, saved.body.data.plan.food_items);
+  });
+
+  it("checks every food on every day against the current allergy list before submitting", async () => {
+    const days = fifteenDays();
+    days[7]!.meals[1]!.items.push({ food_id: "dudh-cow", amount_text: "1 glass" });
+    const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+      .send({ title: "Allergy plan", description: "Checks deep meals.", draft: true, days }).expect(201);
+    const id = created.body.data.plan.id as string;
+
+    await db.doc("client_intakes/client").update({ allergies: ["Dairy"] });
+    const conflict = await act(id, "dietitian", "submit", 1);
+    assert.equal(conflict.status, 400);
+    assert.match(conflict.body.error, /Dudh \(cow's milk\)/);
+    assert.equal((await db.doc(`diet_plans/${id}`).get()).get("status"), "draft");
+    assert.equal((await db.doc(`diet_plans/${id}`).get()).get("version"), 1);
+
+    await db.doc("client_intakes/client").update({ allergies: [] });
+    await act(id, "dietitian", "submit", 1).expect(200);
+    await act(id, "admin", "approve", 1).expect(200);
+    await act(id, "dietitian", "publish", 1).expect(200);
+    const published = await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200);
+    assert.deepEqual(published.body.data.diet_plan.days[7].meals[1].items[2],
+      { food_id: "dudh-cow", amount_text: "1 glass", name: "Dudh (cow's milk)", unit: "g" });
+  });
+
+  it("stores custom foods with numeric and text quantities without leaking an amount", async () => {
+    const details = { name: "Custom smoothie", standard_portion_size: 200, standard_portion_unit: "ml",
+      calories_kcal: 150, protein_g: 7, carbohydrates_g: 12, fat_g: 5, allergen_tags: ["Milk", "milk"] };
+    const food = (await request(api).post("/food-catalogue/custom").set(bearer("dietitian"))
+      .send(details).expect(201)).body.data.food;
+    assert.deepEqual(food.allergen_tags, ["milk"]);
+
+    const days = [
+      { meals: [{ title: "Breakfast", items: [{ food_id: food.id, amount: 175 }] }] },
+      { meals: [{ title: "Snack", items: [{ food_id: food.id, amount_text: "1–2 tbsp" }] }] },
+    ];
+    const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+      .send({ title: "Custom food plan", description: "Both quantity modes.", draft: true, days }).expect(201);
+    const id = created.body.data.plan.id as string;
+    assert.deepEqual(created.body.data.plan.days, [
+      { meals: [{ title: "Breakfast", items: [
+        { food_id: food.id, amount: 175, name: "Custom smoothie", unit: "ml", allergen_tags: ["milk"] },
+      ] }] },
+      { meals: [{ title: "Snack", items: [
+        { food_id: food.id, amount_text: "1–2 tbsp", name: "Custom smoothie", unit: "ml", allergen_tags: ["milk"] },
+      ] }] },
+    ]);
+    assert(!("amount" in created.body.data.plan.days[1].meals[0].items[0]));
+
+    await act(id, "dietitian", "submit", 1).expect(200);
+    await act(id, "admin", "approve", 1).expect(200);
+    await act(id, "dietitian", "publish", 1).expect(200);
+    const retrieved = await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200);
+    assert.deepEqual(retrieved.body.data.diet_plan.days, created.body.data.plan.days);
+    assert.equal(retrieved.body.data.diet_plan.days[0].meals[0].items[0].amount, 175);
+    assert.equal(retrieved.body.data.diet_plan.days[1].meals[0].items[0].amount_text, "1–2 tbsp");
+    assert(!("amount" in retrieved.body.data.diet_plan.days[1].meals[0].items[0]));
+  });
+});

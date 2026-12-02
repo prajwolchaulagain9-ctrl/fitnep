@@ -1,0 +1,155 @@
+import 'package:fitnep/model/nutrition/diet_plan_food.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('DietPlanFood', () {
+    test('keeps exact numeric amounts unchanged', () {
+      final food = DietPlanFood.readList([
+        {
+          'food_id': 'bhat-cooked',
+          'name': 'Bhat (cooked rice)',
+          'unit': 'g',
+          'amount': 150.5,
+        },
+      ]).single;
+
+      expect(food.amount, 150.5);
+      expect(food.amountText, isNull);
+      expect(food.portionLabel, '150.5 g');
+      expect(food.toSelection(), {'food_id': 'bhat-cooked', 'amount': 150.5});
+      expect(food.isCustom, isFalse);
+    });
+
+    test('stores text and range quantities verbatim without estimating', () {
+      final foods = DietPlanFood.readList([
+        {
+          'food_id': 'chiura-taichin',
+          'name': 'Chiura',
+          'unit': 'g',
+          'amount_text': '  50–60 gms  ',
+        },
+        {
+          'food_id': 'egg-hard-boiled',
+          'name': 'Egg',
+          'unit': 'pcs',
+          'amount_text': '2–3 pcs',
+        },
+      ]);
+
+      expect(foods.map((food) => food.amountText), ['50–60 gms', '2–3 pcs']);
+      expect(foods.map((food) => food.amount), [null, null]);
+      expect(foods.first.portionLabel, '50–60 gms');
+      expect(foods.first.toSelection(), {
+        'food_id': 'chiura-taichin',
+        'amount_text': '50–60 gms',
+      });
+      expect(foods.first.toSelection(), isNot(contains('amount')));
+    });
+
+    test('recognises custom foods in either quantity mode', () {
+      final foods = DietPlanFood.readList([
+        {
+          'food_id': 'custom-${'a' * 64}',
+          'name': 'Custom smoothie',
+          'unit': 'ml',
+          'amount': 175,
+        },
+      ]);
+
+      expect(foods.single.isCustom, isTrue);
+      expect(foods.single.portionLabel, '175 ml');
+    });
+
+    test(
+      'rejects missing, duplicate, empty, overlong and malformed quantities',
+      () {
+        final invalid = <Object?>[
+          'foods',
+          [null],
+          [
+            {'food_id': 'bhat-cooked', 'name': 'Bhat', 'unit': 'g'},
+          ],
+          [
+            {
+              'food_id': 'bhat-cooked',
+              'name': 'Bhat',
+              'unit': 'g',
+              'amount': 150,
+              'amount_text': '150 g',
+            },
+          ],
+          [
+            {
+              'food_id': 'bhat-cooked',
+              'name': 'Bhat',
+              'unit': 'g',
+              'amount_text': '   ',
+            },
+          ],
+          [
+            {
+              'food_id': 'bhat-cooked',
+              'name': 'Bhat',
+              'unit': 'g',
+              'amount_text': 'x' * 41,
+            },
+          ],
+          [
+            {
+              'food_id': 'bhat-cooked',
+              'name': 'Bhat',
+              'unit': 'g',
+              'amount_text': '50\n60 gms',
+            },
+          ],
+          [
+            {
+              'food_id': 'bhat-cooked',
+              'name': 'Bhat',
+              'unit': 'g',
+              'amount': '150',
+            },
+          ],
+          [
+            {
+              'food_id': 'bhat-cooked',
+              'name': 'Bhat',
+              'unit': 'g',
+              'amount': 0,
+            },
+          ],
+          [
+            {
+              'food_id': 'bhat-cooked',
+              'name': 'Bhat',
+              'unit': 'g',
+              'amount': double.infinity,
+            },
+          ],
+        ];
+
+        for (final value in invalid) {
+          expect(
+            () => DietPlanFood.readList(value),
+            throwsFormatException,
+            reason: '$value',
+          );
+        }
+        expect(DietPlanFood.readList(null), isEmpty);
+      },
+    );
+
+    test('requires exactly one quantity in the constructor', () {
+      expect(
+        () => DietPlanFood(
+          foodId: 'bhat-cooked',
+          name: 'Bhat',
+          unit: 'g',
+          amount: 150,
+          amountText: '150 g',
+        ),
+        throwsAssertionError,
+      );
+    });
+  });
+}
