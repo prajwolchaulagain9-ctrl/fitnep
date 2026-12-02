@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../constants/app_constants.dart';
+import '../../../model/notifications/notification_destination_record_model.dart';
+import '../../../repo/authorization/authorization_repository.dart';
 import '../../routes/app_routes.dart';
+import '../../routes/route_access_gate.dart';
 import '../../theme/app_theme.dart';
 import '../../../repo/notifications/notification_destination_remote_datasource.dart';
 import '../../../model/notifications/notification_destination_record.dart';
@@ -10,27 +14,84 @@ import '../../../model/notifications/notification_entity.dart';
 import '../../../viewmodel/notifications/notification_destination_controller.dart';
 import '../../../widgets/loading_message.dart';
 
+String _versionsPath(String planId) =>
+    '${AppConstants.dietPlanEndpoint(planId)}/versions';
+
+final _planHistoryProvider = FutureProvider.autoDispose.family((
+  ref,
+  String planId,
+) {
+  return ref
+      .watch(authorizationRepositoryProvider)
+      .all(_versionsPath(planId), 'versions');
+});
+
+final _planVersionProvider = FutureProvider.autoDispose
+    .family<NotificationDestinationRecord, ({String planId, int version})>((
+      ref,
+      request,
+    ) async {
+      final response = await ref
+          .watch(authorizationRepositoryProvider)
+          .request('${_versionsPath(request.planId)}/${request.version}');
+      return NotificationDestinationRecordModel.fromJson(
+        Map<String, dynamic>.from(response['diet_plan'] as Map),
+        type: NotificationType.dietPlan,
+        referenceId: request.planId,
+      );
+    });
+
 class NotificationDestinationPage extends ConsumerWidget {
   final NotificationType type;
   final String referenceId;
+  final int? _version;
 
   const NotificationDestinationPage({
     super.key,
     required this.type,
     required this.referenceId,
-  });
+  }) : _version = null;
+
+  const NotificationDestinationPage._planVersion(
+    this.referenceId,
+    this._version,
+  ) : type = NotificationType.dietPlan;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final request = NotificationDestinationRequest(
-      type: type,
-      referenceId: referenceId,
-    );
-    final state = ref.watch(notificationDestinationProvider(request));
+    final version = _version;
+    final provider = version == null
+        ? notificationDestinationProvider(
+            NotificationDestinationRequest(
+              type: type,
+              referenceId: referenceId,
+            ),
+          )
+        : _planVersionProvider((planId: referenceId, version: version));
+    final state = ref.watch(provider);
+    final canViewHistory =
+        type == NotificationType.dietPlan &&
+        version == null &&
+        state.hasValue &&
+        ref.watch(routeSessionProvider).value?.role == FitNepRole.dietitian;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: Text(_pageTitle)),
+      appBar: AppBar(
+        title: Text(version == null ? _pageTitle : 'Version $version'),
+        actions: [
+          if (canViewHistory)
+            TextButton.icon(
+              label: const Text('Version History'),
+              icon: const Icon(Icons.history),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => _PlanHistoryPage(planId: referenceId),
+                ),
+              ),
+            ),
+        ],
+      ),
       body: SafeArea(
         top: false,
         child: state.when(
@@ -50,14 +111,13 @@ class NotificationDestinationPage extends ConsumerWidget {
                   )
                 : null,
             onRefresh: () async {
-              ref.invalidate(notificationDestinationProvider(request));
-              await ref.read(notificationDestinationProvider(request).future);
+              ref.invalidate(provider);
+              await ref.read(provider.future);
             },
           ),
           error: (error, _) => _DestinationErrorView(
             error: error,
-            onRetry: () =>
-                ref.invalidate(notificationDestinationProvider(request)),
+            onRetry: () => ref.invalidate(provider),
             onBack: () => Navigator.of(context).maybePop(),
           ),
           loading: () => LoadingMessage(message: 'Loading $_recordLabel...'),
@@ -89,6 +149,56 @@ class NotificationDestinationPage extends ConsumerWidget {
   };
 }
 
+class _PlanHistoryPage extends ConsumerWidget {
+  const _PlanHistoryPage({required this.planId});
+
+  final String planId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = _planHistoryProvider(planId);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Version History')),
+      body: SafeArea(
+        child: ref
+            .watch(provider)
+            .when(
+              loading: () =>
+                  const LoadingMessage(message: 'Loading plan versions...'),
+              error: (error, _) => _DestinationErrorView(
+                error: error,
+                onRetry: () => ref.invalidate(provider),
+                onBack: () => Navigator.of(context).maybePop(),
+              ),
+              data: (versions) => versions.isEmpty
+                  ? const Center(
+                      child: Text('No submitted or published versions yet.'),
+                    )
+                  : ListView(
+                      children: [
+                        for (final entry in versions)
+                          ListTile(
+                            title: Text('Version ${entry['version']}'),
+                            subtitle: Text(entry['status'] as String),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    NotificationDestinationPage._planVersion(
+                                      planId,
+                                      entry['version'] as int,
+                                    ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+      ),
+    );
+  }
+}
+
 class _RecordView extends StatelessWidget {
   final NotificationType type;
   final NotificationDestinationRecord record;
@@ -118,6 +228,14 @@ class _RecordView extends StatelessWidget {
           24 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
+          if (onOpenRecords != null) ...[
+            FilledButton.icon(
+              onPressed: onOpenRecords,
+              icon: const Icon(Icons.folder_open_outlined),
+              label: const Text('Records and diet plans'),
+            ),
+            const SizedBox(height: 16),
+          ],
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -178,18 +296,12 @@ class _RecordView extends StatelessWidget {
           ),
           if (onOpenIntake != null) ...[
             const SizedBox(height: 16),
-            FilledButton.icon(
+            OutlinedButton.icon(
               onPressed: onOpenIntake,
               icon: const Icon(Icons.assignment_outlined),
               label: const Text('Open full intake form'),
             ),
           ],
-          if (onOpenRecords != null)
-            OutlinedButton.icon(
-              onPressed: onOpenRecords,
-              icon: const Icon(Icons.folder_open_outlined),
-              label: const Text('Open records and diet plans'),
-            ),
           if (record.fields.isNotEmpty) ...[
             const SizedBox(height: 18),
             Text('Details', style: Theme.of(context).textTheme.titleLarge),

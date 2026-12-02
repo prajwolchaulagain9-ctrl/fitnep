@@ -825,6 +825,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Records and diet plans'), findsOneWidget);
+      expect(find.text('Published diet plans'), findsOneWidget);
+      expect(find.textContaining('No published diet plans yet.'), findsOneWidget);
+      expect(find.text('No entries yet for nutrition records.'), findsOneWidget);
       expect(find.text('Create plan'), findsNothing);
       expect(repository.recordRequests, 1);
       await tester.pumpWidget(const SizedBox.shrink());

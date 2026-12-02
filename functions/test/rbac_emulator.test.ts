@@ -406,6 +406,15 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await request(api).patch("/privacy/preferences").set(bearer("client"))
       .send({ share_nutrition_records: true }).expect(200);
     await request(api).get("/DIET-PLANS/" + id + "/").set(bearer("dietitian")).expect(200);
+    const legacy = db.doc("diet_plans/legacy");
+    await legacy.create({ ...fields, client_id: "client", created_at: Timestamp.now() });
+    const legacyHistory = "/diet-plans/legacy/versions";
+    const original = await request(api).get(`${legacyHistory}/1`).set(bearer("dietitian")).expect(200);
+    await request(api).patch(`${path}/legacy`).set(bearer("dietitian"))
+      .send({ ...fields, title: "Legacy draft", draft: true, revision: 1 }).expect(200);
+    const preserved = await request(api).get(`${legacyHistory}/1`).set(bearer("dietitian")).expect(200);
+    assert.deepEqual(preserved.body.data.diet_plan, original.body.data.diet_plan);
+    assert.equal((await legacy.collection("versions").get()).size, 1);
     for (const uid of ["other", "ceo"]) denied(await request(api).get("/diet-plans/" + id).set(bearer(uid)));
     for (const path of ["/clients/client/diet-plans", "/CLIENTS/client/DIET-PLANS/", "/DIET-PLANS/" + id + "/"]) {
       await request(api).get(path).set(bearer("staff")).expect(200);
@@ -414,6 +423,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     }
     await request(api).patch("/privacy/preferences").set(bearer("client"))
       .send({ share_nutrition_records: false }).expect(200);
+    denied(await request(api).get(legacyHistory).set(bearer("dietitian")));
     for (const uid of ["staff", "dietitian"]) {
       denied(await request(api).get("/diet-plans/" + id).set(bearer(uid)));
       denied(await request(api).get(path).set(bearer(uid)));
@@ -472,14 +482,14 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(event.dietitian_id, "dietitian");
     assert.equal(event.target_id, keptPlan.id);
     assert.equal(event.food_id, "peanut-bar");
-    assert.equal(event.version, keptPlan.version);
+    assert.equal(event.revision, keptPlan.revision);
     assert.equal(event.acknowledgement_reason, "Synthetic test reason");
     assert(event.occurred_at instanceof Timestamp);
     const auditFeed = await listAuditEvents(db, { action: "plan.allergy_acknowledged" });
     assert.equal(auditFeed.events.length, 1);
     assert(!JSON.stringify(auditFeed).includes("Synthetic test reason"));
     const submitKept = () => request(api).patch(`${path}/${keptPlan.id}`).set(bearer("dietitian"))
-      .send({ action: "submit", version: keptPlan.version });
+      .send({ action: "submit", revision: keptPlan.revision });
     await intake.update({ allergies: ["Peanuts"] });
     await submitKept().expect(400);
     await intake.update({ allergies: ["Peanuts", "Milk"], "restrictions.dietary_restrictions": "Dairy-free" });
@@ -491,10 +501,13 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
     const created = await request(api).post(path).set(bearer("dietitian"))
       .send({ ...draft, food_ids: ["egg-toast", "seasoned-side"] }).expect(201);
-    const { id, version, foods } = created.body.data.plan;
+    const { id, revision, foods } = created.body.data.plan;
+    assert.equal(created.body.data.plan.version, null);
+    const historyPath = `/diet-plans/${id}/versions`;
+    assert.deepEqual((await request(api).get(historyPath).set(bearer("dietitian")).expect(200)).body.data.versions, []);
     assert.deepEqual(foods, [{ id: "egg-toast", name: "Egg toast" }, { id: "seasoned-side", name: "Seasoned side" }]);
     const submit = () => request(api).patch(`${path}/${id}`).set(bearer("dietitian"))
-      .send({ action: "submit", version });
+      .send({ action: "submit", revision });
     const stored = db.doc(`diet_plans/${id}`);
     await stored.update({ description: " " });
     assert.match((await submit().expect(400)).body.error, /valid title and description/);
@@ -507,7 +520,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert(!(await db.collection("audit_events").where("target_id", "==", id).get())
       .docs.some(doc => doc.get("action") === "plan.submitted"));
     const revised = await request(api).patch(`${path}/${id}`).set(bearer("dietitian"))
-      .send({ ...draft, version, food_ids: ["seasoned-side"], food_acknowledgements: [
+      .send({ ...draft, revision, food_ids: ["seasoned-side"], food_acknowledgements: [
         { food_id: "seasoned-side", allergens: [], restrictions: ["Low sodium"], reason: "Synthetic test reason" },
       ] }).expect(200);
     assert.deepEqual(revised.body.data.plan.foods, [{ id: "seasoned-side", name: "Seasoned side",
@@ -515,9 +528,15 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const restrictionAudit = await db.collection("audit_events").where("action", "==", "plan.food_conflict_acknowledged").get();
     assert.equal(restrictionAudit.size, 1);
     assert.equal(restrictionAudit.docs[0]?.get("food_id"), "seasoned-side");
+    assert.equal(revised.body.data.plan.version, null);
+    assert.equal((await stored.collection("versions").get()).size, 0);
+    await submit().expect(400);
     const submitted = await request(api).patch(`${path}/${id}`).set(bearer("dietitian"))
-      .send({ action: "submit", version: revised.body.data.plan.version }).expect(200);
+      .send({ action: "submit", revision: revised.body.data.plan.revision }).expect(200);
     assert.equal(submitted.body.data.plan.status, "submitted");
+    assert.equal(submitted.body.data.plan.version, 1);
+    const history = await request(api).get(`${historyPath}/1`).set(bearer("dietitian")).expect(200);
+    assert.deepEqual(history.body.data.diet_plan.foods, revised.body.data.plan.foods);
   });
   it("checks vegetarian and vegan meal plan food tags before adding and submitting", async () => {
     await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
@@ -549,7 +568,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.match(blockedAdd.body.error, /Vegetarian \(contains meat\)/);
     const created = await request(api).post(path).set(bearer("dietitian"))
       .send({ ...draft, food_ids: ["custard", "vegan-bowl"] }).expect(201);
-    const { id, version } = created.body.data.plan;
+    const { id, revision } = created.body.data.plan;
 
     await intake.update({ "restrictions.dietary_restrictions": "None", responses: { food_preferences: "Rice; Vegan" } });
     const veganWarning = "Vegan (contains dairy, contains eggs)";
@@ -557,18 +576,18 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       custard: [veganWarning], "vegan-bowl": [], "meat-pie": ["Vegan (contains meat)"],
       unknown: ["Vegan (compatibility not verified)"],
     });
-    const submit = (planVersion: number) => request(api).patch(`${path}/${id}`).set(bearer("dietitian"))
-      .send({ action: "submit", version: planVersion });
-    assert.match((await submit(version).expect(400)).body.error, /Vegan \(contains dairy, contains eggs\)/);
+    const submit = (planRevision: number) => request(api).patch(`${path}/${id}`).set(bearer("dietitian"))
+      .send({ action: "submit", revision: planRevision });
+    assert.match((await submit(revision).expect(400)).body.error, /Vegan \(contains dairy, contains eggs\)/);
     const revised = await request(api).patch(`${path}/${id}`).set(bearer("dietitian"))
-      .send({ ...draft, version, food_acknowledgements: [
+      .send({ ...draft, revision, food_acknowledgements: [
         { food_id: "custard", allergens: [], restrictions: [veganWarning], reason: "Synthetic test reason" },
       ] }).expect(200);
-    const revisedVersion = revised.body.data.plan.version;
+    const revisedRevision = revised.body.data.plan.revision;
     await catalog("custard").update({ dietary_tags: ["vegetarian", "contains eggs"] });
-    assert.match((await submit(revisedVersion).expect(400)).body.error, /Vegan \(contains eggs\)/);
+    assert.match((await submit(revisedRevision).expect(400)).body.error, /Vegan \(contains eggs\)/);
     await catalog("custard").update({ dietary_tags: ["vegetarian", "contains dairy", "contains eggs"] });
-    assert.equal((await submit(revisedVersion).expect(200)).body.data.plan.status, "submitted");
+    assert.equal((await submit(revisedRevision).expect(200)).body.data.plan.status, "submitted");
   });
   it("denies direct Firestore role escalation, other-account reads and audit writes/deletes", async () => {
     const base = "http://" + dbHost + "/v1/projects/" + project + "/databases/(default)/documents/";

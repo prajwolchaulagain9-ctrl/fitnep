@@ -39,6 +39,7 @@ export interface AuditEventInput {
   previousDietitianId?: string;
   status?: string;
   version?: number;
+  revision?: number;
   recordIds?: readonly string[];
   foodAcknowledgement?: { foodId: string; reason: string };
 }
@@ -109,7 +110,7 @@ export class FirestoreAuditWriter implements AuditWriter {
 function auditData(input: AuditEventInput): Record<string, unknown> {
   const allowed = ["actor", "action", "targetType", "targetId", "outcome", "correlationId",
     "operationId", "clientId", "dietitianId", "previousDietitianId", "status",
-    "version", "recordIds", "foodAcknowledgement"];
+    "version", "revision", "recordIds", "foodAcknowledgement"];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
     !auditActions.includes(input.action) || !isUserRole(input.actor?.role) ||
     !["succeeded", "denied", "failed"].includes(input.outcome) ||
@@ -143,6 +144,10 @@ function auditData(input: AuditEventInput): Record<string, unknown> {
     if (!Number.isSafeInteger(input.version) || input.version < 1) throw new Error("Invalid audit version.");
     data.version = input.version;
   }
+  if (input.revision !== undefined) {
+    if (!Number.isSafeInteger(input.revision) || input.revision < 1) throw new Error("Invalid audit revision.");
+    data.revision = input.revision;
+  }
   if (input.recordIds !== undefined) {
     if (!Array.isArray(input.recordIds) || input.recordIds.length > 50) throw new Error("Invalid audit record IDs.");
     data.record_ids = input.recordIds.map(id => boundedString(id, 128));
@@ -150,7 +155,8 @@ function auditData(input: AuditEventInput): Record<string, unknown> {
   if (input.action === "plan.allergy_acknowledged" || input.action === "plan.food_conflict_acknowledged") {
     const acknowledgement = input.foodAcknowledgement;
     if (!acknowledgement || input.actor.role !== "dietitian" || input.actor.uid !== input.dietitianId ||
-        input.targetType !== "plan" || input.outcome !== "succeeded" || input.version === undefined ||
+        input.targetType !== "plan" || input.outcome !== "succeeded" ||
+        (input.version === undefined && input.revision === undefined) ||
         typeof acknowledgement.reason !== "string" || !acknowledgement.reason.trim() || acknowledgement.reason.length > 500) {
       throw new Error("Invalid food conflict acknowledgement audit event.");
     }

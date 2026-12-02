@@ -80,6 +80,13 @@ verification because real money handling is outside the project scope.
 
 ## Repeat the phone check
 
+To check the sample meals and published plan without a phone, start the demo
+backend (no reset needed), wait for **Free FitNEP demo ready**, then run:
+
+```powershell
+python -u scripts/check-free-demo.py --api-only
+```
+
 Build the USB demo APK once:
 
 ```powershell
@@ -96,7 +103,8 @@ The checker installs the APK, restores USB port forwarding, selects Basic,
 verifies it through the admin screen and reloads the client's Active membership.
 It checks saved dates, 30 days remaining, the Rs. 2,000 price snapshot and a 403
 response when the client tries to approve its own payment. Screenshots are saved
-to `.dart_tool/free-demo-check/`. Use `--device` for another USB phone.
+to `.dart_tool/free-demo-check/`. With multiple ADB devices connected, choose
+one with `--device <serial>`.
 
 The checker requires an empty demo membership list and stops early if previous
 demo selections remain. Stop the current server before starting with `-Reset`;

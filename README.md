@@ -128,6 +128,16 @@ credentials in the local `demo-fitnep` emulator build.
 For new clients, **Do it later** on **Packages** opens the dashboard after
 initial onboarding.
 
+### Demo nutrition records and diet plans
+
+Every seeded demo client has two sample meal records and a published diet plan.
+On the client dashboard, open **View nutrition** to see the latest plan and
+the records under **Nutrition records**. Sign in as the matching package
+dietitian to open **Assigned clients**, select the client, then go to **Records
+and diet plans → View plan details → Version History** to compare versions 1
+and 2. The demo server adds missing samples without replacing saved records or
+plans. These samples are never added to the live Firebase project.
+
 ### Other demo accounts
 
 - **Continue as demo client** signs in as `demo-client@fitnep.test`, which starts

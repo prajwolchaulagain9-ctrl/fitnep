@@ -19,11 +19,26 @@ const transitions = {
 export function publicDietPlan(id: string, data: DocumentData, owner: boolean) {
   const fields = owner && data.status !== "published" && data.status !== undefined ? data.published : data;
   if (!fields) return null;
-  return { id, title: fields.title, description: fields.description, dietitian_name: fields.dietitian_name,
-    foods: ((fields.foods ?? []) as PlanFood[]).map(food => owner ? { id: food.id, name: food.name } : food),
-    status: fields.status ?? "published", version: fields.version ?? 1,
-    ...(owner ? {} : { return_reason: fields.return_reason ?? null }),
-    created_at: data.created_at instanceof Timestamp ? data.created_at.toDate().toISOString() : null };
+  const snapshot = dietPlanSnapshot(id, fields, owner, data.created_at);
+  return owner ? snapshot : { ...snapshot, revision: data.revision ?? data.version ?? 1 };
+}
+
+export function dietPlanSnapshot(id: string, data: DocumentData, owner = false, createdAt = data.created_at) {
+  return { id, title: data.title, description: data.description, dietitian_name: data.dietitian_name,
+    foods: ((data.foods ?? []) as PlanFood[]).map(food => owner ? { id: food.id, name: food.name } : food),
+    status: data.status ?? "published", version: data.status === "draft" ? null : data.version ?? 1,
+    ...(owner ? {} : { return_reason: data.return_reason ?? null }),
+    created_at: createdAt instanceof Timestamp ? createdAt.toDate().toISOString() : null };
+}
+
+export function legacyPublishedSnapshot(data: DocumentData) {
+  if (data.revision !== undefined) return undefined;
+  const published = data.published ?? (data.status === undefined || data.status === "published" ? data : undefined);
+  if (!published) return undefined;
+  return { title: published.title ?? "", description: published.description ?? "",
+    dietitian_name: published.dietitian_name ?? "", foods: published.foods ?? [],
+    status: "published", version: (published.version ?? 1) as number,
+    created_at: data.published_at ?? data.created_at ?? null };
 }
 
 export async function writeDietPlan(
@@ -36,7 +51,7 @@ export async function writeDietPlan(
   }
   const transition = action === undefined ? undefined : transitions[action as keyof typeof transitions];
   if (actor.role !== (transition?.role ?? "dietitian")) throw new PermissionDeniedError();
-  const allowed = transition ? ["action", "version", "reason"] : ["title", "description", "draft", "version", "request_id", "food_ids", "food_acknowledgements"];
+  const allowed = transition ? ["action", "revision", "reason"] : ["title", "description", "draft", "revision", "request_id", "food_ids", "food_acknowledgements"];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
       (input.draft !== undefined && typeof input.draft !== "boolean") ||
       (input.food_acknowledgements !== undefined && input.draft !== true)) {
@@ -51,9 +66,9 @@ export async function writeDietPlan(
       (action === "return" ? !reason || reason.length > 500 : input.reason !== undefined)) {
     throw new AccountInputError(action === "return" ? "Enter a reason up to 500 characters." : "Supply a title and a diet plan description.");
   }
-  if ((transition || (input.draft && planId) || input.version !== undefined) &&
-      (!Number.isSafeInteger(input.version) || Number(input.version) < 1)) {
-    throw new AccountInputError("Reload the plan to get the current version.");
+  if ((transition || (input.draft && planId) || input.revision !== undefined) &&
+      (!Number.isSafeInteger(input.revision) || Number(input.revision) < 1)) {
+    throw new AccountInputError("Reload the plan before making changes.");
   }
   const requestId = input.request_id === undefined ? undefined : identifier(input.request_id);
   const scopedId = requestId ? createHash("sha256").update(JSON.stringify([actor.uid, clientId, requestId])).digest("hex") : undefined;
@@ -81,10 +96,11 @@ export async function writeDietPlan(
       if (!accepted || !sharing.shareNutritionRecords) throw new PermissionDeniedError();
     }
     if (!planId && current.exists) return; // Retry of the same scoped creation.
-    const priorVersion = (previous?.version ?? 1) as number;
+    const priorVersion = (previous ? previous.version ?? 1 : 0) as number;
+    const priorRevision = (previous?.revision ?? priorVersion) as number;
     const priorStatus = (previous?.status ?? "published") as string;
-    if (input.version !== undefined && input.version !== priorVersion) {
-      throw new AccountInputError("This plan version changed. Refresh before continuing.");
+    if (input.revision !== undefined && input.revision !== priorRevision) {
+      throw new AccountInputError("This plan changed. Refresh before continuing.");
     }
     if (transition && priorStatus !== transition.from) {
       throw new AccountInputError("This plan status changed. Refresh before continuing.");
@@ -100,42 +116,46 @@ export async function writeDietPlan(
       ? await checkedPlanFoods(db, transaction, clientId, foodIds, actor.uid,
         input.draft || transition ? previousFoods : [], requestedAcknowledgements)
       : { foods: previousFoods, acknowledged: [] };
-    const version = transition ? priorVersion : previous ? priorVersion + 1 : 1;
-    const versionRef = ref.collection("versions").doc(String(version));
-    const scopedActor = { ...actor, displayName: account.full_name || actor.displayName || actor.uid };
-    const auditPlan = (event: Parameters<FirestoreAuditWriter["appendInTransaction"]>[1]["action"], status: string) =>
-      audit.appendInTransaction(transaction, { actor: scopedActor, action: event, targetType: "plan",
-        targetId: ref.id, clientId, dietitianId: assignment.team.dietitianId, version, status,
-        outcome: "succeeded", correlationId });
     const status = transition?.to ?? (input.draft ? "draft" : "published");
+    const snapshot = status === "submitted" || status === "published";
+    const version = snapshot ? priorVersion + 1 : priorVersion;
+    const revision = priorRevision + 1;
+    const versions = ref.collection("versions");
+    const legacy = previous && legacyPublishedSnapshot(previous);
+    const legacyRef = legacy ? versions.doc(String(legacy.version)) : undefined;
+    const preserveLegacy = legacyRef && !(await transaction.get(legacyRef)).exists;
+    const scopedActor = { ...actor, displayName: account.full_name || actor.displayName || actor.uid };
+    const auditNumber = status === "draft" ? { revision } : { version };
+    const auditPlan = (event: Parameters<FirestoreAuditWriter["appendInTransaction"]>[1]["action"]) =>
+      audit.appendInTransaction(transaction, { actor: scopedActor, action: event, targetType: "plan",
+        targetId: ref.id, clientId, dietitianId: assignment.team.dietitianId, ...auditNumber, status,
+        outcome: "succeeded", correlationId });
     const content = {
       title: transition ? previous!.title : title,
       description: transition ? previous!.description : description,
-      dietitian_name: transition ? previous!.dietitian_name : account.full_name,
+      dietitian_name: transition ? previous!.dietitian_name ?? "" : account.full_name,
       foods: transition ? previousFoods : checked.foods,
       status, version,
     };
     const updatedAt = FieldValue.serverTimestamp();
-    const published = status === "published" ? content : previous?.published ??
-      (previous && priorStatus === "published" ? { title: previous.title, description: previous.description,
-        dietitian_name: previous.dietitian_name ?? "", foods: previousFoods, status: "published", version: priorVersion } : undefined);
+    const published = status === "published" ? content : previous?.published ?? legacy;
     const update = {
-      ...content, client_id: clientId, assigned_by_id: assignment.team.dietitianId, assigned_by_role: "dietitian",
+      ...content, revision, client_id: clientId, assigned_by_id: assignment.team.dietitianId, assigned_by_role: "dietitian",
       updated_at: updatedAt, return_reason: action === "return" ? reason : null,
       ...(published ? { published } : {}),
       ...(status === "published" ? { published_at: updatedAt } : {}),
     };
     if (current.exists) transaction.update(ref, update);
     else transaction.create(ref, { ...update, created_at: updatedAt });
-    if (transition) transaction.update(versionRef, { status, return_reason: update.return_reason, updated_at: updatedAt });
-    else transaction.create(versionRef, { ...content, client_id: clientId, plan_id: ref.id,
-      dietitian_id: assignment.team.dietitianId, created_at: updatedAt });
-    if (!transition) auditPlan(current.exists ? "plan.revised" : "plan.created", status);
-    else if (transition.event !== "plan.published") auditPlan(transition.event, status);
+    const snapshotScope = { client_id: clientId, plan_id: ref.id, dietitian_id: assignment.team.dietitianId };
+    if (preserveLegacy) transaction.create(legacyRef!, { ...legacy, ...snapshotScope });
+    if (snapshot) transaction.create(versions.doc(String(version)), { ...content, ...snapshotScope, created_at: updatedAt });
+    if (!transition) auditPlan(current.exists ? "plan.revised" : "plan.created");
+    else if (transition.event !== "plan.published") auditPlan(transition.event);
     for (const { includesRestriction, ...foodAcknowledgement } of checked.acknowledged) {
       audit.appendInTransaction(transaction, { actor: scopedActor,
         action: includesRestriction ? "plan.food_conflict_acknowledged" : "plan.allergy_acknowledged",
-        targetType: "plan", targetId: ref.id, clientId, dietitianId: actor.uid, version, status,
+        targetType: "plan", targetId: ref.id, clientId, dietitianId: actor.uid, ...auditNumber, status,
         outcome: "succeeded", correlationId, foodAcknowledgement });
     }
     if (status === "published") audit.appendWithEvent(transaction, {

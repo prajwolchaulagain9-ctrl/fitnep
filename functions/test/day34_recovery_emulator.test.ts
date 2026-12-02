@@ -666,40 +666,56 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       client_id: "other-client", status: "active", created_at: time.toDate().toISOString(),
       package: { duration_days: 30 },
     });
-    await api.patch(`/clients/other-client/diet-plans/${planId}`).auth(dietitian, { type: "bearer" })
-      .send({ title: "Updated training plan", description: "Synthetic plan details", draft: true, version: 1 }).expect(200);
+    const firstDraft = await api.patch(`/clients/other-client/diet-plans/${planId}`).auth(dietitian, { type: "bearer" })
+      .send({ title: "Updated training plan", description: "Synthetic plan details", draft: true, revision: 1 }).expect(200);
+    assert.equal(firstDraft.body.data.plan.version, null);
     const supportedDraft = await list(dietitian).query({ search: "Asha", plan_status: "draft" }).expect(200);
     assert.equal(supportedDraft.body.data.clients[0].plan_status, "draft");
     assert.equal(supportedDraft.body.data.clients[0].package_status, "unavailable");
     const planPath = `/clients/other-client/diet-plans/${planId}`;
     const adminToken = await intakeTestToken(auth, "admin");
     const clientToken = await intakeTestToken(auth, "other-client");
-    const act = (token: string, action: string, version: number, reason?: string) =>
-      api.patch(planPath).auth(token, { type: "bearer" }).send({ action, version, ...(reason ? { reason } : {}) });
-    await act(dietitian, "submit", 2).expect(200);
-    await act(adminToken, "approve", 2).expect(403);
+    const act = (token: string, action: string, revision: number, reason?: string) =>
+      api.patch(planPath).auth(token, { type: "bearer" }).send({ action, revision, ...(reason ? { reason } : {}) });
+    const historyPath = `/diet-plans/${planId}/versions`;
+    const history = (path = historyPath, token = dietitian) => api.get(path).auth(token, { type: "bearer" });
+    assert.deepEqual((await history().expect(200)).body.data.versions.map((entry: { version: number }) => entry.version), [1]);
+    await history(historyPath, clientToken).expect(403);
+    await history(`${historyPath}/1`, replacement).expect(403);
+    const submitted = (await act(dietitian, "submit", firstDraft.body.data.plan.revision).expect(200)).body.data.plan;
+    assert.equal(submitted.version, 2);
+    await act(dietitian, "submit", firstDraft.body.data.plan.revision).expect(400);
+    const secondSnapshot = (await history(`${historyPath}/2`).expect(200)).body.data.diet_plan;
+    assert.equal(secondSnapshot.title, "Updated training plan");
+    await act(adminToken, "approve", submitted.revision).expect(403);
     await db.doc("client_assignments/other-client").update({
       team_member_ids: ["admin"], team_member_role_revisions: { admin: 0 },
     });
-    await act(adminToken, "return", 2, "Add the client's requested foods.").expect(200);
+    const returned = (await act(adminToken, "return", submitted.revision, "Add the client's requested foods.").expect(200)).body.data.plan;
     const beforePublish = await api.get(`/diet-plans/${planId}`).auth(clientToken, { type: "bearer" }).expect(200);
     assert.equal(beforePublish.body.data.diet_plan.title, "Training plan");
-    await api.patch(planPath).auth(dietitian, { type: "bearer" })
-      .send({ title: "Revised training plan", description: "New synthetic details", draft: true, version: 2 }).expect(200);
-    await act(dietitian, "submit", 3).expect(200);
-    await act(adminToken, "approve", 2).expect(400);
-    await act(adminToken, "approve", 3).expect(200);
-    await act(dietitian, "publish", 3).expect(200);
-    await expectPlanNotice(3);
+    const revised = (await api.patch(planPath).auth(dietitian, { type: "bearer" })
+      .send({ title: "Revised training plan", description: "New synthetic details", draft: true, revision: returned.revision }).expect(200)).body.data.plan;
+    const resubmitted = (await act(dietitian, "submit", revised.revision).expect(200)).body.data.plan;
+    assert.equal(resubmitted.version, 3);
+    await act(adminToken, "approve", returned.revision).expect(400);
+    const approved = (await act(adminToken, "approve", resubmitted.revision).expect(200)).body.data.plan;
+    assert.equal(approved.version, 3);
+    const publishedUpdate = (await act(dietitian, "publish", approved.revision).expect(200)).body.data.plan;
+    assert.equal(publishedUpdate.version, 4);
+    await expectPlanNotice(4);
     const published = await api.get(`/diet-plans/${planId}`).auth(clientToken, { type: "bearer" }).expect(200);
     assert.equal(published.body.data.diet_plan.title, "Revised training plan");
-    assert.equal((await db.doc(`diet_plans/${planId}/versions/2`).get()).get("status"), "returned");
+    assert.deepEqual((await history(`${historyPath}/2`).expect(200)).body.data.diet_plan, secondSnapshot);
+    assert.deepEqual((await history().expect(200)).body.data.versions.map((entry: { version: number; status: string }) =>
+      [entry.version, entry.status]), [[4, "published"], [3, "submitted"], [2, "submitted"], [1, "published"]]);
     const planTrail = await db.collection("audit_events").where("target_id", "==", planId).get();
     const planActions = planTrail.docs.filter(doc => String(doc.get("action")).startsWith("plan."));
     assert.deepEqual(new Set(planActions.map(doc => doc.get("action"))), new Set([
       "plan.created", "plan.submitted", "plan.returned", "plan.approved", "plan.published", "plan.revised",
     ]));
-    assert(planActions.every(doc => doc.get("version") > 0 && doc.get("actor_id") && doc.get("occurred_at")));
+    assert(planActions.every(doc => doc.get(doc.get("status") === "draft" ? "revision" : "version") > 0 &&
+      doc.get("actor_id") && doc.get("occurred_at")));
   });
 
   it("accepts unpaid intake submissions and sends one notice after assignment", async () => {

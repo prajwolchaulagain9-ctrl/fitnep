@@ -3,7 +3,9 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/packages/package_repository.dart'
@@ -69,7 +71,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         onSave: (submission) => _savePlan({
           ...submission,
           'draft': true,
-          if (plan != null) 'version': plan['version'] ?? 1,
+          if (plan != null)
+            'revision': plan['revision'] ?? plan['version'] ?? 1,
           if (plan == null)
             'request_id': _newPlanRequestId ??= newPackageRequestId(),
         }, plan: plan),
@@ -93,7 +96,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     try {
       await _savePlan({
         'action': action,
-        'version': plan['version'] ?? 1,
+        'revision': plan['revision'] ?? plan['version'] ?? 1,
         'reason': ?reason,
       }, plan: plan);
     } catch (failure) {
@@ -122,11 +125,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         setState(_load);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              submission['action'] == 'submit'
-                  ? 'Diet plan submitted for review.'
-                  : 'Diet plan saved.',
-            ),
+            content: Text(switch (submission['action']) {
+              'submit' => 'Diet plan submitted for review.',
+              'publish' => 'Diet plan published.',
+              _ => 'Diet plan saved.',
+            }),
           ),
         );
       }
@@ -138,6 +141,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(routeSessionProvider).value?.role;
+    final isClient = role == FitNepRole.client;
     final mayManage = AuthorizationService(role)
         .hasPermission('manage_diet_plans');
     return Scaffold(
@@ -190,7 +194,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                       children: [
                         Expanded(
                           child: Text(
-                            mayManage ? 'Meal Plan Management' : 'Diet plans',
+                            mayManage
+                                ? 'Meal Plan Management'
+                                : isClient
+                                ? 'Published diet plans'
+                                : 'Diet plans',
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
                         ),
@@ -207,13 +215,22 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                         child: Text(plansError),
                       ),
                     if (plans.isEmpty && plansError == null)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 16),
-                        child: Text('No diet plans have been assigned.'),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Text(
+                          isClient
+                              ? 'No published diet plans yet. Your plan will appear here once your dietitian publishes it.'
+                              : 'No diet plans have been assigned.',
+                        ),
                       ),
                     for (final plan in plans) _planCard(plan, role),
                     if (!widget.plansOnly) ...[
                       const SizedBox(height: 24),
+                      Text(
+                        'Records',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 8),
                       DropdownButtonFormField<String>(
                         initialValue: category,
                         decoration: const InputDecoration(
@@ -238,7 +255,9 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                       const SizedBox(height: 16),
                       if (recordsError != null) Text(recordsError),
                       if (records.isEmpty && recordsError == null)
-                        const Text('No records in this category.'),
+                        Text(
+                          'No entries yet for ${categories[category]!.toLowerCase()}.',
+                        ),
                       for (final record in records)
                         Card(
                           child: Padding(
@@ -274,6 +293,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
 
   Widget _planCard(Map<String, dynamic> plan, FitNepRole? role) {
     final status = plan['status'] as String? ?? 'published';
+    final canOpenDetails = role == FitNepRole.dietitian;
     final actions = switch ((role, status)) {
       (FitNepRole.dietitian, 'draft') => const {
         'edit': 'Edit plan',
@@ -303,7 +323,9 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             Text(
-              'Version ${plan['version'] ?? 1} • ${status[0].toUpperCase()}${status.substring(1)}',
+              status == 'draft'
+                  ? 'Draft'
+                  : 'Version ${plan['version'] ?? 1} • ${status[0].toUpperCase()}${status.substring(1)}',
             ),
             const SizedBox(height: 8),
             Text(plan['description'] as String? ?? ''),
@@ -320,10 +342,20 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               const SizedBox(height: 8),
               Text('Changes requested: $reason'),
             ],
-            if (actions.isNotEmpty)
+            if (canOpenDetails || actions.isNotEmpty)
               Wrap(
                 spacing: 8,
                 children: [
+                  if (canOpenDetails)
+                    TextButton(
+                      onPressed: saving
+                          ? null
+                          : () => context.pushNamed(
+                              AppRoutes.dietPlanDetailsName,
+                              pathParameters: {'id': plan['id'] as String},
+                            ),
+                      child: const Text('View plan details'),
+                    ),
                   for (final entry in actions.entries)
                     TextButton(
                       onPressed: saving

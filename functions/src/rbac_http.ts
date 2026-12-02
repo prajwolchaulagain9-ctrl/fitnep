@@ -10,7 +10,7 @@ import { endpointAccess } from "./endpoint_access";
 import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./onboarding";
-import { publicDietPlan, writeDietPlan } from "./diet_plan_workflow";
+import { dietPlanSnapshot, legacyPublishedSnapshot, publicDietPlan, writeDietPlan } from "./diet_plan_workflow";
 import { clientFoodRestrictions, foodCatalog, foodOption } from "./meal_plan_foods";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import type { CheckoutPayments } from "./checkout_payments";
@@ -200,6 +200,48 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   };
   router.post("/clients/:id/diet-plans", wrap(savePlan));
   router.patch("/clients/:id/diet-plans/:planId", wrap(savePlan));
+  router.get("/diet-plans/:id/versions/:version?", wrap(async (request, response) => {
+    requirePermission(actor(response).role, "manage_diet_plans");
+    const planId = identifier(request.params.id);
+    const version = planVersionNumber(request.params.version);
+    const after = planVersionNumber(request.query.after);
+    const ref = store().firestore.collection("diet_plans").doc(planId);
+    const parent = await ref.get();
+    if (!parent.exists) throw new PermissionDeniedError();
+    const clientId = identifier(parent.get("client_id"));
+    const data = await readHealth<Record<string, unknown>>(response,
+      { clientId, category: "diet-plans", recordId: planId, version }, async transaction => {
+      const current = (await transaction.get(ref)).data();
+      if (!current || current.client_id !== clientId) throw new PermissionDeniedError();
+      const versions = ref.collection("versions");
+      const legacy = legacyPublishedSnapshot(current);
+      if (version !== undefined) {
+        const stored = (await transaction.get(versions.doc(String(version)))).data();
+        const snapshot = stored?.status === "draft" ? undefined : stored;
+        const visible = snapshot ?? (legacy?.version === version ? legacy : undefined);
+        if (!visible) throw new PermissionDeniedError("The requested version is unavailable.");
+        return { data: { diet_plan: dietPlanSnapshot(planId, visible) } };
+      }
+      let query = versions.orderBy("version", "desc");
+      if (after !== undefined) query = query.startAfter(after);
+      const limit = legacy ? 49 : 50;
+      const rows = await transaction.get(query.limit(limit));
+      const next = rows.size === limit ? rows.docs.at(-1)!.get("version") as number : null;
+      const entries = rows.docs.filter(doc => doc.get("status") !== "draft").map(doc => doc.data());
+      if (legacy && (after === undefined || legacy.version < after) && (next === null || legacy.version >= next) &&
+          !entries.some(snapshot => snapshot.version === legacy.version)) {
+        entries.push(legacy);
+        entries.sort((first, second) => second.version - first.version);
+      }
+      const history = entries.map(doc => {
+        const { version, status, created_at } = dietPlanSnapshot(planId, doc);
+        return { version, status, created_at };
+      });
+      return { data: { versions: history, next_cursor: next === null ? null : String(next) },
+        recordIds: history.map(snapshot => String(snapshot.version)) };
+    });
+    response.json({ data });
+  }));
   router.get("/diet-plans/:id", wrap(async (request, response) => {
     const doc = await store().firestore.collection("diet_plans").doc(identifier(request.params.id)).get();
     if (!doc.exists) throw new PermissionDeniedError("The requested plan is unavailable to this account.");
@@ -261,6 +303,14 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }
   return router;
 }
+function planVersionNumber(value: unknown) {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !/^[1-9][0-9]*$/.test(value) || !Number.isSafeInteger(Number(value))) {
+    throw new AccountInputError("Invalid plan version.");
+  }
+  return Number(value);
+}
+
 function wrap(fn: (request: Request, response: Response) => Promise<void>) {
   return (request: Request, response: Response, next: NextFunction) => {
     void (async () => {

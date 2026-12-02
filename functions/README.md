@@ -176,6 +176,12 @@ information, goals, restrictions, responses, and remaining intake fields are
 returned as complete sections. Direct mobile access to intake documents is
 denied.
 
+## Diet plan versions
+
+Draft saves only update the working plan. Updates to a draft and workflow actions send the current `revision` from the plan response to reject stale changes. Submitting or publishing creates the next numbered, read-only snapshot; approving or returning a plan does not change a snapshot. Clients continue to see only the latest published plan.
+
+An assigned dietitian can list `GET /diet-plans/:id/versions` (newest first, paginated with `after`) and open a complete snapshot with `GET /diet-plans/:id/versions/:version`. Both reads require current nutrition-record sharing. Existing historical numbers are preserved, so older histories can have gaps where drafts previously consumed a number.
+
 ## Customer purchase APIs
 
 - `POST /purchases` creates a Pending package selection for the authenticated

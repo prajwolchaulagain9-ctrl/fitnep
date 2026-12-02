@@ -38,6 +38,7 @@ const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/clients\/([^/]+)\/profile$/, "view_assigned_clients"],
   ["GET", /^\/clients\/([^/]+)\/diet-plans$/, "view_own_diet_plans"],
   ["GET", /^\/clients\/([^/]+)\/diet-plans\/food-options$/, "manage_diet_plans"],
+  ["GET", /^\/diet-plans\/([^/]+)\/versions(?:\/[^/]+)?$/, "manage_diet_plans"],
   ["GET", /^\/clients\/([^/]+)\/weight-history$/, "view_client_records"],
   ["POST", /^\/clients\/([^/]+)\/diet-plans$/, "manage_diet_plans"],
   ["PATCH", /^\/clients\/([^/]+)\/diet-plans\/([^/]+)$/, "view_own_diet_plans"],

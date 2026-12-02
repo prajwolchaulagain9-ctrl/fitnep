@@ -87,8 +87,41 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
 
     switch (type) {
       case NotificationType.dietPlan:
+        add('Version', const ['version']);
         add('Status', const ['status']);
         add('Dietitian', const ['dietitian_name', 'created_by_name']);
+        add('Changes requested', const ['return_reason']);
+        if (json['foods'] case final List foods) {
+          final names = [
+            for (final food in foods.whereType<Map>())
+              if (food['name'] case final String name) name,
+          ];
+          if (names.isNotEmpty) {
+            fields.add(
+              NotificationDestinationField(
+                label: 'Foods',
+                value: names.join(', '),
+              ),
+            );
+          }
+          for (final food in foods.whereType<Map>()) {
+            if (food['acknowledgement'] case final Map acknowledgement) {
+              final tags = [
+                if (acknowledgement['allergens'] case final List allergens)
+                  ...allergens.whereType<String>(),
+                if (acknowledgement['restrictions']
+                    case final List restrictions)
+                  ...restrictions.whereType<String>(),
+              ];
+              fields.add(
+                NotificationDestinationField(
+                  label: 'Food warning acknowledged',
+                  value: '${food['name']} (${tags.join(', ')})',
+                ),
+              );
+            }
+          }
+        }
         add('Start date', const ['start_date', 'starts_at']);
         add('End date', const ['end_date', 'ends_at']);
         add('Calorie target', const ['calorie_target', 'daily_calories']);

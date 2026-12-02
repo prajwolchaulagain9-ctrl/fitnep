@@ -23,6 +23,50 @@ import 'package:fitnep/repo/authorization/authorization_repository.dart';
 
 import '../../support/denied_permission_repository.dart';
 
+class _DietPlanApi extends Fake implements AuthorizationRepository {
+  @override
+  Future<List<Map<String, dynamic>>> all(
+    String path,
+    String key, {
+    Map<String, dynamic>? query,
+  }) async {
+    if (path == 'clients/client-1/diet-plans' && key == 'plans' ||
+        path == 'clients/client-1/records/nutrition-records' &&
+            key == 'records') {
+      return [];
+    }
+    expect(path, 'diet-plans/record-99/versions');
+    expect(key, 'versions');
+    return [
+      {'version': 3, 'status': 'published'},
+      {'version': 2, 'status': 'submitted'},
+    ];
+  }
+
+  @override
+  Future<Map<String, dynamic>> request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? query,
+  }) async {
+    expect(path, 'diet-plans/record-99/versions/2');
+    expect(method, 'GET');
+    return {
+      'diet_plan': {
+        'id': 'record-99',
+        'title': 'Original lunch plan',
+        'description': 'Rice and vegetables for lunch.',
+        'foods': [
+          {'id': 'rice', 'name': 'Rice'},
+        ],
+        'status': 'submitted',
+        'version': 2,
+      },
+    };
+  }
+}
+
 void main() {
   testWidgets('payment notification opens the requested payment details', (
     tester,
@@ -91,6 +135,7 @@ void main() {
           notificationDestinationRepositoryProvider.overrideWithValue(
             repository,
           ),
+          authorizationRepositoryProvider.overrideWithValue(_DietPlanApi()),
         ],
       );
       addTearDown(container.dispose);
@@ -109,6 +154,20 @@ void main() {
       expect(find.text('Reference: record-99'), findsOneWidget);
       expect(repository.lastType, testCase.$2);
       expect(repository.lastReferenceId, 'record-99');
+      if (testCase.$2 == NotificationType.dietPlan) {
+        await tester.tap(find.text('Version History'));
+        await tester.pumpAndSettle();
+        expect(find.text('Version History'), findsOneWidget);
+        await tester.tap(find.text('Version 2'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Original lunch plan'), findsOneWidget);
+        expect(find.text('Rice and vegetables for lunch.'), findsOneWidget);
+        await tester.scrollUntilVisible(find.text('Rice'), 150);
+        expect(find.text('Rice'), findsOneWidget);
+        expect(find.text('Edit plan'), findsNothing);
+        expect(find.text('Version History'), findsNothing);
+      }
     });
   }
 
@@ -136,6 +195,7 @@ void main() {
           clientIntakeRepositoryProvider.overrideWithValue(
             _FakeClientIntakeRepository(),
           ),
+          authorizationRepositoryProvider.overrideWithValue(_DietPlanApi()),
         ],
       );
       addTearDown(container.dispose);
@@ -153,8 +213,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      final records = find.text('Records and diet plans');
+      expect(records.hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(records).dy,
+        lessThan(tester.getTopLeft(find.text('Open full intake form')).dy),
+      );
+      await tester.tap(records);
+      await tester.pumpAndSettle();
+      expect(find.text('Meal Plan Management'), findsOneWidget);
+      expect(find.text('No diet plans have been assigned.'), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+
       expect(find.text('Open full intake form'), findsOneWidget);
-      expect(find.text('Open records and diet plans'), findsOneWidget);
       await tester.tap(find.text('Open full intake form'));
       await tester.pumpAndSettle();
 

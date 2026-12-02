@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { getFirestore, Timestamp } from "firebase-admin/firestore";
+import { DocumentData, getFirestore, Timestamp } from "firebase-admin/firestore";
 import { createFitnepDependencies } from "./api_factory";
 import { ClientAssignmentAlreadyExistsError } from "./client_assignment_service";
 import type { AuthenticatedUser, UserRole } from "./domain";
 import { createNotificationApp } from "./http_app";
 import { saveOnboarding } from "./onboarding";
+import { privacyPolicyVersion } from "./privacy_policy_acceptance";
+import { parseRecord } from "./private_records";
 import { startWorkflowRecovery } from "./workflow_delivery";
 
 // This runner is deliberately emulator-only: it cannot seed a live project.
@@ -42,11 +44,57 @@ async function seedAccount(uid: string, role: UserRole, displayName: string): Pr
   return { uid, role, displayName: account.full_name, emailVerified: true, roleRevision: account.role_revision };
 }
 
+async function seedNutrition(clientId: string, dietitian: AuthenticatedUser, shareWithDietitian = false) {
+  const planId = `${clientId}-sample-plan`;
+  const planPath = `diet_plans/${planId}`;
+  const now = Timestamp.now();
+  const yesterday = Timestamp.fromMillis(now.toMillis() - 86_400_000);
+  const first = {
+    title: "Demo: One-day meal plan",
+    description: "Breakfast: Oats and banana.\nLunch: Rice, lentils and greens.\nDinner: Vegetable soup and toast.",
+    dietitian_name: dietitian.displayName ?? "Demo Dietitian", foods: [], status: "published", version: 1,
+  };
+  const latest = {
+    ...first,
+    description: "Breakfast: Oats, banana and yogurt.\nLunch: Rice, lentils and greens.\nDinner: Vegetable soup and toast.",
+    version: 2,
+  };
+  const scope = { plan_id: planId, client_id: clientId, dietitian_id: dietitian.uid };
+  const recordPath = `client_records/${clientId}/nutrition-records`;
+  const documents: Record<string, DocumentData> = {
+    [planPath]: {
+      ...latest, client_id: clientId, assigned_by_id: dietitian.uid, assigned_by_role: "dietitian",
+      revision: 2, published: latest, created_at: yesterday, updated_at: now, published_at: now,
+    },
+    [`${planPath}/versions/1`]: { ...first, ...scope, created_at: yesterday },
+    [`${planPath}/versions/2`]: { ...latest, ...scope, created_at: now },
+    [`${recordPath}/demo-breakfast`]: {
+      ...parseRecord("nutrition-records", { food_name: "Demo: Oats and banana", calories: 320 }), recorded_at: yesterday,
+    },
+    [`${recordPath}/demo-lunch`]: {
+      ...parseRecord("nutrition-records", { food_name: "Demo: Rice, lentils and greens", calories: 480 }), recorded_at: now,
+    },
+  };
+  if (shareWithDietitian) {
+    documents[`privacy_acceptances/${clientId}`] = {
+      policy_version: privacyPolicyVersion, accepted_at: now, age_at_acceptance: 30, guardian_consent_confirmed: false,
+    };
+    documents[`privacy_preferences/${clientId}`] = { share_nutrition_records: true, updated_at: now };
+  }
+  const references = Object.keys(documents).map(path => db.doc(path));
+  await db.runTransaction(async transaction => {
+    for (const snapshot of await transaction.getAll(...references)) {
+      if (!snapshot.exists) transaction.create(snapshot.ref, documents[snapshot.ref.path]!);
+    }
+  });
+}
+
 async function main() {
   const admin = await seedAccount("demo-admin", "admin", "Demo Admin");
-  await seedAccount("demo-client", "client", "Demo Client");
+  const demoClient = await seedAccount("demo-client", "client", "Demo Client");
   await seedAccount("demo-staff", "staff", "Demo Staff");
-  await seedAccount("demo-dietitian", "dietitian", "Demo Dietitian");
+  const demoDietitian = await seedAccount("demo-dietitian", "dietitian", "Demo Dietitian");
+  await seedNutrition(demoClient.uid, demoDietitian);
 
   for (const [id, name, days, price, features] of [
     ["basic", "Basic", 30, 2000, ["Personalized nutrition plan", "Weekly check-ins"]],
@@ -74,6 +122,7 @@ async function main() {
     } catch (error) {
       if (!(error instanceof ClientAssignmentAlreadyExistsError)) throw error;
     }
+    await seedNutrition(client.uid, dietitian, true);
   }
   const recovery = startWorkflowRecovery(db, auth);
   const api = createNotificationApp({ ...dependencies, recoverCommittedEvents: recovery.drain });
