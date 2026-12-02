@@ -55,8 +55,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Food portions'), findsOneWidget);
-    expect(find.text('Cooked rice · 150 g'), findsOneWidget);
-    expect(find.text('Lentil soup · 125.5 ml · Custom'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Cooked rice'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, '150 g'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Lentil soup'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, '125.5 ml · Custom'), findsOneWidget);
   });
 
   testWidgets('loads and displays the referenced record', (tester) async {

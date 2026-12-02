@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../model/nutrition/diet_plan_food.dart';
 import '../../routes/route_access_gate.dart';
+import 'diet_plan_portions.dart';
 import 'food_catalogue_picker.dart';
+import 'nutrition_form_dialog.dart';
 
 class DietPlanEditor extends ConsumerStatefulWidget {
   const DietPlanEditor({required this.plan, required this.onSave, super.key});
@@ -79,84 +81,59 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
     final theme = Theme.of(context);
     return PopScope(
       canPop: !_saving,
-      child: AlertDialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        scrollable: true,
-        title: Text(
-          widget.plan == null ? 'Create diet plan' : 'Edit diet plan',
-        ),
-        content: SizedBox(
-          width: 420,
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextFormField(
-                  controller: _title,
+      child: NutritionFormDialog(
+        title: widget.plan == null ? 'Create diet plan' : 'Edit diet plan',
+        content: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              TextFormField(
+                controller: _title,
+                enabled: !_saving,
+                maxLength: 120,
+                decoration: const InputDecoration(labelText: 'Plan title'),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Enter a plan title.'
+                    : null,
+              ),
+              TextFormField(
+                controller: _description,
+                enabled: !_saving,
+                maxLength: 10000,
+                minLines: 4,
+                maxLines: 8,
+                decoration: const InputDecoration(labelText: 'Diet plan'),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Enter the diet plan.'
+                    : null,
+              ),
+              if (_foods.isNotEmpty)
+                DietPlanPortions(
+                  foods: _foods,
                   enabled: !_saving,
-                  maxLength: 120,
-                  decoration: const InputDecoration(labelText: 'Plan title'),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Enter a plan title.'
-                      : null,
+                  onEdit: _changeAmount,
+                  onRemove: (index) => setState(() => _foods.removeAt(index)),
                 ),
-                TextFormField(
-                  controller: _description,
-                  enabled: !_saving,
-                  maxLength: 10000,
-                  minLines: 4,
-                  maxLines: 8,
-                  decoration: const InputDecoration(labelText: 'Diet plan'),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Enter the diet plan.'
-                      : null,
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _saving ? null : _addFood,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add food'),
                 ),
-                const SizedBox(height: 12),
-                for (final (index, food) in _foods.indexed)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(
-                      Icons.edit_outlined,
-                      semanticLabel: 'Edit amount',
-                    ),
-                    title: Text(food.name),
-                    subtitle: Text(
-                      food.isCustom
-                          ? '${food.portionLabel} · Custom'
-                          : food.portionLabel,
-                    ),
-                    onTap: _saving ? null : () => _changeAmount(index),
-                    trailing: IconButton(
-                      tooltip: 'Remove ${food.name}',
-                      onPressed: _saving
-                          ? null
-                          : () => setState(() => _foods.removeAt(index)),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: _saving ? null : _addFood,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add food'),
+              ),
+              if (_saveError case final String error)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    error,
+                    style: TextStyle(color: theme.colorScheme.error),
                   ),
                 ),
-                if (_saveError case final String error)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        error,
-                        style: TextStyle(color: theme.colorScheme.error),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+            ],
           ),
         ),
         actions: [

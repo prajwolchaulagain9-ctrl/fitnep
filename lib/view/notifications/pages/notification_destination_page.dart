@@ -155,7 +155,7 @@ class _RecordView extends StatelessWidget {
                   ),
                 ],
                 if (record.planFoods.isNotEmpty) ...[
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   DietPlanPortions(foods: record.planFoods),
                 ],
                 const SizedBox(height: 16),

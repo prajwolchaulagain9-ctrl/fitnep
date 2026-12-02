@@ -174,11 +174,21 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                 final recordsError = snapshot.data![0].error,
                     plansError = snapshot.data![1].error;
                 return ListView(
-                  padding: const EdgeInsets.all(20),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    16,
+                    16,
+                    16 + MediaQuery.paddingOf(context).bottom,
+                  ),
                   children: [
-                    Row(
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 8,
                       children: [
-                        Expanded(
+                        Semantics(
+                          header: true,
                           child: Text(
                             'Diet plans',
                             style: Theme.of(context).textTheme.titleLarge,
@@ -201,7 +211,17 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                         padding: EdgeInsets.symmetric(vertical: 16),
                         child: Text('No diet plans have been assigned.'),
                       ),
-                    for (final plan in plans) _planCard(plan, role),
+                    if (plans.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 12,
+                          children: [
+                            for (final plan in plans) _planCard(plan, role),
+                          ],
+                        ),
+                      ),
                     if (!widget.plansOnly) ...[
                       const SizedBox(height: 24),
                       DropdownButtonFormField<String>(
@@ -263,6 +283,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   }
 
   Widget _planCard(Map<String, dynamic> plan, FitNepRole? role) {
+    final theme = Theme.of(context);
     final status = plan['status'] as String? ?? 'published';
     final foods = DietPlanFood.readList(plan['food_items']);
     final actions = switch ((role, status)) {
@@ -287,42 +308,53 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
           children: [
-            Text(
-              plan['title'] as String? ?? 'Diet plan',
-              style: Theme.of(context).textTheme.titleMedium,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 4,
+              children: [
+                Text(
+                  plan['title'] as String? ?? 'Diet plan',
+                  style: theme.textTheme.titleMedium,
+                ),
+                Text(
+                  'Version ${plan['version'] ?? 1} • ${status[0].toUpperCase()}${status.substring(1)}',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
             ),
-            Text(
-              'Version ${plan['version'] ?? 1} • ${status[0].toUpperCase()}${status.substring(1)}',
-            ),
-            const SizedBox(height: 8),
             Text(plan['description'] as String? ?? ''),
-            if (foods.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              DietPlanPortions(foods: foods),
-            ],
-            if (plan['return_reason'] case final String reason) ...[
-              const SizedBox(height: 8),
+            if (foods.isNotEmpty) DietPlanPortions(foods: foods),
+            if (plan['return_reason'] case final String reason)
               Text('Changes requested: $reason'),
-            ],
             if (actions.isNotEmpty)
               Wrap(
                 spacing: 8,
+                runSpacing: 8,
                 children: [
                   for (final entry in actions.entries)
-                    TextButton(
-                      onPressed: saving
-                          ? null
-                          : () {
-                              if (entry.key == 'edit') {
-                                _editPlan(plan);
-                              } else {
-                                _actOnPlan(plan, entry.key);
-                              }
-                            },
-                      child: Text(entry.value),
-                    ),
+                    if (entry.key == 'edit' || entry.key == 'return')
+                      TextButton(
+                        onPressed: saving
+                            ? null
+                            : () {
+                                if (entry.key == 'edit') {
+                                  _editPlan(plan);
+                                } else {
+                                  _actOnPlan(plan, entry.key);
+                                }
+                              },
+                        child: Text(entry.value),
+                      )
+                    else
+                      FilledButton.tonal(
+                        onPressed: saving
+                            ? null
+                            : () => _actOnPlan(plan, entry.key),
+                        child: Text(entry.value),
+                      ),
                 ],
               ),
           ],

@@ -1,6 +1,7 @@
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/nutrition/food_catalogue_repository.dart';
 import 'package:fitnep/view/nutrition/widgets/diet_plan_editor.dart';
+import 'package:fitnep/view/nutrition/widgets/food_catalogue_picker.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -97,6 +98,61 @@ Future<void> _openEditor(
 }
 
 void main() {
+  testWidgets(
+    'the food picker scrolls on a short phone with the keyboard open',
+    (tester) async {
+      final api = _CatalogueApi();
+      await _openEditor(
+        tester,
+        theme: AppTheme.dark,
+        size: const Size(320, 440),
+        api: api,
+        onSave: (_) async => null,
+      );
+      tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Add food'));
+      await tester.tap(find.text('Add food'));
+      await tester.pumpAndSettle();
+
+      final search = find.widgetWithText(TextField, 'Search foods');
+      final searchLeft = tester.getTopLeft(search).dx;
+      await tester.enterText(search, 'चिउरा');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 290);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump(const Duration(milliseconds: 260));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(api.queries.last, 'चिउरा');
+
+      final catalogue = find
+          .descendant(
+            of: find.byType(FoodCataloguePicker),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final title = find.text(_name);
+      await tester.scrollUntilVisible(title, 45, scrollable: catalogue);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(catalogue).overlaps(tester.getRect(title)), isTrue);
+      expect(
+        searchLeft,
+        tester.getTopLeft(find.widgetWithText(ListTile, _name)).dx,
+      );
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(title);
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(TextFormField, 'Assigned amount'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('adds a labelled custom food from the no-results state', (
     tester,
   ) async {
