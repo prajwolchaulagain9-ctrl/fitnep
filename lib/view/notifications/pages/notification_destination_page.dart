@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
-import '../../../constants/app_constants.dart';
 import '../../../model/notifications/notification_destination_record_model.dart';
 import '../../../repo/authorization/authorization_repository.dart';
+import '../../../repo/authorization/diet_plan_versions.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
 import '../../theme/app_theme.dart';
@@ -14,9 +13,7 @@ import '../../../model/notifications/notification_destination_record.dart';
 import '../../../model/notifications/notification_entity.dart';
 import '../../../viewmodel/notifications/notification_destination_controller.dart';
 import '../../../widgets/loading_message.dart';
-
-String _versionsPath(String planId) =>
-    '${AppConstants.dietPlanEndpoint(planId)}/versions';
+import 'plan_comparison_page.dart';
 
 final _planHistoryProvider = FutureProvider.autoDispose.family((
   ref,
@@ -24,7 +21,7 @@ final _planHistoryProvider = FutureProvider.autoDispose.family((
 ) {
   return ref
       .watch(authorizationRepositoryProvider)
-      .all(_versionsPath(planId), 'versions');
+      .all(dietPlanVersionsPath(planId), 'versions');
 });
 
 final _planVersionProvider = FutureProvider.autoDispose
@@ -32,11 +29,13 @@ final _planVersionProvider = FutureProvider.autoDispose
       ref,
       request,
     ) async {
-      final response = await ref
-          .watch(authorizationRepositoryProvider)
-          .request('${_versionsPath(request.planId)}/${request.version}');
+      final snapshot = await fetchDietPlanVersion(
+        ref.watch(authorizationRepositoryProvider),
+        request.planId,
+        request.version,
+      );
       return NotificationDestinationRecordModel.fromJson(
-        Map<String, dynamic>.from(response['diet_plan'] as Map),
+        snapshot,
         type: NotificationType.dietPlan,
         referenceId: request.planId,
       );
@@ -190,11 +189,90 @@ class _PlanHistoryPage extends ConsumerWidget {
                     )
                   : ListView(
                       children: [
+                        if (versions.length >= 2)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                            child: OutlinedButton.icon(
+                              onPressed: () =>
+                                  _compareVersions(context, versions),
+                              icon: const Icon(Icons.compare_arrows),
+                              label: const Text('Compare versions'),
+                            ),
+                          ),
                         for (final (index, entry) in versions.indexed)
                           _versionTile(context, entry, isCurrent: index == 0),
                       ],
                     ),
             ),
+      ),
+    );
+  }
+
+  Future<void> _compareVersions(
+    BuildContext context,
+    List<Map<String, dynamic>> versions,
+  ) async {
+    final numbers =
+        versions.map((entry) => entry['version'] as int).toSet().toList()
+          ..sort((first, second) => second.compareTo(first));
+    if (numbers.length < 2) return;
+    var older = numbers[1];
+    var newer = numbers.first;
+    DropdownMenuItem<int> option(int version) =>
+        DropdownMenuItem(value: version, child: Text('Version $version'));
+    final selected = await showDialog<({int older, int newer})>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Compare versions'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<int>(
+                initialValue: older,
+                decoration: const InputDecoration(labelText: 'Older version'),
+                items: numbers.skip(1).map(option).toList(),
+                onChanged: (version) => setDialogState(() {
+                  older = version!;
+                  if (newer <= older) newer = numbers.first;
+                }),
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<int>(
+                key: ValueKey(older),
+                initialValue: newer,
+                decoration: const InputDecoration(labelText: 'Newer version'),
+                items: numbers
+                    .where((version) => version > older)
+                    .map(option)
+                    .toList(),
+                onChanged: (version) => setDialogState(() => newer = version!),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(context, (older: older, newer: newer)),
+              child: const Text('Compare'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted || selected == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PlanComparisonPage(
+          planId: planId,
+          older: selected.older,
+          newer: selected.newer,
+        ),
       ),
     );
   }
@@ -206,12 +284,7 @@ class _PlanHistoryPage extends ConsumerWidget {
   }) {
     final version = entry['version'] as int;
     final status = entry['status'] as String;
-    final date = DateTime.tryParse(
-      (entry['saved_at'] ?? entry['created_at']) as String? ?? '',
-    );
-    final dateLabel = date == null
-        ? 'Date not recorded'
-        : DateFormat.yMMMMd().format(date.toLocal());
+    final dateLabel = dietPlanVersionDateLabel(entry);
     final name = entry['saved_by_name'] as String?;
     final attribution = name == null
         ? 'Dietitian not recorded'

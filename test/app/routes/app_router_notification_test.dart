@@ -24,6 +24,9 @@ import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import '../../support/denied_permission_repository.dart';
 
 class _DietPlanApi extends Fake implements AuthorizationRepository {
+  int? unavailableVersion;
+  final requestedVersions = <int>[];
+
   @override
   Future<List<Map<String, dynamic>>> all(
     String path,
@@ -66,20 +69,34 @@ class _DietPlanApi extends Fake implements AuthorizationRepository {
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
   }) async {
-    expect(path, 'diet-plans/record-99/versions/2');
+    final version = int.parse(path.split('/').last);
+    expect(path, 'diet-plans/record-99/versions/$version');
     expect(method, 'GET');
+    expect(data, isNull);
+    requestedVersions.add(version);
+    if (version == unavailableVersion) return {};
     return {
       'diet_plan': {
         'id': 'record-99',
-        'title': 'Original lunch plan',
-        'description': 'Rice and vegetables for lunch.',
+        'title': version == 2 ? 'Original lunch plan' : 'Daily meal plan',
+        'description': switch (version) {
+          1 => 'Breakfast: 2 boiled eggs\nLunch: Rice and chicken\nDinner: Salad and bread',
+          2 => 'Rice and vegetables for lunch.',
+          3 =>
+            'Breakfast: Oatmeal\nLunch: Rice, chicken and fruit\nDinner: Salad',
+          _ => throw StateError('Unexpected version $version'),
+        },
         'foods': [
-          {'id': 'rice', 'name': 'Rice'},
+          if (version == 2) {'id': 'rice', 'name': 'Rice'},
         ],
-        'status': 'submitted',
-        'version': 2,
+        'status': version == 2 ? 'submitted' : 'published',
+        'version': version,
         'saved_by_name': 'Dietitian A',
-        'saved_at': '2026-11-28T12:00:00Z',
+        'saved_at': switch (version) {
+          1 => '2026-11-25T12:00:00Z',
+          2 => '2026-11-28T12:00:00Z',
+          _ => '2026-11-30T12:00:00Z',
+        },
       },
     };
   }
@@ -212,6 +229,98 @@ void main() {
       }
     });
   }
+
+  testWidgets(
+    'compares distinct saved versions and retries a missing version',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final api = _DietPlanApi()..unavailableVersion = 1;
+      final container = ProviderContainer(
+        overrides: [
+          offlineHostedSessionOverride,
+          routeSessionProvider.overrideWith(
+            (ref) async => (
+              uid: 'dietitian-1',
+              role: FitNepRole.dietitian,
+              auditRead: false,
+              paymentsVerify: false,
+            ),
+          ),
+          notificationDestinationRepositoryProvider.overrideWithValue(
+            _FakeDestinationRepository(),
+          ),
+          authorizationRepositoryProvider.overrideWithValue(api),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      router.goNamed(
+        AppRoutes.dietPlanDetailsName,
+        pathParameters: {'id': 'record-99'},
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Version History'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Compare versions'));
+      await tester.pumpAndSettle();
+
+      final selectors = find.byType(DropdownButton<int>);
+      expect(
+        tester
+            .widget<DropdownButton<int>>(selectors.last)
+            .items!
+            .map((item) => item.value),
+        [3],
+      );
+      await tester.tap(selectors.first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Version 1').last);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<DropdownButton<int>>(selectors.last)
+            .items!
+            .map((item) => item.value),
+        [3, 2],
+      );
+      await tester.tap(find.text('Compare'));
+      await tester.pumpAndSettle();
+      expect(api.requestedVersions, [1, 3]);
+      expect(
+        find.text('One or both saved versions are unavailable.'),
+        findsOneWidget,
+      );
+
+      api.unavailableVersion = null;
+      await tester.tap(find.text('Try Again'));
+      await tester.pumpAndSettle();
+      expect(api.requestedVersions, [1, 3, 1, 3]);
+      expect(find.text('Plan Comparison'), findsOneWidget);
+      expect(find.text('Older · Version 1'), findsOneWidget);
+      expect(find.text('Newer · Version 3'), findsOneWidget);
+      expect(find.text('November 25, 2026'), findsOneWidget);
+      expect(find.text('November 30, 2026'), findsOneWidget);
+      expect(find.text('Added items'), findsOneWidget);
+      expect(find.text('fruit'), findsOneWidget);
+      expect(find.text('Removed items'), findsOneWidget);
+      expect(find.text('bread'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Changed items'), 150);
+      expect(
+        find.text('Before: 2 boiled eggs\nAfter: Oatmeal'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'assigned dietitian opens the complete intake with priority health alerts first',
