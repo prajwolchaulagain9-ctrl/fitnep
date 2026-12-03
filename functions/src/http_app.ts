@@ -21,6 +21,7 @@ import { AccountInputError, FirestoreAccountService, FirestoreAuditStore } from 
 import { PermissionDeniedError, requirePermission } from "./authorization_policy";
 import { endpointAccess } from "./endpoint_access";
 import { BackendUnavailableError, createRbacRouter } from "./rbac_http";
+import { PlanAlreadySubmittedError } from "./diet_plan_workflow";
 import {
   AuthenticatedUser,
   NotificationRecord,
@@ -820,6 +821,10 @@ export function createNotificationApp(
       }
       if (error instanceof StaffAccountError) {
         response.status(error.status).json({ error: error.message }); return;
+      }
+      if (error instanceof PlanAlreadySubmittedError) {
+        response.status(409).json({ code: "plan-already-submitted", error: error.message });
+        return;
       }
       if (error instanceof AccountInputError) {
         response.status(400).json({ code: "invalid-argument", error: error.message });

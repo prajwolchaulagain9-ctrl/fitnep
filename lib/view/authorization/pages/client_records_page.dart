@@ -82,6 +82,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   }
 
   Future<void> _actOnPlan(Map<String, dynamic> plan, String action) async {
+    if (saving) return;
     String? reason;
     if (action == 'return') {
       reason = await showDialog<String>(
@@ -136,6 +137,13 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           ),
         );
       }
+    } on PlanAlreadySubmittedFailure catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        error = failure.message;
+        _load();
+      });
+      await contents;
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -162,7 +170,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       ),
       body: Column(
         children: [
-          if (saving) const LinearProgressIndicator(),
+          if (saving)
+            const LinearProgressIndicator(semanticsLabel: 'Saving diet plan'),
           if (error != null)
             Padding(
               padding: const EdgeInsets.all(16),

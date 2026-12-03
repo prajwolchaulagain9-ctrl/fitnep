@@ -116,6 +116,7 @@ class _Repository extends AuthorizationRepository {
   List<Map<String, dynamic>> foodOptions = [];
   List<Map<String, dynamic>> plans = [];
   String? submitError;
+  Future<Map<String, dynamic>> Function(Map<String, dynamic>)? submitResponse;
   Future<void>? plansReload;
   @override
   Future<FitNepAccount> current() async => account;
@@ -262,6 +263,7 @@ class _Repository extends AuthorizationRepository {
         (path == 'clients/client/diet-plans/plan' && method == 'PATCH')) {
       updates.add(data!);
       if (data['action'] == 'submit') {
+        if (submitResponse case final respond?) return respond(data);
         if (submitError case final failure?) {
           throw AuthorizationFailure(failure);
         }
@@ -1049,6 +1051,139 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  const draftToSubmit = {
+    'id': 'plan',
+    'title': 'Lunch plan',
+    'status': 'draft',
+    'revision': 1,
+  };
+  final submittedPlan = {
+    ...draftToSubmit,
+    'status': 'submitted',
+    'revision': 2,
+    'version': 1,
+  };
+  final submitButton = find.widgetWithText(TextButton, 'Submit for review');
+
+  testWidgets('rapid submit taps send only one request and show progress', (
+    tester,
+  ) async {
+    final reply = Completer<Map<String, dynamic>>();
+    addTearDown(() {
+      if (!reply.isCompleted) reply.complete({});
+    });
+    final repository = _Repository(FitNepRole.dietitian)
+      ..plans = [draftToSubmit]
+      ..submitResponse = (_) => reply.future;
+    await _open(tester, repository, '/care/clients/client/records');
+    await tester.ensureVisible(submitButton);
+    await tester.tap(submitButton);
+    await tester.tap(submitButton);
+    await tester.pump();
+    expect(repository.updates, hasLength(1));
+    expect(tester.widget<TextButton>(submitButton).onPressed, isNull);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+    repository.plans = [submittedPlan];
+    reply.complete({'plan': submittedPlan});
+    await tester.pumpAndSettle();
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.textContaining('Submitted for Review'), findsOneWidget);
+    expect(submitButton, findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  for (final committed in [false, true]) {
+    testWidgets(
+      committed
+          ? 'retry after losing a committed response reports the submission and reloads'
+          : 'timeout before submission restores the button and allows a successful retry',
+      (tester) async {
+        final repository = _Repository(FitNepRole.dietitian)
+          ..plans = [draftToSubmit];
+        final transport = AuthorizationRepository(
+          repository.dio,
+          repository.firestore,
+        );
+        repository.submitResponse = (data) => transport.request(
+          'clients/client/diet-plans/plan',
+          method: 'PATCH',
+          data: data,
+        );
+        var firstAttempt = true;
+        repository.dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              if (firstAttempt) {
+                firstAttempt = false;
+                if (committed) repository.plans = [submittedPlan];
+                handler.reject(
+                  DioException(
+                    requestOptions: options,
+                    type: DioExceptionType.receiveTimeout,
+                  ),
+                );
+              } else if (committed) {
+                handler.reject(
+                  DioException(
+                    requestOptions: options,
+                    type: DioExceptionType.badResponse,
+                    response: Response(
+                      requestOptions: options,
+                      statusCode: 409,
+                      data: {'code': 'plan-already-submitted'},
+                    ),
+                  ),
+                );
+              } else {
+                repository.plans = [submittedPlan];
+                handler.resolve(
+                  Response(
+                    requestOptions: options,
+                    data: {
+                      'data': {'plan': submittedPlan},
+                    },
+                  ),
+                );
+              }
+            },
+          ),
+        );
+
+        await _open(tester, repository, '/care/clients/client/records');
+        await tester.ensureVisible(submitButton);
+        await tester.tap(submitButton);
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Check your connection and try again.'),
+          findsOneWidget,
+        );
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(tester.widget<TextButton>(submitButton).onPressed, isNotNull);
+
+        await tester.ensureVisible(submitButton);
+        await tester.tap(submitButton);
+        await tester.pumpAndSettle();
+        expect(repository.updates, [
+          {'action': 'submit', 'revision': 1},
+          {'action': 'submit', 'revision': 1},
+        ]);
+        expect(find.textContaining('Submitted for Review'), findsOneWidget);
+        expect(find.text('Edit plan'), findsNothing);
+        expect(submitButton, findsNothing);
+        expect(
+          find.text('This diet plan has already been submitted for review.'),
+          committed ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.text('Diet plan submitted for review.'),
+          committed ? findsNothing : findsOneWidget,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
 
   testWidgets(
     'record screens distinguish own-client access from assigned-dietitian access',

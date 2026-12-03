@@ -521,6 +521,32 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual((await ref.get()).data(), stored);
     assert.deepEqual((await version.get()).data(), snapshot);
   });
+  it("creates one submission when requests race or the client replays a lost response", async () => {
+    const { id, revision } = await saveReviewableDraft();
+    const submit = (draftRevision: number) => request(api).patch(`${reviewPath}/${id}`).set(bearer("dietitian"))
+      .send({ action: "submit", revision: draftRevision });
+    const results = await Promise.all([submit(revision), submit(revision), submit(revision)]);
+    assert.deepEqual(results.map(result => result.status).sort(), [200, 409, 409]);
+    for (const rejected of results.filter(result => result.status === 409)) {
+      assert.equal(rejected.body.code, "plan-already-submitted");
+      assert.match(rejected.body.error, /already been submitted for review/);
+    }
+
+    const submitted = results.find(result => result.status === 200)!.body.data.plan;
+    assert.equal(submitted.status, "submitted");
+    assert.equal(submitted.revision, revision + 1);
+    for (const replayRevision of [revision, submitted.revision]) {
+      const replay = await submit(replayRevision).expect(409);
+      assert.equal(replay.body.code, "plan-already-submitted");
+    }
+    const ref = db.doc(`diet_plans/${id}`);
+    assert.equal((await ref.get()).get("revision"), submitted.revision);
+    const versions = await ref.collection("versions").get();
+    assert.deepEqual(versions.docs.map(doc => doc.id), [String(submitted.version)]);
+    const events = await db.collection("audit_events").where("target_id", "==", id).get();
+    assert.deepEqual(events.docs.filter(doc => doc.get("action") === "plan.submitted")
+      .map(doc => doc.get("version")), [submitted.version]);
+  });
   it("rejects missing or empty plan days and checks every scheduled ingredient on submit", async () => {
     await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
       .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);

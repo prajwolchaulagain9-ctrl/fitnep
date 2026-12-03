@@ -15,6 +15,11 @@ final authorizationRepositoryProvider = Provider<AuthorizationRepository>(
   ),
 );
 
+class PlanAlreadySubmittedFailure extends AuthorizationFailure {
+  const PlanAlreadySubmittedFailure()
+    : super('This diet plan has already been submitted for review.');
+}
+
 class AuthorizationRepository {
   AuthorizationRepository(this.dio, this.firestore);
   final Dio dio;
@@ -43,6 +48,12 @@ class AuthorizationRepository {
       }
       return Map<String, dynamic>.from(result['data'] as Map);
     } on DioException catch (error) {
+      final data = error.response?.data;
+      if (error.response?.statusCode == 409 &&
+          data is Map &&
+          data['code'] == 'plan-already-submitted') {
+        throw const PlanAlreadySubmittedFailure();
+      }
       throw AuthorizationFailure(switch (error.response?.statusCode) {
         401 => 'Your session has ended. Please sign in again.',
         403 => 'You do not have permission to access this feature.',

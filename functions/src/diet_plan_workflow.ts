@@ -20,6 +20,10 @@ const transitions = {
 const planDayCount = 15;
 type PlanDay = { meals: { food_ids: string[] }[] };
 
+export class PlanAlreadySubmittedError extends Error {
+  constructor() { super("This diet plan has already been submitted for review."); }
+}
+
 export function publicDietPlan(id: string, data: DocumentData, owner: boolean) {
   const fields = owner && data.status !== "published" && data.status !== undefined ? data.published : data;
   if (!fields) return null;
@@ -146,6 +150,9 @@ export async function writeDietPlan(
     if (!planId && current.exists) return; // Retry of the same scoped creation.
     const priorVersion = (previous ? previous.version ?? 1 : 0) as number;
     const priorRevision = (previous?.revision ?? priorVersion) as number;
+    if (action === "submit" && priorStatus === "submitted") {
+      throw new PlanAlreadySubmittedError();
+    }
     if (!transition && priorStatus === "submitted") {
       throw new AccountInputError("This diet plan is submitted for review and is read-only.");
     }
