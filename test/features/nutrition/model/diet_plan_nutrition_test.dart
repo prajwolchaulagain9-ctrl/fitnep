@@ -86,6 +86,61 @@ void main() {
     _expectValues(nutrition.byDay[1]?.values, [0.144, 0, 0, 0.016]);
   });
 
+  test('uses each saved reference after reopening without the catalogue', () {
+    final portions = DietPlanFood.readList([
+      {
+        'food_id': 'rice',
+        'name': 'Rice',
+        'amount': 150,
+        'unit': 'g',
+        'slot': {'day': 1, 'meal': 'breakfast'},
+        'nutrition': {
+          'standard_portion_size': 100,
+          'calories_kcal': 129,
+          'protein_g': 2.5,
+          'carbohydrates_g': 29.4,
+          'fat_g': 0.17,
+        },
+      },
+      {
+        'food_id': 'rice',
+        'name': 'Rice',
+        'amount': 50,
+        'unit': 'g',
+        'slot': {'day': 1, 'meal': 'lunch'},
+        'nutrition': {
+          'standard_portion_size': 100,
+          'calories_kcal': 129,
+          'protein_g': null,
+          'carbohydrates_g': 29.4,
+          'fat_g': 0.17,
+        },
+      },
+      {
+        'food_id': 'legacy',
+        'name': 'Legacy food',
+        'amount': 25,
+        'unit': 'g',
+        'slot': {'day': 1, 'meal': 'lunch'},
+      },
+    ]);
+
+    final newer = _reference('rice', size: 50, values: [400, 20, 30, 8]);
+    for (final catalogue in [
+      <String, FoodCatalogueItem>{},
+      {newer.id: newer},
+    ]) {
+      final nutrition = DietPlanNutrition.calculate(portions, catalogue);
+      _expectValues(nutrition.byDay[1]?.values, [193.5, 3.75, 44.1, 0.255]);
+      expect(nutrition.foodsMissingNutrition, [portions[1], portions[2]]);
+    }
+    expect(portions.first.toSelection(), {
+      'food_id': 'rice',
+      'amount': 150,
+      'slot': {'day': 1, 'meal': 'breakfast'},
+    });
+  });
+
   test('keeps non-finite nutrition out of calculated values', () {
     final food = _reference('food');
     final invalidAmount = _portion('food', double.infinity);

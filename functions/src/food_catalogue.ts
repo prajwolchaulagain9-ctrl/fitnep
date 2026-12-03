@@ -117,7 +117,15 @@ export type PlanFoodItem = PlanFoodSelection & {
   name: string;
   unit: string;
   allergen_tags?: readonly string[];
+  nutrition?: {
+    standard_portion_size: number;
+    calories_kcal: number | null;
+    protein_g: number | null;
+    carbohydrates_g: number | null;
+    fat_g: number | null;
+  };
 };
+export type PlanFoodDetails = Omit<PlanFoodItem, keyof PlanFoodSelection>;
 
 export function parsePlanFoodSelections(input: unknown): PlanFoodSelection[] {
   if (!Array.isArray(input)) throw new AccountInputError("Supply a list of food portions.");
@@ -126,7 +134,7 @@ export function parsePlanFoodSelections(input: unknown): PlanFoodSelection[] {
       throw new AccountInputError("Each food needs a catalogue ID and an amount.");
     }
     const { food_id, amount, slot } = item;
-    if (typeof food_id !== "string" || (!foodsById.has(food_id) && !isCustomFoodId(food_id))) {
+    if (typeof food_id !== "string" || !/^[a-z0-9-]{1,120}$/.test(food_id)) {
       throw new AccountInputError("Choose a food from the catalogue.");
     }
     if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
@@ -143,21 +151,44 @@ export function parsePlanFoodSelections(input: unknown): PlanFoodSelection[] {
   });
 }
 
+export function planFoodDetails(food: FoodCatalogueEntry): PlanFoodDetails {
+  const size = food.standard_portion_size;
+  const nutrient = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+  return {
+    name: food.name,
+    unit: food.standard_portion_unit,
+    ...(food.is_custom || food.allergen_tags?.length ? { allergen_tags: food.allergen_tags ?? [] } : {}),
+    ...(Number.isFinite(size) && size > 0 ? { nutrition: {
+      standard_portion_size: size,
+      calories_kcal: nutrient(food.calories_kcal),
+      protein_g: nutrient(food.protein_g),
+      carbohydrates_g: nutrient(food.carbohydrates_g),
+      fat_g: nutrient(food.fat_g),
+    } } : {}),
+  };
+}
+
 export function resolvePlanFoodItems(
-  selections: readonly PlanFoodSelection[], customFoods: ReadonlyMap<string, PlanFoodItem> = new Map(),
+  selections: readonly PlanFoodSelection[], customFoods: ReadonlyMap<string, PlanFoodDetails> = new Map(),
+  previous: readonly PlanFoodItem[] = [],
 ): PlanFoodItem[] {
+  const previousById = new Map(previous.map(food => [food.food_id, food]));
   return selections.map(selection => {
+    const saved = previousById.get(selection.food_id);
     const food = foodsById.get(selection.food_id);
-    if (food) return { ...selection, name: food.name, unit: food.standard_portion_unit };
-    const custom = customFoods.get(selection.food_id);
-    if (!custom) throw new AccountInputError("Choose a food from your catalogue.");
-    return { ...selection, name: custom.name, unit: custom.unit,
-      ...(custom.allergen_tags === undefined ? {} : { allergen_tags: custom.allergen_tags }) };
+    const current = food ? planFoodDetails(food) : customFoods.get(selection.food_id);
+    // A legacy amount can only use a new reference measured in its original unit.
+    const details = saved && (saved.nutrition || current?.unit !== saved.unit) ? saved : current;
+    if (!details) throw new AccountInputError("Choose a food from your catalogue.");
+    const { name, unit, nutrition, allergen_tags } = details;
+    return { ...selection, name, unit,
+      ...(nutrition === undefined ? {} : { nutrition }),
+      ...(allergen_tags === undefined ? {} : { allergen_tags }) };
   });
 }
 
 export function planFoodAllergenTags(item: PlanFoodItem): readonly string[] {
-  return item.allergen_tags ?? foodsById.get(item.food_id)?.allergen_tags ?? [];
+  return foodsById.get(item.food_id)?.allergen_tags ?? item.allergen_tags ?? [];
 }
 
 export function searchFoodCatalogue(query: Record<string, unknown>, customFoods: readonly FoodCatalogueEntry[] = []) {

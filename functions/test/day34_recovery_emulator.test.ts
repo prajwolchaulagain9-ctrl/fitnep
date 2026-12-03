@@ -671,7 +671,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       { food_id: "bhat-cooked", amount: 80, slot: { day: 1, meal: "lunch" } },
       { food_id: "bhat-cooked", amount: 60, slot: { day: 15, meal: "dinner" } },
     ];
-    const savedFoods = foods.map(food => ({ ...food, name: "Bhat (cooked rice)", unit: "g" }));
+    const savedFoods = foods.map(food => ({ ...food, name: "Bhat (cooked rice)", unit: "g",
+      nutrition: { standard_portion_size: 100, calories_kcal: 129, protein_g: 2.5, carbohydrates_g: 29.4, fat_g: 0.17 } }));
     const draft = await api.patch(`/clients/other-client/diet-plans/${planId}`).auth(dietitian, { type: "bearer" })
       .send({ title: "Updated training plan", description: "Synthetic plan details", draft: true, version: 1,
         food_items: foods }).expect(200);
@@ -745,27 +746,45 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual((await search(replacement!)).body.data.foods, []);
 
     const plan = { title: "Lunch", description: "Lunch notes", draft: true,
-      food_items: [{ food_id: food.id, amount: 175 }] };
+      food_items: [{ food_id: food.id, amount: 175, slot: { day: 1, meal: "lunch" } }] };
     const created = await api.post("/clients/client/diet-plans").auth(dietitian!, { type: "bearer" }).send(plan).expect(201);
     const planId = created.body.data.plan.id;
     const path = `/clients/client/diet-plans/${planId}`;
     const act = (token: string, action: string, version: number) => api.patch(path)
       .auth(token, { type: "bearer" }).send({ action, version });
     assert.equal(created.body.data.plan.food_items[0].unit, "ml");
+    const nutrition = { standard_portion_size: 200, calories_kcal: 150, protein_g: 7, carbohydrates_g: 12, fat_g: 5 };
+    assert.deepEqual(created.body.data.plan.food_items[0].nutrition, nutrition);
     const conflict = await act(dietitian!, "submit", 1).expect(400);
     assert.match(conflict.body.error, /Custom yoghurt smoothie/);
     assert.equal((await db.doc(`diet_plans/${planId}`).get()).get("status"), "draft");
 
     await intake.update({ allergies: [] });
-    await act(dietitian!, "submit", 1).expect(200);
-    await act(admin!, "approve", 1).expect(200);
-    await intake.update({ allergies: ["दूध"] });
-    await act(dietitian!, "publish", 1).expect(400);
-    await api.patch(path).auth(dietitian!, { type: "bearer" }).send({ ...plan, version: 1,
-      food_items: [{ food_id: "bhat-cooked", amount: 150 }] }).expect(200);
+    const customRecord = db.doc(`users/dietitian/custom_foods/${food.id}`);
+    await customRecord.update({ calories_kcal: 220, standard_portion_size: 1, standard_portion_unit: "serving" });
+    const edited = await api.patch(path).auth(dietitian!, { type: "bearer" })
+      .send({ ...plan, version: 1, food_items: [{ ...plan.food_items[0], amount: 125 }] }).expect(200);
+    assert.deepEqual(edited.body.data.plan.food_items[0], {
+      ...plan.food_items[0], amount: 125, name: details.name, unit: "ml", allergen_tags: ["milk"], nutrition,
+    });
     await act(dietitian!, "submit", 2).expect(200);
     await act(admin!, "approve", 2).expect(200);
+    await intake.update({ allergies: ["दूध"] });
+    await act(dietitian!, "publish", 2).expect(400);
+    await intake.update({ allergies: [] });
     await act(dietitian!, "publish", 2).expect(200);
+    const published = await api.get(`/diet-plans/${planId}`).auth(client!, { type: "bearer" }).expect(200);
+    assert.deepEqual(published.body.data.diet_plan.food_items, edited.body.data.plan.food_items);
+    const prior = await db.doc(`diet_plans/${planId}/versions/1`).get();
+    assert.deepEqual(prior.get("food_items"), created.body.data.plan.food_items);
+
+    await api.patch(path).auth(dietitian!, { type: "bearer" }).send({ ...plan, version: 2,
+      food_items: [{ food_id: "bhat-cooked", amount: 150 }] }).expect(200);
+    const stillPublished = await api.get(`/diet-plans/${planId}`).auth(client!, { type: "bearer" }).expect(200);
+    assert.deepEqual(stillPublished.body.data.diet_plan.food_items, edited.body.data.plan.food_items);
+    await act(dietitian!, "submit", 3).expect(200);
+    await act(admin!, "approve", 3).expect(200);
+    await act(dietitian!, "publish", 3).expect(200);
   });
 
   it("accepts unpaid intake submissions and sends one notice after assignment", async () => {

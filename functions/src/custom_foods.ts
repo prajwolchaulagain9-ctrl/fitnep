@@ -3,7 +3,7 @@ import { Firestore, Transaction } from "firebase-admin/firestore";
 import { AccountInputError, accountFrom, accountMatchesActor } from "./account_service";
 import { PermissionDeniedError } from "./authorization_policy";
 import { AuthenticatedUser } from "./domain";
-import { isCustomFoodId, normalizeFoodName, PlanFoodItem } from "./food_catalogue";
+import { isCustomFoodId, normalizeFoodName, planFoodDetails, PlanFoodDetails, PlanFoodItem } from "./food_catalogue";
 import { FoodCatalogueEntry } from "./food_catalogue_seed";
 
 const collection = (db: Firestore, uid: string) => db.collection(`users/${uid}/custom_foods`);
@@ -27,18 +27,17 @@ export async function listCustomFoods(db: Firestore, uid: string): Promise<FoodC
 
 export async function customFoodsForPlan(db: Firestore, transaction: Transaction, uid: string,
   selections: readonly { food_id: string }[], previous: readonly PlanFoodItem[],
-): Promise<ReadonlyMap<string, PlanFoodItem>> {
-  // A reassigned dietitian can retain a custom food already saved on this plan.
-  const foods = new Map(previous.filter(item => isCustomFoodId(item.food_id)).map(item => [item.food_id, item]));
+): Promise<ReadonlyMap<string, PlanFoodDetails>> {
+  const foods = new Map<string, PlanFoodDetails>();
+  const saved = new Set(previous.filter(item => item.nutrition).map(item => item.food_id));
   const ids = [...new Set(selections.map(item => item.food_id))]
-    .filter(id => isCustomFoodId(id) && !foods.has(id));
+    .filter(id => isCustomFoodId(id) && !saved.has(id));
   if (ids.length === 0) return foods;
   const refs = ids.map(id => collection(db, uid).doc(id));
   for (const snapshot of await transaction.getAll(...refs)) {
     const food = snapshot.data() as FoodCatalogueEntry | undefined;
     if (!food) continue;
-    foods.set(snapshot.id, { food_id: snapshot.id, name: food.name, amount: food.standard_portion_size,
-      unit: food.standard_portion_unit, allergen_tags: food.allergen_tags });
+    foods.set(snapshot.id, planFoodDetails(food));
   }
   return foods;
 }

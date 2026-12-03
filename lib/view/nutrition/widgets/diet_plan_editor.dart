@@ -25,7 +25,8 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
   late final _description = TextEditingController(
     text: widget.plan?['description'] as String?,
   );
-  late final _foods = DietPlanFood.readList(widget.plan?['food_items']);
+  late final _savedFoods = DietPlanFood.readList(widget.plan?['food_items']);
+  late final _foods = [..._savedFoods];
   bool _saving = false;
   String? _saveError;
 
@@ -39,7 +40,9 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
   Future<void> _addFood() async {
     final food = await showDialog<DietPlanFood>(
       context: context,
-      builder: (_) => const FoodCataloguePicker(),
+      builder: (_) => FoodCataloguePicker(
+        savedFoods: {for (final food in _savedFoods) food.foodId: food},
+      ),
     );
     if (food != null && mounted) setState(() => _foods.add(food));
   }

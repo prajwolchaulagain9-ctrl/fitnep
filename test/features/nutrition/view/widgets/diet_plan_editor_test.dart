@@ -98,6 +98,51 @@ Future<void> _openEditor(
 }
 
 void main() {
+  testWidgets('adding a saved food keeps the plan reference unit', (
+    tester,
+  ) async {
+    final plan = {
+      'title': 'Test plan',
+      'description': 'Serving-based version',
+      'food_items': [
+        {
+          'food_id': 'chiura-taichin',
+          'name': _name,
+          'unit': 'serving',
+          'amount': 1.5,
+          'nutrition': {
+            'standard_portion_size': 1,
+            'calories_kcal': 100,
+            'protein_g': 2,
+            'carbohydrates_g': 22,
+            'fat_g': 0,
+          },
+        },
+      ],
+    };
+    await _openEditor(
+      tester,
+      theme: AppTheme.light,
+      size: const Size(420, 850),
+      api: _CatalogueApi(),
+      plan: plan,
+      onSave: (_) async => null,
+    );
+    await tester.tap(find.text('Add food'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(FoodCataloguePicker),
+        matching: find.text(_name),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('serving'), findsOneWidget);
+    await tester.tap(find.text('Use amount'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 serving'), findsOneWidget);
+  });
+
   testWidgets('groups portions by day and lets a legacy portion join a meal', (
     tester,
   ) async {

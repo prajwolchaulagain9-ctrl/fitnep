@@ -1,3 +1,5 @@
+import 'food_nutrition_reference.dart';
+
 enum DietPlanMeal {
   breakfast('Breakfast'),
   lunch('Lunch'),
@@ -17,6 +19,7 @@ class DietPlanFood {
     required this.unit,
     required this.amount,
     this.slot,
+    this.nutrition,
   });
 
   static const dayCount = 15;
@@ -26,6 +29,7 @@ class DietPlanFood {
   final String unit;
   final double amount;
   final DietPlanMealSlot? slot;
+  final FoodNutritionReference? nutrition;
 
   static List<DietPlanFood> readList(Object? value) {
     if (value == null) return [];
@@ -45,6 +49,7 @@ class DietPlanFood {
           unit: unit,
           amount: amount.toDouble(),
           slot: _readSlot(item['slot']),
+          nutrition: _readNutrition(item['nutrition']),
         );
       }
       throw const FormatException('Invalid plan food.');
@@ -53,6 +58,14 @@ class DietPlanFood {
 
   String get portionLabel => '${formatFoodNumber(amount)} $unit';
   bool get isCustom => foodId.startsWith('custom-');
+
+  static FoodNutritionReference? _readNutrition(Object? value) {
+    if (value == null) return null;
+    if (value is Map<String, dynamic>) {
+      return FoodNutritionReference.fromJson(value);
+    }
+    throw const FormatException('Invalid plan nutrition reference.');
+  }
 
   static DietPlanMealSlot? _readSlot(Object? value) {
     if (value == null) return null;

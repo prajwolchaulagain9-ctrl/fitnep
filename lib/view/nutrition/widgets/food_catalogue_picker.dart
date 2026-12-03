@@ -10,7 +10,9 @@ import 'custom_food_dialog.dart';
 import 'nutrition_form_dialog.dart';
 
 class FoodCataloguePicker extends ConsumerStatefulWidget {
-  const FoodCataloguePicker({super.key});
+  const FoodCataloguePicker({this.savedFoods = const {}, super.key});
+
+  final Map<String, DietPlanFood> savedFoods;
 
   @override
   ConsumerState<FoodCataloguePicker> createState() =>
@@ -52,13 +54,22 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
 
   Future<void> _choose(FoodCatalogueItem food) async {
     FocusScope.of(context).unfocus();
+    final saved = widget.savedFoods[food.id];
+    final unit = saved?.unit ?? food.standardPortionUnit;
+    final nutrition =
+        saved?.nutrition ??
+        (unit == food.standardPortionUnit ? food.nutrition : null);
     final item = await showFoodAmountDialog(
       context,
       DietPlanFood(
         foodId: food.id,
-        name: food.name,
-        unit: food.standardPortionUnit,
-        amount: food.standardPortionSize,
+        name: saved?.name ?? food.name,
+        unit: unit,
+        amount:
+            nutrition?.standardPortionSize ??
+            saved?.amount ??
+            food.standardPortionSize,
+        nutrition: nutrition,
       ),
     );
     if (item != null && mounted) Navigator.of(context).pop(item);
@@ -371,6 +382,7 @@ Future<DietPlanFood?> showFoodAmountDialog(
                   name: food.name,
                   unit: food.unit,
                   amount: amount,
+                  nutrition: food.nutrition,
                   slot: day == 0 ? null : (day: day, meal: meal!),
                 ),
               );

@@ -52,9 +52,9 @@ class DietPlanNutrition {
   final List<DietPlanFood> foodsMissingNutrition;
 
   factory DietPlanNutrition.calculate(
-    Iterable<DietPlanFood> foods,
-    Map<String, FoodCatalogueItem> catalogue,
-  ) {
+    Iterable<DietPlanFood> foods, [
+    Map<String, FoodCatalogueItem> catalogue = const {},
+  ]) {
     final meals = <DietPlanMealSlot, List<NutritionValues?>>{};
     final days = <int, List<NutritionValues?>>{};
     final missing = <DietPlanFood>[];
@@ -80,15 +80,16 @@ class DietPlanNutrition {
 
   static NutritionValues? forPortion(
     DietPlanFood food,
-    FoodCatalogueItem? reference,
+    FoodCatalogueItem? catalogueFood,
   ) {
-    if (reference == null ||
-        food.foodId != reference.id ||
-        food.unit != reference.standardPortionUnit ||
-        !food.amount.isFinite ||
-        food.amount <= 0) {
-      return null;
-    }
+    if (!food.amount.isFinite || food.amount <= 0) return null;
+    final reference =
+        food.nutrition ??
+        (catalogueFood?.id == food.foodId &&
+                catalogueFood?.standardPortionUnit == food.unit
+            ? catalogueFood?.nutrition
+            : null);
+    if (reference == null) return null;
     final calories = reference.caloriesKcal;
     final protein = reference.proteinGrams;
     final carbs = reference.carbohydrateGrams;

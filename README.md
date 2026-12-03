@@ -80,6 +80,11 @@ The client sees scheduled portions grouped by day and meal after the plan is
 published. Existing portions can stay **Unscheduled** or be assigned a day and
 meal when edited. Meal scheduling requires the updated Flutter app and API.
 
+Each newly saved portion keeps the nutrition values and reference size used for
+its draft and published version. Later catalogue changes leave saved references
+intact. Older plans are still readable and may contain portions without a saved
+nutrition reference.
+
 ## Workspace and tools
 
 Repository: `D:\fitnep\fitnep`.

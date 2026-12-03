@@ -98,7 +98,7 @@ export async function writeDietPlan(
     }
     // Older editors omit this field. An explicit empty list removes the foods.
     const selectedFoods = selections === undefined ? previousFoods : resolvePlanFoodItems(selections,
-      await customFoodsForPlan(db, transaction, actor.uid, selections, previousFoods ?? []));
+      await customFoodsForPlan(db, transaction, actor.uid, selections, previousFoods ?? []), previousFoods);
     if (selectedFoods?.length && action !== "return" && input.draft !== true) {
       const intake = (await transaction.get(db.doc(`client_intakes/${clientId}`))).data();
       if (intake && intake.status !== "draft" && (intake.client_id ?? clientId) === clientId) {
