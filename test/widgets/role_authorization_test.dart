@@ -97,6 +97,30 @@ Map<String, dynamic> _data(FitNepRole role) => {
   'updated_at': '2026-11-20T00:00:00Z',
 };
 
+Map<String, dynamic> _nutritionPlan(String status) => {
+  'id': 'plan-1',
+  'title': 'Lunch plan',
+  'description': 'Include a fruit serving with lunch.',
+  'status': status,
+  'version': 2,
+  'food_items': [
+    {
+      'food_id': 'bhat-cooked',
+      'name': 'Cooked rice',
+      'amount': 150,
+      'unit': 'g',
+      'slot': {'day': 1, 'meal': 'lunch'},
+      'nutrition': {
+        'standard_portion_size': 100,
+        'calories_kcal': 129,
+        'protein_g': 2.5,
+        'carbohydrates_g': 29.4,
+        'fat_g': 0.17,
+      },
+    },
+  ],
+};
+
 class _Repository extends AuthorizationRepository {
   _Repository(FitNepRole role)
     : account = FitNepAccount.fromJson(_data(role)),
@@ -113,6 +137,7 @@ class _Repository extends AuthorizationRepository {
   final auditQueries = <Map<String, dynamic>>[];
   bool denyRecords = false;
   int recordRequests = 0;
+  List<Map<String, dynamic>> dietPlans = const [];
   @override
   Future<FitNepAccount> current() async => account;
   @override
@@ -248,7 +273,7 @@ class _Repository extends AuthorizationRepository {
       return {'records': [], 'next_cursor': null};
     }
     if (path.endsWith('/diet-plans') && method == 'GET') {
-      return {'plans': [], 'next_cursor': null};
+      return {'plans': dietPlans, 'next_cursor': null};
     }
     if (path.endsWith('/diet-plans') && method == 'POST') {
       updates.add(data!);
@@ -721,7 +746,8 @@ void main() {
   testWidgets(
     'the client dashboard nutrition action opens their records and diet plans',
     (tester) async {
-      final repository = _Repository(FitNepRole.client);
+      final repository = _Repository(FitNepRole.client)
+        ..dietPlans = [_nutritionPlan('published')];
       await _open(tester, repository, AppRoutes.dashboard);
 
       final nutrition = find.text('View nutrition');
@@ -730,11 +756,30 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Records and diet plans'), findsOneWidget);
+      expect(find.text('Version 2 • Published'), findsOneWidget);
+      expect(find.text('193.5 kcal'), findsNWidgets(2));
+      expect(find.text('3.75 g protein'), findsNWidgets(2));
       expect(find.text('Create plan'), findsNothing);
+      expect(find.text('Approve plan'), findsNothing);
       expect(repository.recordRequests, 1);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('admin plan review shows the submitted version nutrition', (
+    tester,
+  ) async {
+    final repository = _Repository(FitNepRole.admin)
+      ..dietPlans = [_nutritionPlan('submitted')];
+    await _open(tester, repository, '${AppRoutes.adminClients}/client/plans');
+
+    expect(find.text('Review diet plans'), findsOneWidget);
+    expect(find.text('Version 2 • Submitted'), findsOneWidget);
+    expect(find.text('193.5 kcal'), findsNWidgets(2));
+    expect(find.text('44.1 g carbs'), findsNWidgets(2));
+    expect(find.text('Approve plan'), findsOneWidget);
+    expect(repository.requestedPaths, contains('clients/client/diet-plans'));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets(
     'record screens distinguish own-client access from assigned-dietitian access',
     (tester) async {

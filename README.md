@@ -78,9 +78,11 @@ billing change is part of this merge.
    you make changes. It marks portions with missing nutrition and excludes them
    from the totals. Select **Save plan** to save the draft.
 
-The client sees scheduled portions grouped by day and meal after the plan is
-published. Existing portions can stay **Unscheduled** or be assigned a day and
-meal when edited. Meal scheduling requires the updated Flutter app and API.
+Admins see meal and daily totals in **Review diet plans**. After publication,
+clients see the same totals under **View nutrition** and when they open a diet
+plan notification. These views use the nutrition saved with that plan version.
+Existing portions can stay **Unscheduled** or be assigned a day and meal when
+edited. Meal scheduling requires the updated Flutter app and API.
 
 Each newly saved portion keeps the nutrition values and reference size used for
 its draft and published version. Later catalogue changes leave saved references

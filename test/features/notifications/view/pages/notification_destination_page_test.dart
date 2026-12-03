@@ -5,14 +5,19 @@ import 'package:fitnep/model/notifications/notification_entity.dart';
 import 'package:fitnep/repo/notifications/notification_destination_repository.dart';
 import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
 import 'package:fitnep/view/notifications/pages/notification_destination_page.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('diet-plan notifications show the published food portions', (
-    tester,
-  ) async {
+  testWidgets('published diet plan shows portions and totals', (tester) async {
+    tester.view.physicalSize = const Size(360, 680);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final record = NotificationDestinationRecordModel.fromJson(
       {
         'id': 'plan-17',
@@ -24,12 +29,21 @@ void main() {
             'name': 'Cooked rice',
             'amount': 150,
             'unit': 'g',
+            'slot': {'day': 1, 'meal': 'lunch'},
+            'nutrition': {
+              'standard_portion_size': 100,
+              'calories_kcal': 129,
+              'protein_g': 2.5,
+              'carbohydrates_g': 29.4,
+              'fat_g': 0.17,
+            },
           },
           {
             'food_id': 'custom-soup',
             'name': 'Lentil soup',
             'amount': 125.5,
             'unit': 'ml',
+            'slot': {'day': 1, 'meal': 'lunch'},
           },
         ],
       },
@@ -44,8 +58,9 @@ void main() {
             _FakeDestinationRepository(record),
           ),
         ],
-        child: const MaterialApp(
-          home: NotificationDestinationPage(
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const NotificationDestinationPage(
             type: NotificationType.dietPlan,
             referenceId: 'plan-17',
           ),
@@ -59,6 +74,11 @@ void main() {
     expect(find.widgetWithText(ListTile, '150 g'), findsOneWidget);
     expect(find.widgetWithText(ListTile, 'Lentil soup'), findsOneWidget);
     expect(find.widgetWithText(ListTile, '125.5 ml · Custom'), findsOneWidget);
+    expect(find.text('193.5 kcal'), findsNWidgets(2));
+    expect(find.text('0.26 g fat'), findsNWidgets(2));
+    expect(find.text('1 portion excluded'), findsNWidgets(2));
+    expect(find.text('Nutrition unavailable'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('loads and displays the referenced record', (tester) async {

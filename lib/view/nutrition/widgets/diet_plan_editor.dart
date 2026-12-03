@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../model/nutrition/diet_plan_food.dart';
-import '../../../model/nutrition/diet_plan_nutrition.dart';
 import '../../../model/nutrition/food_catalogue_item.dart';
 import '../../../repo/nutrition/food_catalogue_repository.dart';
 import '../../routes/route_access_gate.dart';
@@ -137,10 +136,7 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
                   future: _legacyCatalogue,
                   builder: (_, snapshot) => DietPlanPortions(
                     foods: _foods,
-                    nutrition: DietPlanNutrition.calculate(
-                      _foods,
-                      snapshot.data ?? const {},
-                    ),
+                    draftCatalogue: snapshot.data ?? const {},
                     enabled: !_saving,
                     onEdit: _changeAmount,
                     onRemove: (index) => setState(() => _foods.removeAt(index)),

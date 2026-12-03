@@ -8,12 +8,14 @@ class DietPlanNutritionSummary extends StatelessWidget {
     required this.title,
     required this.total,
     this.isDaily = false,
+    this.announceChanges = false,
     super.key,
   });
 
   final String title;
   final NutritionTotal total;
   final bool isDaily;
+  final bool announceChanges;
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +36,7 @@ class DietPlanNutritionSummary extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Semantics(
-          liveRegion: isDaily,
+          liveRegion: announceChanges,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 4,
