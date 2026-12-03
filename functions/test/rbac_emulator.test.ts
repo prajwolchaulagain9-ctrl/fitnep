@@ -456,6 +456,71 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       denied(await request(api).get(path).set(bearer(uid)));
     }
   });
+  const reviewPath = "/clients/client/diet-plans";
+  const reviewDraft = { title: "15-day plan", description: "Test plan", draft: true };
+  async function saveReviewableDraft() {
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_nutrition_records: true }).expect(200);
+    await Promise.all([
+      db.doc("client_intakes/client").set({ client_id: "client", status: "submitted", allergies: [], dietary_restrictions: [] }),
+      db.doc("food_catalog/rice").set({ name: "Rice", allergens: [], restriction_conflicts: [] }),
+      db.doc("food_catalog/lentils").set({ name: "Lentils", allergens: [], restriction_conflicts: [] }),
+    ]);
+    const mealDays = scheduled("rice");
+    const { body } = await request(api).post(reviewPath).set(bearer("dietitian"))
+      .send({ ...reviewDraft, meal_days: mealDays }).expect(201);
+    const { id, revision } = body.data.plan;
+    return { id, revision, mealDays };
+  }
+  it("allows the assigned dietitian to add, remove and change meals while the plan is a draft", async () => {
+    const { id, revision, mealDays } = await saveReviewableDraft();
+    mealDays[0] = { meals: [{ food_ids: ["lentils"] }] };
+    mealDays[1] = { meals: [{ food_ids: ["rice"] }, { food_ids: ["lentils"] }] };
+    mealDays[2] = { meals: [] };
+    const updated = await request(api).patch(`${reviewPath}/${id}`).set(bearer("dietitian"))
+      .send({ ...reviewDraft, revision, meal_days: mealDays }).expect(200);
+    assert.equal(updated.body.data.plan.status, "draft");
+    assert.equal(updated.body.data.plan.version, null);
+    const stored = await db.doc(`diet_plans/${id}`).get();
+    assert.equal(stored.get("status"), "draft");
+    assert.deepEqual(stored.get("meal_days"), mealDays);
+  });
+  it("persists submissions and rejects all subsequent dietitian edits", async () => {
+    const { id, revision, mealDays } = await saveReviewableDraft();
+    const path = `${reviewPath}/${id}`;
+    const patchPlan = (fields: object) => request(api).patch(path).set(bearer("dietitian")).send(fields);
+    const result = await patchPlan({ action: "submit", revision }).expect(200);
+    const submitted = result.body.data.plan;
+    assert.equal(submitted.status, "submitted");
+    const ref = db.doc(`diet_plans/${id}`);
+    const stored = (await ref.get()).data()!;
+    const version = ref.collection("versions").doc(String(submitted.version));
+    const snapshot = (await version.get()).data()!;
+    assert.equal(stored.status, "submitted");
+    assert.equal(snapshot.status, "submitted");
+    assert.deepEqual(stored.meal_days, mealDays);
+    assert.deepEqual(snapshot.meal_days, mealDays);
+
+    for (const change of [
+      { meal_days: [{ meals: [...mealDays[0]!.meals, { food_ids: ["lentils"] }] }, ...mealDays.slice(1)] },
+      { meal_days: [{ meals: [] }, ...mealDays.slice(1)] },
+      { meal_days: [{ meals: [{ food_ids: ["lentils"] }] }, ...mealDays.slice(1)] },
+      { food_ids: ["lentils"] },
+      { title: "Changed title", description: "Changed notes" },
+      { draft: false },
+      { revision, title: "Stale editor" },
+    ]) {
+      const rejected = await patchPlan({ ...reviewDraft, revision: submitted.revision, ...change }).expect(400);
+      assert.match(rejected.body.error, /submitted for review and is read-only/);
+    }
+
+    const detail = await request(api).get(`/diet-plans/${id}`).set(bearer("dietitian")).expect(200);
+    assert.deepEqual(detail.body.data.diet_plan, submitted);
+    assert.deepEqual((await ref.get()).data(), stored);
+    assert.deepEqual((await version.get()).data(), snapshot);
+  });
   it("rejects missing or empty plan days and checks every scheduled ingredient on submit", async () => {
     await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
       .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);

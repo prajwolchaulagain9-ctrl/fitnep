@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../model/authorization/assigned_client.dart';
 import '../../../model/authorization/diet_plan_meals.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
@@ -123,6 +124,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       if (mounted) {
         if (plan == null) _newPlanRequestId = null;
         setState(_load);
+        if (submission['action'] == 'submit') await contents;
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(switch (submission['action']) {
@@ -292,22 +295,26 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   }
 
   Widget _planCard(Map<String, dynamic> plan, FitNepRole? role) {
-    final status = plan['status'] as String? ?? 'published';
+    final status = AssignedClientPlanStatus.fromApi(
+      plan['status'] ?? 'published',
+    );
     final days = dietPlanDaySummaries(plan);
     final canOpenDetails = role == FitNepRole.dietitian;
     final actions = switch ((role, status)) {
-      (FitNepRole.dietitian, 'draft') => const {
+      (FitNepRole.dietitian, AssignedClientPlanStatus.draft) => const {
         'edit': 'Edit plan',
         'submit': 'Submit for review',
       },
-      (FitNepRole.dietitian, 'returned' || 'published') => const {
-        'edit': 'Revise plan',
-      },
-      (FitNepRole.dietitian, 'approved') => const {
+      (
+        FitNepRole.dietitian,
+        AssignedClientPlanStatus.returned || AssignedClientPlanStatus.published,
+      ) =>
+        const {'edit': 'Revise plan'},
+      (FitNepRole.dietitian, AssignedClientPlanStatus.approved) => const {
         'edit': 'Revise plan',
         'publish': 'Publish plan',
       },
-      (FitNepRole.admin, 'submitted') => const {
+      (FitNepRole.admin, AssignedClientPlanStatus.submitted) => const {
         'return': 'Return for changes',
         'approve': 'Approve plan',
       },
@@ -324,10 +331,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             Text(
-              status == 'draft'
-                  ? 'Draft'
-                  : 'Version ${plan['version'] ?? 1} • ${status[0].toUpperCase()}${status.substring(1)}',
+              status == AssignedClientPlanStatus.draft
+                  ? status.label
+                  : 'Version ${plan['version'] ?? 1} • ${status.label}',
             ),
+            if (canOpenDetails && status == AssignedClientPlanStatus.submitted)
+              const Text('Read only while under review.'),
             const SizedBox(height: 8),
             Text(plan['description'] as String? ?? ''),
             if (days.isNotEmpty)

@@ -25,12 +25,14 @@ class NotificationDestinationRecord {
   final String title;
   final String? description;
   final List<NotificationDestinationField> fields;
+  final bool readOnly;
 
   const NotificationDestinationRecord({
     required this.id,
     required this.title,
     required this.description,
     required this.fields,
+    this.readOnly = false,
   });
 }
 

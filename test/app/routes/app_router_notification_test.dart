@@ -13,6 +13,7 @@ import 'package:fitnep/model/health_assessment/client_intake.dart';
 import 'package:fitnep/repo/health_assessment/client_intake_repository.dart';
 import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
 import 'package:fitnep/model/notifications/notification_destination_record.dart';
+import 'package:fitnep/model/notifications/notification_destination_record_model.dart';
 import 'package:fitnep/model/notifications/notification_entity.dart';
 import 'package:fitnep/repo/notifications/notification_destination_repository.dart';
 import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
@@ -190,6 +191,12 @@ void main() {
       expect(repository.lastType, testCase.$2);
       expect(repository.lastReferenceId, 'record-99');
       if (testCase.$2 == NotificationType.dietPlan) {
+        expect(find.text('Read only'), findsOneWidget);
+        expect(find.text('Submitted for Review'), findsOneWidget);
+        expect(find.text('Edit plan'), findsNothing);
+        expect(find.text('Add meal'), findsNothing);
+        await tester.scrollUntilVisible(find.text('Meal 1: Rice'), 150);
+        expect(find.text('Meal 1: Rice'), findsOneWidget);
         await tester.tap(find.text('Version History'));
         await tester.pumpAndSettle();
         expect(find.text('Plan Version History'), findsOneWidget);
@@ -532,6 +539,29 @@ class _FakeDestinationRepository implements NotificationDestinationRepository {
   ) async {
     lastType = type;
     lastReferenceId = referenceId;
+    if (type == NotificationType.dietPlan) {
+      return NotificationDestinationRecordModel.fromJson(
+        {
+          'id': referenceId,
+          'title': 'Submitted lunch plan',
+          'status': 'submitted',
+          'foods': [
+            {'id': 'rice', 'name': 'Rice'},
+          ],
+          'meal_days': [
+            {
+              'meals': [
+                {
+                  'food_ids': ['rice'],
+                },
+              ],
+            },
+          ],
+        },
+        type: type,
+        referenceId: referenceId,
+      );
+    }
     return NotificationDestinationRecord(
       id: referenceId,
       title: 'Loaded record',

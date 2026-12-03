@@ -128,6 +128,7 @@ export async function writeDietPlan(
       throw new PermissionDeniedError();
     }
     const previous = current.data();
+    const priorStatus = (previous?.status ?? "published") as string;
     const previousFoods: PlanFood[] = previous?.foods ?? [];
     const priorDays = previous?.meal_days === undefined ? undefined : readPlanDays(previous.meal_days);
     const mealDays = requestedDays ?? priorDays;
@@ -135,7 +136,7 @@ export async function writeDietPlan(
     const unscheduledFoods = requestedFoods ?? previousFoods.map(food => food.id).filter(id => !priorIngredients.has(id));
     const foodIds = planFoodIds([...new Set([...unscheduledFoods, ...ingredientIds(mealDays)])]);
     // Reviewing a plan requires the same current consent as opening its contents.
-    if (actor.role === "admin" || input.draft || transition || requestedFoods !== undefined || foodIds.length) {
+    if (actor.role === "admin" || input.draft || transition || priorStatus === "submitted" || requestedFoods !== undefined || foodIds.length) {
       const [accepted, sharing] = await Promise.all([
         new FirestorePrivacyAcceptanceStore(db).hasCurrentAcceptance(clientId, transaction),
         new FirestorePrivacyPreferencesRepository(db).getForClient(clientId, transaction),
@@ -145,7 +146,9 @@ export async function writeDietPlan(
     if (!planId && current.exists) return; // Retry of the same scoped creation.
     const priorVersion = (previous ? previous.version ?? 1 : 0) as number;
     const priorRevision = (previous?.revision ?? priorVersion) as number;
-    const priorStatus = (previous?.status ?? "published") as string;
+    if (!transition && priorStatus === "submitted") {
+      throw new AccountInputError("This diet plan is submitted for review and is read-only.");
+    }
     if (input.revision !== undefined && input.revision !== priorRevision) {
       throw new AccountInputError("This plan changed. Refresh before continuing.");
     }
@@ -155,8 +158,7 @@ export async function writeDietPlan(
     if (action === "submit" && !completePlan(previous?.title, previous?.description)) {
       throw new AccountInputError("Add a valid title and description before submitting this plan.");
     }
-    if (previous && !transition &&
-        (priorStatus === "submitted" || (!input.draft && priorStatus !== "published"))) {
+    if (previous && !transition && !input.draft && priorStatus !== "published") {
       throw new AccountInputError("Wait for the current plan decision before editing.");
     }
     const dayIssues = action === "submit" ? submissionDayIssues(mealDays ?? []) : [];

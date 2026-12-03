@@ -116,6 +116,7 @@ class _Repository extends AuthorizationRepository {
   List<Map<String, dynamic>> foodOptions = [];
   List<Map<String, dynamic>> plans = [];
   String? submitError;
+  Future<void>? plansReload;
   @override
   Future<FitNepAccount> current() async => account;
   @override
@@ -254,13 +255,23 @@ class _Repository extends AuthorizationRepository {
       return {'foods': foodOptions, 'next_cursor': null};
     }
     if (path.endsWith('/diet-plans') && method == 'GET') {
+      await plansReload;
       return {'plans': plans, 'next_cursor': null};
     }
     if ((path.endsWith('/diet-plans') && method == 'POST') ||
         (path == 'clients/client/diet-plans/plan' && method == 'PATCH')) {
       updates.add(data!);
-      if (data['action'] == 'submit' && submitError != null) {
-        throw AuthorizationFailure(submitError!);
+      if (data['action'] == 'submit') {
+        if (submitError case final failure?) {
+          throw AuthorizationFailure(failure);
+        }
+        final submitted = {
+          ...plans.single,
+          'status': 'submitted',
+          'version': 1,
+        };
+        plans = [submitted];
+        return {'plan': submitted};
       }
       return {
         'plan': {'id': 'plan'},
@@ -930,8 +941,62 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('a saved draft still opens the meal editor and can be changed', (
+    tester,
+  ) async {
+    final repository = _Repository(FitNepRole.dietitian)
+      ..plans = [
+        {
+          'id': 'plan',
+          'title': 'Lunch plan',
+          'description': 'Draft notes',
+          'status': 'draft',
+          'revision': 1,
+          'foods': [
+            {'id': 'rice', 'name': 'Rice'},
+          ],
+          'meal_days': [
+            {
+              'meals': [
+                {
+                  'food_ids': ['rice'],
+                },
+              ],
+            },
+          ],
+        },
+      ];
+    await _open(tester, repository, '/care/clients/client/records');
+    expect(find.text('Draft'), findsOneWidget);
+    final edit = find.text('Edit plan');
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    expect(find.text('Edit diet plan'), findsOneWidget);
+    for (final label in ['Add meal', 'Remove meal']) {
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, label))
+            .onPressed,
+        isNotNull,
+      );
+    }
+    await tester.enterText(
+      find.byType(TextFormField).last,
+      'Edited draft notes',
+    );
+    await tester.tap(find.text('Save draft'));
+    await tester.pumpAndSettle();
+    expect(
+      repository.updates.single,
+      containsPair('description', 'Edited draft notes'),
+    );
+    expect(repository.updates.single, containsPair('draft', true));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
-    'plan submission shows incomplete days and current allergy conflicts',
+    'plan submission shows validation errors, then updates to read only on success',
     (tester) async {
       const failure =
           'Add at least one meal to days 2, 15.\n'
@@ -954,12 +1019,33 @@ void main() {
       expect(find.text(failure), findsOneWidget);
       expect(find.text('Diet plan submitted for review.'), findsNothing);
       expect(repository.updates.single, {'action': 'submit', 'revision': 1});
+      expect(find.text('Draft'), findsOneWidget);
       repository.submitError = null;
+      final reload = Completer<void>();
+      addTearDown(() {
+        if (!reload.isCompleted) reload.complete();
+      });
+      repository.plansReload = reload.future;
       await tester.ensureVisible(submit);
       await tester.tap(submit);
+      await tester.pump();
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Edit plan'))
+            .onPressed,
+        isNull,
+      );
+      reload.complete();
       await tester.pumpAndSettle();
       expect(find.text(failure), findsNothing);
       expect(find.text('Diet plan submitted for review.'), findsOneWidget);
+      expect(find.textContaining('Submitted for Review'), findsOneWidget);
+      expect(find.text('Read only while under review.'), findsOneWidget);
+      expect(find.text('View plan details'), findsOneWidget);
+      expect(find.text('Draft'), findsNothing);
+      expect(find.text('Edit plan'), findsNothing);
+      expect(find.text('Revise plan'), findsNothing);
+      expect(submit, findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

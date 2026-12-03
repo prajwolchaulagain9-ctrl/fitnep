@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../model/authorization/assigned_client.dart';
 import '../../../model/notifications/notification_destination_record_model.dart';
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/authorization/diet_plan_versions.dart';
@@ -283,7 +284,7 @@ class _PlanHistoryPage extends ConsumerWidget {
     required bool isCurrent,
   }) {
     final version = entry['version'] as int;
-    final status = entry['status'] as String;
+    final status = AssignedClientPlanStatus.fromApi(entry['status']);
     final dateLabel = dietPlanVersionDateLabel(entry);
     final name = entry['saved_by_name'] as String?;
     final attribution = name == null
@@ -302,7 +303,7 @@ class _PlanHistoryPage extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('$dateLabel · $attribution'),
-          Text('${status[0].toUpperCase()}${status.substring(1)} · Read only'),
+          Text('${status.label} · Read only'),
           TextButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
@@ -352,15 +353,17 @@ class _RecordView extends StatelessWidget {
           24 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
-          if (versionLabel != null) ...[
+          if (versionLabel != null || record.readOnly) ...[
             Card(
               child: ListTile(
                 leading: const Icon(Icons.lock_outline),
                 title: const Text('Read only'),
                 subtitle: Text(
-                  '$versionLabel\nEditing and deletion are disabled.',
+                  versionLabel != null
+                      ? '$versionLabel\nEditing and deletion are disabled.'
+                      : 'This plan cannot be edited while it is under review.',
                 ),
-                isThreeLine: true,
+                isThreeLine: versionLabel != null,
               ),
             ),
             const SizedBox(height: 12),

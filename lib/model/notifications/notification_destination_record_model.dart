@@ -1,5 +1,6 @@
 import 'package:intl/intl.dart';
 
+import '../authorization/assigned_client.dart';
 import '../authorization/diet_plan_meals.dart';
 import 'notification_destination_record.dart';
 import 'notification_entity.dart';
@@ -10,6 +11,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     required super.title,
     required super.description,
     required super.fields,
+    super.readOnly,
   });
 
   factory NotificationDestinationRecordModel.fromJson(
@@ -28,13 +30,17 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
         _firstString(json, _titleKeys(type)) ??
         '${_recordLabel(type)} $referenceId';
     final description = _firstString(json, _descriptionKeys(type));
+    final submitted =
+        type == NotificationType.dietPlan &&
+        json['status'] == AssignedClientPlanStatus.submitted.apiValue;
 
     return NotificationDestinationRecordModel(
       id: responseId ?? referenceId,
       title: title,
       description: description,
+      readOnly: submitted,
       fields: List<NotificationDestinationField>.unmodifiable(
-        _buildFields(json, type),
+        _buildFields(json, type, submitted: submitted),
       ),
     );
   }
@@ -77,8 +83,9 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
 
   static List<NotificationDestinationField> _buildFields(
     Map<String, dynamic> json,
-    NotificationType type,
-  ) {
+    NotificationType type, {
+    required bool submitted,
+  }) {
     final fields = <NotificationDestinationField>[];
 
     void add(String label, List<String> keys) {
@@ -91,7 +98,16 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     switch (type) {
       case NotificationType.dietPlan:
         add('Version', const ['version']);
-        add('Status', const ['status']);
+        if (submitted) {
+          fields.add(
+            NotificationDestinationField(
+              label: 'Status',
+              value: AssignedClientPlanStatus.submitted.label,
+            ),
+          );
+        } else {
+          add('Status', const ['status']);
+        }
         add('Saved by', const ['saved_by_name']);
         final savedAt = DateTime.tryParse(
           _firstString(json, const ['saved_at']) ?? '',
