@@ -21,6 +21,7 @@ const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const dbHost = process.env.FIRESTORE_EMULATOR_HOST;
 const project = "demo-fitnep";
 const suite = authHost && dbHost ? describe : describe.skip;
+const scheduled = (...food_ids: string[]) => Array.from({ length: 15 }, () => ({ meals: [{ food_ids }] }));
 suite("RBAC with real Firebase identities, Firestore transactions and rules", () => {
   let app: App, auth: Auth, db: Firestore, accounts: FirestoreAccountService;
   let api: ReturnType<typeof createNotificationApp>;
@@ -455,6 +456,62 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       denied(await request(api).get(path).set(bearer(uid)));
     }
   });
+  it("rejects missing or empty plan days and checks every scheduled ingredient on submit", async () => {
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_nutrition_records: true }).expect(200);
+    const intake = db.doc("client_intakes/client");
+    await Promise.all([
+      intake.set({ client_id: "client", status: "submitted", allergies: [], dietary_restrictions: [] }),
+      db.doc("food_catalog/rice").set({ name: "Rice", allergens: [], restriction_conflicts: [] }),
+      db.doc("food_catalog/peanut-oil").set({ name: "Peanut oil", allergens: ["Peanuts"], restriction_conflicts: [] }),
+    ]);
+    const path = "/clients/client/diet-plans";
+    const draft = { title: "15-day plan", description: "Test plan", draft: true };
+    const create = (fields: object) => request(api).post(path).set(bearer("dietitian")).send({ ...draft, ...fields });
+    const clean = scheduled("rice");
+    const tooMany = [...clean, clean[0]];
+    assert.match((await create({ meal_days: tooMany }).expect(400)).body.error, /exactly 15 days/);
+    assert.match((await create({ meal_days: [{ meals: [{ food_ids: [] }] }] }).expect(400)).body.error,
+      /Day 1, meal 1 needs at least one catalog ingredient/);
+
+    const legacy = (await create({ food_ids: ["rice"] }).expect(201)).body.data.plan;
+    const submit = (id: string, revision: number) => request(api).patch(`${path}/${id}`).set(bearer("dietitian"))
+      .send({ action: "submit", revision });
+    assert.match((await submit(legacy.id, legacy.revision).expect(400)).body.error, /exactly 15 days \(found 0\)/);
+
+    const partial = clean.slice(0, 14);
+    partial[1] = { meals: [] };
+    partial[6] = { meals: [] };
+    partial[0]!.meals.push({ food_ids: ["peanut-oil"] });
+    const { id, revision } = (await create({ meal_days: partial }).expect(201)).body.data.plan;
+    const stored = db.doc(`diet_plans/${id}`);
+    await stored.update({ meal_days: tooMany });
+    assert.match((await submit(id, revision).expect(400)).body.error, /exactly 15 days/);
+    await stored.update({ meal_days: [...partial, partial[2]] });
+    const empty = await submit(id, revision).expect(400);
+    assert.match(empty.body.error, /Add at least one meal to days 2, 7\./);
+    assert.doesNotMatch(empty.body.error, /exactly 15 days/);
+    await stored.update({ meal_days: partial });
+    await intake.update({ allergies: ["peanuts"] });
+    const blocked = await submit(id, revision).expect(400);
+    assert.match(blocked.body.error, /exactly 15 days \(found 14\)/);
+    assert.match(blocked.body.error, /Add at least one meal to days 2, 7, 15\./);
+    assert.match(blocked.body.error, /Allergy conflict detected: Peanut oil contains Peanuts/);
+    assert.equal((await stored.get()).get("revision"), revision);
+    assert.equal((await stored.get()).get("status"), "draft");
+    assert.equal((await stored.collection("versions").get()).size, 0);
+
+    await intake.update({ allergies: [] });
+    const complete = scheduled("rice");
+    const saved = (await request(api).patch(`${path}/${id}`).set(bearer("dietitian"))
+      .send({ ...draft, revision, meal_days: complete }).expect(200)).body.data.plan;
+    const submitted = (await submit(id, saved.revision).expect(200)).body.data.plan;
+    assert.equal(submitted.status, "submitted");
+    assert.deepEqual(submitted.meal_days, complete);
+    assert.deepEqual((await stored.collection("versions").doc(String(submitted.version)).get()).get("meal_days"), complete);
+  });
   it("blocks meal plan food conflicts and rechecks a saved draft before review", async () => {
     await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
       .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
@@ -489,7 +546,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal((await db.collection("diet_plans").get()).size, 0);
 
     const keep = (reason: string, allergens = ["Peanuts", "Milk"]) => ({
-      ...draft, food_ids: ["peanut-bar"],
+      ...draft, meal_days: scheduled("peanut-bar"),
       food_acknowledgements: [{ food_id: "peanut-bar", allergens, reason }],
     });
     await request(api).post(path).set(bearer("dietitian")).send(keep("   ")).expect(400);
@@ -526,7 +583,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal((await audit.get()).size, 1);
 
     const created = await request(api).post(path).set(bearer("dietitian"))
-      .send({ ...draft, food_ids: ["egg-toast", "seasoned-side"] }).expect(201);
+      .send({ ...draft, meal_days: scheduled("egg-toast", "seasoned-side") }).expect(201);
     const { id, revision, foods } = created.body.data.plan;
     assert.equal(created.body.data.plan.version, null);
     const historyPath = `/diet-plans/${id}/versions`;
@@ -546,7 +603,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert(!(await db.collection("audit_events").where("target_id", "==", id).get())
       .docs.some(doc => doc.get("action") === "plan.submitted"));
     const revised = await request(api).patch(`${path}/${id}`).set(bearer("dietitian"))
-      .send({ ...draft, revision, food_ids: ["seasoned-side"], food_acknowledgements: [
+      .send({ ...draft, revision, meal_days: scheduled("seasoned-side"), food_acknowledgements: [
         { food_id: "seasoned-side", allergens: [], restrictions: ["Low sodium"], reason: "Synthetic test reason" },
       ] }).expect(200);
     assert.deepEqual(revised.body.data.plan.foods, [{ id: "seasoned-side", name: "Seasoned side",
@@ -593,7 +650,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       .send({ ...draft, food_ids: ["meat-pie"] }).expect(400);
     assert.match(blockedAdd.body.error, /Vegetarian \(contains meat\)/);
     const created = await request(api).post(path).set(bearer("dietitian"))
-      .send({ ...draft, food_ids: ["custard", "vegan-bowl"] }).expect(201);
+      .send({ ...draft, meal_days: scheduled("custard", "vegan-bowl") }).expect(201);
     const { id, revision } = created.body.data.plan;
 
     await intake.update({ "restrictions.dietary_restrictions": "None", responses: { food_preferences: "Rice; Vegan" } });

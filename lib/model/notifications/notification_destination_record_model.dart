@@ -1,5 +1,6 @@
 import 'package:intl/intl.dart';
 
+import '../authorization/diet_plan_meals.dart';
 import 'notification_destination_record.dart';
 import 'notification_entity.dart';
 
@@ -139,6 +140,14 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
         add('Start date', const ['start_date', 'starts_at']);
         add('End date', const ['end_date', 'ends_at']);
         add('Calorie target', const ['calorie_target', 'daily_calories']);
+        for (final day in dietPlanDaySummaries(json).entries) {
+          fields.add(
+            NotificationDestinationField(
+              label: 'Day ${day.key}',
+              value: day.value,
+            ),
+          );
+        }
       case NotificationType.message:
         add('From', const ['sender_name', 'participant_name']);
         add('Sent at', const ['sent_at', 'created_at']);

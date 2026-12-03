@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../model/authorization/diet_plan_meals.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
 import '../../../repo/authorization/authorization_repository.dart';
@@ -292,6 +293,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
 
   Widget _planCard(Map<String, dynamic> plan, FitNepRole? role) {
     final status = plan['status'] as String? ?? 'published';
+    final days = dietPlanDaySummaries(plan);
     final canOpenDetails = role == FitNepRole.dietitian;
     final actions = switch ((role, status)) {
       (FitNepRole.dietitian, 'draft') => const {
@@ -328,6 +330,20 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             ),
             const SizedBox(height: 8),
             Text(plan['description'] as String? ?? ''),
+            if (days.isNotEmpty)
+              ExpansionTile(
+                title: const Text('Meal schedule'),
+                tilePadding: EdgeInsets.zero,
+                expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final day in days.entries)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('Day ${day.key}'),
+                      subtitle: Text(day.value),
+                    ),
+                ],
+              ),
             if (plan['foods'] case final List foods when foods.isNotEmpty) ...[
               Text('Foods: ${foods.map((food) => food['name']).join(', ')}'),
               for (final food in foods)
@@ -484,10 +500,19 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
       if (food['acknowledgement'] case final Map acknowledgement)
         food['id'] as String: acknowledgement,
   };
-  late final selectedFoods = <String, String>{
+  late final foodNames = <String, String>{
     for (final food in widget.plan?['foods'] as List? ?? [])
       food['id'] as String: food['name'] as String,
   };
+  late final days = dietPlanMeals(widget.plan?['meal_days']);
+  late final unscheduledFoods = foodNames.keys.toSet()..removeAll(_ingredients);
+  int dayIndex = 0;
+  int mealIndex = 0;
+  List<Set<String>> get dayMeals => days[dayIndex];
+  Set<String> get mealFoods =>
+      dayMeals.isEmpty ? const {} : dayMeals[mealIndex];
+  Iterable<String> get _ingredients =>
+      days.expand((meals) => meals.expand((ingredients) => ingredients));
   bool saving = false;
   String? warning;
   late final title = TextEditingController(
@@ -500,10 +525,8 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
   Future<List<Map<String, dynamic>>> _loadFoodOptions() =>
       ref.read(authorizationRepositoryProvider).all(widget.foodsPath, 'foods');
 
-  void _removeFood(String id) => setState(() {
-    selectedFoods.remove(id);
-    pendingAcknowledgements.remove(id);
-    savedAcknowledgements.remove(id);
+  void _removeFood(Set<String> foods, String id) => setState(() {
+    foods.remove(id);
     warning = null;
   });
 
@@ -532,7 +555,11 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
     });
   }
 
-  Widget _foodConflict(String id, Map<String, dynamic> food) {
+  Widget _foodConflict(
+    String id,
+    Map<String, dynamic> food,
+    Set<String> ingredients,
+  ) {
     final allergens = (food['conflicts'] as List).cast<String>();
     final restrictions = (food['restriction_conflicts'] as List? ?? [])
         .cast<String>();
@@ -554,24 +581,24 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
       final note = pending != null
           ? 'Acknowledgement will be recorded when you save the draft.'
           : 'Food warning acknowledged.';
-      return Text('${selectedFoods[id]}: $note');
+      return Text('${foodNames[id]}: $note');
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (allergens.isNotEmpty)
           _PlanWarning(
-            'Allergy conflict detected: ${selectedFoods[id]} contains ${allergens.join(', ')}.',
+            'Allergy conflict detected: ${foodNames[id]} contains ${allergens.join(', ')}.',
           ),
         if (restrictions.isNotEmpty)
           _PlanWarning(
-            'Dietary restriction conflict: ${selectedFoods[id]} conflicts with ${restrictions.join(', ')}.',
+            'Dietary restriction conflict: ${foodNames[id]} conflicts with ${restrictions.join(', ')}.',
           ),
         Wrap(
           spacing: 8,
           children: [
             TextButton(
-              onPressed: saving ? null : () => _removeFood(id),
+              onPressed: saving ? null : () => _removeFood(ingredients, id),
               child: const Text('Remove Food'),
             ),
             TextButton(
@@ -590,12 +617,27 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
     if (!formKey.currentState!.validate()) return;
     setState(() => saving = true);
     try {
+      final foodIds = {...unscheduledFoods, ..._ingredients};
+      final acknowledgements = pendingAcknowledgements.entries
+          .where((entry) => foodIds.contains(entry.key))
+          .map((entry) => entry.value)
+          .toList();
       await widget.onSave({
         'title': title.text.trim(),
         'description': description.text.trim(),
-        'food_ids': selectedFoods.keys.toList(),
-        if (pendingAcknowledgements.isNotEmpty)
-          'food_acknowledgements': pendingAcknowledgements.values.toList(),
+        'food_ids': unscheduledFoods.toList(),
+        'meal_days': [
+          for (final meals in days)
+            {
+              'meals': [
+                for (final ingredients in meals)
+                  if (ingredients.isNotEmpty)
+                    {'food_ids': ingredients.toList()},
+              ],
+            },
+        ],
+        if (acknowledgements.isNotEmpty)
+          'food_acknowledgements': acknowledgements,
       });
       if (mounted) Navigator.pop(context);
     } catch (failure) {
@@ -607,6 +649,87 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
       });
     }
   }
+
+  Widget _mealSelector() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text('15-day meal schedule'),
+      DropdownButton<int>(
+        isExpanded: true,
+        value: dayIndex,
+        items: [
+          for (final (index, meals) in days.indexed)
+            DropdownMenuItem(
+              value: index,
+              child: Text(
+                'Day ${index + 1} (${meals.where((meal) => meal.isNotEmpty).length} meals)',
+              ),
+            ),
+        ],
+        onChanged: saving
+            ? null
+            : (index) => setState(() {
+                dayIndex = index!;
+                mealIndex = 0;
+              }),
+      ),
+      if (dayMeals.isNotEmpty)
+        DropdownButton<int>(
+          isExpanded: true,
+          value: mealIndex,
+          items: [
+            for (final (index, meal) in dayMeals.indexed)
+              DropdownMenuItem(
+                value: index,
+                child: Text(
+                  'Meal ${index + 1}${meal.isEmpty ? ' (empty)' : ''}',
+                ),
+              ),
+          ],
+          onChanged: saving
+              ? null
+              : (index) => setState(() => mealIndex = index!),
+        )
+      else
+        const Text('Add an ingredient to start Meal 1.'),
+      if (dayMeals.isNotEmpty)
+        Wrap(
+          children: [
+            TextButton(
+              onPressed: saving || dayMeals.any((meal) => meal.isEmpty)
+                  ? null
+                  : () => setState(() {
+                      dayMeals.add(<String>{});
+                      mealIndex = dayMeals.length - 1;
+                    }),
+              child: const Text('Add meal'),
+            ),
+            TextButton(
+              onPressed: saving
+                  ? null
+                  : () => setState(() {
+                      dayMeals.removeAt(mealIndex);
+                      mealIndex = 0;
+                      warning = null;
+                    }),
+              child: const Text('Remove meal'),
+            ),
+          ],
+        ),
+    ],
+  );
+
+  Widget _foodChips(Set<String> ingredients) => Wrap(
+    spacing: 8,
+    children: [
+      for (final id in ingredients)
+        InputChip(
+          label: Text(foodNames[id] ?? id),
+          deleteButtonTooltipMessage: 'Remove ${foodNames[id] ?? id}',
+          onDeleted: saving ? null : () => _removeFood(ingredients, id),
+        ),
+    ],
+  );
 
   Widget _foodPicker() => FutureBuilder(
     future: foodOptions,
@@ -630,20 +753,22 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
       final options = {
         for (final food in snapshot.data!) food['id'] as String: food,
       };
+      final used = {...unscheduledFoods, ..._ingredients};
       final available = options.keys.where(
-        (id) => !selectedFoods.containsKey(id),
+        (id) =>
+            !mealFoods.contains(id) && (used.length < 50 || used.contains(id)),
       );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (selectedFoods.length >= 50)
-            const Text('50 foods selected.')
-          else if (available.isEmpty)
+          if (used.length >= 50)
+            const Text('50 different foods selected. You can reuse them.'),
+          if (available.isEmpty)
             const Text('No catalog foods to add.')
           else
             DropdownButton<String>(
               isExpanded: true,
-              hint: const Text('Add food'),
+              hint: const Text('Add ingredient'),
               items: [
                 for (final id in available)
                   DropdownMenuItem(
@@ -656,13 +781,23 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
                   : (id) {
                       if (id == null) return;
                       setState(() {
-                        selectedFoods[id] = options[id]!['name'] as String;
+                        if (dayMeals.isEmpty) dayMeals.add(<String>{});
+                        mealFoods.add(id);
+                        unscheduledFoods.remove(id);
+                        foodNames[id] = options[id]!['name'] as String;
                         warning = null;
                       });
                     },
             ),
-          for (final id in selectedFoods.keys)
-            if (options[id] case final food?) _foodConflict(id, food),
+          for (final id in mealFoods)
+            if (options[id] case final food?)
+              _foodConflict(id, food, mealFoods),
+          if (unscheduledFoods.isNotEmpty) ...[
+            const Text('Unscheduled foods (assign to a meal or remove)'),
+            for (final id in unscheduledFoods)
+              if (options[id] case final food?)
+                _foodConflict(id, food, unscheduledFoods),
+          ],
         ],
       );
     },
@@ -741,21 +876,10 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
                 const Text(
                   'Only catalog foods are checked for allergy and dietary restriction conflicts.',
                 ),
+                _mealSelector(),
                 _foodPicker(),
-                if (selectedFoods.isNotEmpty)
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final entry in selectedFoods.entries)
-                        InputChip(
-                          label: Text(entry.value),
-                          deleteButtonTooltipMessage: 'Remove ${entry.value}',
-                          onDeleted: saving
-                              ? null
-                              : () => _removeFood(entry.key),
-                        ),
-                    ],
-                  ),
+                _foodChips(unscheduledFoods),
+                _foodChips(mealFoods),
               ],
             ),
           ),

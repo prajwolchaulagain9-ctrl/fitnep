@@ -5,6 +5,7 @@ import { AccountInputError, accountFrom, accountMatchesActor, assignmentIncludes
 import { FirestoreAuditWriter } from "./audit";
 import { PermissionDeniedError } from "./authorization_policy";
 import { AuthenticatedUser } from "./domain";
+import { ClientIntakeError } from "./client_intake_service";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
 import { checkedPlanFoods, PlanFood, planFoodAcknowledgements, planFoodIds } from "./meal_plan_foods";
@@ -16,6 +17,9 @@ const transitions = {
   publish: { from: "approved", to: "published", role: "dietitian", event: "plan.published" },
 } as const;
 
+const planDayCount = 15;
+type PlanDay = { meals: { food_ids: string[] }[] };
+
 export function publicDietPlan(id: string, data: DocumentData, owner: boolean) {
   const fields = owner && data.status !== "published" && data.status !== undefined ? data.published : data;
   if (!fields) return null;
@@ -26,6 +30,7 @@ export function publicDietPlan(id: string, data: DocumentData, owner: boolean) {
 export function dietPlanSnapshot(id: string, data: DocumentData, owner = false, createdAt = data.created_at) {
   return { id, title: data.title, description: data.description, dietitian_name: data.dietitian_name,
     foods: ((data.foods ?? []) as PlanFood[]).map(food => owner ? { id: food.id, name: food.name } : food),
+    ...(data.meal_days === undefined ? {} : { meal_days: data.meal_days }),
     status: data.status ?? "published", version: data.status === "draft" ? null : data.version ?? 1,
     ...(owner ? {} : { return_reason: data.return_reason ?? null }),
     created_at: createdAt instanceof Timestamp ? createdAt.toDate().toISOString() : null };
@@ -37,6 +42,7 @@ export function legacyPublishedSnapshot(data: DocumentData) {
   if (!published) return undefined;
   return { title: published.title ?? "", description: published.description ?? "",
     dietitian_name: published.dietitian_name ?? "", foods: published.foods ?? [],
+    ...(published.meal_days === undefined ? {} : { meal_days: published.meal_days }),
     status: "published", version: (published.version ?? 1) as number,
     created_at: data.published_at ?? data.created_at ?? null };
 }
@@ -87,7 +93,7 @@ export async function writeDietPlan(
   }
   const transition = action === undefined ? undefined : transitions[action as keyof typeof transitions];
   if (actor.role !== (transition?.role ?? "dietitian")) throw new PermissionDeniedError();
-  const allowed = transition ? ["action", "revision", "reason"] : ["title", "description", "draft", "revision", "request_id", "food_ids", "food_acknowledgements"];
+  const allowed = transition ? ["action", "revision", "reason"] : ["title", "description", "draft", "revision", "request_id", "food_ids", "food_acknowledgements", "meal_days"];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
       (input.draft !== undefined && typeof input.draft !== "boolean") ||
       (input.food_acknowledgements !== undefined && input.draft !== true)) {
@@ -96,6 +102,7 @@ export async function writeDietPlan(
   const title = typeof input.title === "string" ? input.title.trim() : "";
   const description = typeof input.description === "string" ? input.description.trim() : "";
   const requestedFoods = input.food_ids === undefined ? undefined : planFoodIds(input.food_ids);
+  const requestedDays = input.meal_days === undefined ? undefined : readPlanDays(input.meal_days);
   const requestedAcknowledgements = planFoodAcknowledgements(input.food_acknowledgements);
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
   if ((!transition && !completePlan(title, description)) ||
@@ -122,7 +129,11 @@ export async function writeDietPlan(
     }
     const previous = current.data();
     const previousFoods: PlanFood[] = previous?.foods ?? [];
-    const foodIds = requestedFoods ?? previousFoods.map(food => food.id);
+    const priorDays = previous?.meal_days === undefined ? undefined : readPlanDays(previous.meal_days);
+    const mealDays = requestedDays ?? priorDays;
+    const priorIngredients = new Set(ingredientIds(priorDays));
+    const unscheduledFoods = requestedFoods ?? previousFoods.map(food => food.id).filter(id => !priorIngredients.has(id));
+    const foodIds = planFoodIds([...new Set([...unscheduledFoods, ...ingredientIds(mealDays)])]);
     // Reviewing a plan requires the same current consent as opening its contents.
     if (actor.role === "admin" || input.draft || transition || requestedFoods !== undefined || foodIds.length) {
       const [accepted, sharing] = await Promise.all([
@@ -148,10 +159,18 @@ export async function writeDietPlan(
         (priorStatus === "submitted" || (!input.draft && priorStatus !== "published"))) {
       throw new AccountInputError("Wait for the current plan decision before editing.");
     }
+    const dayIssues = action === "submit" ? submissionDayIssues(mealDays ?? []) : [];
     const checked = !transition || action === "submit" || action === "publish"
       ? await checkedPlanFoods(db, transaction, clientId, foodIds, actor.uid,
         input.draft || transition ? previousFoods : [], requestedAcknowledgements)
+        .catch(error => {
+          if (dayIssues.length && (error instanceof AccountInputError || error instanceof ClientIntakeError)) {
+            throw new AccountInputError([...dayIssues, error.message].join("\n"));
+          }
+          throw error;
+        })
       : { foods: previousFoods, acknowledged: [] };
+    if (dayIssues.length) throw new AccountInputError(dayIssues.join("\n"));
     const status = transition?.to ?? (input.draft ? "draft" : "published");
     const snapshot = status === "submitted" || status === "published";
     const version = snapshot ? priorVersion + 1 : priorVersion;
@@ -170,7 +189,8 @@ export async function writeDietPlan(
       title: transition ? previous!.title : title,
       description: transition ? previous!.description : description,
       dietitian_name: transition ? previous!.dietitian_name ?? "" : account.full_name,
-      foods: transition ? previousFoods : checked.foods,
+      foods: checked.foods,
+      ...(mealDays === undefined ? {} : { meal_days: mealDays }),
       status, version,
     };
     const updatedAt = FieldValue.serverTimestamp();
@@ -208,4 +228,35 @@ export async function writeDietPlan(
 function completePlan(title: unknown, description: unknown) {
   return typeof title === "string" && !!title.trim() && title.length <= 120 &&
     typeof description === "string" && !!description.trim() && description.length <= 10000;
+}
+
+function readPlanDays(value: unknown): PlanDay[] {
+  if (!Array.isArray(value) || value.length > planDayCount) {
+    throw new AccountInputError(`A diet plan must contain exactly ${planDayCount} days.`);
+  }
+  return value.map((day, index) => {
+    if (!Array.isArray(day?.meals)) {
+      throw new AccountInputError(`Day ${index + 1} must contain a list of meals.`);
+    }
+    const meals = day.meals.map((meal: { food_ids?: unknown } | null, mealIndex: number) => {
+      if (!Array.isArray(meal?.food_ids) || !meal.food_ids.length) {
+        throw new AccountInputError(`Day ${index + 1}, meal ${mealIndex + 1} needs at least one catalog ingredient.`);
+      }
+      return { food_ids: planFoodIds(meal.food_ids) };
+    });
+    return { meals };
+  });
+}
+
+function ingredientIds(days: PlanDay[] | undefined) {
+  return days?.flatMap(day => day.meals.flatMap(meal => meal.food_ids)) ?? [];
+}
+
+function submissionDayIssues(days: PlanDay[]) {
+  const empty = Array.from({ length: planDayCount }, (_, index) => index + 1)
+    .filter(day => !days[day - 1]?.meals.length);
+  return [
+    ...(days.length === planDayCount ? [] : [`A diet plan must contain exactly ${planDayCount} days (found ${days.length}).`]),
+    ...(empty.length ? [`Add at least one meal to ${empty.length === 1 ? "day" : "days"} ${empty.join(", ")}.`] : []),
+  ];
 }

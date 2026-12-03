@@ -115,6 +115,7 @@ class _Repository extends AuthorizationRepository {
   int recordRequests = 0;
   List<Map<String, dynamic>> foodOptions = [];
   List<Map<String, dynamic>> plans = [];
+  String? submitError;
   @override
   Future<FitNepAccount> current() async => account;
   @override
@@ -258,6 +259,9 @@ class _Repository extends AuthorizationRepository {
     if ((path.endsWith('/diet-plans') && method == 'POST') ||
         (path == 'clients/client/diet-plans/plan' && method == 'PATCH')) {
       updates.add(data!);
+      if (data['action'] == 'submit' && submitError != null) {
+        throw AuthorizationFailure(submitError!);
+      }
       return {
         'plan': {'id': 'plan'},
       };
@@ -758,6 +762,7 @@ void main() {
       'title': 'Revised meal plan',
       'description': 'Current meal plan details.',
       'food_ids': [],
+      'meal_days': List.generate(15, (_) => {'meals': []}),
       'draft': true,
       'revision': 7,
     });
@@ -837,11 +842,56 @@ void main() {
       await tester.tap(find.text('Rice').last);
       await tester.pumpAndSettle();
       expect(find.byType(InputChip), findsNWidgets(2));
+
+      final addMeal = find.text('Add meal');
+      await tester.ensureVisible(addMeal);
+      await tester.tap(addMeal);
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), findsNothing);
+      await tester.ensureVisible(picker);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rice').last);
+      await tester.pumpAndSettle();
+
+      final dayPicker = find.byType(DropdownButton<int>).first;
+      await tester.ensureVisible(dayPicker);
+      await tester.tap(dayPicker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Day 2 (0 meals)').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), findsNothing);
+      await tester.ensureVisible(picker);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rice').last);
+      await tester.pumpAndSettle();
+
       await tester.enterText(find.byType(TextFormField).first, 'Weekly plan');
       await tester.enterText(find.byType(TextFormField).last, 'Lunch plan');
       await tester.tap(find.text('Save draft'));
       await tester.pumpAndSettle();
-      expect(repository.updates.single['food_ids'], ['peanut-bar', 'rice']);
+      expect(repository.updates.single['food_ids'], isEmpty);
+      expect(repository.updates.single['meal_days'], [
+        {
+          'meals': [
+            {
+              'food_ids': ['peanut-bar', 'rice'],
+            },
+            {
+              'food_ids': ['rice'],
+            },
+          ],
+        },
+        {
+          'meals': [
+            {
+              'food_ids': ['rice'],
+            },
+          ],
+        },
+        for (var index = 2; index < 15; index++) {'meals': []},
+      ]);
       expect(repository.updates.single['food_acknowledgements'], [
         {
           'food_id': 'peanut-bar',
@@ -867,13 +917,53 @@ void main() {
 
       expect(find.text('Records and diet plans'), findsOneWidget);
       expect(find.text('Published diet plans'), findsOneWidget);
-      expect(find.textContaining('No published diet plans yet.'), findsOneWidget);
-      expect(find.text('No entries yet for nutrition records.'), findsOneWidget);
+      expect(
+        find.textContaining('No published diet plans yet.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('No entries yet for nutrition records.'),
+        findsOneWidget,
+      );
       expect(find.text('Create plan'), findsNothing);
       expect(repository.recordRequests, 1);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets(
+    'plan submission shows incomplete days and current allergy conflicts',
+    (tester) async {
+      const failure =
+          'Add at least one meal to days 2, 15.\n'
+          'Allergy conflict detected: Peanut oil contains Peanuts.';
+      final repository = _Repository(FitNepRole.dietitian)
+        ..submitError = failure
+        ..plans = [
+          {
+            'id': 'plan',
+            'title': 'Draft plan',
+            'status': 'draft',
+            'revision': 1,
+          },
+        ];
+      await _open(tester, repository, '/care/clients/client/records');
+      final submit = find.text('Submit for review');
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(find.text(failure), findsOneWidget);
+      expect(find.text('Diet plan submitted for review.'), findsNothing);
+      expect(repository.updates.single, {'action': 'submit', 'revision': 1});
+      repository.submitError = null;
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(find.text(failure), findsNothing);
+      expect(find.text('Diet plan submitted for review.'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets(
     'record screens distinguish own-client access from assigned-dietitian access',
     (tester) async {
