@@ -20,11 +20,16 @@ import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
 import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
 import 'package:fitnep/model/health_assessment/client_intake.dart';
 import 'package:fitnep/model/health_assessment/client_intake_form.dart';
+import 'package:fitnep/model/notifications/notification_destination_record_model.dart';
+import 'package:fitnep/model/notifications/notification_entity.dart';
+import 'package:fitnep/repo/notifications/notification_destination_repository.dart';
 import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
+import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 
 import '../support/empty_notifications.dart';
 
@@ -97,6 +102,31 @@ Map<String, dynamic> _data(FitNepRole role) => {
   'updated_at': '2026-11-20T00:00:00Z',
 };
 
+const _submittedAt = '2026-11-30T12:34:00Z';
+const _submissionConfirmation =
+    'Diet Plan Successfully Submitted for Staff Review.';
+
+class _SubmittedPlanDetails extends Fake
+    implements NotificationDestinationRepository {
+  _SubmittedPlanDetails(this.plan);
+
+  final Map<String, dynamic> plan;
+  String? requestedId;
+
+  @override
+  Future<NotificationDestinationRecordModel> getRecord(
+    NotificationType type,
+    String referenceId,
+  ) async {
+    requestedId = referenceId;
+    return NotificationDestinationRecordModel.fromJson(
+      plan,
+      type: type,
+      referenceId: referenceId,
+    );
+  }
+}
+
 class _Repository extends AuthorizationRepository {
   _Repository(FitNepRole role)
     : account = FitNepAccount.fromJson(_data(role)),
@@ -117,7 +147,6 @@ class _Repository extends AuthorizationRepository {
   List<Map<String, dynamic>> plans = [];
   String? submitError;
   Future<Map<String, dynamic>> Function(Map<String, dynamic>)? submitResponse;
-  Future<void>? plansReload;
   @override
   Future<FitNepAccount> current() async => account;
   @override
@@ -256,7 +285,6 @@ class _Repository extends AuthorizationRepository {
       return {'foods': foodOptions, 'next_cursor': null};
     }
     if (path.endsWith('/diet-plans') && method == 'GET') {
-      await plansReload;
       return {'plans': plans, 'next_cursor': null};
     }
     if ((path.endsWith('/diet-plans') && method == 'POST') ||
@@ -270,6 +298,7 @@ class _Repository extends AuthorizationRepository {
         final submitted = {
           ...plans.single,
           'status': 'submitted',
+          'submitted_at': _submittedAt,
           'version': 1,
         };
         plans = [submitted];
@@ -288,6 +317,7 @@ Future<ProviderContainer> _open(
   _Repository repository,
   String path, {
   bool submittedIntake = false,
+  NotificationDestinationRepository? planDetails,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -309,6 +339,10 @@ Future<ProviderContainer> _open(
       ),
       authorizationRepositoryProvider.overrideWithValue(repository),
       notificationControllerProvider.overrideWith(EmptyNotifications.new),
+      if (planDetails != null)
+        notificationDestinationRepositoryProvider.overrideWithValue(
+          planDetails,
+        ),
       membershipControllerProvider.overrideWith(_EmptyMembership.new),
     ],
   );
@@ -997,6 +1031,10 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  final submissionTime = DateFormat.yMMMMd().add_jm().format(
+    DateTime.parse(_submittedAt).toLocal(),
+  );
+
   testWidgets(
     'plan submission shows validation errors, then updates to read only on success',
     (tester) async {
@@ -1019,15 +1057,27 @@ void main() {
       await tester.tap(submit);
       await tester.pumpAndSettle();
       expect(find.text(failure), findsOneWidget);
-      expect(find.text('Diet plan submitted for review.'), findsNothing);
+      expect(find.text(_submissionConfirmation), findsNothing);
+      expect(find.text('Submitted on $submissionTime'), findsNothing);
       expect(repository.updates.single, {'action': 'submit', 'revision': 1});
       expect(find.text('Draft'), findsOneWidget);
       repository.submitError = null;
-      final reload = Completer<void>();
+      repository.submitResponse = (_) async => {
+        'plan': repository.plans.single,
+      };
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Could not confirm the submission.'),
+        findsOneWidget,
+      );
+      expect(find.text(_submissionConfirmation), findsNothing);
+
+      final reply = Completer<Map<String, dynamic>>();
       addTearDown(() {
-        if (!reload.isCompleted) reload.complete();
+        if (!reply.isCompleted) reply.complete({});
       });
-      repository.plansReload = reload.future;
+      repository.submitResponse = (_) => reply.future;
       await tester.ensureVisible(submit);
       await tester.tap(submit);
       await tester.pump();
@@ -1037,11 +1087,24 @@ void main() {
             .onPressed,
         isNull,
       );
-      reload.complete();
+      expect(find.text(_submissionConfirmation), findsNothing);
+      reply.complete({
+        'plan': {
+          ...repository.plans.single,
+          'status': 'submitted',
+          'submitted_at': _submittedAt,
+          'version': 1,
+          'revision': 2,
+        },
+      });
       await tester.pumpAndSettle();
       expect(find.text(failure), findsNothing);
-      expect(find.text('Diet plan submitted for review.'), findsOneWidget);
-      expect(find.textContaining('Submitted for Review'), findsOneWidget);
+      expect(find.text(_submissionConfirmation), findsOneWidget);
+      expect(
+        find.text('Version 1 \u2022 Submitted for Review'),
+        findsOneWidget,
+      );
+      expect(find.text('Submitted on $submissionTime'), findsOneWidget);
       expect(find.text('Read only while under review.'), findsOneWidget);
       expect(find.text('View plan details'), findsOneWidget);
       expect(find.text('Draft'), findsNothing);
@@ -1063,8 +1126,44 @@ void main() {
     'status': 'submitted',
     'revision': 2,
     'version': 1,
+    'submitted_at': _submittedAt,
   };
   final submitButton = find.widgetWithText(TextButton, 'Submit for review');
+
+  testWidgets(
+    'a fresh app session shows the saved confirmation and opens the submitted plan',
+    (tester) async {
+      final repository = _Repository(FitNepRole.dietitian)
+        ..plans = [submittedPlan];
+      final details = _SubmittedPlanDetails(submittedPlan);
+      await _open(
+        tester,
+        repository,
+        '/care/clients/client/records',
+        planDetails: details,
+      );
+
+      expect(find.text(_submissionConfirmation), findsOneWidget);
+      expect(
+        find.text('Version 1 \u2022 Submitted for Review'),
+        findsOneWidget,
+      );
+      expect(find.text('Submitted on $submissionTime'), findsOneWidget);
+      expect(repository.updates, isEmpty);
+      final viewPlan = find.text('View plan details');
+      await tester.ensureVisible(viewPlan);
+      await tester.tap(viewPlan);
+      await tester.pumpAndSettle();
+
+      expect(details.requestedId, 'plan');
+      expect(find.text('Diet Plan Details'), findsOneWidget);
+      expect(find.text('Read only'), findsOneWidget);
+      expect(find.text('Submitted for Review'), findsOneWidget);
+      expect(find.text('Submitted on'), findsOneWidget);
+      expect(find.text(submissionTime), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('rapid submit taps send only one request and show progress', (
     tester,
@@ -1161,6 +1260,7 @@ void main() {
         );
         expect(find.byType(LinearProgressIndicator), findsNothing);
         expect(tester.widget<TextButton>(submitButton).onPressed, isNotNull);
+        expect(find.text(_submissionConfirmation), findsNothing);
 
         await tester.ensureVisible(submitButton);
         await tester.tap(submitButton);
@@ -1177,7 +1277,7 @@ void main() {
           committed ? findsOneWidget : findsNothing,
         );
         expect(
-          find.text('Diet plan submitted for review.'),
+          find.text(_submissionConfirmation),
           committed ? findsNothing : findsOneWidget,
         );
         await tester.pumpWidget(const SizedBox.shrink());

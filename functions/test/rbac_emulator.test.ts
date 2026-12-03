@@ -486,6 +486,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       .send({ ...reviewDraft, revision, meal_days: mealDays }).expect(200);
     assert.equal(updated.body.data.plan.status, "draft");
     assert.equal(updated.body.data.plan.version, null);
+    assert.equal(updated.body.data.plan.submitted_at, undefined);
     const stored = await db.doc(`diet_plans/${id}`).get();
     assert.equal(stored.get("status"), "draft");
     assert.deepEqual(stored.get("meal_days"), mealDays);
@@ -503,6 +504,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const snapshot = (await version.get()).data()!;
     assert.equal(stored.status, "submitted");
     assert.equal(snapshot.status, "submitted");
+    assert.equal(submitted.submitted_at, (snapshot.created_at as Timestamp).toDate().toISOString());
     assert.deepEqual(stored.meal_days, mealDays);
     assert.deepEqual(snapshot.meal_days, mealDays);
 
@@ -521,6 +523,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
     const detail = await request(api).get(`/diet-plans/${id}`).set(bearer("dietitian")).expect(200);
     assert.deepEqual(detail.body.data.diet_plan, submitted);
+    const reopened = await request(api).get(reviewPath).set(bearer("dietitian")).expect(200);
+    assert.deepEqual(reopened.body.data.plans, [submitted]);
     assert.deepEqual((await ref.get()).data(), stored);
     assert.deepEqual((await version.get()).data(), snapshot);
   });

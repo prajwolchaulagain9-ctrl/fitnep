@@ -182,6 +182,8 @@ New drafts use `meal_days`, an ordered array of day objects. Each day has a `mea
 
 Submitting a plan that is already under review returns `409` with `code: "plan-already-submitted"`. The status, revision, version snapshot and submission audit are written together, so simultaneous requests or retries of the same draft cannot create another submission.
 
+The submission response and care-team plan reads include `submitted_at` while the plan is under review. It is the saved server timestamp of the submission, not the draft creation time.
+
 A successful submission also queues a `plan.submitted` event in that transaction. The existing delivery worker adds one **New Diet Plan Submitted** notification per submitted version to each eligible reviewer's inbox, with the client and dietitian names, plan ID, and submission time. Eligible reviewers are active staff or admins on the client's current care team, with current consent and nutrition sharing. The inbox rechecks those conditions and hides the notice once the version is no longer under review. The linked Diet Plan Details screen uses the existing record permissions. Delivery retries do not repeat the submission or create duplicate notices.
 
 Run the submission-notification retry and access tests with

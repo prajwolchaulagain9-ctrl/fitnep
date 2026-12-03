@@ -109,13 +109,16 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
           add('Status', const ['status']);
         }
         add('Saved by', const ['saved_by_name']);
-        final savedAt = DateTime.tryParse(
-          _firstString(json, const ['saved_at']) ?? '',
+        final submittedAt = DateTime.tryParse(
+          _firstString(json, const ['submitted_at']) ?? '',
         );
+        final savedAt =
+            submittedAt ??
+            DateTime.tryParse(_firstString(json, const ['saved_at']) ?? '');
         if (savedAt != null) {
           fields.add(
             NotificationDestinationField(
-              label: 'Saved on',
+              label: submittedAt == null ? 'Saved on' : 'Submitted on',
               value: DateFormat.yMMMMd().add_jm().format(savedAt.toLocal()),
             ),
           );

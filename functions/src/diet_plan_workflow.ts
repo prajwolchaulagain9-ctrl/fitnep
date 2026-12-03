@@ -28,7 +28,9 @@ export function publicDietPlan(id: string, data: DocumentData, owner: boolean) {
   const fields = owner && data.status !== "published" && data.status !== undefined ? data.published : data;
   if (!fields) return null;
   const snapshot = dietPlanSnapshot(id, fields, owner, data.created_at);
-  return owner ? snapshot : { ...snapshot, revision: data.revision ?? data.version ?? 1 };
+  return owner ? snapshot : { ...snapshot, revision: data.revision ?? data.version ?? 1,
+    ...(data.status === "submitted" && data.updated_at instanceof Timestamp
+      ? { submitted_at: data.updated_at.toDate().toISOString() } : {}) };
 }
 
 export function dietPlanSnapshot(id: string, data: DocumentData, owner = false, createdAt = data.created_at) {

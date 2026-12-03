@@ -4,7 +4,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
+import '../../../model/authorization/account.dart' show AuthorizationFailure;
 import '../../../model/authorization/assigned_client.dart';
 import '../../../model/authorization/diet_plan_meals.dart';
 import '../../routes/app_routes.dart';
@@ -38,6 +40,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   String? error;
   bool saving = false;
   String? _newPlanRequestId;
+  String? _duplicateSubmissionPlanId;
   String get clientPath => 'clients/${Uri.encodeComponent(widget.clientId)}';
   @override
   void initState() {
@@ -115,25 +118,49 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       error = null;
     });
     try {
-      await ref
+      final response = await ref
           .read(authorizationRepositoryProvider)
           .request(
             '$clientPath/diet-plans${plan == null ? '' : '/${Uri.encodeComponent(plan['id'] as String)}'}',
             method: plan == null ? 'POST' : 'PATCH',
             data: submission,
           );
-      if (mounted) {
+      if (!mounted) return;
+      if (submission['action'] == 'submit') {
+        final saved = response['plan'];
+        if (saved is! Map<String, dynamic> ||
+            saved['id'] != plan?['id'] ||
+            saved['status'] != AssignedClientPlanStatus.submitted.apiValue) {
+          throw const AuthorizationFailure(
+            'Could not confirm the submission. Refresh the plan before trying again.',
+          );
+        }
+        final confirmedContents = contents.then(
+          (sections) => [
+            sections[0],
+            _WorkspaceSection([
+              for (final item in sections[1].items)
+                item['id'] == saved['id'] ? saved : item,
+            ], sections[1].error),
+          ],
+        );
+        setState(() {
+          if (_duplicateSubmissionPlanId == saved['id']) {
+            _duplicateSubmissionPlanId = null;
+          }
+          contents = confirmedContents;
+        });
+        await confirmedContents;
+      } else {
         if (plan == null) _newPlanRequestId = null;
         setState(_load);
-        if (submission['action'] == 'submit') await contents;
-        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(switch (submission['action']) {
-              'submit' => 'Diet plan submitted for review.',
-              'publish' => 'Diet plan published.',
-              _ => 'Diet plan saved.',
-            }),
+            content: Text(
+              submission['action'] == 'publish'
+                  ? 'Diet plan published.'
+                  : 'Diet plan saved.',
+            ),
           ),
         );
       }
@@ -141,6 +168,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       if (!mounted) return;
       setState(() {
         error = failure.message;
+        _duplicateSubmissionPlanId = plan?['id'] as String?;
         _load();
       });
       await contents;
@@ -309,6 +337,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     );
     final days = dietPlanDaySummaries(plan);
     final canOpenDetails = role == FitNepRole.dietitian;
+    final submitted =
+        canOpenDetails && status == AssignedClientPlanStatus.submitted;
+    final submittedAt = submitted && plan['submitted_at'] is String
+        ? DateTime.tryParse(plan['submitted_at'] as String)
+        : null;
     final actions = switch ((role, status)) {
       (FitNepRole.dietitian, AssignedClientPlanStatus.draft) => const {
         'edit': 'Edit plan',
@@ -344,8 +377,21 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                   ? status.label
                   : 'Version ${plan['version'] ?? 1} • ${status.label}',
             ),
-            if (canOpenDetails && status == AssignedClientPlanStatus.submitted)
+            if (submitted) ...[
+              if (_duplicateSubmissionPlanId != plan['id'])
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    'Diet Plan Successfully Submitted for Staff Review.',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+              if (submittedAt != null)
+                Text(
+                  'Submitted on ${DateFormat.yMMMMd().add_jm().format(submittedAt.toLocal())}',
+                ),
               const Text('Read only while under review.'),
+            ],
             const SizedBox(height: 8),
             Text(plan['description'] as String? ?? ''),
             if (days.isNotEmpty)
