@@ -7,6 +7,7 @@ import request from "supertest";
 import { FirestoreAccountService } from "../src/account_service";
 import { createNotificationApp } from "../src/http_app";
 import { FirestorePrivateRecordsStore } from "../src/firestore_private_records_store";
+import { FirestoreNotificationRepository } from "../src/firestore_notification_repository";
 import { FirestorePrivacyAcceptanceStore, privacyPolicyVersion } from "../src/privacy_policy_acceptance";
 import { AuditUnavailableError } from "../src/audit";
 import { ClientAssignmentAlreadyExistsError } from "../src/client_assignment_service";
@@ -14,11 +15,13 @@ import { UserRole } from "../src/domain";
 import { createFitnepApi, createFitnepDependencies } from "../src/api_factory";
 import { PrivateRecordsError } from "../src/private_records";
 import { listAuditEvents } from "../src/audit_reader";
+import { HostedWorkflowDelivery } from "../src/workflow_delivery";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const dbHost = process.env.FIRESTORE_EMULATOR_HOST;
+const automaticDelivery = process.env.FITNEP_RUN_TRIGGER_TESTS === "true";
 const project = "demo-fitnep";
 const suite = authHost && dbHost ? describe : describe.skip;
 const scheduled = (...food_ids: string[]) => Array.from({ length: 15 }, () => ({ meals: [{ food_ids }] }));
@@ -521,7 +524,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual((await ref.get()).data(), stored);
     assert.deepEqual((await version.get()).data(), snapshot);
   });
-  it("creates one submission when requests race or the client replays a lost response", async () => {
+  it("creates one submission and one notice after request races, delivery failure and retries", async context => {
     const { id, revision } = await saveReviewableDraft();
     const submit = (draftRevision: number) => request(api).patch(`${reviewPath}/${id}`).set(bearer("dietitian"))
       .send({ action: "submit", revision: draftRevision });
@@ -546,6 +549,108 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const events = await db.collection("audit_events").where("target_id", "==", id).get();
     assert.deepEqual(events.docs.filter(doc => doc.get("action") === "plan.submitted")
       .map(doc => doc.get("version")), [submitted.version]);
+
+    const queued = await db.collection("workflow_outbox").where("target_id", "==", id).get();
+    assert.deepEqual(queued.docs.map(doc => doc.get("event_type")), ["plan.submitted"]);
+    if (automaticDelivery) return;
+    const eventId = queued.docs[0]!.id;
+    const deliveryState = db.doc(`outbox_deliveries/${eventId}`);
+    const notices = db.collection("notifications").where("reference_id", "==", id);
+    assert((await notices.get()).empty);
+
+    let now = Date.now();
+    const worker = new HostedWorkflowDelivery(db, () => now);
+    const failOnce = context.mock.method(FirestoreNotificationRepository.prototype, "createManyInTransaction",
+      async () => { throw new Error("Notification store unavailable"); });
+    assert.equal(await worker.drain(eventId), 0);
+    assert.equal((await deliveryState.get()).get("state"), "retry");
+    assert((await notices.get()).empty);
+    assert.equal((await ref.get()).get("status"), "submitted");
+    assert.equal((await ref.get()).get("revision"), submitted.revision);
+    assert.equal((await submit(revision).expect(409)).body.code, "plan-already-submitted");
+    failOnce.mock.restore();
+
+    now = (await deliveryState.get()).get("next_attempt_at").toMillis();
+    const anotherWorker = new HostedWorkflowDelivery(db, () => now);
+    assert.deepEqual((await Promise.all([worker.drain(eventId), anotherWorker.drain(eventId)])).sort(), [0, 1]);
+    assert.equal(await worker.drain(eventId), 0);
+    assert.equal((await deliveryState.get()).get("attempt_count"), 2);
+    assert.deepEqual((await notices.get()).docs.map(doc => doc.get("recipient_id")), ["staff"]);
+  });
+
+  it("notifies only assigned reviewers and protects the notice and linked plan after access is revoked", {
+    skip: automaticDelivery,
+  }, async () => {
+    const { id, revision } = await saveReviewableDraft();
+    const assignment = "/admin/clients/client/assignment";
+    const prefs = "/privacy/preferences";
+    const staff = bearer("staff");
+    await Promise.all([
+      db.doc("users/client").update({ full_name: "Client A" }),
+      db.doc("users/dietitian").update({ full_name: "Dietitian B" }),
+      request(api).patch("/admin/users/other").set(bearer("ceo")).send({ role: "staff" }).expect(200),
+    ]);
+    const events = db.collection("workflow_outbox").where("target_id", "==", id);
+    const path = `${reviewPath}/${id}`;
+    assert((await events.get()).empty);
+    await request(api).patch(path).set(bearer("dietitian")).send({ action: "submit", revision: revision + 1 }).expect(400);
+    assert((await events.get()).empty);
+    await request(api).patch(path).set(bearer("dietitian")).send({ action: "submit", revision }).expect(200);
+    const event = (await events.get()).docs[0]!;
+    const notices = db.collection("notifications").where("reference_id", "==", id);
+    assert((await notices.get()).empty);
+    assert.equal(await new HostedWorkflowDelivery(db).drain(event.id), 1);
+    const [notice] = (await notices.get()).docs;
+    assert(notice);
+    assert.equal(notice.get("recipient_id"), "staff");
+    assert.equal((await notices.get()).size, 1);
+
+    const inbox = "/notifications";
+    const noticePath = `${inbox}/${notice.id}`;
+    const planPath = `/diet-plans/${id}`;
+    const expected = {
+      id: notice.id, recipient_id: "staff", title: "New Diet Plan Submitted", type: "diet_plan",
+      message: `Client: Client A\nDietitian: Dietitian B\nPlan ID: ${id}`, reference_id: id, is_read: false,
+      created_at: (event.get("occurred_at") as Timestamp).toDate().toISOString(),
+    };
+    assert.equal(expected.created_at, ((await db.doc(`diet_plans/${id}`).get()).get("updated_at") as Timestamp).toDate().toISOString());
+    const listed = await request(api).get(inbox).set(staff).expect(200);
+    assert.deepEqual(listed.body.data.notifications.find((row: { id: string }) => row.id === notice.id), expected);
+    assert.deepEqual((await request(api).get(noticePath).set(staff).expect(200)).body.data.notification, expected);
+    const detail = await request(api).get(planPath).set(staff).expect(200);
+    assert.equal(detail.body.data.diet_plan.id, id);
+    assert.equal(detail.body.data.diet_plan.status, "submitted");
+    assert.equal((await request(api).patch(`${noticePath}/read`).set(staff).expect(200)).body.data.notification.is_read, true);
+    for (const uid of ["ceo", "dietitian", "client", "other"]) {
+      const headers = bearer(uid);
+      const response = await request(api).get(inbox).set(headers).expect(200);
+      assert(!response.body.data.notifications.some((row: { id: string }) => row.id === notice.id));
+      denied(await request(api).get(noticePath).set(headers));
+      denied(await request(api).patch(`${noticePath}/read`).set(headers));
+      if (uid !== "dietitian") denied(await request(api).get(planPath).set(headers));
+    }
+
+    await notice.ref.update({ is_read: false });
+    await request(api).patch(prefs).set(bearer("client")).send({ share_nutrition_records: false }).expect(200);
+    const hidden = await request(api).get(inbox).set(staff).expect(200);
+    assert.deepEqual(hidden.body.data.notifications, []);
+    denied(await request(api).get(noticePath).set(staff));
+    denied(await request(api).get(planPath).set(staff));
+    await request(api).patch(prefs).set(bearer("client")).send({ share_nutrition_records: true }).expect(200);
+    await request(api).get(noticePath).set(staff).expect(200);
+    await request(api).put(assignment).set(bearer("ceo")).send({ dietitian_id: "dietitian", staff_ids: [] }).expect(200);
+    denied(await request(api).patch(`${noticePath}/read`).set(staff));
+    const ordinary = await new FirestoreNotificationRepository(db).createIfAbsent({
+      id: "task-notice", recipientId: "staff", referenceId: "task-1", type: "task",
+      eventKey: "task:task-1:staff", title: "Task assigned", message: "Open the task for details.",
+    });
+    const markAll = await request(api).patch(`${inbox}/read-all`).set(staff).expect(200);
+    assert.equal(markAll.body.data.updated_count, 1);
+    const remaining = await request(api).get(inbox).set(staff).expect(200);
+    assert.deepEqual(remaining.body.data.notifications.map((row: { id: string; is_read: boolean }) =>
+      [row.id, row.is_read]), [[ordinary.notification.id, true]]);
+    assert.equal((await notice.ref.get()).get("is_read"), false);
+    denied(await request(api).get(planPath).set(staff));
   });
   it("rejects missing or empty plan days and checks every scheduled ingredient on submit", async () => {
     await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))

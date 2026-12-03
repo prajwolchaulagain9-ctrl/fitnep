@@ -218,18 +218,21 @@ export async function writeDietPlan(
       ...content, ...snapshotScope, saved_by_id: actor.uid, saved_by_name: scopedActor.displayName, created_at: updatedAt,
     });
     if (!transition) auditPlan(current.exists ? "plan.revised" : "plan.created");
-    else if (transition.event !== "plan.published") auditPlan(transition.event);
+    else if (transition.event !== "plan.submitted" && transition.event !== "plan.published") auditPlan(transition.event);
     for (const { includesRestriction, ...foodAcknowledgement } of checked.acknowledged) {
       audit.appendInTransaction(transaction, { actor: scopedActor,
         action: includesRestriction ? "plan.food_conflict_acknowledged" : "plan.allergy_acknowledged",
         targetType: "plan", targetId: ref.id, clientId, dietitianId: actor.uid, ...auditNumber, status,
         outcome: "succeeded", correlationId, foodAcknowledgement });
     }
-    if (status === "published") audit.appendWithEvent(transaction, {
-      actor: scopedActor, action: "plan.published", targetType: "plan", targetId: ref.id, clientId,
-      dietitianId: assignment.team.dietitianId, version, status, outcome: "succeeded", correlationId,
-      operationId: `published-v${version}`,
-    }, "plan.published");
+    if (status === "submitted" || status === "published") {
+      const event = status === "submitted" ? "plan.submitted" : "plan.published";
+      audit.appendWithEvent(transaction, {
+        actor: scopedActor, action: event, targetType: "plan", targetId: ref.id, clientId,
+        dietitianId: assignment.team.dietitianId, version, status, outcome: "succeeded", correlationId,
+        operationId: `${status}-v${version}`,
+      }, event);
+    }
   });
   return publicDietPlan(ref.id, (await ref.get()).data()!, false);
 }

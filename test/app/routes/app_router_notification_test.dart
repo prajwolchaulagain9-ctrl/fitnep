@@ -15,12 +15,16 @@ import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart
 import 'package:fitnep/model/notifications/notification_destination_record.dart';
 import 'package:fitnep/model/notifications/notification_destination_record_model.dart';
 import 'package:fitnep/model/notifications/notification_entity.dart';
+import 'package:fitnep/model/notifications/notification_model.dart';
 import 'package:fitnep/repo/notifications/notification_destination_repository.dart';
+import 'package:fitnep/repo/notifications/notification_repository.dart';
+import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:intl/intl.dart';
 
 import '../../support/denied_permission_repository.dart';
 
@@ -140,6 +144,72 @@ void main() {
     await tester.pumpAndSettle();
     expect(paymentId, 'payment-99');
     expect(find.text('Payment details'), findsOneWidget);
+  });
+
+  testWidgets('staff opens a review submission from the dashboard inbox', (
+    tester,
+  ) async {
+    final submission = NotificationModel.fromJson({
+      'id': 'notice-1',
+      'recipient_id': 'staff-1',
+      'title': 'New Diet Plan Submitted',
+      'message': 'Client: Client A\nDietitian: Dietitian B\nPlan ID: record-99',
+      'type': 'diet_plan',
+      'reference_id': 'record-99',
+      'is_read': false,
+      'created_at': '2026-11-30T12:00:00Z',
+    });
+    final inbox = _SubmissionInbox(submission);
+    final destination = _FakeDestinationRepository();
+    final container = ProviderContainer(
+      overrides: [
+        offlineHostedSessionOverride,
+        routeSessionProvider.overrideWith(
+          (ref) async => (
+            uid: 'staff-1',
+            role: FitNepRole.staff,
+            auditRead: false,
+            paymentsVerify: false,
+          ),
+        ),
+        notificationRepositoryProvider.overrideWithValue(inbox),
+        notificationDestinationRepositoryProvider.overrideWithValue(
+          destination,
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final router = container.read(appRouterProvider);
+    router.go(AppRoutes.staffHome);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Staff dashboard'), findsOneWidget);
+    await tester.tap(find.text('Notifications'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(submission.message), findsOneWidget);
+    expect(
+      find.text(
+        DateFormat('MMM d, yyyy \u2022 h:mm a')
+            .format(submission.createdAt.toLocal()),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text(submission.title));
+    await tester.pumpAndSettle();
+
+    expect(destination.lastType, NotificationType.dietPlan);
+    expect(destination.lastReferenceId, 'record-99');
+    expect(inbox.readIds, ['notice-1']);
+    expect(find.text('Diet Plan Details'), findsOneWidget);
+    expect(find.text('Submitted for Review'), findsOneWidget);
+    expect(find.text('Read only'), findsOneWidget);
+    expect(find.text('Edit plan'), findsNothing);
   });
 
   final cases = <(String, NotificationType, String)>[
@@ -526,6 +596,21 @@ class _RoleToken extends Fake implements IdTokenResult {
 
   @override
   Map<String, dynamic> get claims => {'role': role};
+}
+
+class _SubmissionInbox extends Fake implements NotificationRepository {
+  _SubmissionInbox(this.submission);
+
+  final NotificationEntity submission;
+  final readIds = <String>[];
+
+  @override
+  Future<List<NotificationEntity>> getNotifications() async => [submission];
+
+  @override
+  Future<void> markAsRead(String notificationId) async {
+    readIds.add(notificationId);
+  }
 }
 
 class _FakeDestinationRepository implements NotificationDestinationRepository {

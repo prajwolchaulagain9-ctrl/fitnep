@@ -52,7 +52,7 @@ export const deliverWorkflowOutbox = onDocumentCreated(
   { document: "workflow_outbox/{id}", region: "asia-south1", retry: true },
   async event => {
     const kind = event.data?.get("event_type");
-    if (!["payment.verified", "payment.rejected", "membership.activated", "plan.published"].includes(kind)) return;
+    if (!["payment.verified", "payment.rejected", "membership.activated", "plan.submitted", "plan.published"].includes(kind)) return;
     await delivery.drain(event.params.id);
     const state = await db.doc(`outbox_deliveries/${event.params.id}`).get();
     // The shared delivery worker persists its lease and retry schedule.
