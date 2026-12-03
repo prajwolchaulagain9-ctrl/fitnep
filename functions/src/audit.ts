@@ -13,7 +13,7 @@ export const auditActions = [
   "client.assigned", "client.reassigned", "intake.submitted", "intake.revised",
   "intake.reviewed", "intake.information_requested",
   "plan.created", "plan.submitted", "plan.returned", "plan.approved",
-  "plan.published", "plan.revised",
+  "plan.published", "plan.revised", "plan.restored",
   "plan.allergy_acknowledged", "plan.food_conflict_acknowledged",
 ] as const;
 export type AuditAction = (typeof auditActions)[number];

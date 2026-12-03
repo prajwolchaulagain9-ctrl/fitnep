@@ -479,10 +479,13 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                     TextButton(
                       onPressed: saving
                           ? null
-                          : () => context.pushNamed(
-                              AppRoutes.dietPlanDetailsName,
-                              pathParameters: {'id': plan['id'] as String},
-                            ),
+                          : () async {
+                              await context.pushNamed(
+                                AppRoutes.dietPlanDetailsName,
+                                pathParameters: {'id': plan['id'] as String},
+                              );
+                              if (mounted) setState(_load);
+                            },
                       child: const Text('View plan details'),
                     ),
                   for (final entry in actions.entries)

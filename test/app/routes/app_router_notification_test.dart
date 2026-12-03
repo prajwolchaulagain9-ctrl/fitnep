@@ -8,6 +8,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:fitnep/view/notifications/pages/notification_destination_page.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/model/health_assessment/client_intake.dart';
 import 'package:fitnep/repo/health_assessment/client_intake_repository.dart';
@@ -30,6 +31,9 @@ import '../../support/denied_permission_repository.dart';
 
 class _DietPlanApi extends Fake implements AuthorizationRepository {
   int? unavailableVersion;
+  int restoreRequests = 0;
+  Completer<void>? restoreResponse;
+  bool restored = false;
   final requestedVersions = <int>[];
 
   @override
@@ -46,6 +50,14 @@ class _DietPlanApi extends Fake implements AuthorizationRepository {
     expect(path, 'diet-plans/record-99/versions');
     expect(key, 'versions');
     return [
+      if (restored)
+        {
+          'version': 4,
+          'status': 'draft',
+          'restored_from_version': 1,
+          'saved_by_name': 'Dietitian A',
+          'saved_at': '2026-12-03T12:00:00Z',
+        },
       {
         'version': 3,
         'status': 'published',
@@ -74,6 +86,14 @@ class _DietPlanApi extends Fake implements AuthorizationRepository {
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
   }) async {
+    if (method == 'POST') {
+      expect(path, 'diet-plans/record-99/versions/1/restore');
+      expect(data, {'revision': 7});
+      restoreRequests++;
+      await restoreResponse?.future;
+      restored = true;
+      return {'version': 4};
+    }
     final version = int.parse(path.split('/').last);
     expect(path, 'diet-plans/record-99/versions/$version');
     expect(method, 'GET');
@@ -285,18 +305,16 @@ void main() {
         expect(find.text('Plan Version History'), findsOneWidget);
         expect(find.text('Current'), findsOneWidget);
         expect(find.text('Previous version'), findsNWidgets(2));
-        expect(
-          find.text('November 30, 2026 · Updated by Dietitian A'),
-          findsOneWidget,
-        );
-        expect(
-          find.text('November 28, 2026 · Updated by Dietitian A'),
-          findsOneWidget,
-        );
-        expect(
-          find.text('November 25, 2026 · Created by Dietitian B'),
-          findsOneWidget,
-        );
+        for (final (date, attribution) in [
+          ('2026-11-30T12:00:00Z', 'Updated by Dietitian A'),
+          ('2026-11-28T12:00:00Z', 'Updated by Dietitian A'),
+          ('2026-11-25T12:00:00Z', 'Created by Dietitian B'),
+        ]) {
+          final savedAt = DateFormat.yMMMMd().add_jm().format(
+            DateTime.parse(date).toLocal(),
+          );
+          expect(find.text('$savedAt · $attribution'), findsOneWidget);
+        }
         await tester.tap(find.text('View Version 2'));
         await tester.pumpAndSettle();
 
@@ -316,9 +334,96 @@ void main() {
         expect(find.text('Revise plan'), findsNothing);
         expect(find.text('Delete plan'), findsNothing);
         expect(find.text('Version History'), findsNothing);
+        expect(find.text('Restore as New Version'), findsNothing);
       }
     });
   }
+
+  testWidgets('confirms a historical restore and refreshes version history', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = _DietPlanApi();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          routeSessionProvider.overrideWith(
+            (ref) async => (
+              uid: 'dietitian-1',
+              role: FitNepRole.dietitian,
+              auditRead: false,
+              paymentsVerify: false,
+            ),
+          ),
+          notificationDestinationRepositoryProvider.overrideWithValue(
+            _FakeDestinationRepository(planStatus: 'published'),
+          ),
+          authorizationRepositoryProvider.overrideWithValue(api),
+        ],
+        child: const MaterialApp(
+          home: NotificationDestinationPage(
+            type: NotificationType.dietPlan,
+            referenceId: 'record-99',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Version History'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View Version 3'));
+    await tester.pumpAndSettle();
+    final restore = find.text('Restore as New Version');
+    expect(restore, findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View Version 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(restore);
+    await tester.pumpAndSettle();
+    expect(find.text('Restore Version 1?'), findsOneWidget);
+    expect(find.textContaining('Existing versions'), findsOneWidget);
+    expect(api.restoreRequests, 0);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(api.restoreRequests, 0);
+    api.restoreResponse = Completer<void>();
+    await tester.tap(restore);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirm Restore'));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(api.restoreRequests, 1);
+    api.restoreResponse!.completeError(StateError('Server unavailable'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Could not confirm the restore'),
+      findsOneWidget,
+    );
+    expect(find.text('Version 1 – Historical Plan'), findsOneWidget);
+    expect(api.restored, isFalse);
+    ScaffoldMessenger.of(tester.element(restore)).hideCurrentSnackBar();
+    await tester.pumpAndSettle();
+
+    api.restoreResponse = null;
+    await tester.tap(restore);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirm Restore'));
+    await tester.pumpAndSettle();
+
+    expect(api.restoreRequests, 2);
+    expect(find.text('Plan Version History'), findsOneWidget);
+    expect(find.text('View Version 4'), findsOneWidget);
+    expect(find.text('View Version 1'), findsOneWidget);
+    expect(find.text('Restored from Version 1'), findsOneWidget);
+    expect(find.textContaining('Restored by Dietitian A'), findsOneWidget);
+    expect(find.text('Restored Version 1 as Version 4.'), findsOneWidget);
+  });
 
   testWidgets(
     'compares distinct saved versions and retries a missing version',
@@ -627,9 +732,13 @@ class _SubmissionInbox extends Fake implements NotificationRepository {
 }
 
 class _FakeDestinationRepository implements NotificationDestinationRepository {
-  _FakeDestinationRepository({this.includeSubmission = false});
+  _FakeDestinationRepository({
+    this.includeSubmission = false,
+    this.planStatus = 'submitted',
+  });
 
   final bool includeSubmission;
+  final String planStatus;
   NotificationType? lastType;
   String? lastReferenceId;
 
@@ -645,7 +754,8 @@ class _FakeDestinationRepository implements NotificationDestinationRepository {
         {
           'id': referenceId,
           'title': 'Submitted lunch plan',
-          'status': 'submitted',
+          'status': planStatus,
+          'revision': 7,
           if (includeSubmission)
             'submission': {
               'submission_id': 'submission-1',

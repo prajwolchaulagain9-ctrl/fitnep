@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
+import '../../../model/authorization/account.dart';
 import '../../../model/authorization/assigned_client.dart';
 import '../../../model/notifications/notification_destination_record_model.dart';
 import '../../../repo/authorization/authorization_repository.dart';
@@ -74,9 +76,8 @@ class NotificationDestinationPage extends ConsumerWidget {
           )
         : _planVersionProvider((planId: referenceId, version: version));
     final state = ref.watch(provider);
-    final canViewHistory =
+    final canManagePlanVersions =
         type == NotificationType.dietPlan &&
-        version == null &&
         state.hasValue &&
         ref.watch(routeSessionProvider).value?.role == FitNepRole.dietitian;
 
@@ -89,7 +90,7 @@ class NotificationDestinationPage extends ConsumerWidget {
               : 'Version $version${_isPreviousVersion ? ' – Historical Plan' : ''}',
         ),
         actions: [
-          if (canViewHistory)
+          if (version == null && canManagePlanVersions)
             TextButton.icon(
               label: const Text('Version History'),
               icon: const Icon(Icons.history),
@@ -101,6 +102,10 @@ class NotificationDestinationPage extends ConsumerWidget {
             ),
         ],
       ),
+      bottomNavigationBar:
+          version != null && _isPreviousVersion && canManagePlanVersions
+          ? _RestorePlanVersionButton(planId: referenceId, version: version)
+          : null,
       body: SafeArea(
         top: false,
         child: state.when(
@@ -161,6 +166,123 @@ class NotificationDestinationPage extends ConsumerWidget {
     NotificationType.membership ||
     NotificationType.other => 'record',
   };
+}
+
+class _RestorePlanVersionButton extends ConsumerStatefulWidget {
+  const _RestorePlanVersionButton({
+    required this.planId,
+    required this.version,
+  });
+
+  final String planId;
+  final int version;
+
+  @override
+  ConsumerState<_RestorePlanVersionButton> createState() =>
+      _RestorePlanVersionButtonState();
+}
+
+class _RestorePlanVersionButtonState
+    extends ConsumerState<_RestorePlanVersionButton> {
+  bool _restoring = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = ref.watch(_workingPlanProvider).value;
+    final revision = current?.revision;
+    if (current == null || current.readOnly || revision == null) {
+      return const SizedBox.shrink();
+    }
+
+    return PopScope(
+      canPop: !_restoring,
+      child: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: FilledButton.icon(
+          onPressed: _restoring ? null : () => _confirmRestore(revision),
+          icon: _restoring
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.restore),
+          label: Text(
+            _restoring
+                ? 'Restoring Version ${widget.version}…'
+                : 'Restore as New Version',
+          ),
+        ),
+      ),
+    );
+  }
+
+  FutureProvider<NotificationDestinationRecord> get _workingPlanProvider =>
+      notificationDestinationProvider(
+        NotificationDestinationRequest(
+          type: NotificationType.dietPlan,
+          referenceId: widget.planId,
+        ),
+      );
+
+  Future<void> _confirmRestore(int revision) async {
+    final version = widget.version;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Restore Version $version?'),
+        scrollable: true,
+        content: Text(
+          'Are you sure you want to restore Version $version? This will create '
+          'a new version using the selected version’s data and replace the '
+          'working copy with a draft. Existing versions and the published '
+          'plan will remain unchanged.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Confirm Restore'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || _restoring) return;
+    setState(() => _restoring = true);
+    try {
+      final restoredVersion = await restoreDietPlanVersion(
+        ref.read(authorizationRepositoryProvider),
+        widget.planId,
+        version,
+        revision,
+      );
+      if (!mounted) return;
+      ref.invalidate(_workingPlanProvider);
+      ref.invalidate(_planHistoryProvider(widget.planId));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Restored Version $version as Version $restoredVersion.',
+          ),
+        ),
+      );
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _restoring = false);
+      ref.invalidate(_workingPlanProvider);
+      ref.invalidate(_planHistoryProvider(widget.planId));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error is AuthorizationFailure ? error.toString() : 'Could not confirm the restore. Check Version History before trying again.',
+          ),
+        ),
+      );
+    }
+  }
 }
 
 class _PlanHistoryPage extends ConsumerWidget {
@@ -285,11 +407,20 @@ class _PlanHistoryPage extends ConsumerWidget {
   }) {
     final version = entry['version'] as int;
     final status = AssignedClientPlanStatus.fromApi(entry['status']);
-    final dateLabel = dietPlanVersionDateLabel(entry);
+    final savedAt = dietPlanVersionSavedAt(entry);
+    final dateLabel = savedAt == null
+        ? 'Date not recorded'
+        : DateFormat.yMMMMd().add_jm().format(savedAt.toLocal());
     final name = entry['saved_by_name'] as String?;
+    final sourceVersion = entry['restored_from_version'];
+    final action = sourceVersion is int
+        ? 'Restored'
+        : version == 1
+        ? 'Created'
+        : 'Updated';
     final attribution = name == null
         ? 'Dietitian not recorded'
-        : '${version == 1 ? 'Created' : 'Updated'} by $name';
+        : '$action by $name';
     return ListTile(
       title: Wrap(
         spacing: 8,
@@ -304,6 +435,8 @@ class _PlanHistoryPage extends ConsumerWidget {
         children: [
           Text('$dateLabel · $attribution'),
           Text('${status.label} · Read only'),
+          if (sourceVersion is int)
+            Text('Restored from Version $sourceVersion'),
           TextButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(

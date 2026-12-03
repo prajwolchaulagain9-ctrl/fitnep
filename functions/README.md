@@ -209,6 +209,8 @@ Draft saves only update the working plan. Every update to an existing plan requi
 
 An assigned dietitian can list `GET /diet-plans/:id/versions` (newest first, paginated with `after`) and open a complete snapshot with `GET /diet-plans/:id/versions/:version`. Both include `saved_by_name` and `saved_at`, captured when the dietitian submitted or published the version. For older snapshots, the API uses the matching plan audit event when available, otherwise the stored author and date. Both reads require current nutrition-record sharing. Existing historical numbers are preserved, so older histories can have gaps where drafts previously consumed a number.
 
+`POST /diet-plans/:id/versions/:version/restore` takes the current working plan `revision` and returns the newly allocated `version`. The currently assigned dietitian can restore a previous version while nutrition sharing is enabled and the plan is not under review. The transaction creates a numbered, read-only draft snapshot, updates the working copy, and logs `plan.restored`. It leaves existing snapshots and the client-visible published plan unchanged. The new snapshot preserves the source content and records `restored_from_version_id`, `saved_by_id`, `saved_by_name`, and a server-set `created_at`. History and version details include `restored_from_version`. Prior food warning acknowledgements remain in the historical snapshot but do not carry forward to the editable draft, which goes through the ordinary submission and review checks.
+
 ## Customer purchase APIs
 
 - `POST /purchases` creates a Pending package selection for the authenticated

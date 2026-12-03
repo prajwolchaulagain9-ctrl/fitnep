@@ -10,7 +10,7 @@ import { endpointAccess } from "./endpoint_access";
 import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./onboarding";
-import { dietPlanSnapshot, dietPlanSubmission, legacyPublishedSnapshot, PlanAlreadySubmittedError, publicDietPlan, readPlanVersionAttribution, writeDietPlan } from "./diet_plan_workflow";
+import { dietPlanSnapshot, dietPlanSubmission, isSavedPlanVersion, legacyPublishedSnapshot, PlanAlreadySubmittedError, publicDietPlan, readPlanVersionAttribution, writeDietPlan } from "./diet_plan_workflow";
 import { ClientIntakeError } from "./client_intake_service";
 import { clientFoodRestrictions, foodCatalog, foodOption } from "./meal_plan_foods";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
@@ -227,7 +227,7 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       const legacy = legacyPublishedSnapshot(current);
       if (version !== undefined) {
         const stored = (await transaction.get(versions.doc(String(version)))).data();
-        const snapshot = stored?.status === "draft" ? undefined : stored;
+        const snapshot = stored && isSavedPlanVersion(stored) ? stored : undefined;
         const visible = snapshot ?? (legacy?.version === version ? legacy : undefined);
         if (!visible) throw new PermissionDeniedError("The requested version is unavailable.");
         const [attribution] = await readPlanVersionAttribution(transaction, ref, clientId, [visible]);
@@ -241,7 +241,7 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       const limit = legacy ? 49 : 50;
       const rows = await transaction.get(query.limit(limit));
       const next = rows.size === limit ? rows.docs.at(-1)!.get("version") as number : null;
-      const entries = rows.docs.filter(doc => doc.get("status") !== "draft").map(doc => doc.data());
+      const entries = rows.docs.map(doc => doc.data()).filter(isSavedPlanVersion);
       if (legacy && (after === undefined || legacy.version < after) && (next === null || legacy.version >= next) &&
           !entries.some(snapshot => snapshot.version === legacy.version)) {
         entries.push(legacy);
@@ -256,6 +256,16 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
         recordIds: history.map(snapshot => String(snapshot.version)) };
     });
     response.json({ data });
+  }));
+  router.post("/diet-plans/:id/versions/:version/restore", wrap(async (request, response) => {
+    const planId = identifier(request.params.id);
+    const version = planVersionNumber(request.params.version)!;
+    const db = store().firestore;
+    const plan = await db.collection("diet_plans").doc(planId).get();
+    if (!plan.exists) throw new PermissionDeniedError();
+    const result = await writeDietPlan(db, actor(response), identifier(plan.get("client_id")), planId,
+      body(request), response.locals.correlationId, version);
+    response.status(201).json({ data: result });
   }));
   router.all(versionPath, (_request, response) => {
     response.set("Allow", "GET, HEAD").status(405)

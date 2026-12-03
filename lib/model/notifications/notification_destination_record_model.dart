@@ -12,6 +12,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     required super.description,
     required super.fields,
     super.readOnly,
+    super.revision,
   });
 
   factory NotificationDestinationRecordModel.fromJson(
@@ -39,6 +40,9 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
       title: title,
       description: description,
       readOnly: submitted,
+      revision: type == NotificationType.dietPlan && json['revision'] is int
+          ? json['revision'] as int
+          : null,
       fields: List<NotificationDestinationField>.unmodifiable(
         _buildFields(json, type, submitted: submitted),
       ),
@@ -98,6 +102,15 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     switch (type) {
       case NotificationType.dietPlan:
         add('Version', const ['version']);
+        if (json['restored_from_version'] case final int sourceVersion) {
+          fields.add(
+            NotificationDestinationField(
+              label: 'Restored from',
+              value: 'Version $sourceVersion',
+            ),
+          );
+          add('Restored by', const ['saved_by_name']);
+        }
         if (submitted) {
           fields.add(
             NotificationDestinationField(

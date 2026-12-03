@@ -26,6 +26,7 @@ class NotificationDestinationRecord {
   final String? description;
   final List<NotificationDestinationField> fields;
   final bool readOnly;
+  final int? revision;
 
   const NotificationDestinationRecord({
     required this.id,
@@ -33,6 +34,7 @@ class NotificationDestinationRecord {
     required this.description,
     required this.fields,
     this.readOnly = false,
+    this.revision,
   });
 }
 
