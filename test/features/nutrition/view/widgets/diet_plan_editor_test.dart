@@ -98,6 +98,77 @@ Future<void> _openEditor(
 }
 
 void main() {
+  testWidgets('groups portions by day and lets a legacy portion join a meal', (
+    tester,
+  ) async {
+    final submissions = <Map<String, dynamic>>[];
+    await _openEditor(
+      tester,
+      theme: AppTheme.light,
+      size: const Size(420, 850),
+      api: _CatalogueApi(),
+      plan: {
+        'title': 'Test plan',
+        'description': 'Food portions across two days',
+        'food_items': [
+          {
+            'food_id': 'dal-cooked',
+            'name': 'Dal',
+            'unit': 'g',
+            'amount': 120,
+            'slot': {'day': 2, 'meal': 'dinner'},
+          },
+          {
+            'food_id': 'chiura-taichin',
+            'name': _name,
+            'unit': 'g',
+            'amount': 150,
+          },
+        ],
+      },
+      onSave: (data) async {
+        submissions.add(data);
+        return null;
+      },
+    );
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Unscheduled'), findsOneWidget);
+    expect(find.text('Dinner'), findsOneWidget);
+    await tap(find.text(_name));
+    await tap(find.byType(DropdownButtonFormField<int>));
+    await tap(find.text('Day 1').last);
+    await tap(find.text('Use amount'));
+    expect(find.text('Choose a meal.'), findsOneWidget);
+    await tap(find.text('Meal'));
+    await tap(find.text('Lunch').last);
+    await tap(find.text('Use amount'));
+
+    expect(find.text('Unscheduled'), findsNothing);
+    expect(find.text('Lunch'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Day 1')).dy,
+      lessThan(tester.getTopLeft(find.text('Day 2')).dy),
+    );
+    await tap(find.text('Save plan'));
+    expect(submissions.single['food_items'], [
+      {
+        'food_id': 'dal-cooked',
+        'amount': 120.0,
+        'slot': {'day': 2, 'meal': 'dinner'},
+      },
+      {
+        'food_id': 'chiura-taichin',
+        'amount': 150.0,
+        'slot': {'day': 1, 'meal': 'lunch'},
+      },
+    ]);
+  });
+
   testWidgets(
     'the food picker scrolls on a short phone with the keyboard open',
     (tester) async {

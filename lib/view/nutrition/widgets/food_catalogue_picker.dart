@@ -291,50 +291,94 @@ Future<DietPlanFood?> showFoodAmountDialog(
 ) {
   final form = GlobalKey<FormState>();
   var amount = food.amount;
+  var day = food.slot?.day ?? 0;
+  var meal = food.slot?.meal;
   return showDialog<DietPlanFood>(
     context: context,
-    builder: (context) => NutritionFormDialog(
-      title: food.name,
-      content: Form(
-        key: form,
-        child: TextFormField(
-          initialValue: formatFoodNumber(amount),
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-            labelText: 'Assigned amount',
-            suffixText: food.unit,
-          ),
-          validator: (value) {
-            final parsed = double.tryParse(value?.trim() ?? '');
-            if (parsed == null || !parsed.isFinite || parsed <= 0) {
-              return 'Enter an amount greater than zero.';
-            }
-            return null;
-          },
-          onSaved: (value) => amount = double.parse(value!.trim()),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (!form.currentState!.validate()) return;
-            form.currentState!.save();
-            Navigator.of(context).pop(
-              DietPlanFood(
-                foodId: food.foodId,
-                name: food.name,
-                unit: food.unit,
-                amount: amount,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => NutritionFormDialog(
+        title: food.name,
+        content: Form(
+          key: form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              TextFormField(
+                initialValue: formatFoodNumber(amount),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Assigned amount',
+                  suffixText: food.unit,
+                ),
+                validator: (value) {
+                  final parsed = double.tryParse(value?.trim() ?? '');
+                  if (parsed == null || !parsed.isFinite || parsed <= 0) {
+                    return 'Enter an amount greater than zero.';
+                  }
+                  return null;
+                },
+                onSaved: (value) => amount = double.parse(value!.trim()),
               ),
-            );
-          },
-          child: const Text('Use amount'),
+              DropdownButtonFormField<int>(
+                initialValue: day,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Plan day'),
+                items: [
+                  const DropdownMenuItem(value: 0, child: Text('Unscheduled')),
+                  for (
+                    var number = 1;
+                    number <= DietPlanFood.dayCount;
+                    number++
+                  )
+                    DropdownMenuItem(value: number, child: Text('Day $number')),
+                ],
+                onChanged: (value) => setState(() => day = value!),
+              ),
+              if (day != 0)
+                DropdownButtonFormField<DietPlanMeal>(
+                  initialValue: meal,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Meal'),
+                  items: [
+                    for (final option in DietPlanMeal.values)
+                      DropdownMenuItem(
+                        value: option,
+                        child: Text(option.label),
+                      ),
+                  ],
+                  onChanged: (value) => setState(() => meal = value),
+                  validator: (value) => value == null ? 'Choose a meal.' : null,
+                ),
+            ],
+          ),
         ),
-      ],
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (!form.currentState!.validate()) return;
+              form.currentState!.save();
+              Navigator.of(context).pop(
+                DietPlanFood(
+                  foodId: food.foodId,
+                  name: food.name,
+                  unit: food.unit,
+                  amount: amount,
+                  slot: day == 0 ? null : (day: day, meal: meal!),
+                ),
+              );
+            },
+            child: const Text('Use amount'),
+          ),
+        ],
+      ),
     ),
   );
 }

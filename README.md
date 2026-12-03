@@ -66,6 +66,20 @@ for local emulator testing. See [backend setup](functions/README.md) for API
 schemas, custom claims, workflow hooks, indexes and tests. No deployment or
 billing change is part of this merge.
 
+## Schedule food in a diet plan
+
+1. Sign in as the assigned dietitian. Open **Assigned clients**, select a client,
+   then choose **Open records and diet plans** and **Create plan**.
+2. Select **Add food**, choose a food, and enter its **Assigned amount**. Set
+   **Plan day** to Day 1–15 and **Meal** to Breakfast, Lunch, Dinner, or Snack.
+   Select **Use amount** to add the portion.
+3. Select **Save plan** to save the draft. Tap a portion in the editor to change
+   its amount, day, or meal.
+
+The client sees scheduled portions grouped by day and meal after the plan is
+published. Existing portions can stay **Unscheduled** or be assigned a day and
+meal when edited. Meal scheduling requires the updated Flutter app and API.
+
 ## Workspace and tools
 
 Repository: `D:\fitnep\fitnep`.

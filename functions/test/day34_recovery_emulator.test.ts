@@ -666,8 +666,12 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       client_id: "other-client", status: "active", created_at: time.toDate().toISOString(),
       package: { duration_days: 30 },
     });
-    const foods = [{ food_id: "bhat-cooked", amount: 150.5 }];
-    const savedFoods = [{ ...foods[0], name: "Bhat (cooked rice)", unit: "g" }];
+    const foods = [
+      { food_id: "bhat-cooked", amount: 150.5 },
+      { food_id: "bhat-cooked", amount: 80, slot: { day: 1, meal: "lunch" } },
+      { food_id: "bhat-cooked", amount: 60, slot: { day: 15, meal: "dinner" } },
+    ];
+    const savedFoods = foods.map(food => ({ ...food, name: "Bhat (cooked rice)", unit: "g" }));
     const draft = await api.patch(`/clients/other-client/diet-plans/${planId}`).auth(dietitian, { type: "bearer" })
       .send({ title: "Updated training plan", description: "Synthetic plan details", draft: true, version: 1,
         food_items: foods }).expect(200);

@@ -1,4 +1,5 @@
 import { AccountInputError } from "./account_service";
+import { isObject } from "./client_intake_answers";
 import { FoodCatalogueEntry, foodCatalogueSeed } from "./food_catalogue_seed";
 
 const aliases: Readonly<Record<string, readonly string[]>> = {
@@ -109,7 +110,9 @@ export function isCustomFoodId(id: string): boolean {
   return /^custom-[a-f0-9]{64}$/.test(id);
 }
 
-type PlanFoodSelection = { food_id: string; amount: number };
+const mealSlots = ["breakfast", "lunch", "dinner", "snack"] as const;
+type PlanFoodSlot = { day: number; meal: (typeof mealSlots)[number] };
+type PlanFoodSelection = { food_id: string; amount: number; slot?: PlanFoodSlot };
 export type PlanFoodItem = PlanFoodSelection & {
   name: string;
   unit: string;
@@ -119,29 +122,37 @@ export type PlanFoodItem = PlanFoodSelection & {
 export function parsePlanFoodSelections(input: unknown): PlanFoodSelection[] {
   if (!Array.isArray(input)) throw new AccountInputError("Supply a list of food portions.");
   return input.map((item: unknown) => {
-    if (!item || typeof item !== "object" || Array.isArray(item) || Object.keys(item).length !== 2) {
+    if (!isObject(item) || Object.keys(item).some(key => !["food_id", "amount", "slot"].includes(key))) {
       throw new AccountInputError("Each food needs a catalogue ID and an amount.");
     }
-    const { food_id, amount } = item as Record<string, unknown>;
+    const { food_id, amount, slot } = item;
     if (typeof food_id !== "string" || (!foodsById.has(food_id) && !isCustomFoodId(food_id))) {
       throw new AccountInputError("Choose a food from the catalogue.");
     }
     if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
       throw new AccountInputError("Enter a positive amount for each food.");
     }
-    return { food_id, amount };
+    if (slot === undefined) return { food_id, amount };
+    if (!isObject(slot) || Object.keys(slot).length !== 2 ||
+        typeof slot.day !== "number" || !Number.isInteger(slot.day) || slot.day < 1 || slot.day > 15) {
+      throw new AccountInputError("Choose a plan day from 1 to 15 and a meal.");
+    }
+    const meal = mealSlots.find(option => option === slot.meal);
+    if (!meal) throw new AccountInputError("Choose a plan day from 1 to 15 and a meal.");
+    return { food_id, amount, slot: { day: slot.day, meal } };
   });
 }
 
 export function resolvePlanFoodItems(
   selections: readonly PlanFoodSelection[], customFoods: ReadonlyMap<string, PlanFoodItem> = new Map(),
 ): PlanFoodItem[] {
-  return selections.map(({ food_id, amount }) => {
-    const food = foodsById.get(food_id);
-    if (food) return { food_id, name: food.name, amount, unit: food.standard_portion_unit };
-    const custom = customFoods.get(food_id);
+  return selections.map(selection => {
+    const food = foodsById.get(selection.food_id);
+    if (food) return { ...selection, name: food.name, unit: food.standard_portion_unit };
+    const custom = customFoods.get(selection.food_id);
     if (!custom) throw new AccountInputError("Choose a food from your catalogue.");
-    return { ...custom, amount };
+    return { ...selection, name: custom.name, unit: custom.unit,
+      ...(custom.allergen_tags === undefined ? {} : { allergen_tags: custom.allergen_tags }) };
   });
 }
 

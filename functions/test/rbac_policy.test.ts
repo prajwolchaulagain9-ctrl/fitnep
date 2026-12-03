@@ -184,6 +184,22 @@ it("validates assigned amounts and takes food labels and units from the catalogu
   ]) assert.throws(() => parsePlanFoodSelections(invalid), AccountInputError);
 });
 
+it("validates optional meal slots and uses each portion's own slot for a reused custom food", () => {
+  const food_id = `custom-${"a".repeat(64)}`;
+  const custom = { food_id, name: "Soup", unit: "ml", amount: 100,
+    allergen_tags: ["milk"], slot: { day: 2, meal: "dinner" as const } };
+  const selections = [
+    { food_id, amount: 150, slot: { day: 1, meal: "lunch" } },
+    { food_id, amount: 75 },
+  ];
+  assert.deepEqual(resolvePlanFoodItems(parsePlanFoodSelections(selections), new Map([[food_id, custom]])),
+    selections.map(selection => ({ ...selection, name: "Soup", unit: "ml", allergen_tags: ["milk"] })));
+  for (const slot of [null, { day: 1 }, { day: 0, meal: "lunch" }, { day: 16, meal: "lunch" },
+    { day: 1.5, meal: "lunch" }, { day: 1, meal: "brunch" }]) {
+    assert.throws(() => parsePlanFoodSelections([{ food_id, amount: 100, slot }]), AccountInputError);
+  }
+});
+
 it("matches complete allergen names in multilingual intake answers", () => {
   const foods = ["dahi-plain", "phapar-flour", "peanuts-roasted", "walnut-kernels", "egg-hard-boiled"]
     .map(food_id => ({ food_id, name: food_id, unit: "g", amount: 100 }));

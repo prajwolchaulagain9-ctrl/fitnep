@@ -1,15 +1,31 @@
+enum DietPlanMeal {
+  breakfast('Breakfast'),
+  lunch('Lunch'),
+  dinner('Dinner'),
+  snack('Snack');
+
+  const DietPlanMeal(this.label);
+  final String label;
+}
+
+typedef DietPlanMealSlot = ({int day, DietPlanMeal meal});
+
 class DietPlanFood {
   const DietPlanFood({
     required this.foodId,
     required this.name,
     required this.unit,
     required this.amount,
+    this.slot,
   });
+
+  static const dayCount = 15;
 
   final String foodId;
   final String name;
   final String unit;
   final double amount;
+  final DietPlanMealSlot? slot;
 
   static List<DietPlanFood> readList(Object? value) {
     if (value == null) return [];
@@ -28,6 +44,7 @@ class DietPlanFood {
           name: name,
           unit: unit,
           amount: amount.toDouble(),
+          slot: _readSlot(item['slot']),
         );
       }
       throw const FormatException('Invalid plan food.');
@@ -37,7 +54,23 @@ class DietPlanFood {
   String get portionLabel => '${formatFoodNumber(amount)} $unit';
   bool get isCustom => foodId.startsWith('custom-');
 
-  Map<String, Object> toSelection() => {'food_id': foodId, 'amount': amount};
+  static DietPlanMealSlot? _readSlot(Object? value) {
+    if (value == null) return null;
+    if (value case {'day': final int day, 'meal': final String meal}
+        when day >= 1 && day <= dayCount) {
+      for (final option in DietPlanMeal.values) {
+        if (option.name == meal) return (day: day, meal: option);
+      }
+    }
+    throw const FormatException('Invalid meal or day.');
+  }
+
+  Map<String, Object> toSelection() => {
+    'food_id': foodId,
+    'amount': amount,
+    if (slot case final assigned?)
+      'slot': {'day': assigned.day, 'meal': assigned.meal.name},
+  };
 }
 
 String formatFoodNumber(double value) =>

@@ -19,9 +19,12 @@ class DietPlanPortions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    const shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.all(Radius.circular(12)),
-    );
+    final bySlot = <DietPlanMealSlot?, List<int>>{};
+    for (final (index, food) in foods.indexed) {
+      (bySlot[food.slot] ??= []).add(index);
+    }
+    final days = bySlot.keys.nonNulls.map((slot) => slot.day).toSet().toList()
+      ..sort();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
@@ -30,40 +33,60 @@ class DietPlanPortions extends StatelessWidget {
           header: true,
           child: Text('Food portions', style: theme.textTheme.titleSmall),
         ),
-        for (final (index, food) in foods.indexed)
-          Material(
-            color: theme.colorScheme.surfaceContainerHighest,
-            shape: shape,
-            child: ListTile(
-              shape: shape,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 4,
-              ),
-              leading: onEdit == null
-                  ? null
-                  : const Icon(
-                      Icons.edit_outlined,
-                      semanticLabel: 'Edit amount',
-                    ),
-              title: Text(food.name, style: theme.textTheme.bodyMedium),
-              subtitle: Text(
-                food.isCustom
-                    ? '${food.portionLabel} · Custom'
-                    : food.portionLabel,
-                style: theme.textTheme.bodySmall,
-              ),
-              onTap: enabled && onEdit != null ? () => onEdit!(index) : null,
-              trailing: onRemove == null
-                  ? null
-                  : IconButton(
-                      tooltip: 'Remove ${food.name}',
-                      onPressed: enabled ? () => onRemove!(index) : null,
-                      icon: const Icon(Icons.close),
-                    ),
-            ),
+        for (final day in days) ...[
+          Semantics(
+            header: true,
+            child: Text('Day $day', style: theme.textTheme.titleSmall),
           ),
+          for (final meal in DietPlanMeal.values)
+            if (bySlot[(day: day, meal: meal)] case final indices?) ...[
+              Semantics(
+                header: true,
+                child: Text(meal.label, style: theme.textTheme.labelLarge),
+              ),
+              for (final index in indices) _portionRow(theme, index),
+            ],
+        ],
+        if (bySlot[null] case final indices?) ...[
+          if (days.isNotEmpty)
+            Semantics(
+              header: true,
+              child: Text('Unscheduled', style: theme.textTheme.titleSmall),
+            ),
+          for (final index in indices) _portionRow(theme, index),
+        ],
       ],
+    );
+  }
+
+  Widget _portionRow(ThemeData theme, int index) {
+    final food = foods[index];
+    const shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(12)),
+    );
+    return Material(
+      color: theme.colorScheme.surfaceContainerHighest,
+      shape: shape,
+      child: ListTile(
+        shape: shape,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        leading: onEdit == null
+            ? null
+            : const Icon(Icons.edit_outlined, semanticLabel: 'Edit amount'),
+        title: Text(food.name, style: theme.textTheme.bodyMedium),
+        subtitle: Text(
+          food.isCustom ? '${food.portionLabel} · Custom' : food.portionLabel,
+          style: theme.textTheme.bodySmall,
+        ),
+        onTap: enabled && onEdit != null ? () => onEdit!(index) : null,
+        trailing: onRemove == null
+            ? null
+            : IconButton(
+                tooltip: 'Remove ${food.name}',
+                onPressed: enabled ? () => onRemove!(index) : null,
+                icon: const Icon(Icons.close),
+              ),
+      ),
     );
   }
 }
