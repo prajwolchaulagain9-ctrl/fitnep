@@ -73,8 +73,10 @@ billing change is part of this merge.
 2. Select **Add food**, choose a food, and enter its **Assigned amount**. Set
    **Plan day** to Day 1–15 and **Meal** to Breakfast, Lunch, Dinner, or Snack.
    Select **Use amount** to add the portion.
-3. Select **Save plan** to save the draft. Tap a portion in the editor to change
-   its amount, day, or meal.
+3. Tap a portion to change its amount, day, or meal, or use **Replace food**.
+   The editor updates calories, protein, carbs, and fat for each meal and day as
+   you make changes. It marks portions with missing nutrition and excludes them
+   from the totals. Select **Save plan** to save the draft.
 
 The client sees scheduled portions grouped by day and meal after the plan is
 published. Existing portions can stay **Unscheduled** or be assigned a day and

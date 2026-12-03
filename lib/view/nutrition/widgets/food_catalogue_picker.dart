@@ -10,9 +10,14 @@ import 'custom_food_dialog.dart';
 import 'nutrition_form_dialog.dart';
 
 class FoodCataloguePicker extends ConsumerStatefulWidget {
-  const FoodCataloguePicker({this.savedFoods = const {}, super.key});
+  const FoodCataloguePicker({
+    this.savedFoods = const {},
+    this.initialSlot,
+    super.key,
+  });
 
   final Map<String, DietPlanFood> savedFoods;
+  final DietPlanMealSlot? initialSlot;
 
   @override
   ConsumerState<FoodCataloguePicker> createState() =>
@@ -70,6 +75,7 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
             saved?.amount ??
             food.standardPortionSize,
         nutrition: nutrition,
+        slot: widget.initialSlot,
       ),
     );
     if (item != null && mounted) Navigator.of(context).pop(item);
@@ -298,8 +304,9 @@ class _FoodResult extends StatelessWidget {
 
 Future<DietPlanFood?> showFoodAmountDialog(
   BuildContext context,
-  DietPlanFood food,
-) {
+  DietPlanFood food, {
+  Future<DietPlanFood?> Function()? pickReplacement,
+}) {
   final form = GlobalKey<FormState>();
   var amount = food.amount;
   var day = food.slot?.day ?? 0;
@@ -368,6 +375,16 @@ Future<DietPlanFood?> showFoodAmountDialog(
           ),
         ),
         actions: [
+          if (pickReplacement != null)
+            TextButton(
+              onPressed: () async {
+                final replacement = await pickReplacement();
+                if (context.mounted && replacement != null) {
+                  Navigator.of(context).pop(replacement);
+                }
+              },
+              child: const Text('Replace food'),
+            ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Cancel'),

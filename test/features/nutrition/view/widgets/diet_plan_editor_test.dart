@@ -1,6 +1,7 @@
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/nutrition/food_catalogue_repository.dart';
 import 'package:fitnep/view/nutrition/widgets/diet_plan_editor.dart';
+import 'package:fitnep/view/nutrition/widgets/diet_plan_nutrition_summary.dart';
 import 'package:fitnep/view/nutrition/widgets/food_catalogue_picker.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
@@ -42,6 +43,19 @@ class _CatalogueApi extends Fake implements AuthorizationRepository {
             'protein_g': 7.68,
             'carbohydrates_g': 77.9,
             'fat_g': 1.94,
+            'allergen_tags': <String>[],
+            'is_custom': false,
+          },
+        if (search == 'cooked rice')
+          {
+            'id': 'bhat-cooked',
+            'name': 'Bhat (cooked rice)',
+            'standard_portion_size': 100,
+            'standard_portion_unit': 'g',
+            'calories_kcal': 129,
+            'protein_g': 2.5,
+            'carbohydrates_g': 29.4,
+            'fat_g': 0.17,
             'allergen_tags': <String>[],
             'is_custom': false,
           },
@@ -98,6 +112,101 @@ Future<void> _openEditor(
 }
 
 void main() {
+  testWidgets(
+    'updates meal and day totals before saving and marks exclusions',
+    (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _openEditor(
+        tester,
+        theme: AppTheme.dark,
+        size: const Size(360, 690),
+        api: _CatalogueApi(),
+        onSave: (_) async => fail('Live totals must update before saving.'),
+        plan: {
+          'title': 'Test plan',
+          'description': 'Breakfast and lunch',
+          'food_items': [
+            {
+              'food_id': 'chiura-taichin',
+              'name': _name,
+              'unit': 'g',
+              'amount': 100,
+              'slot': {'day': 1, 'meal': 'breakfast'},
+            },
+            {
+              'food_id': 'unknown-food',
+              'name': 'Unlisted food',
+              'unit': 'g',
+              'amount': 100,
+              'slot': {'day': 1, 'meal': 'lunch'},
+            },
+          ],
+        },
+      );
+
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      void expectTotal(String group, String value) {
+        expect(
+          find.descendant(
+            of: find.widgetWithText(DietPlanNutritionSummary, group),
+            matching: find.text(value),
+          ),
+          findsOneWidget,
+        );
+      }
+
+      expectTotal('Day 1', '360 kcal');
+      expectTotal('Day 1', '7.68 g protein');
+      expectTotal('Day 1', '77.9 g carbs');
+      expectTotal('Day 1', '1.94 g fat');
+      expectTotal('Day 1', '1 portion excluded');
+      expectTotal('Lunch', 'Nutrition totals unavailable');
+      expect(find.text('Nutrition unavailable'), findsOneWidget);
+
+      await tap(find.widgetWithText(ListTile, _name));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Assigned amount').last,
+        '150',
+      );
+      await tap(find.text('Use amount'));
+      expectTotal('Breakfast', '540 kcal');
+      expectTotal('Day 1', '540 kcal');
+
+      await tap(find.widgetWithText(ListTile, _name));
+      await tap(find.text('Replace food'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search foods'),
+        'cooked rice',
+      );
+      await tester.pump(const Duration(milliseconds: 260));
+      await tester.pumpAndSettle();
+      await tap(find.widgetWithText(ListTile, 'Bhat (cooked rice)'));
+      await tap(find.text('Use amount').last);
+      expectTotal('Breakfast', '129 kcal');
+
+      await tap(find.text('Add food'));
+      await tap(find.widgetWithText(ListTile, _name));
+      await tap(find.byType(DropdownButtonFormField<int>).last);
+      await tap(find.text('Day 1').last);
+      await tap(find.text('Meal').last);
+      await tap(find.text('Dinner').last);
+      await tap(find.text('Use amount').last);
+      expectTotal('Dinner', '360 kcal');
+      expectTotal('Day 1', '489 kcal');
+
+      await tap(find.byTooltip('Remove Bhat (cooked rice)'));
+      expect(find.text('Breakfast'), findsNothing);
+      expectTotal('Day 1', '360 kcal');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('adding a saved food keeps the plan reference unit', (
     tester,
   ) async {
