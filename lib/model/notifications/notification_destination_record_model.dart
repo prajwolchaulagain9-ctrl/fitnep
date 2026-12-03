@@ -88,8 +88,8 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
   }) {
     final fields = <NotificationDestinationField>[];
 
-    void add(String label, List<String> keys) {
-      final value = _firstString(json, keys);
+    void add(String label, List<String> keys, [Map<String, dynamic>? source]) {
+      final value = _firstString(source ?? json, keys);
       if (value != null) {
         fields.add(NotificationDestinationField(label: label, value: value));
       }
@@ -109,8 +109,33 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
           add('Status', const ['status']);
         }
         add('Saved by', const ['saved_by_name']);
+        final submission = json['submission'];
+        if (submission is Map<String, dynamic>) {
+          add('Submission ID', const ['submission_id'], submission);
+          add('Plan ID', const ['plan_id'], submission);
+          add('Client name', const ['client_name'], submission);
+          add('Client ID', const ['client_id'], submission);
+          add('Submitting dietitian', const ['dietitian_name'], submission);
+          add('Dietitian ID', const ['dietitian_id'], submission);
+          final previous = AssignedClientPlanStatus.fromApi(
+            submission['previous_status'],
+          );
+          final next = AssignedClientPlanStatus.fromApi(
+            submission['new_status'],
+          );
+          fields.add(
+            NotificationDestinationField(
+              label: 'Submission status change',
+              value: '${previous.label} \u2192 ${next.label}',
+            ),
+          );
+        }
         final submittedAt = DateTime.tryParse(
-          _firstString(json, const ['submitted_at']) ?? '',
+          _firstString(
+                submission is Map<String, dynamic> ? submission : json,
+                const ['submitted_at'],
+              ) ??
+              '',
         );
         final savedAt =
             submittedAt ??

@@ -160,7 +160,7 @@ void main() {
       'created_at': '2026-11-30T12:00:00Z',
     });
     final inbox = _SubmissionInbox(submission);
-    final destination = _FakeDestinationRepository();
+    final destination = _FakeDestinationRepository(includeSubmission: true);
     final container = ProviderContainer(
       overrides: [
         offlineHostedSessionOverride,
@@ -210,6 +210,19 @@ void main() {
     expect(find.text('Submitted for Review'), findsOneWidget);
     expect(find.text('Read only'), findsOneWidget);
     expect(find.text('Edit plan'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Submission ID'), 200);
+    for (final text in [
+      'submission-1',
+      'record-99',
+      'Client A',
+      'client-1',
+      'Dietitian B',
+      'dietitian-1',
+      'Draft \u2192 Submitted for Review',
+      DateFormat.yMMMMd().add_jm().format(submission.createdAt.toLocal()),
+    ]) {
+      expect(find.text(text), findsOneWidget);
+    }
   });
 
   final cases = <(String, NotificationType, String)>[
@@ -614,6 +627,9 @@ class _SubmissionInbox extends Fake implements NotificationRepository {
 }
 
 class _FakeDestinationRepository implements NotificationDestinationRepository {
+  _FakeDestinationRepository({this.includeSubmission = false});
+
+  final bool includeSubmission;
   NotificationType? lastType;
   String? lastReferenceId;
 
@@ -630,6 +646,18 @@ class _FakeDestinationRepository implements NotificationDestinationRepository {
           'id': referenceId,
           'title': 'Submitted lunch plan',
           'status': 'submitted',
+          if (includeSubmission)
+            'submission': {
+              'submission_id': 'submission-1',
+              'plan_id': referenceId,
+              'client_id': 'client-1',
+              'client_name': 'Client A',
+              'dietitian_id': 'dietitian-1',
+              'dietitian_name': 'Dietitian B',
+              'previous_status': 'draft',
+              'new_status': 'submitted',
+              'submitted_at': '2026-11-30T12:00:00Z',
+            },
           'foods': [
             {'id': 'rice', 'name': 'Rice'},
           ],

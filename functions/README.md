@@ -184,6 +184,15 @@ Submitting a plan that is already under review returns `409` with `code: "plan-a
 
 The submission response and care-team plan reads include `submitted_at` while the plan is under review. It is the saved server timestamp of the submission, not the draft creation time.
 
+The immutable `diet_plans/{planId}/versions/{version}` snapshot also records the
+client name and previous status at submission, with `submission_id` set to the
+existing `plan.submitted` audit ID. The working plan points to the latest
+submission via `latest_submission_version`. The existing plan details API
+includes `submission` only for authorized staff/admins and the currently assigned
+dietitian who submitted it. The dietitian's version details retain their own
+earlier submissions. Client views never include this metadata. Older snapshots
+are not backfilled with names or statuses that were not captured at the time.
+
 A successful submission also queues a `plan.submitted` event in that transaction. The existing delivery worker adds one **New Diet Plan Submitted** notification per submitted version to each eligible reviewer's inbox, with the client and dietitian names, plan ID, and submission time. Eligible reviewers are active staff or admins on the client's current care team, with current consent and nutrition sharing. The inbox rechecks those conditions and hides the notice once the version is no longer under review. The linked Diet Plan Details screen uses the existing record permissions. Delivery retries do not repeat the submission or create duplicate notices.
 
 Run the submission-notification retry and access tests with

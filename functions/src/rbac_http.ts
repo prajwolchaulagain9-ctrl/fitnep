@@ -10,7 +10,7 @@ import { endpointAccess } from "./endpoint_access";
 import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./onboarding";
-import { dietPlanSnapshot, legacyPublishedSnapshot, publicDietPlan, readPlanVersionAttribution, writeDietPlan } from "./diet_plan_workflow";
+import { dietPlanSnapshot, dietPlanSubmission, legacyPublishedSnapshot, publicDietPlan, readPlanVersionAttribution, writeDietPlan } from "./diet_plan_workflow";
 import { clientFoodRestrictions, foodCatalog, foodOption } from "./meal_plan_foods";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import type { CheckoutPayments } from "./checkout_payments";
@@ -222,7 +222,10 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
         const visible = snapshot ?? (legacy?.version === version ? legacy : undefined);
         if (!visible) throw new PermissionDeniedError("The requested version is unavailable.");
         const [attribution] = await readPlanVersionAttribution(transaction, ref, clientId, [visible]);
-        return { data: { diet_plan: { ...dietPlanSnapshot(planId, visible), ...attribution } } };
+        return { data: { diet_plan: {
+          ...dietPlanSnapshot(planId, visible), ...attribution,
+          ...dietPlanSubmission(snapshot, actor(response), planId, clientId),
+        } } };
       }
       let query = versions.orderBy("version", "desc");
       if (after !== undefined) query = query.startAfter(after);
@@ -256,9 +259,13 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     const plan = await readHealth(response, { clientId, category: "diet-plans", recordId: doc.id }, async transaction => {
       const current = await transaction.get(doc.ref);
       if (!current.exists || current.get("client_id") !== clientId) throw new PermissionDeniedError();
-      const visible = publicDietPlan(current.id, current.data()!, actor(response).role === "client");
+      const user = actor(response);
+      const visible = publicDietPlan(current.id, current.data()!, user.role === "client");
       if (!visible) throw new PermissionDeniedError("The requested plan is unavailable to this account.");
-      return { data: visible };
+      const version = current.get("latest_submission_version");
+      if (user.role === "client" || !Number.isSafeInteger(version) || version < 1) return { data: visible };
+      const submitted = await transaction.get(doc.ref.collection("versions").doc(String(version)));
+      return { data: { ...visible, ...dietPlanSubmission(submitted.data(), user, doc.id, clientId) } };
     });
     response.json({ data: { diet_plan: plan } });
   }));

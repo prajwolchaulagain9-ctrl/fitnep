@@ -522,11 +522,83 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     }
 
     const detail = await request(api).get(`/diet-plans/${id}`).set(bearer("dietitian")).expect(200);
-    assert.deepEqual(detail.body.data.diet_plan, submitted);
+    const { submission, ...currentPlan } = detail.body.data.diet_plan;
+    assert.deepEqual(currentPlan, submitted);
+    assert.equal(submission.submitted_at, submitted.submitted_at);
     const reopened = await request(api).get(reviewPath).set(bearer("dietitian")).expect(200);
     assert.deepEqual(reopened.body.data.plans, [submitted]);
     assert.deepEqual((await ref.get()).data(), stored);
     assert.deepEqual((await version.get()).data(), snapshot);
+  });
+  it("tracks immutable submissions and restricts their details to the submitter and reviewing team", async () => {
+    await Promise.all([
+      db.doc("users/client").update({ full_name: "Client at submission" }),
+      db.doc("users/dietitian").update({ full_name: "Dietitian at submission" }),
+    ]);
+    const { id, revision } = await saveReviewableDraft();
+    const path = `/diet-plans/${id}`;
+    const detail = (uid: string) => request(api).get(path).set(bearer(uid));
+    const change = (uid: string, action: string, planRevision: number) => request(api)
+      .patch(`${reviewPath}/${id}`).set(bearer(uid)).send({ action, revision: planRevision });
+    const assignment = (dietitianId: string, staffIds: string[]) => request(api)
+      .put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: dietitianId, staff_ids: staffIds }).expect(200);
+    const planRef = db.doc(`diet_plans/${id}`);
+    assert.equal((await detail("dietitian").expect(200)).body.data.diet_plan.submission, undefined);
+    await change("dietitian", "submit", revision + 1).expect(400);
+    assert((await planRef.collection("versions").get()).empty);
+    assert.equal((await planRef.get()).get("latest_submission_version"), undefined);
+
+    const saved = (await change("dietitian", "submit", revision).expect(200)).body.data.plan;
+    const versionRef = planRef.collection("versions").doc(String(saved.version));
+    const snapshot = (await versionRef.get()).data()!;
+    const event = await db.doc(`audit_events/${snapshot.submission_id}`).get();
+    assert.equal(event.get("action"), "plan.submitted");
+    assert.equal(event.get("target_id"), id);
+    assert((event.get("occurred_at") as Timestamp).isEqual(snapshot.created_at as Timestamp));
+    assert.equal((await planRef.get()).get("latest_submission_version"), saved.version);
+    const expected = {
+      submission_id: event.id, plan_id: id, client_id: "client", client_name: "Client at submission",
+      dietitian_id: "dietitian", dietitian_name: "Dietitian at submission", previous_status: "draft", new_status: "submitted",
+      submitted_at: (snapshot.created_at as Timestamp).toDate().toISOString(),
+    };
+    assert.equal(expected.submitted_at, saved.submitted_at);
+    await Promise.all([
+      db.doc("users/client").update({ full_name: "Renamed client" }),
+      db.doc("users/dietitian").update({ full_name: "Renamed dietitian" }),
+    ]);
+    for (const uid of ["dietitian", "staff"]) {
+      assert.deepEqual((await detail(uid).expect(200)).body.data.diet_plan.submission, expected);
+    }
+    for (const uid of ["client", "other", "ceo"]) denied(await detail(uid));
+    const versionPath = `${path}/versions/${saved.version}`;
+    const original = await request(api).get(versionPath).set(bearer("dietitian")).expect(200);
+    assert.deepEqual(original.body.data.diet_plan.submission, expected);
+    await request(api).patch(versionPath).set(bearer("dietitian")).send({ previous_status: "published" }).expect(405);
+    await request(api).delete(versionPath).set(bearer("dietitian")).expect(405);
+
+    const direct = `http://${dbHost}/v1/projects/${project}/databases/(default)/documents/${versionRef.path}`;
+    assert.equal((await fetch(direct, { method: "PATCH", headers: { ...bearer("staff"), "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: { client_name: { stringValue: "Altered" } } }),
+    })).status, 403);
+    assert.equal((await fetch(direct, { method: "DELETE", headers: bearer("staff") })).status, 403);
+
+    await assignment("dietitian", ["staff", "ceo"]);
+    assert.deepEqual((await detail("ceo").expect(200)).body.data.diet_plan.submission, expected);
+    const approved = (await change("ceo", "approve", saved.revision).expect(200)).body.data.plan;
+    await change("dietitian", "publish", approved.revision).expect(200);
+    assert.deepEqual((await detail("staff").expect(200)).body.data.diet_plan.submission, expected);
+    assert.equal((await detail("client").expect(200)).body.data.diet_plan.submission, undefined);
+
+    await request(api).patch("/admin/users/other").set(bearer("ceo")).send({ role: "dietitian" }).expect(200);
+    await assignment("other", ["staff", "ceo"]);
+    denied(await detail("dietitian"));
+    assert.equal((await detail("other").expect(200)).body.data.diet_plan.submission, undefined);
+    const replacement = await request(api).get(versionPath).set(bearer("other")).expect(200);
+    assert.equal(replacement.body.data.diet_plan.submission, undefined);
+    await request(api).patch("/privacy/preferences").set(bearer("client")).send({ share_nutrition_records: false }).expect(200);
+    denied(await detail("staff"));
+    assert.deepEqual((await versionRef.get()).data(), snapshot);
   });
   it("creates one submission and one notice after request races, delivery failure and retries", async context => {
     const { id, revision } = await saveReviewableDraft();
@@ -556,6 +628,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
     const queued = await db.collection("workflow_outbox").where("target_id", "==", id).get();
     assert.deepEqual(queued.docs.map(doc => doc.get("event_type")), ["plan.submitted"]);
+    assert.deepEqual(versions.docs.map(doc => doc.get("submission_id")), [queued.docs[0]!.id]);
     if (automaticDelivery) return;
     const eventId = queued.docs[0]!.id;
     const deliveryState = db.doc(`outbox_deliveries/${eventId}`);

@@ -42,6 +42,18 @@ export function dietPlanSnapshot(id: string, data: DocumentData, owner = false, 
     created_at: createdAt instanceof Timestamp ? createdAt.toDate().toISOString() : null };
 }
 
+export function dietPlanSubmission(data: DocumentData | undefined, actor: AuthenticatedUser, planId: string, clientId: string) {
+  if (data?.status !== "submitted" || data.plan_id !== planId || data.client_id !== clientId ||
+      typeof data.submission_id !== "string" || !(data.created_at instanceof Timestamp)) return {};
+  if (actor.role !== "staff" && actor.role !== "admin" &&
+      (actor.role !== "dietitian" || data.saved_by_id !== actor.uid)) return {};
+  return { submission: {
+    submission_id: data.submission_id, plan_id: planId, client_id: clientId, client_name: data.client_name,
+    dietitian_id: data.saved_by_id, dietitian_name: data.saved_by_name, previous_status: data.previous_status,
+    new_status: data.status, submitted_at: data.created_at.toDate().toISOString(),
+  } };
+}
+
 export function legacyPublishedSnapshot(data: DocumentData) {
   if (data.revision !== undefined) return undefined;
   const published = data.published ?? (data.status === undefined || data.status === "published" ? data : undefined);
@@ -211,14 +223,12 @@ export async function writeDietPlan(
       updated_at: updatedAt, return_reason: action === "return" ? reason : null,
       ...(published ? { published } : {}),
       ...(status === "published" ? { published_at: updatedAt } : {}),
+      ...(status === "submitted" ? { latest_submission_version: version } : {}),
     };
     if (current.exists) transaction.update(ref, update);
     else transaction.create(ref, { ...update, created_at: updatedAt });
     const snapshotScope = { client_id: clientId, plan_id: ref.id, dietitian_id: assignment.team.dietitianId };
     if (preserveLegacy) transaction.create(legacyRef!, { ...legacy, ...snapshotScope });
-    if (snapshot) transaction.create(versions.doc(String(version)), {
-      ...content, ...snapshotScope, saved_by_id: actor.uid, saved_by_name: scopedActor.displayName, created_at: updatedAt,
-    });
     if (!transition) auditPlan(current.exists ? "plan.revised" : "plan.created");
     else if (transition.event !== "plan.submitted" && transition.event !== "plan.published") auditPlan(transition.event);
     for (const { includesRestriction, ...foodAcknowledgement } of checked.acknowledged) {
@@ -227,13 +237,19 @@ export async function writeDietPlan(
         targetType: "plan", targetId: ref.id, clientId, dietitianId: actor.uid, ...auditNumber, status,
         outcome: "succeeded", correlationId, foodAcknowledgement });
     }
-    if (status === "submitted" || status === "published") {
+    if (snapshot) {
       const event = status === "submitted" ? "plan.submitted" : "plan.published";
-      audit.appendWithEvent(transaction, {
+      const eventId = audit.appendWithEvent(transaction, {
         actor: scopedActor, action: event, targetType: "plan", targetId: ref.id, clientId,
         dietitianId: assignment.team.dietitianId, version, status, outcome: "succeeded", correlationId,
         operationId: `${status}-v${version}`,
       }, event);
+      transaction.create(versions.doc(String(version)), {
+        ...content, ...snapshotScope, saved_by_id: actor.uid, saved_by_name: scopedActor.displayName, created_at: updatedAt,
+        ...(status === "submitted" ? {
+          submission_id: eventId, client_name: assignment.client.full_name, previous_status: priorStatus,
+        } : {}),
+      });
     }
   });
   return publicDietPlan(ref.id, (await ref.get()).data()!, false);
