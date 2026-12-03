@@ -3,7 +3,8 @@ import { Firestore, Transaction } from "firebase-admin/firestore";
 import { AccountInputError, accountFrom, accountMatchesActor } from "./account_service";
 import { PermissionDeniedError } from "./authorization_policy";
 import { AuthenticatedUser } from "./domain";
-import { isCustomFoodId, normalizeFoodName, planFoodDetails, PlanFoodDetails, PlanFoodItem } from "./food_catalogue";
+import { isCustomFoodId, normalizeFoodName, planFoodDetails, PlanFoodDetails, PlanFoodItem,
+  PlanFoodSelection } from "./food_catalogue";
 import { FoodCatalogueEntry } from "./food_catalogue_seed";
 
 const collection = (db: Firestore, uid: string) => db.collection(`users/${uid}/custom_foods`);
@@ -26,12 +27,13 @@ export async function listCustomFoods(db: Firestore, uid: string): Promise<FoodC
 }
 
 export async function customFoodsForPlan(db: Firestore, transaction: Transaction, uid: string,
-  selections: readonly { food_id: string }[], previous: readonly PlanFoodItem[],
+  selections: readonly PlanFoodSelection[], previous: readonly PlanFoodItem[],
 ): Promise<ReadonlyMap<string, PlanFoodDetails>> {
   const foods = new Map<string, PlanFoodDetails>();
   const saved = new Set(previous.filter(item => item.nutrition).map(item => item.food_id));
-  const ids = [...new Set(selections.map(item => item.food_id))]
-    .filter(id => isCustomFoodId(id) && !saved.has(id));
+  const ids = [...new Set(selections
+    .filter(item => isCustomFoodId(item.food_id) && (item.refresh_nutrition || !saved.has(item.food_id)))
+    .map(item => item.food_id))];
   if (ids.length === 0) return foods;
   const refs = ids.map(id => collection(db, uid).doc(id));
   for (const snapshot of await transaction.getAll(...refs)) {

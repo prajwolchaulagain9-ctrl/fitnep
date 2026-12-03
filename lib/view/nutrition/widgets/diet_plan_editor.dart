@@ -46,18 +46,25 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
     super.dispose();
   }
 
-  Future<DietPlanFood?> _pickFood({DietPlanMealSlot? slot}) =>
-      showDialog<DietPlanFood>(
-        context: context,
-        builder: (_) => FoodCataloguePicker(
-          savedFoods: {for (final food in _savedFoods) food.foodId: food},
-          initialSlot: slot,
-        ),
-      );
+  Future<DietPlanFood?> _pickFood({
+    DietPlanMealSlot? slot,
+    DietPlanFood? replacing,
+  }) => showDialog<DietPlanFood>(
+    context: context,
+    builder: (_) => FoodCataloguePicker(
+      savedFoods: {
+        for (final food in _savedFoods) food.foodId: food,
+        for (final food in _foods)
+          if (food.refreshNutrition) food.foodId: food,
+      },
+      initialSlot: slot,
+      replacing: replacing,
+    ),
+  );
 
   Future<void> _addFood() async {
     final food = await _pickFood();
-    if (food != null && mounted) setState(() => _foods.add(food));
+    if (food != null && mounted) _acceptFood(food);
   }
 
   Future<void> _changeAmount(int index) async {
@@ -65,9 +72,32 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
     final food = await showFoodAmountDialog(
       context,
       existing,
-      pickReplacement: () => _pickFood(slot: existing.slot),
+      pickReplacement: (slot) => _pickFood(slot: slot, replacing: existing),
     );
-    if (food != null && mounted) setState(() => _foods[index] = food);
+    if (food != null && mounted) _acceptFood(food, index: index);
+  }
+
+  void _acceptFood(DietPlanFood food, {int? index}) {
+    setState(() {
+      if (index == null) {
+        _foods.add(food);
+      } else {
+        _foods[index] = food;
+      }
+      if (!food.refreshNutrition) return;
+      for (final (row, portion) in _foods.indexed) {
+        if (portion.foodId != food.foodId || portion.refreshNutrition) continue;
+        _foods[row] = DietPlanFood(
+          foodId: portion.foodId,
+          name: food.name,
+          unit: food.unit,
+          amount: portion.amount,
+          slot: portion.slot,
+          nutrition: food.nutrition,
+          refreshNutrition: true,
+        );
+      }
+    });
   }
 
   Future<void> _submit() async {

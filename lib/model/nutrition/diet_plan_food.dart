@@ -20,6 +20,7 @@ class DietPlanFood {
     required this.amount,
     this.slot,
     this.nutrition,
+    this.refreshNutrition = false,
   });
 
   static const dayCount = 15;
@@ -30,6 +31,7 @@ class DietPlanFood {
   final double amount;
   final DietPlanMealSlot? slot;
   final FoodNutritionReference? nutrition;
+  final bool refreshNutrition;
 
   static List<DietPlanFood> readList(Object? value) {
     if (value == null) return [];
@@ -81,6 +83,7 @@ class DietPlanFood {
   Map<String, Object> toSelection() => {
     'food_id': foodId,
     'amount': amount,
+    if (refreshNutrition) 'refresh_nutrition': true,
     if (slot case final assigned?)
       'slot': {'day': assigned.day, 'meal': assigned.meal.name},
   };

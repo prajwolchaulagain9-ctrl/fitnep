@@ -13,11 +13,13 @@ class FoodCataloguePicker extends ConsumerStatefulWidget {
   const FoodCataloguePicker({
     this.savedFoods = const {},
     this.initialSlot,
+    this.replacing,
     super.key,
   });
 
   final Map<String, DietPlanFood> savedFoods;
   final DietPlanMealSlot? initialSlot;
+  final DietPlanFood? replacing;
 
   @override
   ConsumerState<FoodCataloguePicker> createState() =>
@@ -61,20 +63,25 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
     FocusScope.of(context).unfocus();
     final saved = widget.savedFoods[food.id];
     final unit = saved?.unit ?? food.standardPortionUnit;
-    final nutrition =
-        saved?.nutrition ??
-        (unit == food.standardPortionUnit ? food.nutrition : null);
+    final current = unit == food.standardPortionUnit ? food.nutrition : null;
+    final savedNutrition = saved?.nutrition;
+    final canRefresh =
+        savedNutrition?.isComplete == false && current?.isComplete == true;
+    final nutrition = canRefresh ? current : savedNutrition ?? current;
+    final replacing = widget.replacing;
     final item = await showFoodAmountDialog(
       context,
       DietPlanFood(
         foodId: food.id,
         name: saved?.name ?? food.name,
         unit: unit,
-        amount:
-            nutrition?.standardPortionSize ??
-            saved?.amount ??
-            food.standardPortionSize,
+        amount: replacing?.foodId == food.id
+            ? replacing!.amount
+            : nutrition?.standardPortionSize ??
+                  saved?.amount ??
+                  food.standardPortionSize,
         nutrition: nutrition,
+        refreshNutrition: canRefresh || saved?.refreshNutrition == true,
         slot: widget.initialSlot,
       ),
     );
@@ -305,7 +312,7 @@ class _FoodResult extends StatelessWidget {
 Future<DietPlanFood?> showFoodAmountDialog(
   BuildContext context,
   DietPlanFood food, {
-  Future<DietPlanFood?> Function()? pickReplacement,
+  Future<DietPlanFood?> Function(DietPlanMealSlot?)? pickReplacement,
 }) {
   final form = GlobalKey<FormState>();
   var amount = food.amount;
@@ -378,7 +385,9 @@ Future<DietPlanFood?> showFoodAmountDialog(
           if (pickReplacement != null)
             TextButton(
               onPressed: () async {
-                final replacement = await pickReplacement();
+                final replacement = await pickReplacement(
+                  day == 0 || meal == null ? null : (day: day, meal: meal!),
+                );
                 if (context.mounted && replacement != null) {
                   Navigator.of(context).pop(replacement);
                 }
@@ -400,6 +409,7 @@ Future<DietPlanFood?> showFoodAmountDialog(
                   unit: food.unit,
                   amount: amount,
                   nutrition: food.nutrition,
+                  refreshNutrition: food.refreshNutrition,
                   slot: day == 0 ? null : (day: day, meal: meal!),
                 ),
               );

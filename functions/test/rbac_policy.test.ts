@@ -183,6 +183,7 @@ it("validates assigned amounts and takes food labels and units from the catalogu
     [{ food_id: "bhat-cooked", amount: "150" }],
     [{ food_id: "bhat-cooked", amount: 150, unit: "kg" }],
     [{ food_id: "bhat-cooked", amount: 150, nutrition: { calories_kcal: 0 } }],
+    [{ food_id: "bhat-cooked", amount: 150, refresh_nutrition: "true" }],
   ]) assert.throws(() => resolvePlanFoodItems(parsePlanFoodSelections(invalid)), AccountInputError);
 });
 
@@ -214,6 +215,12 @@ it("retains an existing nutrition reference when a catalogue food changes or dis
   const { nutrition: _, ...legacy } = saved[0]!;
   assert.deepEqual(resolvePlanFoodItems(parsePlanFoodSelections([selections[0]]), new Map(), [legacy]),
     [{ ...legacy, amount: 1.5 }]);
+  const refresh = parsePlanFoodSelections([{ ...selections[0], refresh_nutrition: true }]);
+  const complete = { ...saved[0]!, unit: "g" };
+  const unmatchedUnit = { ...saved[0]!, nutrition: { ...nutrition, fat_g: null } };
+  for (const oldFood of [complete, unmatchedUnit]) {
+    assert.throws(() => resolvePlanFoodItems(refresh, new Map(), [oldFood]), AccountInputError);
+  }
 });
 
 it("matches complete allergen names in multilingual intake answers", () => {

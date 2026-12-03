@@ -112,8 +112,8 @@ export function isCustomFoodId(id: string): boolean {
 
 const mealSlots = ["breakfast", "lunch", "dinner", "snack"] as const;
 type PlanFoodSlot = { day: number; meal: (typeof mealSlots)[number] };
-type PlanFoodSelection = { food_id: string; amount: number; slot?: PlanFoodSlot };
-export type PlanFoodItem = PlanFoodSelection & {
+export type PlanFoodSelection = { food_id: string; amount: number; slot?: PlanFoodSlot; refresh_nutrition?: true };
+export type PlanFoodItem = Omit<PlanFoodSelection, "refresh_nutrition"> & {
   name: string;
   unit: string;
   allergen_tags?: readonly string[];
@@ -130,24 +130,29 @@ export type PlanFoodDetails = Omit<PlanFoodItem, keyof PlanFoodSelection>;
 export function parsePlanFoodSelections(input: unknown): PlanFoodSelection[] {
   if (!Array.isArray(input)) throw new AccountInputError("Supply a list of food portions.");
   return input.map((item: unknown) => {
-    if (!isObject(item) || Object.keys(item).some(key => !["food_id", "amount", "slot"].includes(key))) {
+    if (!isObject(item) || Object.keys(item).some(key => !["food_id", "amount", "slot", "refresh_nutrition"].includes(key))) {
       throw new AccountInputError("Each food needs a catalogue ID and an amount.");
     }
-    const { food_id, amount, slot } = item;
+    const { food_id, amount, slot, refresh_nutrition } = item;
     if (typeof food_id !== "string" || !/^[a-z0-9-]{1,120}$/.test(food_id)) {
       throw new AccountInputError("Choose a food from the catalogue.");
     }
     if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
       throw new AccountInputError("Enter a positive amount for each food.");
     }
-    if (slot === undefined) return { food_id, amount };
+    if (refresh_nutrition !== undefined && refresh_nutrition !== true) {
+      throw new AccountInputError("Choose whether to use updated nutrition for this food.");
+    }
+    const selection: PlanFoodSelection = { food_id, amount,
+      ...(refresh_nutrition === true ? { refresh_nutrition } : {}) };
+    if (slot === undefined) return selection;
     if (!isObject(slot) || Object.keys(slot).length !== 2 ||
         typeof slot.day !== "number" || !Number.isInteger(slot.day) || slot.day < 1 || slot.day > 15) {
       throw new AccountInputError("Choose a plan day from 1 to 15 and a meal.");
     }
     const meal = mealSlots.find(option => option === slot.meal);
     if (!meal) throw new AccountInputError("Choose a plan day from 1 to 15 and a meal.");
-    return { food_id, amount, slot: { day: slot.day, meal } };
+    return { ...selection, slot: { day: slot.day, meal } };
   });
 }
 
@@ -173,18 +178,31 @@ export function resolvePlanFoodItems(
   previous: readonly PlanFoodItem[] = [],
 ): PlanFoodItem[] {
   const previousById = new Map(previous.map(food => [food.food_id, food]));
-  return selections.map(selection => {
-    const saved = previousById.get(selection.food_id);
-    const food = foodsById.get(selection.food_id);
-    const current = food ? planFoodDetails(food) : customFoods.get(selection.food_id);
-    // A legacy amount can only use a new reference measured in its original unit.
-    const details = saved && (saved.nutrition || current?.unit !== saved.unit) ? saved : current;
+  const refreshIds = new Set(selections.filter(food => food.refresh_nutrition).map(food => food.food_id));
+  return selections.map(({ food_id, amount, slot }) => {
+    const saved = previousById.get(food_id);
+    const food = foodsById.get(food_id);
+    const current = food ? planFoodDetails(food) : customFoods.get(food_id);
+    const refresh = refreshIds.has(food_id);
+    if (refresh && (!saved || completeNutrition(saved.nutrition) || !current ||
+        current.unit !== saved.unit || !completeNutrition(current.nutrition))) {
+      throw new AccountInputError("Reload the plan and choose a food with complete nutrition in the same unit.");
+    }
+    // Revised amounts retain a saved reference unless incomplete nutrition is explicitly replaced.
+    const details = !refresh && saved && (saved.nutrition || current?.unit !== saved.unit) ? saved : current;
     if (!details) throw new AccountInputError("Choose a food from your catalogue.");
     const { name, unit, nutrition, allergen_tags } = details;
-    return { ...selection, name, unit,
+    return { food_id, amount, ...(slot === undefined ? {} : { slot }), name, unit,
       ...(nutrition === undefined ? {} : { nutrition }),
       ...(allergen_tags === undefined ? {} : { allergen_tags }) };
   });
+}
+
+function completeNutrition(nutrition: PlanFoodItem["nutrition"]): boolean {
+  return nutrition != null && Number.isFinite(nutrition.standard_portion_size) &&
+    nutrition.standard_portion_size > 0 &&
+    [nutrition.calories_kcal, nutrition.protein_g, nutrition.carbohydrates_g, nutrition.fat_g]
+      .every(value => typeof value === "number" && Number.isFinite(value) && value >= 0);
 }
 
 export function planFoodAllergenTags(item: PlanFoodItem): readonly string[] {

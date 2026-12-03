@@ -76,7 +76,9 @@ billing change is part of this merge.
 3. Tap a portion to change its amount, day, or meal, or use **Replace food**.
    The editor updates calories, protein, carbs, and fat for each meal and day as
    you make changes. It marks portions with missing nutrition and excludes them
-   from the totals. Select **Save plan** to save the draft.
+   from the totals. If the catalogue entry has since been completed, choose it
+   again with **Replace food** to update that food's nutrition in the draft.
+   Select **Save plan** to save the draft.
 
 Admins see meal and daily totals in **Review diet plans**. After publication,
 clients see the same totals under **View nutrition** and when they open a diet
@@ -88,6 +90,13 @@ Each newly saved portion keeps the nutrition values and reference size used for
 its draft and published version. Later catalogue changes leave saved references
 intact. Older plans are still readable and may contain portions without a saved
 nutrition reference.
+
+To verify the workflow, assign **50 g of Chiura** to breakfast and **100 g of
+Bhat** to lunch on Day 1. The editor should show **309 kcal, 6.34 g protein,
+68.35 g carbs, and 1.14 g fat** for the day. Change the Bhat to **150 g** and
+check that the daily calories update to **373.5 kcal** before saving. Reopen the
+draft, submit it for admin approval, and publish it as the dietitian. The admin
+review and the client's published plan should show the same saved totals.
 
 ## Workspace and tools
 

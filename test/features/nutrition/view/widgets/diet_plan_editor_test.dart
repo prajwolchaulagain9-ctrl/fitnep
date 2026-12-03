@@ -59,6 +59,19 @@ class _CatalogueApi extends Fake implements AuthorizationRepository {
             'allergen_tags': <String>[],
             'is_custom': false,
           },
+        if (search == 'legacy soup')
+          {
+            'id': 'legacy-soup',
+            'name': 'Legacy soup',
+            'standard_portion_size': 100,
+            'standard_portion_unit': 'g',
+            'calories_kcal': 129,
+            'protein_g': 2.5,
+            'carbohydrates_g': 29.4,
+            'fat_g': 0.17,
+            'allergen_tags': <String>[],
+            'is_custom': false,
+          },
       ],
     };
   }
@@ -115,14 +128,30 @@ void main() {
   testWidgets(
     'updates meal and day totals before saving and marks exclusions',
     (tester) async {
+      final submissions = <Map<String, dynamic>>[];
       tester.platformDispatcher.textScaleFactorTestValue = 1.5;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      const incompleteSoup = {
+        'food_id': 'legacy-soup',
+        'name': 'Legacy soup',
+        'unit': 'g',
+        'nutrition': {
+          'standard_portion_size': 100,
+          'calories_kcal': 129,
+          'protein_g': 2.5,
+          'carbohydrates_g': 29.4,
+          'fat_g': null,
+        },
+      };
       await _openEditor(
         tester,
         theme: AppTheme.dark,
         size: const Size(360, 690),
         api: _CatalogueApi(),
-        onSave: (_) async => fail('Live totals must update before saving.'),
+        onSave: (draft) async {
+          submissions.add(draft);
+          return null;
+        },
         plan: {
           'title': 'Test plan',
           'description': 'Breakfast and lunch',
@@ -135,11 +164,14 @@ void main() {
               'slot': {'day': 1, 'meal': 'breakfast'},
             },
             {
-              'food_id': 'unknown-food',
-              'name': 'Unlisted food',
-              'unit': 'g',
-              'amount': 100,
+              ...incompleteSoup,
+              'amount': 120,
               'slot': {'day': 1, 'meal': 'lunch'},
+            },
+            {
+              ...incompleteSoup,
+              'amount': 50,
+              'slot': {'day': 2, 'meal': 'lunch'},
             },
           ],
         },
@@ -166,8 +198,8 @@ void main() {
       expectTotal('Day 1', '77.9 g carbs');
       expectTotal('Day 1', '1.94 g fat');
       expectTotal('Day 1', '1 portion excluded');
-      expectTotal('Lunch', 'Nutrition totals unavailable');
-      expect(find.text('Nutrition unavailable'), findsOneWidget);
+      expect(find.text('Nutrition totals unavailable'), findsNWidgets(3));
+      expect(find.text('Nutrition unavailable'), findsNWidgets(2));
 
       await tap(find.widgetWithText(ListTile, _name));
       await tester.enterText(
@@ -203,6 +235,52 @@ void main() {
       await tap(find.byTooltip('Remove Bhat (cooked rice)'));
       expect(find.text('Breakfast'), findsNothing);
       expectTotal('Day 1', '360 kcal');
+
+      await tap(find.widgetWithText(ListTile, 'Legacy soup').first);
+      await tap(find.text('Replace food'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search foods'),
+        'legacy soup',
+      );
+      await tester.pump(const Duration(milliseconds: 260));
+      await tester.pumpAndSettle();
+      await tap(
+        find.descendant(
+          of: find.byType(FoodCataloguePicker),
+          matching: find.widgetWithText(ListTile, 'Legacy soup'),
+        ),
+      );
+      await tap(find.text('Use amount').last);
+      expectTotal('Lunch', '154.8 kcal');
+      expectTotal('Day 1', '514.8 kcal');
+      expectTotal('Day 2', '64.5 kcal');
+      expectTotal('Day 1', '10.68 g protein');
+      expectTotal('Day 1', '113.18 g carbs');
+      expectTotal('Day 1', '2.14 g fat');
+      expect(find.text('1 portion excluded'), findsNothing);
+      expect(find.text('Nutrition unavailable'), findsNothing);
+      expect(submissions, isEmpty);
+
+      await tap(find.text('Save plan'));
+      expect(submissions.single['food_items'], [
+        {
+          'food_id': 'legacy-soup',
+          'amount': 120,
+          'refresh_nutrition': true,
+          'slot': {'day': 1, 'meal': 'lunch'},
+        },
+        {
+          'food_id': 'legacy-soup',
+          'amount': 50,
+          'refresh_nutrition': true,
+          'slot': {'day': 2, 'meal': 'lunch'},
+        },
+        {
+          'food_id': 'chiura-taichin',
+          'amount': 100,
+          'slot': {'day': 1, 'meal': 'dinner'},
+        },
+      ]);
       expect(tester.takeException(), isNull);
     },
   );

@@ -14,6 +14,12 @@ class FoodNutritionReference {
   final double? carbohydrateGrams;
   final double? fatGrams;
 
+  bool get isComplete =>
+      caloriesKcal != null &&
+      proteinGrams != null &&
+      carbohydrateGrams != null &&
+      fatGrams != null;
+
   factory FoodNutritionReference.fromJson(Map<String, dynamic> json) {
     final size = json['standard_portion_size'];
     if (size is! num || !size.isFinite || size <= 0) {

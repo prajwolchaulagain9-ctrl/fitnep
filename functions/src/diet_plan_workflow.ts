@@ -83,6 +83,9 @@ export async function writeDietPlan(
       if (!accepted || !sharing.shareNutritionRecords) throw new PermissionDeniedError();
     }
     if (!planId && current.exists) return; // Retry of the same scoped creation.
+    if (!transition && input.draft !== true && previousFoods?.length) {
+      throw new AccountInputError("Save changes to a diet plan with food portions as a draft for review.");
+    }
     const priorVersion = (previous?.version ?? 1) as number;
     const priorStatus = (previous?.status ?? "published") as string;
     if (input.version !== undefined && input.version !== priorVersion) {
