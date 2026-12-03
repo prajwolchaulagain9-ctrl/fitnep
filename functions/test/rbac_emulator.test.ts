@@ -9,7 +9,7 @@ import { createNotificationApp } from "../src/http_app";
 import { FirestorePrivateRecordsStore } from "../src/firestore_private_records_store";
 import { FirestoreNotificationRepository } from "../src/firestore_notification_repository";
 import { FirestorePrivacyAcceptanceStore, privacyPolicyVersion } from "../src/privacy_policy_acceptance";
-import { AuditUnavailableError } from "../src/audit";
+import { AuditUnavailableError, FirestoreAuditWriter } from "../src/audit";
 import { ClientAssignmentAlreadyExistsError } from "../src/client_assignment_service";
 import { UserRole } from "../src/domain";
 import { createFitnepApi, createFitnepDependencies } from "../src/api_factory";
@@ -600,6 +600,44 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     denied(await detail("staff"));
     assert.deepEqual((await versionRef.get()).data(), snapshot);
   });
+  it("rolls back the draft, submission tracking and notification event when the database commit fails", async context => {
+    const { id, revision } = await saveReviewableDraft();
+    const ref = db.doc(`diet_plans/${id}`);
+    const before = (await ref.get()).data();
+    const submit = () => request(api).patch(`${reviewPath}/${id}`).set(bearer("dietitian"))
+      .send({ action: "submit", revision });
+    const append = FirestoreAuditWriter.prototype.appendWithEvent;
+    const failedCommit = context.mock.method(FirestoreAuditWriter.prototype, "appendWithEvent", function (
+      this: FirestoreAuditWriter, ...args: Parameters<FirestoreAuditWriter["appendWithEvent"]>
+    ) {
+      const auditId = append.apply(this, args);
+      if (args[2] === "plan.submitted") args[0].update(db.doc("test_missing/submission-commit"), { fail: true });
+      return auditId;
+    });
+    const rejected = await submit().expect(503);
+    assert.equal(rejected.body.code, "plan-submission-unavailable");
+    assert(!JSON.stringify(rejected.body).includes("test_missing"));
+    failedCommit.mock.restore();
+
+    assert.deepEqual((await ref.get()).data(), before);
+    const detail = await request(api).get(`/diet-plans/${id}`).set(bearer("dietitian")).expect(200);
+    assert.equal(detail.body.data.diet_plan.status, "draft");
+    assert.equal(detail.body.data.diet_plan.revision, revision);
+    const auditEvents = db.collection("audit_events").where("target_id", "==", id);
+    const outbox = db.collection("workflow_outbox").where("target_id", "==", id);
+    assert((await ref.collection("versions").get()).empty);
+    assert((await auditEvents.get()).docs.every(doc => doc.get("action") !== "plan.submitted"));
+    assert((await outbox.get()).empty);
+    assert((await db.collection("notifications").where("reference_id", "==", id).get()).empty);
+
+    const retried = await submit().expect(200);
+    assert.equal(retried.body.data.plan.status, "submitted");
+    assert.equal((await submit().expect(409)).body.code, "plan-already-submitted");
+    assert.equal((await ref.collection("versions").get()).size, 1);
+    assert.equal((await auditEvents.get()).docs.filter(doc => doc.get("action") === "plan.submitted").length, 1);
+    assert.equal((await outbox.get()).size, 1);
+  });
+
   it("creates one submission and one notice after request races, delivery failure and retries", async context => {
     const { id, revision } = await saveReviewableDraft();
     const submit = (draftRevision: number) => request(api).patch(`${reviewPath}/${id}`).set(bearer("dietitian"))

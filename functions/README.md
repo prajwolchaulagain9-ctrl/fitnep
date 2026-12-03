@@ -182,6 +182,12 @@ New drafts use `meal_days`, an ordered array of day objects. Each day has a `mea
 
 Submitting a plan that is already under review returns `409` with `code: "plan-already-submitted"`. The status, revision, version snapshot and submission audit are written together, so simultaneous requests or retries of the same draft cannot create another submission.
 
+If the server cannot save or confirm a submission, the submission endpoint
+returns `503` with `code: "plan-submission-unavailable"`. The mobile app checks
+`GET /diet-plans/:id` after a failed response before offering another attempt.
+It never sends an automatic write retry. An unsuccessful transaction leaves no
+submission version, audit event, or notification queued.
+
 The submission response and care-team plan reads include `submitted_at` while the plan is under review. It is the saved server timestamp of the submission, not the draft creation time.
 
 The immutable `diet_plans/{planId}/versions/{version}` snapshot also records the

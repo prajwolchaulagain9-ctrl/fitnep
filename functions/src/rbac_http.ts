@@ -10,7 +10,8 @@ import { endpointAccess } from "./endpoint_access";
 import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./onboarding";
-import { dietPlanSnapshot, dietPlanSubmission, legacyPublishedSnapshot, publicDietPlan, readPlanVersionAttribution, writeDietPlan } from "./diet_plan_workflow";
+import { dietPlanSnapshot, dietPlanSubmission, legacyPublishedSnapshot, PlanAlreadySubmittedError, publicDietPlan, readPlanVersionAttribution, writeDietPlan } from "./diet_plan_workflow";
+import { ClientIntakeError } from "./client_intake_service";
 import { clientFoodRestrictions, foodCatalog, foodOption } from "./meal_plan_foods";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import type { CheckoutPayments } from "./checkout_payments";
@@ -194,9 +195,17 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }));
   const savePlan = async (request: Request, response: Response) => {
     const planId = request.params.planId === undefined ? undefined : identifier(request.params.planId);
-    const plan = await writeDietPlan(store().firestore, actor(response), identifier(request.params.id), planId,
-      body(request), response.locals.correlationId);
-    response.status(planId ? 200 : 201).json({ data: { plan } });
+    const input = body(request);
+    const clientId = identifier(request.params.id);
+    try {
+      const plan = await writeDietPlan(store().firestore, actor(response), clientId, planId, input, response.locals.correlationId);
+      response.status(planId ? 200 : 201).json({ data: { plan } });
+    } catch (error) {
+      if (input.action !== "submit" || error instanceof AccountInputError || error instanceof ClientIntakeError ||
+          error instanceof PermissionDeniedError || error instanceof PlanAlreadySubmittedError) throw error;
+      console.error("Could not confirm diet plan submission", { correlationId: response.locals.correlationId });
+      response.status(503).json({ code: "plan-submission-unavailable", error: "Unable to confirm the submission. Check the current plan status before trying again." });
+    }
   };
   router.post("/clients/:id/diet-plans", wrap(savePlan));
   router.patch("/clients/:id/diet-plans/:planId", wrap(savePlan));

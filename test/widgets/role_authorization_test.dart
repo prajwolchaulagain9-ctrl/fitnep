@@ -147,6 +147,7 @@ class _Repository extends AuthorizationRepository {
   List<Map<String, dynamic>> plans = [];
   String? submitError;
   Future<Map<String, dynamic>> Function(Map<String, dynamic>)? submitResponse;
+  Future<Map<String, dynamic>> Function()? planStatusResponse;
   @override
   Future<FitNepAccount> current() async => account;
   @override
@@ -286,6 +287,10 @@ class _Repository extends AuthorizationRepository {
     }
     if (path.endsWith('/diet-plans') && method == 'GET') {
       return {'plans': plans, 'next_cursor': null};
+    }
+    if (path == 'diet-plans/plan' && method == 'GET') {
+      if (planStatusResponse case final respond?) return respond();
+      return {'diet_plan': plans.single};
     }
     if ((path.endsWith('/diet-plans') && method == 'POST') ||
         (path == 'clients/client/diet-plans/plan' && method == 'PATCH')) {
@@ -1193,11 +1198,39 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  for (final committed in [false, true]) {
+  const cases = [
+    (
+      'disconnection',
+      DioExceptionType.connectionError,
+      null,
+      null,
+      'Unable to submit your diet plan. Please check your internet connection and try again.',
+    ),
+    (
+      'timeout',
+      DioExceptionType.receiveTimeout,
+      null,
+      null,
+      'The diet plan submission timed out. Please try again.',
+    ),
+    (
+      'server error',
+      DioExceptionType.badResponse,
+      500,
+      null,
+      'Unable to submit your diet plan. The server is temporarily unavailable. Please try again.',
+    ),
+    (
+      'database error',
+      DioExceptionType.badResponse,
+      503,
+      'plan-submission-unavailable',
+      'Unable to confirm your diet plan submission. The server could not save it or verify the result. Please try again.',
+    ),
+  ];
+  for (final (scenario, type, status, code, message) in cases) {
     testWidgets(
-      committed
-          ? 'retry after losing a committed response reports the submission and reloads'
-          : 'timeout before submission restores the button and allows a successful retry',
+      '$scenario preserves the draft and restores submit for a safe retry',
       (tester) async {
         final repository = _Repository(FitNepRole.dietitian)
           ..plans = [draftToSubmit];
@@ -1210,29 +1243,42 @@ void main() {
           method: 'PATCH',
           data: data,
         );
+        repository.planStatusResponse = () =>
+            transport.request('diet-plans/plan');
         var firstAttempt = true;
         repository.dio.interceptors.add(
           InterceptorsWrapper(
             onRequest: (options, handler) {
-              if (firstAttempt) {
-                firstAttempt = false;
-                if (committed) repository.plans = [submittedPlan];
-                handler.reject(
-                  DioException(
-                    requestOptions: options,
-                    type: DioExceptionType.receiveTimeout,
-                  ),
-                );
-              } else if (committed) {
-                handler.reject(
-                  DioException(
-                    requestOptions: options,
-                    type: DioExceptionType.badResponse,
-                    response: Response(
+              if (options.method == 'GET') {
+                if (type == DioExceptionType.connectionError) {
+                  handler.reject(
+                    DioException(requestOptions: options, type: type),
+                  );
+                } else {
+                  handler.resolve(
+                    Response(
                       requestOptions: options,
-                      statusCode: 409,
-                      data: {'code': 'plan-already-submitted'},
+                      data: {
+                        'data': {
+                          'diet_plan': {...draftToSubmit, 'revision': 2},
+                        },
+                      },
                     ),
+                  );
+                }
+              } else if (firstAttempt) {
+                firstAttempt = false;
+                handler.reject(
+                  DioException(
+                    requestOptions: options,
+                    type: type,
+                    response: status == null
+                        ? null
+                        : Response(
+                            requestOptions: options,
+                            statusCode: status,
+                            data: {'code': code},
+                          ),
                   ),
                 );
               } else {
@@ -1254,9 +1300,11 @@ void main() {
         await tester.ensureVisible(submitButton);
         await tester.tap(submitButton);
         await tester.pumpAndSettle();
+        expect(find.textContaining(message), findsOneWidget);
+        expect(find.text('Draft'), findsOneWidget);
         expect(
-          find.textContaining('Check your connection and try again.'),
-          findsOneWidget,
+          repository.requestedPaths.where((path) => path == 'diet-plans/plan'),
+          hasLength(1),
         );
         expect(find.byType(LinearProgressIndicator), findsNothing);
         expect(tester.widget<TextButton>(submitButton).onPressed, isNotNull);
@@ -1267,19 +1315,109 @@ void main() {
         await tester.pumpAndSettle();
         expect(repository.updates, [
           {'action': 'submit', 'revision': 1},
-          {'action': 'submit', 'revision': 1},
+          {
+            'action': 'submit',
+            'revision': type == DioExceptionType.connectionError ? 1 : 2,
+          },
         ]);
         expect(find.textContaining('Submitted for Review'), findsOneWidget);
         expect(find.text('Edit plan'), findsNothing);
         expect(submitButton, findsNothing);
-        expect(
-          find.text('This diet plan has already been submitted for review.'),
-          committed ? findsOneWidget : findsNothing,
+        expect(find.text(_submissionConfirmation), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  for (final unavailableChecks in [0, 1, 2]) {
+    testWidgets(
+      switch (unavailableChecks) {
+        0 => 'a timeout after commit refreshes to submitted without a second write',
+        1 => 'offline status check can be retried and a duplicate response refreshes the plan',
+        _ => 'a known duplicate stays locked when its status check also fails',
+      },
+      (tester) async {
+        final repository = _Repository(FitNepRole.dietitian)
+          ..plans = [draftToSubmit];
+        final transport = AuthorizationRepository(
+          repository.dio,
+          repository.firestore,
         );
-        expect(
-          find.text(_submissionConfirmation),
-          committed ? findsNothing : findsOneWidget,
+        repository.submitResponse = (data) => transport.request(
+          'clients/client/diet-plans/plan',
+          method: 'PATCH',
+          data: data,
         );
+        var remainingFailures = unavailableChecks;
+        repository.planStatusResponse = () async {
+          if (remainingFailures > 0) {
+            remainingFailures--;
+            throw const AuthorizationFailure('No connection.');
+          }
+          return {'diet_plan': repository.plans.single};
+        };
+        var firstAttempt = true;
+        repository.dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              if (firstAttempt) {
+                firstAttempt = false;
+                repository.plans = [submittedPlan];
+                handler.reject(
+                  DioException(
+                    requestOptions: options,
+                    type: DioExceptionType.receiveTimeout,
+                  ),
+                );
+              } else {
+                handler.reject(
+                  DioException(
+                    requestOptions: options,
+                    type: DioExceptionType.badResponse,
+                    response: Response(
+                      requestOptions: options,
+                      statusCode: 409,
+                      data: {'code': 'plan-already-submitted'},
+                    ),
+                  ),
+                );
+              }
+            },
+          ),
+        );
+
+        await _open(tester, repository, '/care/clients/client/records');
+        await tester.ensureVisible(submitButton);
+        await tester.tap(submitButton);
+        await tester.pumpAndSettle();
+        if (unavailableChecks > 0) {
+          expect(
+            find.textContaining('Could not verify the current plan status.'),
+            findsOneWidget,
+          );
+          expect(tester.widget<TextButton>(submitButton).onPressed, isNotNull);
+          await tester.ensureVisible(submitButton);
+          await tester.tap(submitButton);
+          await tester.pumpAndSettle();
+        }
+        expect(repository.updates, hasLength(unavailableChecks > 0 ? 2 : 1));
+        expect(
+          find.textContaining(
+            'This diet plan has already been submitted for review.',
+          ),
+          findsOneWidget,
+        );
+        if (unavailableChecks == 2) {
+          expect(find.text('Status unavailable'), findsOneWidget);
+          expect(find.text('Edit plan'), findsNothing);
+          expect(submitButton, findsNothing);
+          await tester.tap(find.byTooltip('Refresh'));
+          await tester.pumpAndSettle();
+        }
+        expect(find.textContaining('Submitted for Review'), findsOneWidget);
+        expect(find.text('Edit plan'), findsNothing);
+        expect(submitButton, findsNothing);
+        expect(find.text(_submissionConfirmation), findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );

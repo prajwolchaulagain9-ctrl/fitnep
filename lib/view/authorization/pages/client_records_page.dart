@@ -40,7 +40,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   String? error;
   bool saving = false;
   String? _newPlanRequestId;
-  String? _duplicateSubmissionPlanId;
+  String? _existingSubmissionPlanId;
   String get clientPath => 'clients/${Uri.encodeComponent(widget.clientId)}';
   @override
   void initState() {
@@ -135,22 +135,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             'Could not confirm the submission. Refresh the plan before trying again.',
           );
         }
-        final confirmedContents = contents.then(
-          (sections) => [
-            sections[0],
-            _WorkspaceSection([
-              for (final item in sections[1].items)
-                item['id'] == saved['id'] ? saved : item,
-            ], sections[1].error),
-          ],
-        );
-        setState(() {
-          if (_duplicateSubmissionPlanId == saved['id']) {
-            _duplicateSubmissionPlanId = null;
-          }
-          contents = confirmedContents;
-        });
-        await confirmedContents;
+        if (_existingSubmissionPlanId == saved['id']) {
+          _existingSubmissionPlanId = null;
+        }
+        await _replacePlan(saved);
       } else {
         if (plan == null) _newPlanRequestId = null;
         setState(_load);
@@ -164,17 +152,73 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           ),
         );
       }
-    } on PlanAlreadySubmittedFailure catch (failure) {
+    } on AuthorizationFailure catch (failure) {
+      if (submission['action'] != 'submit' || plan == null) rethrow;
       if (!mounted) return;
-      setState(() {
-        error = failure.message;
-        _duplicateSubmissionPlanId = plan?['id'] as String?;
-        _load();
-      });
-      await contents;
+      await _reconcileSubmission(plan, failure);
     } finally {
       if (mounted) setState(() => saving = false);
     }
+  }
+
+  Future<void> _replacePlan(Map<String, dynamic> plan) async {
+    final refreshedContents = contents.then(
+      (sections) => [
+        sections[0],
+        _WorkspaceSection([
+          for (final item in sections[1].items)
+            item['id'] == plan['id'] ? plan : item,
+        ], sections[1].error),
+      ],
+    );
+    setState(() {
+      contents = refreshedContents;
+    });
+    await refreshedContents;
+  }
+
+  Future<void> _reconcileSubmission(
+    Map<String, dynamic> attemptedPlan,
+    AuthorizationFailure failure,
+  ) async {
+    final planId = attemptedPlan['id'] as String;
+    Map<String, dynamic>? current;
+    try {
+      final result = await ref
+          .read(authorizationRepositoryProvider)
+          .request('diet-plans/${Uri.encodeComponent(planId)}');
+      if (result['diet_plan'] case final Map<String, dynamic> plan
+          when plan['id'] == planId &&
+              plan['revision'] is int &&
+              plan['status'] is String) {
+        current = plan;
+      }
+    } catch (_) {
+      current = null;
+    }
+    if (!mounted) return;
+    if (current == null) {
+      final message =
+          '${failure.message} Could not verify the current plan status. Use Refresh to check it again.';
+      if (failure is PlanAlreadySubmittedFailure) {
+        _existingSubmissionPlanId = planId;
+        error = message;
+        await _replacePlan({
+          ...attemptedPlan,
+          'status': AssignedClientPlanStatus.unavailable.apiValue,
+        });
+      } else {
+        setState(() => error = message);
+      }
+      return;
+    }
+    final submitted =
+        current['status'] == AssignedClientPlanStatus.submitted.apiValue;
+    if (submitted) _existingSubmissionPlanId = planId;
+    error = submitted
+        ? const PlanAlreadySubmittedFailure().message
+        : failure.message;
+    await _replacePlan(current);
   }
 
   @override
@@ -191,7 +235,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         actions: [
           IconButton(
             tooltip: 'Refresh',
-            onPressed: saving ? null : () => setState(_load),
+            onPressed: saving
+                ? null
+                : () => setState(() {
+                    error = null;
+                    _load();
+                  }),
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -373,12 +422,13 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             Text(
-              status == AssignedClientPlanStatus.draft
+              status == AssignedClientPlanStatus.draft ||
+                      status == AssignedClientPlanStatus.unavailable
                   ? status.label
                   : 'Version ${plan['version'] ?? 1} • ${status.label}',
             ),
             if (submitted) ...[
-              if (_duplicateSubmissionPlanId != plan['id'])
+              if (_existingSubmissionPlanId != plan['id'])
                 Semantics(
                   liveRegion: true,
                   child: Text(
