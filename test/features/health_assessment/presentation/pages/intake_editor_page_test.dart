@@ -13,6 +13,12 @@ void main() {
       final api = _IntakeApi()..profileReady = false;
       await _open(tester, api);
       expect(find.text('Step 1 of 4'), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('contact_phone')), '+977 9800000000');
+      await tester.enterText(find.byKey(const ValueKey('contact_email')), 'client@example.test');
+      await tester.enterText(find.byKey(const ValueKey('current_country')), 'Nepal');
+      await tester.enterText(find.byKey(const ValueKey('emergency_contact_phone')), '+977 9800000001');
+      await tester.enterText(find.byKey(const ValueKey('package_choice')), 'basic');
+      await _tap(tester, 'Male');
       await tester.enterText(find.byKey(const ValueKey('height_cm')), '175');
       await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
       await _tap(tester, 'Next');
@@ -37,6 +43,13 @@ void main() {
         'guardian_consent_confirmed': true,
       });
       expect(api.lastDraft?['answers'], {
+        'full_name': 'Saved Name',
+        'contact_phone': '+977 9800000000',
+        'contact_email': 'client@example.test',
+        'gender': 'Male',
+        'current_country': 'Nepal',
+        'emergency_contact_phone': '+977 9800000001',
+        'package_choice': 'basic',
         'height_cm': '175',
         'weight_kg': '70',
       });
@@ -99,7 +112,7 @@ void main() {
       final api = _IntakeApi()..membershipActive = false;
       await _open(tester, api);
       expect(find.text('Step 1 of 4'), findsOneWidget);
-      expect(find.byKey(const ValueKey('full_name')), findsNothing);
+      expect(find.byKey(const ValueKey('full_name')), findsOneWidget);
       expect(find.byKey(const ValueKey('waist_cm')), findsNothing);
       expect(find.byKey(const ValueKey('hip_cm')), findsNothing);
       expect(find.byKey(const ValueKey('chest_cm')), findsNothing);
@@ -110,6 +123,12 @@ void main() {
         find.text('Enter your height and weight to see your estimate.'),
         findsOneWidget,
       );
+      await tester.enterText(find.byKey(const ValueKey('contact_phone')), '+977 9800000000');
+      await tester.enterText(find.byKey(const ValueKey('contact_email')), 'client@example.test');
+      await tester.enterText(find.byKey(const ValueKey('current_country')), 'Nepal');
+      await tester.enterText(find.byKey(const ValueKey('emergency_contact_phone')), '+977 9800000001');
+      await tester.enterText(find.byKey(const ValueKey('package_choice')), 'basic');
+      await _tap(tester, 'Male');
       await _tap(tester, 'Next');
       expect(find.text('Height (cm) is required.'), findsOneWidget);
       await tester.enterText(find.byKey(const ValueKey('height_cm')), '175');
@@ -119,6 +138,13 @@ void main() {
       await _tap(tester, 'Next');
       expect(find.text('Step 2 of 4'), findsOneWidget);
       expect(api.lastDraft?['answers'], {
+        'full_name': 'Saved Name',
+        'contact_phone': '+977 9800000000',
+        'contact_email': 'client@example.test',
+        'gender': 'Male',
+        'current_country': 'Nepal',
+        'emergency_contact_phone': '+977 9800000001',
+        'package_choice': 'basic',
         'height_cm': '175',
         'weight_kg': '70',
       });
@@ -143,7 +169,6 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     await _open(tester, api);
-    await _tap(tester, 'Back');
     expect(find.text('75'), findsOneWidget);
     expect(find.text('24.5 kg/m²'), findsOneWidget);
   });
@@ -228,6 +253,11 @@ class _IntakeApi {
       'age': '25',
       'date_of_birth': '2000-01-01',
       'contact_email': 'client@example.test',
+      'contact_phone': '+977 9800000000',
+      'gender': 'Male',
+      'current_country': 'Nepal',
+      'emergency_contact_phone': '+977 9800000001',
+      'package_choice': 'basic',
       'height_cm': '175',
       'weight_kg': '70',
       'waist_cm': '78',
@@ -236,6 +266,20 @@ class _IntakeApi {
       'allergies': 'None',
       'dietary_restrictions': 'None',
       'food_preferences': 'Rice',
+      'dietary_preference': 'Vegetarian',
+      'meal_types': 'Breakfast, Lunch',
+      'daily_cooking_time': '2',
+      'can_cook_daily': 'Yes',
+      'meal_complexity': 'Simple',
+      'repeat_meals': 'Yes',
+      'cook_lunch_dinner_separately': 'No',
+      'disliked_foods': 'None',
+      'two_day_food_intake_log': 'Sample routine',
+      'daily_energy_levels': 'Medium',
+      'daily_water_intake': '2',
+      'average_nightly_sleep_hours': '7',
+      'daily_activity_level': 'High',
+      'workout_frequency': '3',
     };
   }
 

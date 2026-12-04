@@ -261,7 +261,17 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       answers: {
         full_name: "Test Client", age: "21",
         date_of_birth: `${new Date().getUTCFullYear() - 21}-01-01`,
-        contact_email: "client@fitnep.test", height_cm: "175", weight_kg: "70",
+        contact_email: "client@fitnep.test", contact_phone: "+9779800000000",
+        height_cm: "175", weight_kg: "70",
+        gender: "Female", current_country: "Nepal",
+        emergency_contact_phone: "+9779800000001", package_choice: "Basic",
+        dietary_preference: "Non-vegetarian", meal_types: "Breakfast,Lunch,Dinner",
+        daily_cooking_time: "1", can_cook_daily: "Yes", meal_complexity: "Simple",
+        repeat_meals: "Yes", cook_lunch_dinner_separately: "Yes",
+        disliked_foods: "None", two_day_food_intake_log: "Two days of meals",
+        daily_energy_levels: "Medium", daily_water_intake: "2",
+        average_nightly_sleep_hours: "7", daily_activity_level: "Medium",
+        workout_frequency: "3",
         fitness_goals: "Build endurance", medical_history: "None",
         allergies: "Synthetic allergy", dietary_restrictions: "None",
         food_preferences: "Rice",
@@ -383,13 +393,12 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await api.get(oldVersion).auth(owner, { type: "bearer" }).expect(200);
   });
 
-  it("keeps basic profile details out of new health drafts and versions", async () => {
+  it("keeps basic profile details in the submitted intake version", async () => {
     const { api, draft, owner, submit } = await submissionFixture();
     await db.doc("client_intakes/client").delete();
     await db.doc("customer_purchases/client/purchases/intake-membership").delete();
     const patch = (details: object) => api.patch("/profile/me").auth(owner, { type: "bearer" })
       .send({ expected_client_id: "client", ...details });
-    const { full_name, age, date_of_birth, contact_email, ...health } = draft.answers;
     const training = {
       training_location: "Gym",
       gym_name: "Community Gym",
@@ -398,17 +407,16 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       session_duration: "45 min",
       workout_plan: "Practice the main lifts.",
     };
-    const answers = { ...health, ...training };
-    const healthDraft = { ...draft, answers };
+    const answers = { ...draft.answers, ...training };
+    const fullDraft = { ...draft, answers };
     const save = (input: object) => api.put("/intakes/me/draft").auth(owner, { type: "bearer" }).send(input);
-    await save(healthDraft).expect(400);
     const savedPurchase = db.doc("customer_purchases/client/purchases/malformed");
     await savedPurchase.set({ purchased_at: Timestamp.now() });
 
-    await save({ ...draft, answers: { ...draft.answers, contact_phone: "+9779800000000" } }).expect(200);
+    await save(fullDraft).expect(200);
     const oldDetails = await api.get("/profile/me").auth(owner, { type: "bearer" }).expect(200);
-    assert.equal(oldDetails.body.data.account.date_of_birth, date_of_birth);
-    assert.equal(oldDetails.body.data.account.contact_phone, "+9779800000000");
+    assert.equal(oldDetails.body.data.account.date_of_birth, draft.answers.date_of_birth);
+    assert.equal(oldDetails.body.data.account.contact_phone, draft.answers.contact_phone);
     const minorBirth = `${new Date().getUTCFullYear() - 17}-01-01`;
     await patch({ date_of_birth: minorBirth }).expect(400);
     await patch({ expected_client_id: "other-client", date_of_birth: minorBirth,
@@ -418,28 +426,28 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       date_of_birth: minorBirth, guardian_consent_confirmed: true, gender: "Woman",
     }).expect(200);
     assert.equal(updated.body.data.account.full_name, oldDetails.body.data.account.full_name);
-    assert.equal(updated.body.data.account.contact_phone, "+9779800000000");
+    assert.equal(updated.body.data.account.contact_phone, draft.answers.contact_phone);
 
-    const saved = await save({ ...healthDraft, expected_draft_revision: 1 }).expect(200);
+    const saved = await save({ ...fullDraft, expected_draft_revision: 1 }).expect(200);
     assert.equal(saved.body.data.profile_ready, true);
     assert.equal(saved.body.data.membership_active, false);
     assert.deepEqual(saved.body.data.answers, answers);
     const profile = await api.get("/profile/me").auth(owner, { type: "bearer" }).expect(200);
-    assert.equal(profile.body.data.account.contact_phone, "+9779800000000");
-    assert.equal(profile.body.data.account.contact_email, contact_email);
+    assert.equal(profile.body.data.account.contact_phone, draft.answers.contact_phone);
+    assert.equal(profile.body.data.account.contact_email, draft.answers.contact_email);
     assert.equal(profile.body.data.account.date_of_birth, minorBirth);
     assert.equal(profile.body.data.account.gender, "Woman");
     const submitted = await submit({
-      ...healthDraft, expected_draft_revision: 2, request_id: "submit-health-with-separate-profile",
+      ...fullDraft, expected_draft_revision: 2, request_id: "submit-health-with-separate-profile",
     }).expect(200);
     assert.equal(submitted.body.data.version, 1);
     assert.deepEqual(submitted.body.data.answers, answers);
     const record = (await db.doc("client_intakes/client/versions/1").get()).data()!;
     assert.equal(record.health_information.BMI, 22.9);
-    assert.equal(record.health_information.date_of_birth, undefined);
-    assert.equal(record.responses.contact_email, undefined);
-    assert.equal(record.responses.full_name, undefined);
-    assert.equal(record.answers.gender, undefined);
+    assert.equal(record.health_information.date_of_birth, draft.answers.date_of_birth);
+    assert.equal(record.responses.contact_email, draft.answers.contact_email);
+    assert.equal(record.responses.full_name, draft.answers.full_name);
+    assert.equal(record.answers.gender, draft.answers.gender);
     assert.deepEqual(record.training_preferences, training);
     const reread = await api.get("/intakes/me/draft").auth(owner, { type: "bearer" }).expect(200);
     assert.deepEqual(reread.body.data.answers, answers);
