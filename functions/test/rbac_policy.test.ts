@@ -1,16 +1,20 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { it } from "node:test";
+import { describe, it } from "node:test";
 import { Timestamp } from "firebase-admin/firestore";
 import express, { Request, Response, NextFunction } from "express";
 import request from "supertest";
-import { accountFrom } from "../src/account_service";
+import { AccountInputError, accountFrom } from "../src/account_service";
 import { canReadWorkflowRecord, hasPermission, PermissionDeniedError, rolePermissions } from "../src/authorization_policy";
-import { userRoles } from "../src/domain";
+import { isUserRole, userRoles } from "../src/domain";
+import { AuthenticationError } from "../src/auth";
 import { endpointAccess } from "../src/endpoint_access";
 import { createRbacRouter } from "../src/rbac_http";
 import { createNotificationApp } from "../src/http_app";
 import { UnconfiguredNotificationRepository } from "../src/notification_repository";
+import { foodCatalogueSeed } from "../src/food_catalogue_seed";
+import { parsePlanFoodSelections, resolvePlanFoodItems } from "../src/food_catalogue";
+import { foodsMatchingReportedAllergies } from "../src/plan_food_allergies";
 
 it("each of the four roles has a distinct dashboard and least-privilege permissions", () => {
   assert.deepEqual([...userRoles].sort(), ["admin", "client", "dietitian", "staff"]);
@@ -111,4 +115,92 @@ it("record ownership uses the specific workflow schema without granting a sender
   assert.equal(canReadWorkflowRecord(staff, "messages", data), true);
   assert.equal(canReadWorkflowRecord({ uid: "client", role: "client" }, "payments", data), true);
   assert.equal(canReadWorkflowRecord({ uid: "ceo", role: "admin" }, "payments", data), true);
+});
+
+describe("food catalogue search", () => {
+  const app = createNotificationApp({
+    authVerifier: {
+      async verifyIdToken(token) {
+        if (token === "unverified-dietitian") {
+          return { uid: token, role: "dietitian", emailVerified: false };
+        }
+        if (!isUserRole(token)) throw new AuthenticationError("Invalid token.");
+        return { uid: token, role: token, emailVerified: true };
+      },
+    },
+    notificationRepository: new UnconfiguredNotificationRepository(),
+  });
+  const search = () => request(app).get("/food-catalogue").set("Authorization", "Bearer dietitian");
+
+  it("finds the same food by English name, Romanized spelling and Nepali script", async () => {
+    const chiura = foodCatalogueSeed.find(food => food.id === "chiura-taichin");
+    assert(chiura);
+    for (const text of ["Beaten Rice", "  CHURA  ", "चिउरा", "चिउ", "chura rice"]) {
+      const result = await search().query({ search: text }).expect(200);
+      assert.deepEqual(result.body.data.foods, [chiura], text);
+    }
+  });
+
+  it("ranks exact aliases above broader matches and distinguishes preparations", async () => {
+    const yogurt = await search().query({ search: "yogurt" }).expect(200);
+    assert.deepEqual(yogurt.body.data.foods.map((food: { id: string }) => food.id),
+      ["dahi-plain", "greek-yogurt-plain-nonfat"]);
+    const oats = await search().query({ search: "water oatmeal" }).expect(200);
+    assert.equal(oats.body.data.foods.length, 1);
+    assert.equal(oats.body.data.foods[0].id, "oatmeal-cooked-water");
+    const pasta = await search().query({ search: "WHOLE WHEAT pasta" }).expect(200);
+    assert.equal(pasta.body.data.foods[0].id, "whole-wheat-pasta-cooked");
+  });
+
+  it("browses the catalogue for a blank query and returns an empty list when nothing matches", async () => {
+    const browse = await search().query({ search: "   " }).expect(200);
+    assert.equal(browse.body.data.foods.length, foodCatalogueSeed.length);
+    for (const text of ["no such catalogue food", "---"]) {
+      const result = await search().query({ search: text }).expect(200);
+      assert.deepEqual(result.body.data.foods, []);
+    }
+  });
+
+  it("rejects malformed search parameters and requires a verified dietitian", async () => {
+    await search().query({ search: "x".repeat(121) }).expect(400);
+    await search().query("search=dal&search=rice").expect(400);
+    await request(app).get("/food-catalogue").expect(401);
+    for (const token of ["client", "staff", "admin", "unverified-dietitian"]) {
+      await request(app).get("/food-catalogue").set("Authorization", `Bearer ${token}`).expect(403);
+    }
+  });
+});
+
+it("validates assigned amounts and takes food labels and units from the catalogue", () => {
+  assert.deepEqual(resolvePlanFoodItems(parsePlanFoodSelections([{ food_id: "bhat-cooked", amount: 150.5 }])), [
+    { food_id: "bhat-cooked", name: "Bhat (cooked rice)", amount: 150.5, unit: "g" },
+  ]);
+  assert.deepEqual(resolvePlanFoodItems([]), []);
+  for (const invalid of [
+    null, {}, [null], [{ food_id: "unknown", amount: 150 }],
+    [{ food_id: "bhat-cooked", amount: 0 }], [{ food_id: "bhat-cooked", amount: Infinity }],
+    [{ food_id: "bhat-cooked", amount: "150" }],
+    [{ food_id: "bhat-cooked", amount: 150, unit: "kg" }],
+  ]) assert.throws(() => parsePlanFoodSelections(invalid), AccountInputError);
+});
+
+it("matches complete allergen names in multilingual intake answers", () => {
+  const foods = ["dahi-plain", "phapar-flour", "peanuts-roasted", "walnut-kernels", "egg-hard-boiled"]
+    .map(food_id => ({ food_id, name: food_id, unit: "g", amount: 100 }));
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, ["Dairy, groundnuts; अण्डा"]),
+    ["dahi-plain", "peanuts-roasted", "egg-hard-boiled"]);
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, "Buckwheat"), ["phapar-flour"]);
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, "Tree nuts"), ["walnut-kernels"]);
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, ["Eggplant", "None"]), []);
+});
+
+it("prefers a specific ingredient phrase and recognizes generic nut and custom tags", () => {
+  const foods = ["peanuts-roasted", "almonds-plain", "prawn-raw", "rohu-raw", "dahi-plain"]
+    .map(food_id => ({ food_id, name: food_id, unit: "g", amount: 100 }));
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, "भुइँ बदाम, झिँगे माछा"), ["peanuts-roasted", "prawn-raw"]);
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, "Nuts and दही"), ["peanuts-roasted", "almonds-plain", "dahi-plain"]);
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, "Tree nuts and fish"), ["almonds-plain", "rohu-raw"]);
+  assert.deepEqual(foodsMatchingReportedAllergies(foods, "Almond milk"), ["almonds-plain"]);
+  const custom = { ...foods[0]!, food_id: "custom-fruit", name: "Custom fruit", allergen_tags: ["dragon fruit"] };
+  assert.deepEqual(foodsMatchingReportedAllergies([custom], "Dragon fruit"), ["Custom fruit"]);
 });

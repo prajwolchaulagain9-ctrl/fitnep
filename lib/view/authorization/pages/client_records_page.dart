@@ -5,9 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../model/authorization/diet_plan.dart';
+import '../../../model/nutrition/diet_plan_food.dart' as nutrition;
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
+import '../../nutrition/widgets/diet_plan_editor.dart';
+import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/diet_plan_meals.dart';
 import 'diet_plan_editor_page.dart';
@@ -64,6 +67,22 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   Future<void> _editPlan([Map<String, dynamic>? plan]) async {
     final viewer = ref.read(routeSessionProvider).value;
     if (viewer == null || viewer.role != FitNepRole.dietitian) return;
+    // Food-portion plans keep their existing picker; the 15-day editor covers
+    // structured plans and preserves any stored food portions.
+    if (plan != null && plan['days'] == null && plan['food_items'] != null) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => DietPlanEditor(
+          plan: plan,
+          onSave: (submission) => _savePlan(
+            {...submission, 'draft': true, 'version': plan['version'] ?? 1},
+            plan: plan,
+            showPageError: false,
+          ),
+        ),
+      );
+      return;
+    }
     final requestId = plan == null ? newPackageRequestId() : null;
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
@@ -106,9 +125,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     }, plan: plan);
   }
 
-  Future<void> _savePlan(
+  Future<String?> _savePlan(
     Map<String, dynamic> submission, {
     required Map<String, dynamic>? plan,
+    bool showPageError = true,
   }) async {
     setState(() {
       saving = true;
@@ -122,10 +142,13 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             .showSnackBar(const SnackBar(content: Text('Diet plan saved.')));
       }
     } catch (failure) {
-      if (mounted) setState(() => error = failure.toString());
+      final message = failure.toString();
+      if (mounted && showPageError) setState(() => error = message);
+      return message;
     } finally {
       if (mounted) setState(() => saving = false);
     }
+    return null;
   }
 
   Future<void> _requestPlan(
@@ -190,11 +213,21 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                 final recordsError = snapshot.data![0].error,
                     plansError = snapshot.data![1].error;
                 return ListView(
-                  padding: const EdgeInsets.all(20),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    16,
+                    16,
+                    16 + MediaQuery.paddingOf(context).bottom,
+                  ),
                   children: [
-                    Row(
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 8,
                       children: [
-                        Expanded(
+                        Semantics(
+                          header: true,
                           child: Text(
                             'Diet plans',
                             style: Theme.of(context).textTheme.titleLarge,
@@ -217,7 +250,17 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                         padding: EdgeInsets.symmetric(vertical: 16),
                         child: Text('No diet plans have been assigned.'),
                       ),
-                    for (final plan in plans) _planCard(plan, role),
+                    if (plans.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 12,
+                          children: [
+                            for (final plan in plans) _planCard(plan, role),
+                          ],
+                        ),
+                      ),
                     if (!widget.plansOnly) ...[
                       const SizedBox(height: 24),
                       DropdownButtonFormField<String>(
@@ -279,8 +322,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   }
 
   Widget _planCard(Map<String, dynamic> plan, FitNepRole? role) {
+    final theme = Theme.of(context);
     final status = plan['status'] as String? ?? 'published';
     final description = plan['description'] as String? ?? '';
+    final foods = nutrition.DietPlanFood.readList(plan['food_items']);
     final actions = switch ((role, status)) {
       (FitNepRole.dietitian, 'draft') => const {
         'edit': 'Edit plan',
@@ -289,7 +334,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       (FitNepRole.dietitian, 'returned' || 'published') => const {
         'edit': 'Revise plan',
       },
-      (FitNepRole.dietitian, 'approved') => const {'publish': 'Publish plan'},
+      (FitNepRole.dietitian, 'approved') => {
+        if (foods.isNotEmpty) 'edit': 'Revise plan',
+        'publish': 'Publish plan',
+      },
       (FitNepRole.admin, 'submitted') => const {
         'return': 'Return for changes',
         'approve': 'Approve plan',
@@ -301,19 +349,28 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
           children: [
-            Text(
-              plan['title'] as String? ?? 'Diet plan',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            Text(
-              'Version ${plan['version'] ?? 1} • ${status[0].toUpperCase()}${status.substring(1)}',
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 4,
+              children: [
+                Text(
+                  plan['title'] as String? ?? 'Diet plan',
+                  style: theme.textTheme.titleMedium,
+                ),
+                Text(
+                  'Version ${plan['version'] ?? 1} • ${status[0].toUpperCase()}${status.substring(1)}',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
             ),
             if (description.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(description),
             ],
+            if (foods.isNotEmpty) DietPlanPortions(foods: foods),
             if (plan['days'] case final days?)
               ExpansionTile(
                 title: const Text('Meal schedule'),
@@ -334,20 +391,29 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             if (actions.isNotEmpty)
               Wrap(
                 spacing: 8,
+                runSpacing: 8,
                 children: [
                   for (final entry in actions.entries)
-                    TextButton(
-                      onPressed: saving
-                          ? null
-                          : () {
-                              if (entry.key == 'edit') {
-                                _editPlan(plan);
-                              } else {
-                                _actOnPlan(plan, entry.key);
-                              }
-                            },
-                      child: Text(entry.value),
-                    ),
+                    if (entry.key == 'edit' || entry.key == 'return')
+                      TextButton(
+                        onPressed: saving
+                            ? null
+                            : () {
+                                if (entry.key == 'edit') {
+                                  _editPlan(plan);
+                                } else {
+                                  _actOnPlan(plan, entry.key);
+                                }
+                              },
+                        child: Text(entry.value),
+                      )
+                    else
+                      FilledButton.tonal(
+                        onPressed: saving
+                            ? null
+                            : () => _actOnPlan(plan, entry.key),
+                        child: Text(entry.value),
+                      ),
                 ],
               ),
           ],

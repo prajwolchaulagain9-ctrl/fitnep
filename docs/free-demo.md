@@ -61,7 +61,7 @@ testing, use the [team backend setup](backend-selection.md).
 
 ## Demonstrate US 9
 
-1. Sign in as `demo-client@fitnep.test` and select Basic, Standard, or Premium.
+1. Sign in as `demo-client@fitnep.test` and select one of the four programs.
 2. Confirm selection. The package displays **Pending** and has no Active dates.
 3. Log out and sign in as `demo-admin@fitnep.test`.
 4. Open **Review payment** and choose **Verify and activate**. The prefilled

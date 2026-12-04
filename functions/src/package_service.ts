@@ -145,7 +145,8 @@ function requiredText(value: unknown, label: string, maxLength: number): string 
   return normalized;
 }
 
-function requiredDuration(value: unknown): number {
+function requiredDuration(value: unknown): number | null {
+  if (value === null) return null;
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
     throw new InvalidPackageError(
       "Duration must be a positive whole number of months.",

@@ -270,7 +270,7 @@ function fromSnapshot(
   return {
     id: snapshot.id,
     name: requiredString(data.name, "name"),
-    durationMonths: requiredPositiveInteger(
+    durationMonths: data[fields.durationMonths] === null ? null : requiredPositiveInteger(
       data[fields.durationMonths],
       fields.durationMonths,
     ),
@@ -359,7 +359,7 @@ function fromStoredValues(value: unknown): PackageHistoryValues {
     values.name = requiredString(stored.name, "history name");
   }
   if (stored[fields.durationMonths] !== undefined) {
-    values.durationMonths = requiredPositiveInteger(
+    values.durationMonths = stored[fields.durationMonths] === null ? null : requiredPositiveInteger(
       stored[fields.durationMonths],
       `history ${fields.durationMonths}`,
     );

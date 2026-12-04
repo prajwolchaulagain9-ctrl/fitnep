@@ -94,7 +94,7 @@ class PackageManagementController extends Notifier<PackageManagementState> {
   Future<PackageEntity> createPackage({
     required String requestId,
     required String name,
-    required int durationMonths,
+    required int? durationMonths,
     required double price,
     required String featureDescription,
   }) async {
@@ -142,7 +142,7 @@ class PackageManagementController extends Notifier<PackageManagementState> {
   Future<PackageEntity> updatePackage({
     required String id,
     required String name,
-    required int durationMonths,
+    required int? durationMonths,
     required double price,
     required String featureDescription,
   }) async {

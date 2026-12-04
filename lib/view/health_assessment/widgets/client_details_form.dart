@@ -23,6 +23,7 @@ class ClientDetailsForm extends ConsumerStatefulWidget {
     super.key,
     required this.clientId,
     this.onFinishJourney,
+    this.onBackToOverview,
     this.finishingJourney = false,
     this.journeyError,
   });
@@ -34,6 +35,7 @@ class ClientDetailsForm extends ConsumerStatefulWidget {
     double? weightKg,
   })?
   onFinishJourney;
+  final VoidCallback? onBackToOverview;
   final bool finishingJourney;
   final String? journeyError;
 
@@ -85,6 +87,9 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
   ClientDetailsController get _controller =>
       ref.read(clientDetailsControllerProvider(widget.clientId));
   bool get _journey => widget.onFinishJourney != null;
+  Iterable<IntakeStep> get _sections => _journey
+      ? ClientJourneyStep.values.map((step) => step.section).nonNulls
+      : IntakeStep.values;
   int? get _age => ageFromBirthDate(_birthDate.text.trim(), DateTime.now());
   ClientProfileFields get _profileFields => (
     fullName: _name.text.trim(),
@@ -354,7 +359,7 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
   void _showHeightInFeetAndInches() {
     final parts = heightInFeetAndInches(_height.text.trim());
     _heightFeet.text = parts.feet;
-    _heightInches.text = parts.inches;
+    _heightInches.text = parts.inches.replaceFirst(RegExp(r'\.0$'), '');
   }
 
   void _chooseHeightUnits(bool useFeetAndInches) {
@@ -520,7 +525,8 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
   }
 
   Future<void> _next() async {
-    if (_step.section case final section?) {
+    final step = _step;
+    if (step.section case final section?) {
       if (_stepHasErrors(section, complete: true)) {
         _showErrors(section, complete: true);
         return;
@@ -529,30 +535,30 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
     } else if (!await _saveDetails(aboutOnly: true)) {
       return;
     }
-    if (mounted) {
+    if (mounted && _step == step) {
       _goToStep(
         _editingReviewSection
             ? ClientJourneyStep.review
-            : ClientJourneyStep.values[_step.index + 1],
+            : ClientJourneyStep.values[step.index + 1],
       );
     }
   }
 
   Future<void> _finishJourney({required bool skipped}) async {
     if (widget.finishingJourney || _saving || _guardianDialogOpen) return;
-    final shouldSubmit =
-        !skipped &&
-        (_workspace!.latest == null ||
-            _workspace!.draftRevision > 0 ||
-            _hasEdits ||
-            _profileDirty);
-    if (shouldSubmit && !await _saveDetails(requireComplete: true)) return;
-    if (skipped && _canAutoSave && !await _save(submit: false)) return;
-    if (!mounted) return;
     if (skipped) {
-      await widget.onFinishJourney!(skipped: true);
+      await _leaveIntake(
+        () => unawaited(widget.onFinishJourney!(skipped: true)),
+      );
       return;
     }
+    final shouldSubmit =
+        _workspace!.latest == null ||
+        _workspace!.draftRevision > 0 ||
+        _hasEdits ||
+        _profileDirty;
+    if (shouldSubmit && !await _saveDetails(requireComplete: true)) return;
+    if (!mounted) return;
     final heightCm = IntakeField.height.measurement(_height.text.trim());
     final weightKg = IntakeField.weight.measurement(
       _controllers[IntakeField.weight]!.text.trim(),
@@ -585,7 +591,7 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
     final complete = requireComplete || (base.latest != null && healthChanged);
     final validateHealth = !aboutOnly && (complete || healthChanged);
     if (validateHealth) {
-      for (final section in IntakeStep.values) {
+      for (final section in _sections) {
         if (_stepHasErrors(section, complete: complete)) {
           _showErrors(section, complete: complete);
           return false;
@@ -640,14 +646,19 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
     return true;
   }
 
-  Future<void> _leaveIntake(Object? result) async {
-    if (_leaving || _saving || _checking || widget.finishingJourney) return;
+  Future<void> _leaveIntake(VoidCallback leave) async {
+    if (_leaving || _saving || _guardianDialogOpen || widget.finishingJourney) {
+      return;
+    }
+    if (!_protectDraftOnExit) {
+      leave();
+      return;
+    }
+    if (_checking) return;
     _leaving = true;
     try {
       if (!_profileDirty && _canAutoSave && _writeError == null) {
-        if (await _save(submit: false) && mounted) {
-          Navigator.of(context).pop(result);
-        }
+        if (await _save(submit: false) && mounted) leave();
         return;
       }
 
@@ -670,7 +681,7 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
           ],
         ),
       );
-      if (mounted && discard == true) Navigator.of(context).pop(result);
+      if (mounted && discard == true) leave();
     } finally {
       _leaving = false;
     }
@@ -690,7 +701,7 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
       return false;
     }
     if (!submit && !_hasEdits) return true;
-    for (final step in IntakeStep.values) {
+    for (final step in _sections) {
       if (_stepHasErrors(step, complete: submit)) {
         _showErrors(step, complete: submit);
         _scheduleDraftSave();
@@ -817,17 +828,34 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
   @override
   Widget build(BuildContext context) {
     ref.watch(clientDetailsControllerProvider(widget.clientId));
+    final backToOverview = widget.onBackToOverview;
     return PopScope<Object?>(
-      canPop: !_protectDraftOnExit && !_saving && !widget.finishingJourney,
+      canPop:
+          backToOverview == null &&
+          !_protectDraftOnExit &&
+          !_saving &&
+          !widget.finishingJourney,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && _protectDraftOnExit) unawaited(_leaveIntake(result));
+        if (didPop) return;
+        if (backToOverview != null) {
+          unawaited(_leaveIntake(backToOverview));
+        } else if (_protectDraftOnExit) {
+          unawaited(_leaveIntake(() => Navigator.of(context).pop(result)));
+        }
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(_journey ? 'Set up FitNEP' : 'My profile'),
-          centerTitle: _journey ? true : null,
+          title: Text(_journey ? 'Health intake' : 'My profile'),
           automaticallyImplyLeading: !_journey,
-          leading: _journey && Navigator.canPop(context)
+          leading: backToOverview != null
+              ? IconButton(
+                  tooltip: 'Back to your journey',
+                  icon: const BackButtonIcon(),
+                  onPressed: _saving || widget.finishingJourney
+                      ? null
+                      : () => _leaveIntake(backToOverview),
+                )
+              : _journey && Navigator.canPop(context)
               ? IconButton(
                   tooltip: 'Close setup',
                   icon: const Icon(Icons.close_rounded),
@@ -891,8 +919,8 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
                 TextButton(
                   onPressed: widget.finishingJourney
                       ? null
-                      : () => widget.onFinishJourney!(skipped: true),
-                  child: const Text('Skip for now'),
+                      : () => _finishJourney(skipped: true),
+                  child: const Text('Do it later'),
                 ),
             ],
           ),
@@ -985,42 +1013,52 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
         editing
             ? 'Save profile'
             : lastStep
-            ? 'Finish setup'
+            ? 'Finish health intake'
             : _editingReviewSection
             ? 'Return to review'
             : 'Next',
       ),
     );
-    final minPinnedHeight = MediaQuery.textScalerOf(context).scale(16) * 24;
-    final pinActions =
-        !keyboardOpen && constraints.maxHeight >= minPinnedHeight;
+    final backAction =
+        !editing && (_step != ClientJourneyStep.about || _editingReviewSection)
+        ? OutlinedButton(
+            onPressed: enabled
+                ? () => _goToStep(
+                    _editingReviewSection
+                        ? ClientJourneyStep.review
+                        : ClientJourneyStep.values[_step.index - 1],
+                  )
+                : null,
+            child: const Text('Back'),
+          )
+        : null;
+    final textSize = MediaQuery.textScalerOf(context).scale(16);
+    final heightInches = _heightInches.text.trim();
+    final stackActions =
+        backAction != null && constraints.maxWidth - 40 < textSize * 19;
+    final pinActions = !keyboardOpen && constraints.maxHeight >= textSize * 24;
     final actions = [
       ...writeFeedback,
       if (editing || _step.section != null) autosaveStatus,
       const SizedBox(height: 10),
-      Row(
-        children: [
-          if (!editing &&
-              (_step != ClientJourneyStep.about || _editingReviewSection)) ...[
-            OutlinedButton(
-              onPressed: enabled
-                  ? () => _goToStep(
-                      _editingReviewSection
-                          ? ClientJourneyStep.review
-                          : ClientJourneyStep.values[_step.index - 1],
-                    )
-                  : null,
-              child: const Text('Back'),
-            ),
-            const SizedBox(width: 12),
+      if (backAction == null)
+        primaryAction
+      else if (stackActions) ...[
+        primaryAction,
+        const SizedBox(height: 8),
+        backAction,
+      ] else
+        Row(
+          spacing: 12,
+          children: [
+            backAction,
+            Expanded(child: primaryAction),
           ],
-          Expanded(child: primaryAction),
-        ],
-      ),
+        ),
       if (!editing)
         TextButton(
           onPressed: enabled ? () => _finishJourney(skipped: true) : null,
-          child: const Text('Skip for now'),
+          child: const Text('Do it later'),
         ),
     ];
     final form = Form(
@@ -1099,11 +1137,19 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
             if (!editing && _step == ClientJourneyStep.review)
               ClientJourneyReview(
                 answers: _answers,
+                heightInImperial: _useFeetAndInches
+                    ? "${_heightFeet.text.trim()} ft ${heightInches.isEmpty ? '0' : heightInches} in"
+                    : null,
                 personalDetails: [
                   _profileFields.fullName,
-                  if (_age case final age?) 'Age $age',
+                  if (_age case final age?)
+                    '${_profileFields.birthDate} · Age $age',
                   if (_gender.isNotEmpty) _gender,
-                ].join(' · '),
+                  _profileFields.contactEmail.isNotEmpty
+                      ? _profileFields.contactEmail
+                      : _profile!.account.email,
+                  if (_profileFields.phone.isNotEmpty) _profileFields.phone,
+                ].where((value) => value.isNotEmpty).join('\n'),
                 onEdit: enabled
                     ? (step) => _goToStep(step, fromReview: true)
                     : null,

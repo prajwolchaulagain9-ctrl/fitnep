@@ -19,10 +19,12 @@ class PackagePurchaseModel extends PackagePurchaseEntity {
   factory PackagePurchaseModel.fromJson(Map<String, dynamic> json) {
     final price = json['price_paid'];
     final duration = json['duration_months'];
+    final goalBased = json.containsKey('duration_months') && duration == null;
     if (price is! num || !price.isFinite || price <= 0) {
       throw const FormatException('Purchase price is invalid.');
     }
-    if (duration is! num || duration <= 0 || duration % 1 != 0) {
+    if (!goalBased &&
+        (duration is! num || duration <= 0 || duration % 1 != 0)) {
       throw const FormatException('Purchase duration is invalid.');
     }
     final status = json['status'] == null
@@ -34,9 +36,18 @@ class PackagePurchaseModel extends PackagePurchaseEntity {
     final end = json['expires_at'] == null
         ? null
         : DateTime.parse(_requiredString(json, 'expires_at'));
+    final openGoal =
+        goalBased &&
+        end == null &&
+        (status == MembershipStatus.active ||
+            status == MembershipStatus.scheduled);
     if (status == MembershipStatus.pending
         ? start != null || end != null
-        : start == null || end == null || !end.isAfter(start)) {
+        : start == null ||
+              (!openGoal &&
+                  (end == null ||
+                      end.isBefore(start) ||
+                      (!goalBased && end == start)))) {
       throw const FormatException('Membership dates do not match its status.');
     }
     return PackagePurchaseModel(
@@ -44,7 +55,7 @@ class PackagePurchaseModel extends PackagePurchaseEntity {
       packageId: _requiredString(json, 'package_id'),
       packageName: _requiredString(json, 'package_name'),
       pricePaid: price.toDouble(),
-      durationMonths: duration.toInt(),
+      durationMonths: (duration as num?)?.toInt(),
       featureDescription: _requiredString(json, 'feature_description'),
       purchasedAt: start,
       expiresAt: end,

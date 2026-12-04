@@ -1,4 +1,5 @@
 import '../authorization/diet_plan.dart';
+import '../nutrition/diet_plan_food.dart' as nutrition;
 import 'notification_destination_record.dart';
 import 'notification_entity.dart';
 
@@ -9,6 +10,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     required super.description,
     required super.fields,
     super.planDays,
+    super.planFoods,
   });
 
   factory NotificationDestinationRecordModel.fromJson(
@@ -37,6 +39,9 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
       ),
       planDays: type == NotificationType.dietPlan && json['days'] != null
           ? DietPlanDay.fromJson(json['days'])
+          : const [],
+      planFoods: type == NotificationType.dietPlan
+          ? List.unmodifiable(nutrition.DietPlanFood.readList(json['food_items']))
           : const [],
     );
   }

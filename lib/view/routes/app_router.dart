@@ -449,7 +449,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: AppRoutes.clientPackagesName,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
-          requiresClientOnboarding: true,
           builder: (_) => PackagesPage(
             showDoItLater:
                 state.extra == AppRoutes.packagesFromInitialOnboarding,
@@ -461,7 +460,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: AppRoutes.clientCheckoutName,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
-          requiresClientOnboarding: true,
           builder: (_) =>
               CheckoutPage(membershipId: state.pathParameters['membershipId']!),
         ),

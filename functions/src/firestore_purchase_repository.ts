@@ -112,14 +112,15 @@ function fromMembership(member: Awaited<ReturnType<FirestorePackageService["sele
     packageId: member.package.id,
     packageName: member.package.name,
     pricePaid: member.package.price_npr,
-    durationMonths: member.package.duration_months ?? Math.ceil(member.package.duration_days / 30),
-    ...(member.package.duration_months === undefined ? { durationDays: member.package.duration_days } : {}),
+    durationMonths: member.package.duration_months === undefined
+      ? Math.ceil(member.package.duration_days! / 30) : member.package.duration_months,
+    ...(member.package.duration_months === undefined ? { durationDays: member.package.duration_days! } : {}),
     featureDescription: member.package.features.join("\n"),
     purchasedAt: member.start_at ?? null,
     expiresAt: member.end_at ?? null,
     requestId: member.id,
     status: member.status as PurchaseRecord["status"],
-    daysRemaining: member.days_remaining,
+    daysRemaining: member.days_remaining ?? undefined,
   };
 }
 

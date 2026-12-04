@@ -6,7 +6,6 @@ import { hasPermission, PermissionDeniedError } from "./authorization_policy";
 import { isObject } from "./client_intake_answers";
 import { isPhotoMimeType, PhotoMimeType, PrivatePhotoStorage } from "./cloudinary_photo_storage";
 import { AuthenticatedUser } from "./domain";
-import { onboardingReady } from "./onboarding";
 import { FirestorePackageService, MembershipRecord, PackageError, PackageRecord } from "./package_membership_service";
 import { maxPhotoBytes, photoContentType } from "./private_records";
 
@@ -189,7 +188,37 @@ export class CheckoutPayments {
     const payment = await this.getPayment(actor, id, reviewerOnly);
     if (!payment) return null;
     const adjustments = await this.paymentRef(id).collection("adjustments").orderBy("created_at").get();
-    return { payment: summary(payment), adjustments: adjustments.docs.map(adjustment => adjustment.data()) };
+    const member = payment.status === "verified" && payment.package.duration_months === null
+      ? await this.goalMembership(payment) : undefined;
+    return { payment: { ...summary(payment), ...(member ? { goal_membership_status: this.memberships.goalStatus(member) } : {}) },
+      adjustments: adjustments.docs.map(adjustment => adjustment.data()) };
+  }
+
+  async completeGoal(actor: AuthenticatedUser, id: string, correlationId: string) {
+    const ref = this.paymentRef(id);
+    return this.db.runTransaction(async tx => {
+      const account = await this.currentAccount(actor, tx);
+      if (account.role !== "admin") throw new PermissionDeniedError();
+      const payment = (await tx.get(ref)).data() as Payment | undefined;
+      if (payment?.workflow !== workflow) throw new PackageError(404, "Payment not found.");
+      if (payment.status !== "verified" || payment.package.duration_months !== null) {
+        throw new PackageError(409, "Only a verified goal-based program can be completed.");
+      }
+      const member = await this.goalMembership(payment, tx);
+      return this.memberships.completeGoalInTransaction(tx, {
+        ...actor, displayName: account.full_name || actor.displayName || actor.uid,
+      }, member, correlationId);
+    });
+  }
+
+  private async goalMembership(payment: Payment, transaction?: Transaction) {
+    const ref = this.db.doc(`package_memberships/${payment.membership_id}`);
+    const snapshot = transaction ? await transaction.get(ref) : await ref.get();
+    const member = snapshot.data() as MembershipRecord | undefined;
+    if (!member || member.id !== payment.membership_id || member.client_id !== payment.recipient_id || member.payment_id !== payment.id) {
+      throw new PackageError(409, "This payment no longer matches the program.");
+    }
+    return member;
   }
 
   async proof(actor: AuthenticatedUser, id: string) {
@@ -317,11 +346,8 @@ export class CheckoutPayments {
   }
 
   private async assertClient(actor: AuthenticatedUser, tx: Transaction) {
-    const snapshot = await tx.get(this.db.doc(`users/${actor.uid}`));
-    const account = accountFrom(actor.uid, snapshot.data());
-    if (actor.role !== "client" || !accountMatchesActor(account, actor)) throw new PermissionDeniedError();
-    if (!onboardingReady(snapshot.get("onboarding"))) throw new PackageError(409, "Complete or skip onboarding before choosing a package.");
-    return account;
+    if (actor.role !== "client") throw new PermissionDeniedError();
+    return this.currentAccount(actor, tx);
   }
 
   private storage() {

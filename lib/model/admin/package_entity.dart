@@ -1,7 +1,7 @@
 class PackageEntity {
   final String id;
   final String name;
-  final int durationMonths;
+  final int? durationMonths;
   final double price;
   final String featureDescription;
   final bool isActive;

@@ -33,6 +33,32 @@ Future<void> openMembership(
 }
 
 void main() {
+  testWidgets('Transformation stays active without an expiry or day count', (
+    tester,
+  ) async {
+    final membership = PackageMembership.fromJson({
+      'id': 'transformation-1',
+      'package': {
+        'id': 'transformation',
+        'name': 'Transformation Program',
+        'price_npr': 51000,
+        'duration_months': null,
+        'duration_days': null,
+        'features': ['Includes the NPR 1,000 doctor consultation fee.'],
+      },
+      'status': 'active',
+      'start_at': '2026-11-21T12:00:00Z',
+      'days_remaining': null,
+    });
+    await openMembership(tester, membership);
+
+    expect(find.text('Rs. 51,000 · Until you reach your goal'), findsOneWidget);
+    expect(find.text('Active until your goal is confirmed'), findsOneWidget);
+    expect(find.textContaining('Ends:'), findsNothing);
+    expect(find.textContaining('days remaining'), findsNothing);
+    expect(find.text('Choose another package'), findsNothing);
+  });
+
   testWidgets('shows saved terms and dates for a verified scheduled package', (
     tester,
   ) async {

@@ -238,6 +238,10 @@ export function createNotificationApp(
     const adjustment = await checkout().adjust(currentUser(response), request.params.id!, request.body, response.locals.correlationId);
     response.json({ data: { adjustment } });
   }));
+  app.post("/admin/payments/:id/complete-goal", asyncRoute(async (request, response) => {
+    const membership = await checkout().completeGoal(currentUser(response), request.params.id!, response.locals.correlationId);
+    response.json({ data: { membership } });
+  }));
   app.use(createRbacRouter(dependencies.accounts, dependencies.audit, dependencies.privateRecordsStore, dependencies.checkoutPayments));
   app.use(rejectRecipientOverrides);
 
@@ -510,7 +514,6 @@ export function createNotificationApp(
       throw new PackageError(400, "A package ID and request ID are required.");
     }
     if (body.expected_client_id !== undefined && uid !== body.expected_client_id) throw new PermissionDeniedError();
-    await requireOnboarding(uid);
     const membership = await packages().select(uid, body.package_id, body.request_id, currentUser(response), response.locals.correlationId);
     response.json({ data: { membership } });
   }));
