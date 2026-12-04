@@ -1,8 +1,9 @@
 import 'package:intl/intl.dart';
 
 import '../authorization/assigned_client.dart';
-import '../authorization/diet_plan.dart';
+import '../authorization/diet_plan.dart' as structured;
 import '../authorization/diet_plan_meals.dart';
+import '../nutrition/diet_plan_day.dart';
 import '../nutrition/diet_plan_food.dart' as nutrition;
 import 'notification_destination_record.dart';
 import 'notification_entity.dart';
@@ -14,6 +15,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     required super.description,
     required super.fields,
     super.planDays,
+    super.structuredDays,
     super.planFoods,
     super.readOnly,
     super.revision,
@@ -50,8 +52,12 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
       fields: List<NotificationDestinationField>.unmodifiable(
         _buildFields(json, type, submitted: submitted),
       ),
-      planDays: type == NotificationType.dietPlan && json['days'] != null
-          ? DietPlanDay.fromJson(json['days'])
+      planDays: type == NotificationType.dietPlan && _isCatalogDays(json['days'])
+          ? List.unmodifiable(DietPlanDay.readList(json['days']))
+          : const [],
+      structuredDays:
+          type == NotificationType.dietPlan && _isStructuredDays(json['days'])
+          ? List.unmodifiable(structured.DietPlanDay.fromJson(json['days']))
           : const [],
       planFoods: type == NotificationType.dietPlan
           ? List.unmodifiable(nutrition.DietPlanFood.readList(json['food_items']))
@@ -76,6 +82,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     NotificationType.assignment => const ['name', 'title'],
     NotificationType.intake ||
     NotificationType.membership ||
+    NotificationType.consultation ||
     NotificationType.other => const ['title', 'name'],
   };
 
@@ -92,6 +99,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     NotificationType.assignment => const ['email'],
     NotificationType.intake ||
     NotificationType.membership ||
+    NotificationType.consultation ||
     NotificationType.other => const ['description', 'message'],
   };
 
@@ -243,6 +251,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
         add('Status', const ['assignment_status']);
       case NotificationType.intake:
       case NotificationType.membership:
+      case NotificationType.consultation:
       case NotificationType.other:
         add('Status', const ['status']);
     }
@@ -260,6 +269,28 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     return null;
   }
 
+  static bool _isStructuredDays(Object? value) =>
+      value is List &&
+      value.any(
+        (day) =>
+            day is Map &&
+            day['meals'] is List &&
+            (day['meals'] as List).any(
+              (meal) => meal is Map && meal['foods'] is List,
+            ),
+      );
+
+  static bool _isCatalogDays(Object? value) =>
+      value is List &&
+      value.any(
+        (day) =>
+            day is Map &&
+            day['meals'] is List &&
+            (day['meals'] as List).any(
+              (meal) => meal is Map && meal['items'] is List,
+            ),
+      );
+
   static String _recordLabel(NotificationType type) => switch (type) {
     NotificationType.dietPlan => 'Diet plan',
     NotificationType.message => 'Conversation',
@@ -268,6 +299,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     NotificationType.assignment => 'Assigned client',
     NotificationType.intake ||
     NotificationType.membership ||
+    NotificationType.consultation ||
     NotificationType.other => 'Record',
   };
 }

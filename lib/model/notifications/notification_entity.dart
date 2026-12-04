@@ -6,6 +6,7 @@ enum NotificationType {
   assignment,
   intake,
   membership,
+  consultation,
   other,
 }
 

@@ -18,6 +18,11 @@ configuration and always uses `demo-fitnep`. It seeds three fictional packages
 and client/admin test accounts with trusted role claims. Normal app data and
 the live Spark project are not modified.
 
+The seeded package clients also accept the current privacy policy and share
+nutrition records, so the demo client can submit a health intake and the
+assigned dietitian can read the intake, records and diet plans. Their intake
+itself is not seeded; the client submits it during the demonstration.
+
 Demo state exports to `.dart_tool/free-demo-data` when the server stops and
 imports next time. To start with fresh in-memory demonstration data:
 

@@ -23,7 +23,7 @@ class _CatalogueApi extends Fake implements AuthorizationRepository {
   }) async {
     if (path == 'food-catalogue/custom') {
       expect(method, 'POST');
-      customFood = {'id': 'custom-smoothie', ...data!, 'is_custom': true};
+      customFood = {'id': 'custom-${'a' * 64}', ...data!, 'is_custom': true};
       return {'food': customFood};
     }
     expect(path, 'food-catalogue');
@@ -230,6 +230,10 @@ void main() {
         find.widgetWithText(TextFormField, 'Diet plan'),
         'Client lunch plan',
       );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Meal name'),
+        'Lunch',
+      );
       await tester.ensureVisible(find.text('Add food'));
       await tester.tap(find.text('Add food'));
       await tester.pumpAndSettle();
@@ -272,14 +276,355 @@ void main() {
       expect(submissions.single, {
         'title': 'Lunch',
         'description': 'Client lunch plan',
-        'food_items': [
-          {'food_id': 'chiura-taichin', 'amount': 150.5},
+        'days': [
+          {
+            'meals': [
+              {
+                'title': 'Lunch',
+                'items': [
+                  {'food_id': 'chiura-taichin', 'amount': 150.5},
+                ],
+              },
+            ],
+          },
         ],
       });
       expect(find.byType(DietPlanEditor), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('edits a day-wise plan and saves added days and meals', (
+    tester,
+  ) async {
+    final submissions = <Map<String, dynamic>>[];
+    await _openEditor(
+      tester,
+      theme: AppTheme.light,
+      size: const Size(400, 800),
+      api: _CatalogueApi(),
+      plan: {
+        'title': 'Structured plan',
+        'description': 'General guidance.',
+        'days': [
+          {
+            'meals': [
+              {
+                'title': 'Breakfast',
+                'note': 'Warm water first',
+                'items': [
+                  {
+                    'food_id': 'chiura-taichin',
+                    'name': _name,
+                    'unit': 'g',
+                    'amount': 50,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      onSave: (data) async {
+        submissions.add(data);
+        return null;
+      },
+    );
+    expect(find.text('Day 1'), findsOneWidget);
+    expect(find.text('Warm water first'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Add day'));
+    await tester.tap(find.text('Add day'));
+    await tester.pumpAndSettle();
+    expect(find.text('Day 2'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Meal name').last,
+      'Lunch',
+    );
+    await tester.ensureVisible(find.text('Save plan'));
+    await tester.tap(find.text('Save plan'));
+    await tester.pumpAndSettle();
+
+    expect(submissions.single['days'], [
+      {
+        'meals': [
+          {
+            'title': 'Breakfast',
+            'note': 'Warm water first',
+            'items': [
+              {'food_id': 'chiura-taichin', 'amount': 50.0},
+            ],
+          },
+        ],
+      },
+      {
+        'meals': [
+          {'title': 'Lunch', 'items': <Map<String, Object>>[]},
+        ],
+      },
+    ]);
+    expect(find.byType(DietPlanEditor), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('enters, trims and saves an exact text quantity', (tester) async {
+    final submissions = <Map<String, dynamic>>[];
+    await _openEditor(
+      tester,
+      theme: AppTheme.light,
+      size: const Size(400, 800),
+      api: _CatalogueApi(),
+      onSave: (data) async {
+        submissions.add(data);
+        return null;
+      },
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Plan title'),
+      'Text quantities',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Diet plan'),
+      'Exact serving guidance.',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Meal name'),
+      'Snack',
+    );
+    await tester.ensureVisible(find.text('Add food'));
+    await tester.tap(find.text('Add food'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_name));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Free text'));
+    await tester.pumpAndSettle();
+    final quantity = find.widgetWithText(TextFormField, 'Quantity');
+    expect(quantity, findsOneWidget);
+    await tester.enterText(quantity, '   ');
+    await tester.tap(find.text('Use amount'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a quantity.'), findsOneWidget);
+
+    await tester.enterText(quantity, '  2–3 pcs  ');
+    await tester.tap(find.text('Use amount'));
+    await tester.pumpAndSettle();
+    expect(find.text('2–3 pcs'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Save plan'));
+    await tester.tap(find.text('Save plan'));
+    await tester.pumpAndSettle();
+    expect(submissions.single['days'], [
+      {
+        'meals': [
+          {
+            'title': 'Snack',
+            'items': [
+              {'food_id': 'chiura-taichin', 'amount_text': '2–3 pcs'},
+            ],
+          },
+        ],
+      },
+    ]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reopens a text quantity and preserves it untouched', (
+    tester,
+  ) async {
+    final submissions = <Map<String, dynamic>>[];
+    await _openEditor(
+      tester,
+      theme: AppTheme.light,
+      size: const Size(400, 800),
+      api: _CatalogueApi(),
+      plan: {
+        'title': 'Structured plan',
+        'description': 'General guidance.',
+        'days': [
+          {
+            'meals': [
+              {
+                'title': 'Breakfast',
+                'items': [
+                  {
+                    'food_id': 'chiura-taichin',
+                    'name': _name,
+                    'unit': 'g',
+                    'amount_text': '50–60 gms',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      onSave: (data) async {
+        submissions.add(data);
+        return null;
+      },
+    );
+    await tester.tap(find.text('50–60 gms'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextFormField, '50–60 gms'), findsOneWidget);
+
+    await tester.tap(find.text('Use amount'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save plan'));
+    await tester.tap(find.text('Save plan'));
+    await tester.pumpAndSettle();
+
+    final items =
+        (submissions.single['days'] as List).single['meals'][0]['items'];
+    expect(items, [
+      {'food_id': 'chiura-taichin', 'amount_text': '50–60 gms'},
+    ]);
+    expect(items.single, isNot(contains('amount')));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('switching to an amount replaces the text quantity', (
+    tester,
+  ) async {
+    final submissions = <Map<String, dynamic>>[];
+    await _openEditor(
+      tester,
+      theme: AppTheme.light,
+      size: const Size(400, 800),
+      api: _CatalogueApi(),
+      plan: {
+        'title': 'Structured plan',
+        'description': 'General guidance.',
+        'days': [
+          {
+            'meals': [
+              {
+                'title': 'Breakfast',
+                'items': [
+                  {
+                    'food_id': 'chiura-taichin',
+                    'name': _name,
+                    'unit': 'g',
+                    'amount_text': '50–60 gms',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      onSave: (data) async {
+        submissions.add(data);
+        return null;
+      },
+    );
+    await tester.tap(find.text('50–60 gms'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Amount'));
+    await tester.pumpAndSettle();
+    final amount = find.widgetWithText(TextFormField, 'Assigned amount');
+    expect(amount, findsOneWidget);
+    await tester.enterText(amount, '120');
+    await tester.tap(find.text('Use amount'));
+    await tester.pumpAndSettle();
+    expect(find.text('120 g'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Save plan'));
+    await tester.tap(find.text('Save plan'));
+    await tester.pumpAndSettle();
+    final items =
+        (submissions.single['days'] as List).single['meals'][0]['items'];
+    expect(items, [
+      {'food_id': 'chiura-taichin', 'amount': 120.0},
+    ]);
+    expect(items.single, isNot(contains('amount_text')));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reorders days, meals and foods and saves the new order', (
+    tester,
+  ) async {
+    final submissions = <Map<String, dynamic>>[];
+    await _openEditor(
+      tester,
+      theme: AppTheme.light,
+      size: const Size(500, 900),
+      api: _CatalogueApi(),
+      plan: {
+        'title': 'Ordered plan',
+        'description': 'Order matters.',
+        'days': [
+          {
+            'meals': [
+              {
+                'title': 'Breakfast',
+                'items': [
+                  {
+                    'food_id': 'chiura-taichin',
+                    'name': _name,
+                    'unit': 'g',
+                    'amount': 50,
+                  },
+                  {
+                    'food_id': 'bhat-cooked',
+                    'name': 'Bhat (cooked rice)',
+                    'unit': 'g',
+                    'amount': 150,
+                  },
+                ],
+              },
+              {'title': 'Lunch', 'items': <Object>[]},
+            ],
+          },
+          {
+            'meals': [
+              {'title': 'Dinner', 'items': <Object>[]},
+            ],
+          },
+        ],
+      },
+      onSave: (data) async {
+        submissions.add(data);
+        return null;
+      },
+    );
+
+    Future<void> move(String tooltip) async {
+      final button = find.byTooltip(tooltip);
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    await move('Move day 2 up');
+    await move('Move meal 2 in day 2 up');
+    await move('Move Bhat (cooked rice) up');
+
+    await tester.ensureVisible(find.text('Save plan'));
+    await tester.tap(find.text('Save plan'));
+    await tester.pumpAndSettle();
+
+    expect(submissions.single['days'], [
+      {
+        'meals': [
+          {'title': 'Dinner', 'items': <Map<String, Object>>[]},
+        ],
+      },
+      {
+        'meals': [
+          {'title': 'Lunch', 'items': <Map<String, Object>>[]},
+          {
+            'title': 'Breakfast',
+            'items': [
+              {'food_id': 'bhat-cooked', 'amount': 150.0},
+              {'food_id': 'chiura-taichin', 'amount': 50.0},
+            ],
+          },
+        ],
+      },
+    ]);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'reopens saved amounts, keeps edits on failure and can clear the list in dark mode',

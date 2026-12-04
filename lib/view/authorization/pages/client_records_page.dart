@@ -10,13 +10,19 @@ import '../../../model/authorization/account.dart' show AuthorizationFailure;
 import '../../../model/authorization/assigned_client.dart';
 import '../../../model/authorization/diet_plan.dart';
 import '../../../model/authorization/diet_plan_meals.dart';
+import '../../../model/nutrition/diet_plan_day.dart' as catalog;
 import '../../../model/nutrition/diet_plan_food.dart' as nutrition;
-import '../../routes/app_routes.dart';
+import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
+import '../../../viewmodel/consultations/consultation_controller.dart';
+import '../../consultations/widgets/consultation_card.dart';
+import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_editor.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
+import '../../onboarding/widgets/onboarding_progress_panel.dart';
+import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/diet_plan_meals.dart';
 import 'diet_plan_editor_page.dart';
@@ -76,7 +82,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final viewer = ref.read(routeSessionProvider).value;
     if (viewer == null || viewer.role != FitNepRole.dietitian) return;
     // Stored 15-day structured plans keep their dedicated editor.
-    if (plan != null && plan['days'] != null) {
+    if (plan != null && _structuredDays(plan['days'])) {
       final saved = await Navigator.of(context).push<bool>(
         MaterialPageRoute(
           fullscreenDialog: true,
@@ -101,9 +107,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           .showSnackBar(const SnackBar(content: Text('Draft saved.')));
       return;
     }
-    // Plans saved with food portions but no catalog schedule keep the
-    // portion editor; the 15-day editor preserves those portions as well.
-    if (plan != null && plan['food_items'] != null) {
+    // Catalogue plans keep the shared editor, which covers day-wise meals and
+    // flat food portions.
+    if (plan != null &&
+        (plan['food_items'] != null || plan['days'] != null)) {
       await showDialog<void>(
         context: context,
         builder: (_) => DietPlanEditor(
@@ -227,6 +234,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       } else {
         if (plan == null) _newPlanRequestId = null;
       }
+      // Every plan action is a real workflow event, so derived onboarding
+      // stages refresh without manual updates.
+      ref.invalidate(clientOnboardingJourneyProvider(widget.clientId));
+      ref.invalidate(assignedOnboardingJourneyProvider(widget.clientId));
       if (refreshList) setState(_load);
       if (!mounted) return null;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -337,6 +348,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final isClient = role == FitNepRole.client;
     final mayManage = AuthorizationService(role)
         .hasPermission('manage_diet_plans');
+    final mayManageConsultations = AuthorizationService(role)
+        .hasPermission('manage_consultations');
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -386,126 +399,186 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                     plans = snapshot.data![1].items;
                 final recordsError = snapshot.data![0].error,
                     plansError = snapshot.data![1].error;
-                return ListView(
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    16,
-                    16,
-                    16 + MediaQuery.paddingOf(context).bottom,
-                  ),
-                  children: [
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      runSpacing: 8,
-                      children: [
-                        Semantics(
-                          header: true,
-                          child: Text(
-                            mayManage
-                                ? 'Meal Plan Management'
-                                : isClient
-                                ? 'Published diet plans'
-                                : 'Diet plans',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                        ),
-                        if (mayManage && plansError == null) ...[
-                          OutlinedButton(
-                            onPressed: saving ? null : _createStructuredPlan,
-                            child: const Text('New 15-day plan'),
-                          ),
-                          FilledButton(
-                            onPressed: saving ? null : _editPlan,
-                            child: const Text('Create plan'),
-                          ),
-                        ],
-                      ],
+                return RefreshIndicator(
+                  onRefresh: () async {
+                    ref.invalidate(
+                      clientOnboardingJourneyProvider(widget.clientId),
+                    );
+                    ref.invalidate(
+                      assignedOnboardingJourneyProvider(widget.clientId),
+                    );
+                    ref.invalidate(
+                      clientConsultationsProvider(widget.clientId),
+                    );
+                    setState(_load);
+                    try {
+                      await contents;
+                    } catch (_) {
+                      // The page renders the load error below.
+                    }
+                  },
+                  child: ListView(
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      16,
+                      16,
+                      16 + MediaQuery.paddingOf(context).bottom,
                     ),
-                    if (plansError != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        child: Text(plansError),
-                      ),
-                    if (plans.isEmpty && plansError == null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        child: Text(
-                          isClient
-                              ? 'No published diet plans yet. Your plan will appear here once your dietitian publishes it.'
-                              : 'No diet plans have been assigned.',
-                        ),
-                      ),
-                    if (plans.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          spacing: 12,
-                          children: [
-                            for (final plan in plans) _planCard(plan, role),
-                          ],
-                        ),
-                      ),
-                    if (!widget.plansOnly) ...[
-                      const SizedBox(height: 24),
-                      Text(
-                        'Records',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 8),
-                      DropdownButtonFormField<String>(
-                        initialValue: category,
-                        decoration: const InputDecoration(
-                          labelText: 'Record category',
-                        ),
-                        items: [
-                          for (final entry in categories.entries)
-                            DropdownMenuItem(
-                              value: entry.key,
-                              child: Text(entry.value),
-                            ),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) {
-                            setState(() {
-                              category = value;
-                              _load();
-                            });
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 16),
-                      if (recordsError != null) Text(recordsError),
-                      if (records.isEmpty && recordsError == null)
-                        Text(
-                          'No entries yet for ${categories[category]!.toLowerCase()}.',
-                        ),
-                      for (final record in records)
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(record['recorded_at'] as String),
-                                for (final entry
-                                    in (record['details'] as Map).entries)
-                                  Text(
-                                    '${entry.key.toString().replaceAll('_', ' ')}: ${entry.value}',
-                                  ),
-                                if (category.endsWith('photos'))
-                                  _ProtectedPhoto(
-                                    path:
-                                        '$clientPath/records/$category/${Uri.encodeComponent(record['id'] as String)}/photo',
-                                  ),
-                              ],
+                    children: [
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 8,
+                        children: [
+                          Semantics(
+                            header: true,
+                            child: Text(
+                              mayManage
+                                  ? 'Meal Plan Management'
+                                  : isClient
+                                  ? 'Published diet plans'
+                                  : 'Diet plans',
+                              style: Theme.of(context).textTheme.titleLarge,
                             ),
                           ),
+                          if (mayManage && plansError == null) ...[
+                            OutlinedButton(
+                              onPressed: saving
+                                  ? null
+                                  : _createStructuredPlan,
+                              child: const Text('New 15-day plan'),
+                            ),
+                            FilledButton(
+                              onPressed: saving ? null : _editPlan,
+                              child: const Text('Create plan'),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (mayManageConsultations)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, bottom: 16),
+                          child: ConsultationCard(
+                            clientId: widget.clientId,
+                            manage: true,
+                            assigned: true,
+                            compact: true,
+                          ),
                         ),
+                      if (plansError != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          child: Text(plansError),
+                        ),
+                      // Staff monitor onboarding through the read-only, assigned
+                      // progress view regardless of whether a plan exists.
+                      if (role == FitNepRole.staff)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, bottom: 8),
+                          child: ClientOnboardingProgressCard(
+                            clientId: widget.clientId,
+                            compact: true,
+                            assigned: true,
+                          ),
+                        ),
+                      if (plans.isEmpty &&
+                          plansError == null &&
+                          (role == FitNepRole.client ||
+                              role == FitNepRole.dietitian))
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: ClientOnboardingProgressCard(
+                            clientId: widget.clientId,
+                            compact: true,
+                            assigned: role != FitNepRole.client,
+                            onOpenIntake: switch (role) {
+                              FitNepRole.client => () => context.pushNamed(
+                                AppRoutes.intakeEditorName,
+                              ),
+                              FitNepRole.dietitian => () => context.pushNamed(
+                                AppRoutes.dietitianClientIntakeName,
+                                pathParameters: {'id': widget.clientId},
+                              ),
+                              _ => null,
+                            },
+                          ),
+                        ),
+                      if (plans.isEmpty && plansError == null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          child: Text(
+                            isClient
+                                ? 'No published diet plans yet. Your plan will appear here once your dietitian publishes it.'
+                                : 'No diet plans have been assigned.',
+                          ),
+                        ),
+                      if (plans.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 12,
+                            children: [
+                              for (final plan in plans) _planCard(plan, role),
+                            ],
+                          ),
+                        ),
+                      if (!widget.plansOnly) ...[
+                        const SizedBox(height: 24),
+                        DropdownButtonFormField<String>(
+                          initialValue: category,
+                          decoration: const InputDecoration(
+                            labelText: 'Record category',
+                          ),
+                          items: [
+                            for (final entry in categories.entries)
+                              DropdownMenuItem(
+                                value: entry.key,
+                                child: Text(entry.value),
+                              ),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) {
+                              setState(() {
+                                category = value;
+                                _load();
+                              });
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        if (recordsError != null) Text(recordsError),
+                        if (records.isEmpty && recordsError == null)
+                          Text(
+                            'No entries yet for '
+                            '${categories[category]!.toLowerCase()}.',
+                          ),
+                        for (final record in records)
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(record['recorded_at'] as String),
+                                  for (final entry
+                                      in (record['details'] as Map).entries)
+                                    Text(
+                                      '${entry.key.toString().replaceAll('_', ' ')}: ${entry.value}',
+                                    ),
+                                  if (category.endsWith('photos'))
+                                    _ProtectedPhoto(
+                                      path:
+                                          '$clientPath/records/$category/${Uri.encodeComponent(record['id'] as String)}/photo',
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
                     ],
-                  ],
+                  ),
                 );
               },
             ),
@@ -522,10 +595,13 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     );
     final description = plan['description'] as String? ?? '';
     final portions = nutrition.DietPlanFood.readList(plan['food_items']);
-    final structuredDays = plan['days'] == null
-        ? const <DietPlanDay>[]
-        : DietPlanDay.fromJson(plan['days']);
-    final days = dietPlanDaySummaries(plan);
+    final structuredDays = _structuredDays(plan['days'])
+        ? DietPlanDay.fromJson(plan['days'])
+        : const <DietPlanDay>[];
+    final catalogDays = _catalogDays(plan['days'])
+        ? catalog.DietPlanDay.readList(plan['days'])
+        : const <catalog.DietPlanDay>[];
+    final mealDays = dietPlanDaySummaries(plan);
     final canOpenDetails = role == FitNepRole.dietitian;
     final submitted =
         canOpenDetails && status == AssignedClientPlanStatus.submitted;
@@ -588,6 +664,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             ],
             const SizedBox(height: 8),
             Text(description),
+            if (catalogDays.isNotEmpty)
+              DietPlanDaysView(days: catalogDays),
             if (portions.isNotEmpty) DietPlanPortions(foods: portions),
             if (structuredDays.isNotEmpty)
               ExpansionTile(
@@ -602,13 +680,13 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                   ),
                 ],
               ),
-            if (days.isNotEmpty)
+            if (mealDays.isNotEmpty)
               ExpansionTile(
                 title: const Text('Meal schedule'),
                 tilePadding: EdgeInsets.zero,
                 expandedCrossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final day in days.entries)
+                  for (final day in mealDays.entries)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text('Day ${day.key}'),
@@ -1191,6 +1269,28 @@ class _PlanWarning extends StatelessWidget {
   );
 }
 
+
+bool _structuredDays(Object? value) =>
+    value is List &&
+    value.any(
+      (day) =>
+          day is Map &&
+          day['meals'] is List &&
+          (day['meals'] as List).any(
+            (meal) => meal is Map && meal['foods'] is List,
+          ),
+    );
+
+bool _catalogDays(Object? value) =>
+    value is List &&
+    value.any(
+      (day) =>
+          day is Map &&
+          day['meals'] is List &&
+          (day['meals'] as List).any(
+            (meal) => meal is Map && meal['items'] is List,
+          ),
+    );
 
 class _WorkspaceSection {
   const _WorkspaceSection(this.items, this.error);

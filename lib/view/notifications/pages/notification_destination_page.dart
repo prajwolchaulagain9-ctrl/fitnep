@@ -8,6 +8,7 @@ import '../../../model/authorization/assigned_client.dart';
 import '../../../model/notifications/notification_destination_record_model.dart';
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/authorization/diet_plan_versions.dart';
+import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
@@ -156,6 +157,7 @@ class NotificationDestinationPage extends ConsumerWidget {
     NotificationType.assignment => 'Assigned Client',
     NotificationType.intake ||
     NotificationType.membership ||
+    NotificationType.consultation ||
     NotificationType.other => 'Details',
   };
 
@@ -167,6 +169,7 @@ class NotificationDestinationPage extends ConsumerWidget {
     NotificationType.assignment => 'assigned client',
     NotificationType.intake ||
     NotificationType.membership ||
+    NotificationType.consultation ||
     NotificationType.other => 'record',
   };
 }
@@ -547,7 +550,10 @@ class _RecordView extends StatelessWidget {
                         ?.copyWith(height: 1.5),
                   ),
                 ],
-                if (record.planFoods.isNotEmpty) ...[
+                if (record.planDays.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  DietPlanDaysView(days: record.planDays),
+                ] else if (record.planFoods.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   DietPlanPortions(foods: record.planFoods),
                 ],
@@ -588,13 +594,13 @@ class _RecordView extends StatelessWidget {
               icon: const Icon(Icons.folder_open_outlined),
               label: const Text('Open records and diet plans'),
             ),
-          if (record.planDays.isNotEmpty) ...[
+          if (record.structuredDays.isNotEmpty) ...[
             const SizedBox(height: 16),
             Text(
               'Meal schedule',
               style: Theme.of(context).textTheme.titleLarge,
             ),
-            DietPlanSchedule(days: record.planDays),
+            DietPlanSchedule(days: record.structuredDays),
           ],
           if (record.fields.isNotEmpty) ...[
             const SizedBox(height: 18),
@@ -634,6 +640,7 @@ class _RecordView extends StatelessWidget {
     NotificationType.task => Icons.task_alt_rounded,
     NotificationType.payment => Icons.receipt_long_outlined,
     NotificationType.assignment => Icons.person_pin_outlined,
+    NotificationType.consultation => Icons.event_available_rounded,
     NotificationType.intake ||
     NotificationType.membership ||
     NotificationType.other => Icons.description_outlined,
@@ -645,6 +652,7 @@ class _RecordView extends StatelessWidget {
     NotificationType.task => AppColors.actionPackageChange,
     NotificationType.payment => AppColors.warning,
     NotificationType.assignment => Theme.of(context).colorScheme.primary,
+    NotificationType.consultation => AppColors.success,
     NotificationType.intake ||
     NotificationType.membership ||
     NotificationType.other => Theme.of(context).colorScheme.primary,

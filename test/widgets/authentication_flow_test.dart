@@ -1,6 +1,5 @@
 import 'package:fitnep/view/client/pages/client_home_page.dart';
 import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
-import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 
 import '../support/empty_package_catalog.dart';
 import '../support/offline_hosted_session.dart';
@@ -14,6 +13,7 @@ import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
+import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 import 'package:fitnep/model/shared/app_config.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';

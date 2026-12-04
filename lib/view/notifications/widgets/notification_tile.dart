@@ -150,6 +150,7 @@ class NotificationTile extends StatelessWidget {
     NotificationType.task => Icons.task_alt_rounded,
     NotificationType.payment => Icons.payments_outlined,
     NotificationType.assignment => Icons.person_pin_outlined,
+    NotificationType.consultation => Icons.event_available_rounded,
     NotificationType.intake ||
     NotificationType.membership ||
     NotificationType.other => Icons.notifications_none_rounded,
@@ -161,6 +162,7 @@ class NotificationTile extends StatelessWidget {
     NotificationType.task => AppColors.actionPackageChange,
     NotificationType.payment => AppColors.warning,
     NotificationType.assignment => Theme.of(context).colorScheme.primary,
+    NotificationType.consultation => AppColors.success,
     NotificationType.intake ||
     NotificationType.membership ||
     NotificationType.other => Theme.of(context).colorScheme.primary,

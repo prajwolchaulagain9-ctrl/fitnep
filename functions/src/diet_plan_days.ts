@@ -1,0 +1,106 @@
+import { AccountInputError } from "./account_service";
+import { parsePlanFoodSelections, PlanFoodItem, PlanFoodSelection, resolvePlanFoodItems } from "./food_catalogue";
+
+// Day order is array order and meal sections are free text, so a plan can cover
+// any number of days and any meal structure a dietitian uses.
+export const planDaysLimits = {
+  maxDays: 60,
+  maxMealsPerDay: 20,
+  maxItemsPerMeal: 50,
+  mealTitleMaxLength: 60,
+  mealNoteMaxLength: 200,
+  // Firestore documents are limited to 1 MiB. Leave room for the plan's other
+  // fields and document overhead.
+  maxContentBytes: 700_000,
+} as const;
+
+export type PlanMealSelection = {
+  title: string;
+  note?: string;
+  items: PlanFoodSelection[];
+};
+export type PlanDaySelection = { meals: PlanMealSelection[] };
+export type PlanMeal = { title: string; note?: string; items: PlanFoodItem[] };
+export type PlanDay = { meals: PlanMeal[] };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function requireContentSize(value: unknown): void {
+  if (Buffer.byteLength(JSON.stringify(value), "utf8") > planDaysLimits.maxContentBytes) {
+    throw new AccountInputError("The plan content is too large. Split it into shorter plans.");
+  }
+}
+
+function parseMeal(input: unknown, label: string): PlanMealSelection {
+  const allowed = ["title", "note", "items"];
+  if (!isRecord(input) || Object.keys(input).some(key => !allowed.includes(key))) {
+    throw new AccountInputError(`${label} includes an unsupported field.`);
+  }
+  const rawTitle = input.title;
+  const title = typeof rawTitle === "string" ? rawTitle.trim() : "";
+  if (!title || title.length > planDaysLimits.mealTitleMaxLength) {
+    throw new AccountInputError(`${label} needs a meal name of up to ${planDaysLimits.mealTitleMaxLength} characters.`);
+  }
+  const rawNote = input.note;
+  if (rawNote !== undefined && typeof rawNote !== "string") {
+    throw new AccountInputError(`${label} has an invalid note.`);
+  }
+  const note = typeof rawNote === "string" ? rawNote.trim() : "";
+  if (note.length > planDaysLimits.mealNoteMaxLength) {
+    throw new AccountInputError(`${label} note must be up to ${planDaysLimits.mealNoteMaxLength} characters.`);
+  }
+  const rawItems = input.items;
+  if (rawItems !== undefined && (!Array.isArray(rawItems) || rawItems.length > planDaysLimits.maxItemsPerMeal)) {
+    throw new AccountInputError(`${label} can have up to ${planDaysLimits.maxItemsPerMeal} foods.`);
+  }
+  const items = rawItems === undefined ? [] : parsePlanFoodSelections(rawItems);
+  return { title, ...(note ? { note } : {}), items };
+}
+
+export function parsePlanDays(input: unknown): PlanDaySelection[] {
+  if (!Array.isArray(input) || input.length === 0) {
+    throw new AccountInputError("Add at least one day to the plan.");
+  }
+  if (input.length > planDaysLimits.maxDays) {
+    throw new AccountInputError(`A plan can have up to ${planDaysLimits.maxDays} days.`);
+  }
+  requireContentSize(input);
+  return input.map((day: unknown, dayIndex) => {
+    const dayLabel = `Day ${dayIndex + 1}`;
+    if (!isRecord(day) || Object.keys(day).length !== 1 || !Object.hasOwn(day, "meals")) {
+      throw new AccountInputError(`${dayLabel} needs a list of meals.`);
+    }
+    const meals = day.meals;
+    if (!Array.isArray(meals) || meals.length === 0 || meals.length > planDaysLimits.maxMealsPerDay) {
+      throw new AccountInputError(`${dayLabel} needs between 1 and ${planDaysLimits.maxMealsPerDay} meals.`);
+    }
+    return {
+      meals: meals.map((meal, mealIndex) => parseMeal(meal, `${dayLabel}, meal ${mealIndex + 1}`)),
+    };
+  });
+}
+
+export function resolvePlanDays(
+  days: readonly PlanDaySelection[],
+  customFoods: ReadonlyMap<string, PlanFoodItem> = new Map(),
+): PlanDay[] {
+  const resolved = days.map(day => ({
+    meals: day.meals.map(meal => ({
+      title: meal.title,
+      ...(meal.note === undefined ? {} : { note: meal.note }),
+      items: resolvePlanFoodItems(meal.items, customFoods),
+    })),
+  }));
+  requireContentSize(resolved);
+  return resolved;
+}
+
+export function planDayFoodItems(days: readonly PlanDay[]): PlanFoodItem[] {
+  return days.flatMap(day => day.meals.flatMap(meal => meal.items));
+}
+
+export function planDaySelectionFoodIds(days: readonly PlanDaySelection[]): string[] {
+  return days.flatMap(day => day.meals.flatMap(meal => meal.items.map(item => item.food_id)));
+}

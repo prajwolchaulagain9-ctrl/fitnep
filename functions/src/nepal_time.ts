@@ -1,0 +1,23 @@
+/** Nepal Standard Time is UTC+05:45 and has no daylight-saving changes. */
+export const nepalOffsetMinutes = 5 * 60 + 45;
+
+const nepalFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Kathmandu",
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+/** True when an ISO date-time string carries an explicit UTC or numeric offset. */
+export function hasExplicitUtcOffset(value: string): boolean {
+  return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value.trim());
+}
+
+/** Formats an instant in Nepal Standard Time, labelled with its zone. */
+export function formatNepalDateTime(value: string | Date): string {
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return "";
+  return `${nepalFormatter.format(date)} NPT`;
+}

@@ -285,33 +285,133 @@ class _FoodResult extends StatelessWidget {
   }
 }
 
+/// Collects a food's quantity for a plan, either as a positive number in the
+/// catalogue unit or as exact free text such as "50–60 gms", "2–3 pcs" or
+/// "to taste". Only the active mode is submitted, so a food never carries both
+/// [DietPlanFood.amount] and [DietPlanFood.amountText].
 Future<DietPlanFood?> showFoodAmountDialog(
   BuildContext context,
   DietPlanFood food,
-) {
-  final form = GlobalKey<FormState>();
-  var amount = food.amount;
-  return showDialog<DietPlanFood>(
-    context: context,
-    builder: (context) => NutritionFormDialog(
-      title: food.name,
+) => showDialog<DietPlanFood>(
+  context: context,
+  builder: (_) => _FoodAmountDialog(food: food),
+);
+
+class _FoodAmountDialog extends StatefulWidget {
+  const _FoodAmountDialog({required this.food});
+
+  final DietPlanFood food;
+
+  @override
+  State<_FoodAmountDialog> createState() => _FoodAmountDialogState();
+}
+
+class _FoodAmountDialogState extends State<_FoodAmountDialog> {
+  final _form = GlobalKey<FormState>();
+  late final _amount = TextEditingController(
+    text: widget.food.amount == null
+        ? ''
+        : formatFoodNumber(widget.food.amount!),
+  );
+  late final _quantity = TextEditingController(
+    text: widget.food.amountText ?? '',
+  );
+  late bool _textMode = widget.food.amountText != null;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _quantity.dispose();
+    super.dispose();
+  }
+
+  String? _validateAmount(String? value) {
+    final parsed = double.tryParse(value?.trim() ?? '');
+    if (parsed == null || !parsed.isFinite || parsed <= 0) {
+      return 'Enter an amount greater than zero.';
+    }
+    return null;
+  }
+
+  String? _validateQuantity(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return 'Enter a quantity.';
+    if (text.length > DietPlanFood.maxAmountTextLength) {
+      return 'Use up to ${DietPlanFood.maxAmountTextLength} characters.';
+    }
+    if (RegExp(r'[\x00-\x1F\x7F]').hasMatch(text)) {
+      return 'Remove line breaks or control characters.';
+    }
+    return null;
+  }
+
+  void _submit() {
+    if (!_form.currentState!.validate()) return;
+    final quantity = _textMode
+        ? DietPlanFood(
+            foodId: widget.food.foodId,
+            name: widget.food.name,
+            unit: widget.food.unit,
+            amountText: _quantity.text.trim(),
+          )
+        : DietPlanFood(
+            foodId: widget.food.foodId,
+            name: widget.food.name,
+            unit: widget.food.unit,
+            amount: double.parse(_amount.text.trim()),
+          );
+    Navigator.of(context).pop(quantity);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return NutritionFormDialog(
+      title: widget.food.name,
       content: Form(
-        key: form,
-        child: TextFormField(
-          initialValue: formatFoodNumber(amount),
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-            labelText: 'Assigned amount',
-            suffixText: food.unit,
-          ),
-          validator: (value) {
-            final parsed = double.tryParse(value?.trim() ?? '');
-            if (parsed == null || !parsed.isFinite || parsed <= 0) {
-              return 'Enter an amount greater than zero.';
-            }
-            return null;
-          },
-          onSaved: (value) => amount = double.parse(value!.trim()),
+        key: _form,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Semantics(
+                label: 'Quantity mode',
+                child: SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('Amount')),
+                    ButtonSegment(value: true, label: Text('Free text')),
+                  ],
+                  selected: {_textMode},
+                  onSelectionChanged: (selection) =>
+                      setState(() => _textMode = selection.single),
+                ),
+              ),
+            ),
+            if (_textMode)
+              TextFormField(
+                controller: _quantity,
+                maxLength: DietPlanFood.maxAmountTextLength,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Quantity',
+                  hintText: 'e.g. 50–60 gms, 2–3 pcs, to taste',
+                ),
+                validator: _validateQuantity,
+              )
+            else
+              TextFormField(
+                controller: _amount,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Assigned amount',
+                  suffixText: widget.food.unit,
+                ),
+                validator: _validateAmount,
+              ),
+          ],
         ),
       ),
       actions: [
@@ -319,22 +419,8 @@ Future<DietPlanFood?> showFoodAmountDialog(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: () {
-            if (!form.currentState!.validate()) return;
-            form.currentState!.save();
-            Navigator.of(context).pop(
-              DietPlanFood(
-                foodId: food.foodId,
-                name: food.name,
-                unit: food.unit,
-                amount: amount,
-              ),
-            );
-          },
-          child: const Text('Use amount'),
-        ),
+        FilledButton(onPressed: _submit, child: const Text('Use amount')),
       ],
-    ),
-  );
+    );
+  }
 }

@@ -70,6 +70,12 @@ const roleMenuItems = <RoleMenuItem>[
     icon: Icons.people_outline,
   ),
   (
+    label: 'Consultation agenda',
+    permission: 'view_consultation_agenda',
+    path: AppRoutes.dietitianConsultations,
+    icon: Icons.event_note_outlined,
+  ),
+  (
     label: 'Users and roles',
     permission: 'manage_user_roles',
     path: AppRoutes.adminUsers,

@@ -11,6 +11,7 @@ import '../../../viewmodel/admin/client_list_controller.dart';
 import '../../../viewmodel/admin/client_profile_controller.dart';
 import '../../../model/notifications/notification_entity.dart';
 import '../../notifications/pages/notification_destination_page.dart';
+import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../repo/packages/package_repository.dart';
 import '../../../model/packages/payment_models.dart';
 import '../../../model/packages/package_models.dart';
@@ -183,6 +184,10 @@ class _PaymentRecordState extends ConsumerState<_PaymentRecord> {
       ref.invalidate(packageMembershipsProvider);
       ref.invalidate(paymentCheckoutProvider);
       ref.invalidate(membershipControllerProvider);
+      final clientId = ref.read(packageAccountProvider).asData?.value?.uid;
+      if (clientId != null) {
+        ref.invalidate(clientOnboardingJourneyProvider(clientId));
+      }
       if (widget.canReview) {
         ref.invalidate(clientListControllerProvider);
         ref.invalidate(clientProfileControllerProvider);

@@ -1,3 +1,4 @@
+import '../onboarding/onboarding_journey.dart';
 import 'client_entity.dart';
 
 class ClientModel extends ClientEntity {
@@ -24,6 +25,7 @@ class ClientModel extends ClientEntity {
     super.lastPaymentDate,
     required super.paymentHistory,
     required super.packageHistory,
+    super.onboardingProgress,
   });
 
   factory ClientModel.fromJson(Map<String, dynamic> json) {
@@ -67,7 +69,17 @@ class ClientModel extends ClientEntity {
       packageHistory: (json['packageHistory'] as List<dynamic>? ?? [])
           .map((e) => _packageHistoryFromJson(e as Map<String, dynamic>))
           .toList(),
+      onboardingProgress: _onboarding(json['onboardingProgress']),
     );
+  }
+
+  static ClientOnboardingJourney? _onboarding(Object? json) {
+    if (json is! Map) return null;
+    try {
+      return ClientOnboardingJourney.fromJson(json);
+    } on FormatException {
+      return null;
+    }
   }
 
   Map<String, dynamic> toJson() {

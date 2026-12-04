@@ -22,6 +22,7 @@ import { PermissionDeniedError, requirePermission } from "./authorization_policy
 import { endpointAccess } from "./endpoint_access";
 import { BackendUnavailableError, createRbacRouter } from "./rbac_http";
 import { PlanAlreadySubmittedError } from "./diet_plan_workflow";
+import { ConsultationError } from "./consultation_scheduling";
 import {
   AuthenticatedUser,
   NotificationRecord,
@@ -243,7 +244,8 @@ export function createNotificationApp(
     const membership = await checkout().completeGoal(currentUser(response), request.params.id!, response.locals.correlationId);
     response.json({ data: { membership } });
   }));
-  app.use(createRbacRouter(dependencies.accounts, dependencies.audit, dependencies.privateRecordsStore, dependencies.checkoutPayments));
+  app.use(createRbacRouter(dependencies.accounts, dependencies.audit, dependencies.privateRecordsStore,
+    dependencies.checkoutPayments, dependencies.notificationRepository));
   app.use(rejectRecipientOverrides);
 
   app.get(
@@ -842,6 +844,10 @@ export function createNotificationApp(
       }
       if (error instanceof AccountInputError) {
         response.status(400).json({ code: "invalid-argument", error: error.message });
+        return;
+      }
+      if (error instanceof ConsultationError) {
+        response.status(error.statusCode).json({ error: error.message });
         return;
       }
       if (error instanceof BackendUnavailableError) {

@@ -34,6 +34,7 @@ class NotificationNavigationTarget {
             ? AppRoutes.clientIntakeName
             : AppRoutes.dietitianClientIntakeName,
       NotificationType.membership => AppRoutes.clientMembershipName,
+      NotificationType.consultation => AppRoutes.consultationDetailsName,
       NotificationType.other => throw const NotificationNavigationException(
         'This notification type does not have a destination yet.',
       ),
