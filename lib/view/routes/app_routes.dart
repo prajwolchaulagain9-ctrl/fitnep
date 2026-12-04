@@ -21,7 +21,6 @@ abstract final class AppRoutes {
   static const resetPasswordPath = '/reset-password';
   static const privacyPolicyPath = '/privacy-policy';
   static const termsPath = '/terms-and-conditions';
-  static const demoEntry = '/demo';
   static const dashboard = '/dashboard';
   static const staffHome = '/staff/home';
   static const dietitianHome = '/dietitian/home';

@@ -81,6 +81,12 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
+      final reviewPlans = find.widgetWithText(
+        FilledButton,
+        'Review diet plans',
+      );
+      expect(reviewPlans.hitTestable(), findsOneWidget);
+      expect(tester.widget<FilledButton>(reviewPlans).onPressed, isNull);
       final button = find.widgetWithText(OutlinedButton, 'Assign dietitian');
 
       await tester.scrollUntilVisible(
@@ -104,13 +110,27 @@ void main() {
       expect(api.assignedClientPath, 'admin/client-assignments/$clientId');
       expect(find.text('Dietitian assignment saved.'), findsOneWidget);
       expect(find.text('Dr. Alexandrina Long Dietitian Name'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        reviewPlans,
+        -150,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(
-        find.text('Review diet plans'),
-        isActive ? findsOneWidget : findsNothing,
+        tester.widget<FilledButton>(reviewPlans).onPressed,
+        isActive ? isNotNull : isNull,
       );
 
       await tester.pump(const Duration(seconds: 4));
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Change dietitian'));
+      final changeDietitian = find.widgetWithText(
+        OutlinedButton,
+        'Change dietitian',
+      );
+      await tester.scrollUntilVisible(
+        changeDietitian,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(changeDietitian);
       await tester.pumpAndSettle();
       expect(find.text('8 active clients'), findsOneWidget);
     });

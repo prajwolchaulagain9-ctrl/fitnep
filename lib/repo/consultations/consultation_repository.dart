@@ -92,5 +92,6 @@ class DefaultConsultationRepository implements ConsultationRepository {
 }
 
 final consultationRepositoryProvider = Provider<ConsultationRepository>(
-  (ref) => DefaultConsultationRepository(ref.read(authorizationRepositoryProvider)),
+  (ref) =>
+      DefaultConsultationRepository(ref.read(authorizationRepositoryProvider)),
 );

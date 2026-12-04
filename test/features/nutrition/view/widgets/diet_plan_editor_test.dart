@@ -1,6 +1,7 @@
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/nutrition/food_catalogue_repository.dart';
 import 'package:fitnep/view/nutrition/widgets/diet_plan_editor.dart';
+import 'package:fitnep/view/nutrition/widgets/diet_plan_nutrition_summary.dart';
 import 'package:fitnep/view/nutrition/widgets/food_catalogue_picker.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
@@ -42,6 +43,32 @@ class _CatalogueApi extends Fake implements AuthorizationRepository {
             'protein_g': 7.68,
             'carbohydrates_g': 77.9,
             'fat_g': 1.94,
+            'allergen_tags': <String>[],
+            'is_custom': false,
+          },
+        if (search == 'cooked rice')
+          {
+            'id': 'bhat-cooked',
+            'name': 'Bhat (cooked rice)',
+            'standard_portion_size': 100,
+            'standard_portion_unit': 'g',
+            'calories_kcal': 129,
+            'protein_g': 2.5,
+            'carbohydrates_g': 29.4,
+            'fat_g': 0.17,
+            'allergen_tags': <String>[],
+            'is_custom': false,
+          },
+        if (search == 'legacy soup')
+          {
+            'id': 'legacy-soup',
+            'name': 'Legacy soup',
+            'standard_portion_size': 100,
+            'standard_portion_unit': 'g',
+            'calories_kcal': 129,
+            'protein_g': 2.5,
+            'carbohydrates_g': 29.4,
+            'fat_g': 0.17,
             'allergen_tags': <String>[],
             'is_custom': false,
           },
@@ -98,6 +125,282 @@ Future<void> _openEditor(
 }
 
 void main() {
+  testWidgets(
+    'updates meal and day totals before saving and marks exclusions',
+    (tester) async {
+      final submissions = <Map<String, dynamic>>[];
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      const incompleteSoup = {
+        'food_id': 'legacy-soup',
+        'name': 'Legacy soup',
+        'unit': 'g',
+        'nutrition': {
+          'standard_portion_size': 100,
+          'calories_kcal': 129,
+          'protein_g': 2.5,
+          'carbohydrates_g': 29.4,
+          'fat_g': null,
+        },
+      };
+      await _openEditor(
+        tester,
+        theme: AppTheme.dark,
+        size: const Size(360, 690),
+        api: _CatalogueApi(),
+        onSave: (draft) async {
+          submissions.add(draft);
+          return null;
+        },
+        plan: {
+          'title': 'Test plan',
+          'description': 'Breakfast and lunch',
+          'food_items': [
+            {
+              'food_id': 'chiura-taichin',
+              'name': _name,
+              'unit': 'g',
+              'amount': 100,
+              'slot': {'day': 1, 'meal': 'breakfast'},
+            },
+            {
+              ...incompleteSoup,
+              'amount': 120,
+              'slot': {'day': 1, 'meal': 'lunch'},
+            },
+            {
+              ...incompleteSoup,
+              'amount': 50,
+              'slot': {'day': 2, 'meal': 'lunch'},
+            },
+          ],
+        },
+      );
+
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      void expectTotal(String group, String value) {
+        expect(
+          find.descendant(
+            of: find.widgetWithText(DietPlanNutritionSummary, group),
+            matching: find.text(value),
+          ),
+          findsOneWidget,
+        );
+      }
+
+      expectTotal('Day 1', '360 kcal');
+      expectTotal('Day 1', '7.68 g protein');
+      expectTotal('Day 1', '77.9 g carbs');
+      expectTotal('Day 1', '1.94 g fat');
+      expectTotal('Day 1', '1 portion excluded');
+      expect(find.text('Nutrition totals unavailable'), findsNWidgets(3));
+      expect(find.text('Nutrition unavailable'), findsNWidgets(2));
+
+      await tap(find.widgetWithText(ListTile, _name));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Assigned amount').last,
+        '150',
+      );
+      await tap(find.text('Use amount'));
+      expectTotal('Breakfast', '540 kcal');
+      expectTotal('Day 1', '540 kcal');
+
+      await tap(find.widgetWithText(ListTile, _name));
+      await tap(find.text('Replace food'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search foods'),
+        'cooked rice',
+      );
+      await tester.pump(const Duration(milliseconds: 260));
+      await tester.pumpAndSettle();
+      await tap(find.widgetWithText(ListTile, 'Bhat (cooked rice)'));
+      await tap(find.text('Use amount').last);
+      expectTotal('Breakfast', '129 kcal');
+
+      await tap(find.text('Add food'));
+      await tap(find.widgetWithText(ListTile, _name));
+      await tap(find.byType(DropdownButtonFormField<int>).last);
+      await tap(find.text('Day 1').last);
+      await tap(find.text('Meal').last);
+      await tap(find.text('Dinner').last);
+      await tap(find.text('Use amount').last);
+      expectTotal('Dinner', '360 kcal');
+      expectTotal('Day 1', '489 kcal');
+
+      await tap(find.byTooltip('Remove Bhat (cooked rice)'));
+      expect(find.text('Breakfast'), findsNothing);
+      expectTotal('Day 1', '360 kcal');
+
+      await tap(find.widgetWithText(ListTile, 'Legacy soup').first);
+      await tap(find.text('Replace food'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search foods'),
+        'legacy soup',
+      );
+      await tester.pump(const Duration(milliseconds: 260));
+      await tester.pumpAndSettle();
+      await tap(
+        find.descendant(
+          of: find.byType(FoodCataloguePicker),
+          matching: find.widgetWithText(ListTile, 'Legacy soup'),
+        ),
+      );
+      await tap(find.text('Use amount').last);
+      expectTotal('Lunch', '154.8 kcal');
+      expectTotal('Day 1', '514.8 kcal');
+      expectTotal('Day 2', '64.5 kcal');
+      expectTotal('Day 1', '10.68 g protein');
+      expectTotal('Day 1', '113.18 g carbs');
+      expectTotal('Day 1', '2.14 g fat');
+      expect(find.text('1 portion excluded'), findsNothing);
+      expect(find.text('Nutrition unavailable'), findsNothing);
+      expect(submissions, isEmpty);
+
+      await tap(find.text('Save plan'));
+      expect(submissions.single['food_items'], [
+        {
+          'food_id': 'legacy-soup',
+          'amount': 120,
+          'refresh_nutrition': true,
+          'slot': {'day': 1, 'meal': 'lunch'},
+        },
+        {
+          'food_id': 'legacy-soup',
+          'amount': 50,
+          'refresh_nutrition': true,
+          'slot': {'day': 2, 'meal': 'lunch'},
+        },
+        {
+          'food_id': 'chiura-taichin',
+          'amount': 100,
+          'slot': {'day': 1, 'meal': 'dinner'},
+        },
+      ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('adding a saved food keeps the plan reference unit', (
+    tester,
+  ) async {
+    final plan = {
+      'title': 'Test plan',
+      'description': 'Serving-based version',
+      'food_items': [
+        {
+          'food_id': 'chiura-taichin',
+          'name': _name,
+          'unit': 'serving',
+          'amount': 1.5,
+          'nutrition': {
+            'standard_portion_size': 1,
+            'calories_kcal': 100,
+            'protein_g': 2,
+            'carbohydrates_g': 22,
+            'fat_g': 0,
+          },
+        },
+      ],
+    };
+    await _openEditor(
+      tester,
+      theme: AppTheme.light,
+      size: const Size(420, 850),
+      api: _CatalogueApi(),
+      plan: plan,
+      onSave: (_) async => null,
+    );
+    await tester.tap(find.text('Add food'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(FoodCataloguePicker),
+        matching: find.text(_name),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('serving'), findsOneWidget);
+    await tester.tap(find.text('Use amount'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 serving'), findsOneWidget);
+  });
+
+  testWidgets('groups portions by day and lets a legacy portion join a meal', (
+    tester,
+  ) async {
+    final submissions = <Map<String, dynamic>>[];
+    await _openEditor(
+      tester,
+      theme: AppTheme.light,
+      size: const Size(420, 850),
+      api: _CatalogueApi(),
+      plan: {
+        'title': 'Test plan',
+        'description': 'Food portions across two days',
+        'food_items': [
+          {
+            'food_id': 'dal-cooked',
+            'name': 'Dal',
+            'unit': 'g',
+            'amount': 120,
+            'slot': {'day': 2, 'meal': 'dinner'},
+          },
+          {
+            'food_id': 'chiura-taichin',
+            'name': _name,
+            'unit': 'g',
+            'amount': 150,
+          },
+        ],
+      },
+      onSave: (data) async {
+        submissions.add(data);
+        return null;
+      },
+    );
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Unscheduled'), findsOneWidget);
+    expect(find.text('Dinner'), findsOneWidget);
+    await tap(find.text(_name));
+    await tap(find.byType(DropdownButtonFormField<int>));
+    await tap(find.text('Day 1').last);
+    await tap(find.text('Use amount'));
+    expect(find.text('Choose a meal.'), findsOneWidget);
+    await tap(find.text('Meal'));
+    await tap(find.text('Lunch').last);
+    await tap(find.text('Use amount'));
+
+    expect(find.text('Unscheduled'), findsNothing);
+    expect(find.text('Lunch'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Day 1')).dy,
+      lessThan(tester.getTopLeft(find.text('Day 2')).dy),
+    );
+    await tap(find.text('Save plan'));
+    expect(submissions.single['food_items'], [
+      {
+        'food_id': 'dal-cooked',
+        'amount': 120.0,
+        'slot': {'day': 2, 'meal': 'dinner'},
+      },
+      {
+        'food_id': 'chiura-taichin',
+        'amount': 150.0,
+        'slot': {'day': 1, 'meal': 'lunch'},
+      },
+    ]);
+  });
+
   testWidgets(
     'the food picker scrolls on a short phone with the keyboard open',
     (tester) async {

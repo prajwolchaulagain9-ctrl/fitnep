@@ -3,7 +3,7 @@ import '../onboarding/onboarding_journey.dart';
 enum AssignedClientPlanStatus {
   noPlan('no_plan', 'No plan yet'),
   draft('draft', 'Draft'),
-  submitted('submitted', 'Submitted'),
+  submitted('submitted', 'Submitted for Review'),
   returned('returned', 'Returned'),
   approved('approved', 'Approved'),
   published('published', 'Published'),

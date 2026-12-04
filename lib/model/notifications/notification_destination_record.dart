@@ -1,4 +1,5 @@
-import '../nutrition/diet_plan_food.dart';
+import '../authorization/diet_plan.dart';
+import '../nutrition/diet_plan_food.dart' as nutrition;
 import 'notification_entity.dart';
 
 class NotificationDestinationRequest {
@@ -26,14 +27,22 @@ class NotificationDestinationRecord {
   final String title;
   final String? description;
   final List<NotificationDestinationField> fields;
-  final List<DietPlanFood> planFoods;
+  final List<DietPlanDay> planDays;
+  final List<nutrition.DietPlanFood> planFoods;
+  final bool readOnly;
+  final bool usesStructuredPlan;
+  final int? revision;
 
   const NotificationDestinationRecord({
     required this.id,
     required this.title,
     required this.description,
     required this.fields,
+    this.planDays = const [],
     this.planFoods = const [],
+    this.readOnly = false,
+    this.usesStructuredPlan = false,
+    this.revision,
   });
 }
 

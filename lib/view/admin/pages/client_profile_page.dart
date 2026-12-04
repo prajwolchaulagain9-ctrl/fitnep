@@ -25,6 +25,7 @@ class ClientProfilePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(clientProfileControllerProvider(clientId));
+    final client = state.client;
     final controller = ref.read(
       clientProfileControllerProvider(clientId).notifier,
     );
@@ -76,7 +77,7 @@ class ClientProfilePage extends ConsumerWidget {
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: state.isLoading
           ? const Center(child: CircularProgressIndicator())
-          : state.client == null
+          : client == null
           ? EmptyStateWidget(
               title: 'Client not found',
               subtitle: 'The client profile could not be loaded.',
@@ -93,9 +94,30 @@ class ClientProfilePage extends ConsumerWidget {
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
                       sliver: SliverList(
                         delegate: SliverChildListDelegate([
-                          if (!state.client!.isActive)
-                            _DeactivationNotice(client: state.client!),
+                          if (!client.isActive)
+                            _DeactivationNotice(client: client),
                           const SizedBox(height: 20),
+                          FilledButton.tonalIcon(
+                            onPressed:
+                                client.isActive &&
+                                    client.assignedDietitianId.isNotEmpty
+                                ? () => context.pushNamed(
+                                    AppRoutes.adminClientPlansName,
+                                    pathParameters: {'id': client.id},
+                                  )
+                                : null,
+                            icon: const Icon(Icons.fact_check_outlined),
+                            label: const Text('Review diet plans'),
+                          ),
+                          if (!client.isActive ||
+                              client.assignedDietitianId.isEmpty)
+                            Text(
+                              !client.isActive
+                                  ? 'Reactivate this client to review diet plans.'
+                                  : 'Assign a dietitian to review diet plans.',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          const SizedBox(height: 16),
                           _AssignmentSection(
                             state: state,
                             onAssign: () => _handleAssign(
@@ -534,18 +556,6 @@ class _AssignmentSection extends StatelessWidget {
             ),
           ),
         ),
-        if (client.isActive && hasDietitian)
-          SizedBox(
-            width: double.infinity,
-            child: TextButton.icon(
-              onPressed: () => context.pushNamed(
-                AppRoutes.adminClientPlansName,
-                pathParameters: {'id': client.id},
-              ),
-              icon: const Icon(Icons.fact_check_outlined),
-              label: const Text('Review diet plans'),
-            ),
-          ),
       ],
     );
   }

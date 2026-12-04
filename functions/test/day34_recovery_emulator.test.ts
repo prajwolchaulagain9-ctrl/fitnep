@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { App, deleteApp, initializeApp } from "firebase-admin/app";
 import { Auth, getAuth } from "firebase-admin/auth";
-import { Firestore, getFirestore, Timestamp } from "firebase-admin/firestore";
+import { FieldValue, Firestore, getFirestore, Timestamp } from "firebase-admin/firestore";
 import request from "supertest";
 import { FirestoreAuditWriter } from "../src/audit";
 import { FirestoreAccountService } from "../src/account_service";
@@ -559,6 +559,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const batch = db.batch();
     batch.update(db.doc("users/client"), { full_name: "Hari Sharma", last_activity_at: activity });
     batch.update(db.doc("users/other-client"), { full_name: "Asha Sharma" });
+    batch.update(db.doc("users/dietitian"), { full_name: "Dietitian A" });
+    batch.update(db.doc("users/replacement"), { full_name: "Dietitian B" });
     batch.set(db.doc("client_intakes/other-client"), {
       review_action: "missing_information", review_updated_at: time, review_note: "Private legacy note",
     });
@@ -672,47 +674,244 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       client_id: "other-client", status: "active", created_at: time.toDate().toISOString(),
       package: { duration_days: 30 },
     });
-    const foods = [{ food_id: "bhat-cooked", amount: 150.5 }];
-    const savedFoods = [{ ...foods[0], name: "Bhat (cooked rice)", unit: "g" }];
-    const draft = await api.patch(`/clients/other-client/diet-plans/${planId}`).auth(dietitian, { type: "bearer" })
-      .send({ title: "Updated training plan", description: "Synthetic plan details", draft: true, version: 1,
-        food_items: foods }).expect(200);
-    assert.deepEqual(draft.body.data.plan.food_items, savedFoods);
+    await db.doc("food_catalog/rice").set({ name: "Rice", allergens: [], restriction_conflicts: [] });
+    await db.doc("client_intakes/other-client").set({
+      client_id: "other-client", status: "submitted", allergies: [], dietary_restrictions: [],
+    });
+    const mealDays = Array.from({ length: 15 }, () => ({ meals: [{ food_ids: ["rice"] }] }));
+    const firstDraft = await api.patch(`/clients/other-client/diet-plans/${planId}`).auth(dietitian, { type: "bearer" })
+      .send({ title: "Updated training plan", description: "Synthetic plan details", draft: true, revision: 1,
+        meal_days: mealDays }).expect(200);
+    assert.equal(firstDraft.body.data.plan.version, null);
     const supportedDraft = await list(dietitian).query({ search: "Asha", plan_status: "draft" }).expect(200);
     assert.equal(supportedDraft.body.data.clients[0].plan_status, "draft");
     assert.equal(supportedDraft.body.data.clients[0].package_status, "unavailable");
     const planPath = `/clients/other-client/diet-plans/${planId}`;
-    const adminToken = await intakeTestToken(auth, "admin");
     const clientToken = await intakeTestToken(auth, "other-client");
-    const act = (token: string, action: string, version: number, reason?: string) =>
-      api.patch(planPath).auth(token, { type: "bearer" }).send({ action, version, ...(reason ? { reason } : {}) });
-    await act(dietitian, "submit", 2).expect(200);
-    await act(adminToken, "approve", 2).expect(403);
+    const act = (token: string, action: string, revision: number, reason?: string) =>
+      api.patch(planPath).auth(token, { type: "bearer" }).send({ action, revision, ...(reason ? { reason } : {}) });
+    const historyPath = `/diet-plans/${planId}/versions`;
+    const history = (path = historyPath, token = dietitian) => api.get(path).auth(token, { type: "bearer" });
+    assert.deepEqual((await history().expect(200)).body.data.versions.map((entry: { version: number }) => entry.version), [1]);
+    await history(historyPath, clientToken).expect(403);
+    await history(`${historyPath}/1`, replacement).expect(403);
+    const submitted = (await act(dietitian, "submit", firstDraft.body.data.plan.revision).expect(200)).body.data.plan;
+    assert.equal(submitted.version, 2);
+    await act(dietitian, "submit", firstDraft.body.data.plan.revision).expect(409);
+    const secondRef = db.doc(`diet_plans/${planId}/versions/2`);
+    const storedSecond = (await secondRef.get()).data()!;
+    assert.equal(storedSecond.saved_by_id, "dietitian");
+    assert.equal(storedSecond.saved_by_name, "Dietitian A");
+    await secondRef.update({ saved_by_id: FieldValue.delete(), saved_by_name: FieldValue.delete(), created_at: time });
+    const secondSnapshot = (await history(`${historyPath}/2`).expect(200)).body.data.diet_plan;
+    assert.equal(secondSnapshot.title, "Updated training plan");
+    assert.equal(secondSnapshot.saved_by_name, "Dietitian A");
+    assert.equal(secondSnapshot.saved_at, storedSecond.created_at.toDate().toISOString());
+    await act(admin, "approve", submitted.revision).expect(403);
     await db.doc("client_assignments/other-client").update({
       team_member_ids: ["admin"], team_member_role_revisions: { admin: 0 },
     });
-    await act(adminToken, "return", 2, "Add the client's requested foods.").expect(200);
+    const returned = (await act(admin, "return", submitted.revision, "Add the client's requested foods.").expect(200)).body.data.plan;
     const beforePublish = await api.get(`/diet-plans/${planId}`).auth(clientToken, { type: "bearer" }).expect(200);
     assert.equal(beforePublish.body.data.diet_plan.title, "Training plan");
-    assert.equal(beforePublish.body.data.diet_plan.food_items, undefined);
-    await api.patch(planPath).auth(dietitian, { type: "bearer" })
-      .send({ title: "Revised training plan", description: "New synthetic details", draft: true, version: 2 }).expect(200);
-    await act(dietitian, "submit", 3).expect(200);
-    await act(adminToken, "approve", 2).expect(400);
-    await act(adminToken, "approve", 3).expect(200);
-    await act(dietitian, "publish", 3).expect(200);
-    await expectPlanNotice(3);
+    const revised = (await api.patch(planPath).auth(dietitian, { type: "bearer" })
+      .send({ title: "Revised training plan", description: "New synthetic details", draft: true, revision: returned.revision }).expect(200)).body.data.plan;
+    const resubmitted = (await act(dietitian, "submit", revised.revision).expect(200)).body.data.plan;
+    assert.equal(resubmitted.version, 3);
+    await act(admin, "approve", returned.revision).expect(400);
+    const approved = (await act(admin, "approve", resubmitted.revision).expect(200)).body.data.plan;
+    assert.equal(approved.version, 3);
+    await assign("other-client", "replacement").expect(200);
+    const publishedUpdate = (await act(replacement, "publish", approved.revision).expect(200)).body.data.plan;
+    assert.equal(publishedUpdate.version, 4);
+    await expectPlanNotice(4);
     const published = await api.get(`/diet-plans/${planId}`).auth(clientToken, { type: "bearer" }).expect(200);
     assert.equal(published.body.data.diet_plan.title, "Revised training plan");
-    assert.deepEqual(published.body.data.diet_plan.food_items, savedFoods);
-    assert.deepEqual((await db.doc(`diet_plans/${planId}/versions/2`).get()).get("food_items"), savedFoods);
-    assert.equal((await db.doc(`diet_plans/${planId}/versions/2`).get()).get("status"), "returned");
+    assert.equal(published.body.data.diet_plan.saved_by_name, undefined);
+    await history().expect(403);
+    assert.deepEqual((await history(`${historyPath}/2`, replacement).expect(200)).body.data.diet_plan, secondSnapshot);
+    const versions = (await history(historyPath, replacement).expect(200)).body.data.versions;
+    assert.deepEqual(versions.map((entry: { version: number; status: string; saved_by_name: string }) =>
+      [entry.version, entry.status, entry.saved_by_name]), [
+      [4, "published", "Dietitian B"], [3, "submitted", "Dietitian A"],
+      [2, "submitted", "Dietitian A"], [1, "published", "Dietitian A"],
+    ]);
+    assert.equal(versions[0].saved_at, versions[0].created_at);
+    assert.equal(versions[2].saved_at, secondSnapshot.saved_at);
     const planTrail = await db.collection("audit_events").where("target_id", "==", planId).get();
     const planActions = planTrail.docs.filter(doc => String(doc.get("action")).startsWith("plan."));
     assert.deepEqual(new Set(planActions.map(doc => doc.get("action"))), new Set([
       "plan.created", "plan.submitted", "plan.returned", "plan.approved", "plan.published", "plan.revised",
     ]));
-    assert(planActions.every(doc => doc.get("version") > 0 && doc.get("actor_id") && doc.get("occurred_at")));
+    assert(planActions.every(doc => doc.get(doc.get("status") === "draft" ? "revision" : "version") > 0 &&
+      doc.get("actor_id") && doc.get("occurred_at")));
+  });
+
+  it("saves, protects, and versions a dietitian's structured 15-day draft", async () => {
+    await new FirestorePrivacyAcceptanceStore(db).recordForClient("client", {
+      age: 24, privacy_policy_accepted: true, privacy_policy_version: privacyPolicyVersion,
+    });
+    const preferences = new FirestorePrivacyPreferencesRepository(db);
+    await preferences.updateSharing("client", { shareNutritionRecords: false });
+    await db.doc("client_assignments/client").update({
+      team_member_ids: ["admin"], team_member_role_revisions: { admin: 0 },
+    });
+    const api = request(createNotificationApp({
+      accounts,
+      authVerifier: new FirebaseAuthVerifier(accounts),
+      notificationRepository: new InMemoryNotificationRepository(),
+      privateRecordsStore: new FirestorePrivateRecordsStore(db, new FirestorePrivacyPreferencesRepository(db)),
+    }));
+    const [dietitian, replacement, client, admin] = await Promise.all([
+      intakeTestToken(auth, "dietitian"), intakeTestToken(auth, "replacement"),
+      intakeTestToken(auth, "client"), intakeTestToken(auth, "admin"),
+    ]);
+    const types = [["breakfast", "07:30"], ["lunch", "12:15"], ["snack", "15:00"], ["dinner", "19:00"]];
+    const days = Array.from({ length: 15 }, (_, index) => ({
+      day: index + 1,
+      meals: types.map(([type, time]) => ({
+        type, time,
+        foods: [{ name: `${type} food for day ${index + 1}`, portion: "1 cup" }, { name: "Side dish", portion: "100 g" }],
+        notes: "Serve warm. ".repeat(38).trim(),
+      })),
+    }));
+    const draft = { title: "15-day draft", draft: true, days, request_id: "manual-plan-create" };
+    assert(Buffer.byteLength(JSON.stringify(draft)) > 32 * 1024);
+    const planList = "/clients/client/diet-plans";
+    const create = (token: string, path = planList) => api.post(path).auth(token, { type: "bearer" });
+    const denied = await create(replacement).send(draft).expect(403);
+    assert.equal(denied.body.code, "permission-denied");
+    const listFor = (token: string) => api.get(planList).auth(token, { type: "bearer" });
+    const sharingOff = await listFor(dietitian).expect(403);
+    assert.equal(sharingOff.body.code, "nutrition-sharing-required");
+    const blockedDraft = await create(dietitian).send(draft).expect(403);
+    assert.equal(blockedDraft.body.code, "nutrition-sharing-required");
+    await preferences.updateSharing("client", { shareNutritionRecords: true });
+    await create(dietitian, "/clients/other-client/diet-plans").send(draft).expect(403);
+    await create(client).send(draft).expect(403);
+    await create(dietitian).send({ ...draft, draft: false }).expect(400);
+    await create(dietitian).send({ ...draft, days: days.slice(0, 14) }).expect(400);
+    const invalidTime = structuredClone(days);
+    invalidTime[0]!.meals[0]!.time = "24:05";
+    await create(dietitian).send({ ...draft, days: invalidTime }).expect(400);
+    const emptyPortion = structuredClone(days);
+    emptyPortion[14]!.meals[3]!.foods[0]!.portion = " ";
+    await create(dietitian).send({ ...draft, days: emptyPortion }).expect(400);
+    assert.equal((await db.collection("diet_plans").get()).size, 0);
+
+    const saved = (await create(dietitian).send(draft).expect(201)).body.data.plan;
+    assert.equal(saved.status, "draft");
+    assert.equal(saved.version, 1);
+    assert.deepEqual(saved.days, days);
+    const repeated = (await create(dietitian).send(draft).expect(201)).body.data.plan;
+    assert.equal(repeated.id, saved.id);
+    await create(dietitian).send({ ...draft, title: "Different request" }).expect(400);
+    assert.equal((await db.collection("diet_plans").get()).size, 1);
+    assert.equal((await db.collection("workflow_outbox").where("target_id", "==", saved.id).get()).size, 0);
+    const detail = `/diet-plans/${saved.id}`;
+    const detailFor = (token: string) => api.get(detail).auth(token, { type: "bearer" });
+    const change = (token: string) => api.patch(`${planList}/${saved.id}`).auth(token, { type: "bearer" });
+    const list = (await listFor(dietitian).expect(200)).body.data.plans;
+    assert.deepEqual(list[0].days, days);
+    assert.deepEqual((await listFor(client).expect(200)).body.data.plans, []);
+    await detailFor(client).expect(403);
+    await detailFor(replacement).expect(403);
+    const version = db.doc(`diet_plans/${saved.id}/versions/1`);
+    assert.deepEqual((await version.get()).get("days"), days);
+
+    await change(dietitian).send({ action: "submit", version: 1 }).expect(200);
+    await detailFor(client).expect(403);
+    await change(admin).send({ action: "approve", version: 1 }).expect(200);
+    await change(dietitian).send({ action: "publish", version: 1 }).expect(200);
+    assert.deepEqual((await detailFor(client).expect(200)).body.data.diet_plan.days, days);
+
+    const updated = structuredClone(days);
+    updated[14]!.meals[3]!.foods[0]!.portion = "2 cups";
+    const revision = { title: "Revised draft", version: 1, draft: true, days: updated };
+    await change(dietitian).send(revision).expect(200);
+    assert.deepEqual((await detailFor(dietitian).expect(200)).body.data.diet_plan.days, updated);
+    assert.deepEqual((await detailFor(client).expect(200)).body.data.diet_plan.days, days);
+    assert.deepEqual((await listFor(client).expect(200)).body.data.plans[0].days, days);
+    await db.doc("client_assignments/client").update({ dietitian_id: "replacement", version: 2 });
+    await create(dietitian).send({ ...draft, request_id: "after-reassignment" }).expect(403);
+    await change(dietitian).send({ ...revision, version: 2 }).expect(403);
+  });
+
+  it("blocks unresolved food warnings against the latest intake and records private acknowledgements", async () => {
+    await new FirestorePrivacyAcceptanceStore(db).recordForClient("client", {
+      age: 24, privacy_policy_accepted: true, privacy_policy_version: privacyPolicyVersion,
+    });
+    const preferences = new FirestorePrivacyPreferencesRepository(db);
+    await preferences.updateSharing("client", { shareNutritionRecords: true });
+    await db.doc("client_assignments/client").update({
+      team_member_ids: ["admin"], team_member_role_revisions: { admin: 0 },
+    });
+    const intake = db.doc("client_intakes/client");
+    await intake.update({ allergies: ["Groundnuts"], restrictions: { dietary_restrictions: "Vegetarian" } });
+    const api = request(createNotificationApp({
+      accounts, authVerifier: new FirebaseAuthVerifier(accounts),
+      notificationRepository: new InMemoryNotificationRepository(),
+      privateRecordsStore: new FirestorePrivateRecordsStore(db, preferences),
+    }));
+    const [dietitian, admin, client] = await Promise.all([
+      intakeTestToken(auth, "dietitian"), intakeTestToken(auth, "admin"), intakeTestToken(auth, "client"),
+    ]);
+    const reason = "Verified the reported allergy with the care team.";
+    const peanut = { conflict: "allergy:peanut", reason };
+    const vegetarian = { conflict: "restriction:vegetarian", reason: "Confirmed the dietary preference." };
+    const vegan = { conflict: "restriction:vegan", reason: "Confirmed an exception for this meal." };
+    const days = (acknowledgements: { conflict: string; reason: string }[]) =>
+      Array.from({ length: 15 }, (_, index) => ({
+        day: index + 1,
+        meals: index === 14 ? [{
+          type: "lunch", time: "12:00", foods: [{
+            name: "Test lunch", portion: "1 serving", allergen_tags: ["PEANUTS"],
+            dietary_tag: "non_vegetarian", acknowledgements,
+          }],
+        }] : [],
+      }));
+    const list = "/clients/client/diet-plans";
+    const draft = { title: "Meal plan", draft: true, days: days([vegan]), request_id: "allergy-test" };
+    const create = () => api.post(list).auth(dietitian, { type: "bearer" }).send(draft).expect(201);
+    const saved = (await create()).body.data.plan;
+    assert.equal(saved.days[14].meals[0].foods[0].acknowledgements, undefined);
+    assert.equal((await create()).body.data.plan.id, saved.id);
+    const planRef = db.doc("diet_plans/" + saved.id);
+    const auditTrail = () => db.collection("audit_events").where("target_id", "==", saved.id).get();
+    const change = (token = dietitian) => api.patch(list + "/" + saved.id).auth(token, { type: "bearer" });
+    const submit = (version: number) => change().send({ action: "submit", version });
+    assert.match((await submit(1).expect(400)).body.error, /Day 15.*Allergy conflict: peanut/);
+    assert.equal((await planRef.get()).get("status"), "draft");
+    assert(!(await auditTrail()).docs.some(doc => doc.get("action") === "plan.submitted"));
+    await change().send({ ...draft, version: 1, days: days([{ ...peanut, reason: " " }]) }).expect(400);
+    await change().send({ ...draft, version: 1, days: days([peanut]) }).expect(200);
+    assert.match((await submit(2).expect(400)).body.error, /vegetarian diet/);
+    await change().send({ ...draft, version: 2, days: days([peanut, vegetarian]) }).expect(200);
+
+    await intake.update({ version: 2, restrictions: { dietary_restrictions: "Strict vegan" } });
+    assert.match((await submit(3).expect(400)).body.error, /vegan diet/);
+    await change().send({ ...draft, version: 3, days: days([peanut, vegan]) }).expect(200);
+    await submit(4).expect(200);
+    const review = (await api.get("/diet-plans/" + saved.id).auth(admin, { type: "bearer" }).expect(200))
+      .body.data.diet_plan;
+    assert.deepEqual(review.days[14].meals[0].foods[0].acknowledgements, [peanut, vegan]);
+    const auditEvents = (await auditTrail()).docs.filter(doc => doc.get("action") === "plan.conflict_acknowledged");
+    assert.deepEqual(auditEvents.map(doc => doc.get("version")).sort(), [2, 3, 4]);
+    const accepted = auditEvents.find(doc => doc.get("version") === 4)!;
+    assert.equal(accepted.get("actor_id"), "dietitian");
+    assert(accepted.get("occurred_at") instanceof Timestamp);
+    assert(!JSON.stringify(accepted.data()).includes(reason));
+    const version = await planRef.collection("versions").doc("4").get();
+    assert.deepEqual(version.get("days")[14].meals[0].foods[0].acknowledgements, [peanut, vegan]);
+
+    await change(admin).send({ action: "approve", version: 4 }).expect(200);
+    await change().send({ action: "publish", version: 4 }).expect(200);
+    const published = (await api.get("/diet-plans/" + saved.id).auth(client, { type: "bearer" }).expect(200))
+      .body.data.diet_plan;
+    const visibleFood = { name: "Test lunch", portion: "1 serving" };
+    assert.deepEqual(published.days[14].meals[0].foods[0], visibleFood);
+    const plans = (await api.get(list).auth(client, { type: "bearer" }).expect(200)).body.data.plans;
+    assert.deepEqual(plans[0].days[14].meals[0].foods[0], visibleFood);
   });
 
   it("keeps custom foods private and checks the current intake before submit and publish", async () => {
@@ -731,7 +930,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await intake.update({ allergies: ["Dairy"] });
 
     const details = { name: "Custom yoghurt smoothie", standard_portion_size: 200, standard_portion_unit: "ml",
-      calories_kcal: 150, protein_g: 7, carbohydrates_g: 12, fat_g: 5, allergen_tags: ["Milk", "milk"] };
+      calories_kcal: 150, protein_g: 7, carbohydrates_g: 12, fat_g: 0, allergen_tags: ["Milk", "milk"] };
     const customPath = "/food-catalogue/custom";
     await api.post(customPath).auth(client!, { type: "bearer" }).send(details).expect(403);
     await api.post(customPath).auth(dietitian!, { type: "bearer" }).send({ ...details, fat_g: -1 }).expect(400);
@@ -746,28 +945,98 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual((await search(dietitian!)).body.data.foods, [food]);
     assert.deepEqual((await search(replacement!)).body.data.foods, []);
 
-    const plan = { title: "Lunch", description: "Lunch notes", draft: true,
-      food_items: [{ food_id: food.id, amount: 175 }] };
-    const created = await api.post("/clients/client/diet-plans").auth(dietitian!, { type: "bearer" }).send(plan).expect(201);
+    const incompleteId = `custom-${"b".repeat(64)}`;
+    await db.doc(`users/dietitian/custom_foods/${incompleteId}`).set({
+      id: incompleteId, name: "Legacy soup", standard_portion_size: 100, standard_portion_unit: "ml",
+      calories_kcal: 40, protein_g: 1, carbohydrates_g: 8, allergen_tags: [], is_custom: true,
+    });
+    const smoothie = { food_id: food.id, amount: 175.5, slot: { day: 1, meal: "lunch" } };
+    const rice = { food_id: "bhat-cooked", amount: 62.5, slot: { day: 1, meal: "dinner" } };
+    const soup = { food_id: incompleteId, amount: 40.25, slot: { day: 15, meal: "lunch" } };
+    const unscheduledRice = { food_id: rice.food_id, amount: 20.5 };
+    const plan = { title: "Two-day plan", description: "Lunch and dinner notes", draft: true,
+      food_items: [smoothie, rice, soup, unscheduledRice] };
+    const listPath = "/clients/client/diet-plans";
+    const created = await api.post(listPath).auth(dietitian!, { type: "bearer" }).send(plan).expect(201);
     const planId = created.body.data.plan.id;
-    const path = `/clients/client/diet-plans/${planId}`;
+    const path = `${listPath}/${planId}`;
+    const detailPath = `/diet-plans/${planId}`;
+    const listPlans = async (token: string) => (await api.get(listPath)
+      .auth(token, { type: "bearer" }).expect(200)).body.data.plans;
+    const publishedPlan = async () => (await api.get(detailPath)
+      .auth(client!, { type: "bearer" }).expect(200)).body.data.diet_plan;
     const act = (token: string, action: string, version: number) => api.patch(path)
       .auth(token, { type: "bearer" }).send({ action, version });
     assert.equal(created.body.data.plan.food_items[0].unit, "ml");
+    const nutrition = { standard_portion_size: 200, calories_kcal: 150, protein_g: 7, carbohydrates_g: 12, fat_g: 0 };
+    assert.deepEqual(created.body.data.plan.food_items[0].nutrition, nutrition);
+    assert.deepEqual(created.body.data.plan.food_items[2].nutrition, {
+      standard_portion_size: 100, calories_kcal: 40, protein_g: 1, carbohydrates_g: 8, fat_g: null,
+    });
+    assert.equal(created.body.data.plan.food_items[2].slot.day, 15);
+    assert.equal(created.body.data.plan.food_items[3].slot, undefined);
+    assert.deepEqual(await listPlans(client!), []);
+    await api.get(detailPath).auth(client!, { type: "bearer" }).expect(403);
     const conflict = await act(dietitian!, "submit", 1).expect(400);
     assert.match(conflict.body.error, /Custom yoghurt smoothie/);
     assert.equal((await db.doc(`diet_plans/${planId}`).get()).get("status"), "draft");
 
     await intake.update({ allergies: [] });
-    await act(dietitian!, "submit", 1).expect(200);
-    await act(admin!, "approve", 1).expect(200);
-    await intake.update({ allergies: ["दूध"] });
-    await act(dietitian!, "publish", 1).expect(400);
-    await api.patch(path).auth(dietitian!, { type: "bearer" }).send({ ...plan, version: 1,
-      food_items: [{ food_id: "bhat-cooked", amount: 150 }] }).expect(200);
+    const customRecord = db.doc(`users/dietitian/custom_foods/${food.id}`);
+    await customRecord.update({ calories_kcal: 220, standard_portion_size: 1, standard_portion_unit: "serving" });
+    assert.deepEqual((await listPlans(dietitian!))[0].food_items, created.body.data.plan.food_items);
+    const edited = await api.patch(path).auth(dietitian!, { type: "bearer" })
+      .send({ ...plan, version: 1, food_items: [{ ...smoothie, amount: 125.5 }, rice, soup, unscheduledRice] }).expect(200);
+    assert.deepEqual(edited.body.data.plan.food_items[0], {
+      ...smoothie, amount: 125.5, name: details.name, unit: "ml", allergen_tags: ["milk"], nutrition,
+    });
     await act(dietitian!, "submit", 2).expect(200);
+    const [review] = await listPlans(admin!);
+    assert.equal(review.status, "submitted");
+    assert.equal(review.version, 2);
+    assert.deepEqual(review.food_items, edited.body.data.plan.food_items);
     await act(admin!, "approve", 2).expect(200);
+    assert.deepEqual(await listPlans(client!), []);
+    await intake.update({ allergies: ["दूध"] });
+    await act(dietitian!, "publish", 2).expect(400);
+    await intake.update({ allergies: [] });
     await act(dietitian!, "publish", 2).expect(200);
+    const published = await publishedPlan();
+    assert.equal(published.status, "published");
+    assert.equal(published.version, 2);
+    assert.deepEqual(published.food_items, review.food_items);
+    assert.deepEqual(await listPlans(client!), [published]);
+    await api.patch(path).auth(dietitian!, { type: "bearer" })
+      .send({ title: "Edited title", description: plan.description, version: 2 }).expect(400);
+    assert.deepEqual(await publishedPlan(), published);
+    const prior = await db.doc(`diet_plans/${planId}/versions/1`).get();
+    assert.deepEqual(prior.get("food_items"), created.body.data.plan.food_items);
+
+    await db.doc(`users/dietitian/custom_foods/${incompleteId}`).update({ fat_g: 0 });
+    assert.equal((await publishedPlan()).food_items[2].nutrition.fat_g, null);
+    const revised = await api.patch(path).auth(dietitian!, { type: "bearer" }).send({ ...plan, version: 2,
+      food_items: [rice, { ...soup, refresh_nutrition: true }, { ...soup, amount: 30, slot: { day: 2, meal: "dinner" } }] }).expect(200);
+    for (const portion of revised.body.data.plan.food_items.slice(1)) {
+      assert.equal(portion.nutrition.fat_g, 0);
+      assert.equal(portion.refresh_nutrition, undefined);
+    }
+    assert.deepEqual(await publishedPlan(), published);
+    assert.deepEqual(await listPlans(client!), [published]);
+    await act(dietitian!, "submit", 3).expect(200);
+    await act(admin!, "approve", 3).expect(200);
+    await act(dietitian!, "publish", 3).expect(200);
+    const latest = await publishedPlan();
+    assert.equal(latest.version, 3);
+    assert.deepEqual(latest.food_items, revised.body.data.plan.food_items);
+    assert.deepEqual(await listPlans(client!), [latest]);
+    const historic = await db.doc(`diet_plans/${planId}/versions/2`).get();
+    assert.deepEqual(historic.get("food_items"), published.food_items);
+    const historicalPath = `${detailPath}/versions/2`;
+    const historical = await api.get(historicalPath).auth(dietitian!, { type: "bearer" }).expect(200);
+    assert.deepEqual(historical.body.data.diet_plan.food_items, published.food_items);
+    await api.post(`${historicalPath}/restore`).auth(dietitian!, { type: "bearer" })
+      .send({ revision: 3 }).expect(400);
+    assert.deepEqual(await publishedPlan(), latest);
   });
 
   it("accepts unpaid intake submissions and sends one notice after assignment", async () => {

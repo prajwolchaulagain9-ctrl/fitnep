@@ -10,12 +10,14 @@ import { endpointAccess } from "./endpoint_access";
 import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./onboarding";
-import { publicDietPlan, writeDietPlan } from "./diet_plan_workflow";
 import { readClientOnboardingProgress } from "./client_onboarding_progress";
 import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
   updateConsultation } from "./consultation_scheduling";
 import { NotificationWorkflowService } from "./notification_service";
 import type { NotificationRepository } from "./notification_repository";
+import { dietPlanSnapshot, dietPlanSubmission, isSavedPlanVersion, legacyPublishedSnapshot, PlanAlreadySubmittedError, publicDietPlan, readPlanVersionAttribution, writeDietPlan } from "./diet_plan_workflow";
+import { ClientIntakeError } from "./client_intake_service";
+import { clientFoodRestrictions, foodCatalog, foodOption } from "./meal_plan_foods";
 import { searchFoodCatalogue } from "./food_catalogue";
 import { createCustomFood, listCustomFoods } from "./custom_foods";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
@@ -235,6 +237,20 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     });
     response.json({ data });
   }));
+  router.get("/clients/:id/diet-plans/food-options", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const after = cursor(request);
+    const db = store().firestore;
+    const data = await readHealth(response, { clientId, category: "intakes" }, async transaction => {
+      const intake = await clientFoodRestrictions(db, transaction, clientId);
+      let query = db.collection(foodCatalog).orderBy(FieldPath.documentId());
+      if (after) query = query.startAfter(after);
+      const rows = await transaction.get(query.limit(50));
+      const foods = rows.docs.map(doc => foodOption(doc, intake)).filter(food => food !== null);
+      return { data: { foods, next_cursor: page(rows.docs) } };
+    });
+    response.json({ data });
+  }));
   router.get("/clients/:id/weight-history", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
     const after = cursor(request);
@@ -263,12 +279,86 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }));
   const savePlan = async (request: Request, response: Response) => {
     const planId = request.params.planId === undefined ? undefined : identifier(request.params.planId);
-    const plan = await writeDietPlan(store().firestore, actor(response), identifier(request.params.id), planId,
-      body(request), response.locals.correlationId);
-    response.status(planId ? 200 : 201).json({ data: { plan } });
+    const input = body(request);
+    const clientId = identifier(request.params.id);
+    try {
+      const plan = await writeDietPlan(store().firestore, actor(response), clientId, planId, input, response.locals.correlationId);
+      response.status(planId ? 200 : 201).json({ data: { plan } });
+    } catch (error) {
+      if (input.action !== "submit" || error instanceof AccountInputError || error instanceof ClientIntakeError ||
+          error instanceof PermissionDeniedError || error instanceof PlanAlreadySubmittedError) throw error;
+      console.error("Could not confirm diet plan submission", { correlationId: response.locals.correlationId });
+      response.status(503).json({ code: "plan-submission-unavailable", error: "Unable to confirm the submission. Check the current plan status before trying again." });
+    }
   };
   router.post("/clients/:id/diet-plans", wrap(savePlan));
   router.patch("/clients/:id/diet-plans/:planId", wrap(savePlan));
+  const versionPath = "/diet-plans/:id/versions/:version?";
+  router.get(versionPath, wrap(async (request, response) => {
+    requirePermission(actor(response).role, "manage_diet_plans");
+    const planId = identifier(request.params.id);
+    const version = planVersionNumber(request.params.version);
+    const after = planVersionNumber(request.query.after);
+    const ref = store().firestore.collection("diet_plans").doc(planId);
+    const parent = await ref.get();
+    if (!parent.exists) throw new PermissionDeniedError();
+    const clientId = identifier(parent.get("client_id"));
+    const data = await readHealth<Record<string, unknown>>(response,
+      { clientId, category: "diet-plans", recordId: planId, version }, async transaction => {
+      const current = (await transaction.get(ref)).data();
+      if (!current || current.client_id !== clientId) throw new PermissionDeniedError();
+      const versions = ref.collection("versions");
+      const legacy = legacyPublishedSnapshot(current);
+      if (version !== undefined) {
+        const stored = (await transaction.get(versions.doc(String(version)))).data();
+        const snapshot = stored && isSavedPlanVersion(stored) ? stored : undefined;
+        const visible = snapshot ?? (legacy?.version === version ? legacy : undefined);
+        if (!visible) throw new PermissionDeniedError("The requested version is unavailable.");
+        const [attribution] = await readPlanVersionAttribution(transaction, ref, clientId, [visible]);
+        return { data: { diet_plan: {
+          ...dietPlanSnapshot(planId, visible), ...attribution,
+          ...dietPlanSubmission(snapshot, actor(response), planId, clientId),
+        } } };
+      }
+      let query = versions.orderBy("version", "desc");
+      if (after !== undefined) query = query.startAfter(after);
+      const limit = legacy ? 49 : 50;
+      const rows = await transaction.get(query.limit(limit));
+      const next = rows.size === limit ? rows.docs.at(-1)!.get("version") as number : null;
+      const entries = rows.docs.map(doc => doc.data()).filter(isSavedPlanVersion);
+      if (legacy && (after === undefined || legacy.version < after) && (next === null || legacy.version >= next) &&
+          !entries.some(snapshot => snapshot.version === legacy.version)) {
+        entries.push(legacy);
+        entries.sort((first, second) => second.version - first.version);
+      }
+      const attributions = await readPlanVersionAttribution(transaction, ref, clientId, entries);
+      const history = entries.map((doc, index) => {
+        const { version, status, created_at } = dietPlanSnapshot(planId, doc);
+        return { version, status, created_at, ...attributions[index] };
+      });
+      return { data: { versions: history, next_cursor: next === null ? null : String(next) },
+        recordIds: history.map(snapshot => String(snapshot.version)) };
+    });
+    response.json({ data });
+  }));
+  router.post("/diet-plans/:id/versions/:version/restore", wrap(async (request, response) => {
+    const planId = identifier(request.params.id);
+    const version = planVersionNumber(request.params.version)!;
+    const db = store().firestore;
+    const plan = await db.collection("diet_plans").doc(planId).get();
+    if (!plan.exists) throw new PermissionDeniedError();
+    const result = await writeDietPlan(db, actor(response), identifier(plan.get("client_id")), planId,
+      body(request), response.locals.correlationId, version);
+    response.status(201).json({ data: result });
+  }));
+  // Saved versions are read-only. This middleware keeps the 405 explicit
+  // without registering an "all methods" route that has no policy entry.
+  router.use((request, response, next) => {
+    if (!/^\/diet-plans\/[^/]+\/versions(?:\/[^/]+)?\/?$/.test(request.path)) return next();
+    if (request.method === "GET" || request.method === "HEAD") return next();
+    response.set("Allow", "GET, HEAD").status(405)
+      .json({ code: "method-not-allowed", error: "Saved plan versions are read-only and cannot be deleted." });
+  });
   router.get("/diet-plans/:id", wrap(async (request, response) => {
     const doc = await store().firestore.collection("diet_plans").doc(identifier(request.params.id)).get();
     if (!doc.exists) throw new PermissionDeniedError("The requested plan is unavailable to this account.");
@@ -276,9 +366,13 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     const plan = await readHealth(response, { clientId, category: "diet-plans", recordId: doc.id }, async transaction => {
       const current = await transaction.get(doc.ref);
       if (!current.exists || current.get("client_id") !== clientId) throw new PermissionDeniedError();
-      const visible = publicDietPlan(current.id, current.data()!, actor(response).role === "client");
+      const user = actor(response);
+      const visible = publicDietPlan(current.id, current.data()!, user.role === "client");
       if (!visible) throw new PermissionDeniedError("The requested plan is unavailable to this account.");
-      return { data: visible };
+      const version = current.get("latest_submission_version");
+      if (user.role === "client" || !Number.isSafeInteger(version) || version < 1) return { data: visible };
+      const submitted = await transaction.get(doc.ref.collection("versions").doc(String(version)));
+      return { data: { ...visible, ...dietPlanSubmission(submitted.data(), user, doc.id, clientId) } };
     });
     response.json({ data: { diet_plan: plan } });
   }));
@@ -330,6 +424,14 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }
   return router;
 }
+function planVersionNumber(value: unknown) {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !/^[1-9][0-9]*$/.test(value) || !Number.isSafeInteger(Number(value))) {
+    throw new AccountInputError("Invalid plan version.");
+  }
+  return Number(value);
+}
+
 function wrap(fn: (request: Request, response: Response) => Promise<void>) {
   return (request: Request, response: Response, next: NextFunction) => {
     void (async () => {

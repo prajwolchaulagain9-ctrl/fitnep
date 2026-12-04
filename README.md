@@ -66,6 +66,38 @@ for local emulator testing. See [backend setup](functions/README.md) for API
 schemas, custom claims, workflow hooks, indexes and tests. No deployment or
 billing change is part of this merge.
 
+## Schedule food in a diet plan
+
+1. Sign in as the assigned dietitian. Open **Assigned clients**, select a client,
+   then choose **Open records and diet plans** and **New nutrition plan**.
+2. Select **Add food**, choose a food, and enter its **Assigned amount**. Set
+   **Plan day** to Day 1–15 and **Meal** to Breakfast, Lunch, Dinner, or Snack.
+   Select **Use amount** to add the portion.
+3. Tap a portion to change its amount, day, or meal, or use **Replace food**.
+   The editor updates calories, protein, carbs, and fat for each meal and day as
+   you make changes. It marks portions with missing nutrition and excludes them
+   from the totals. If the catalogue entry has since been completed, choose it
+   again with **Replace food** to update that food's nutrition in the draft.
+   Select **Save plan** to save the draft.
+
+Admins see meal and daily totals in **Review diet plans**. After publication,
+clients see the same totals under **View nutrition** and when they open a diet
+plan notification. These views use the nutrition saved with that plan version.
+Existing portions can stay **Unscheduled** or be assigned a day and meal when
+edited. Meal scheduling requires the updated Flutter app and API.
+
+Each newly saved portion keeps the nutrition values and reference size used for
+its draft and published version. Later catalogue changes leave saved references
+intact. Older plans are still readable and may contain portions without a saved
+nutrition reference.
+
+To verify the workflow, assign **50 g of Chiura** to breakfast and **100 g of
+Bhat** to lunch on Day 1. The editor should show **309 kcal, 6.34 g protein,
+68.35 g carbs, and 1.14 g fat** for the day. Change the Bhat to **150 g** and
+check that the daily calories update to **373.5 kcal** before saving. Reopen the
+draft, submit it for admin approval, and publish it as the dietitian. The admin
+review and the client's published plan should show the same saved totals.
+
 ## Workspace and tools
 
 Repository: `D:\fitnep\fitnep`.
@@ -81,7 +113,7 @@ flutter run -d <android-device-id>
 iOS builds and device validation require macOS and Xcode.
 Firebase client configuration currently supports Android and iOS.
 
-## Local demo accounts and dietitian assignments
+## Local emulator accounts and dietitian assignments
 
 From the repository root, use Node 22, Java 21 or newer, and the Firebase CLI to
 start the `demo-fitnep` Auth and Firestore emulators. The demo server seeds the
@@ -105,7 +137,8 @@ For the iOS Simulator, omit `--dart-define=FIREBASE_EMULATOR_HOST=10.0.2.2` to
 use `127.0.0.1`. For a USB-connected Android phone or the Windows startup script,
 see [local demo setup](docs/free-demo.md).
 
-The demo build reopens to your role's dashboard if you're already signed in.
+Open **Log in** from the FitNEP welcome screen. If you're already signed in,
+FitNEP opens your role's dashboard.
 
 ### Seeded client and dietitian pairs
 
@@ -123,8 +156,8 @@ catalog or use a fresh emulator dataset to see the current program terms.
 Use the demo client and payment review to try Transformation from selection
 through goal completion.
 
-1. On the demo screen, select **View welcome screen → Log in** and use a client
-   email from the table. On the dashboard, open **Membership** to see the active
+1. Select **Log in** and use a client email from the table. On the dashboard,
+   open **Membership** to see the active
    package. If you opened **Packages** from the dashboard, use **Back** to return.
 2. Log out and sign in as the dietitian in the same row. Open **Assigned clients**
    to see **Demo Basic Client**, **Demo Standard Client**, or **Demo Premium Client**,
@@ -133,12 +166,20 @@ through goal completion.
 For new clients, **Do it later** on **Packages** opens the dashboard after
 initial onboarding.
 
+### Demo nutrition records and diet plans
+
+Every seeded demo client has two sample meal records and a published diet plan.
+On the client dashboard, open **View nutrition** to see the latest plan and
+the records under **Nutrition records**. Sign in as the matching package
+dietitian to open **Assigned clients**, select the client, then go to **Records
+and diet plans → View plan details → Version History** to compare versions 1
+and 2. The demo server adds missing samples without replacing saved records or
+plans. These samples are never added to the live Firebase project.
+
 ### Other demo accounts
 
-- **Continue as demo client** signs in as `demo-client@fitnep.test`, which starts
-  without a package so you can demonstrate the selection and payment flow.
-- **Continue as demo admin** signs in as `demo-admin@fitnep.test` for admin tasks
-  such as reviewing package payments.
+- `demo-client@fitnep.test` starts without a package.
+- `demo-admin@fitnep.test` can review package payments.
 - `demo-staff@fitnep.test` and `demo-dietitian@fitnep.test` are also seeded. The
   generic dietitian starts with no assigned clients.
 
@@ -245,10 +286,6 @@ when this file is absent.
 
 The four-day work plan, Firebase teammate handoff and release-notes template are
 maintained separately in `D:\fitnep_plan`.
-
-The project budget is zero. No payment gateway, real charges, paid hosting or
-Firebase billing upgrade is required. [Run the free local demo](docs/free-demo.md)
-to complete the client selection → manual admin verification → Active journey.
 
 US 9 package catalog, Pending selection and membership screens are implemented
 at `/client/packages`, with protected server operations and verified-payment
