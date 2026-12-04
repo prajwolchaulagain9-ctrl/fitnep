@@ -15,6 +15,11 @@ final authorizationRepositoryProvider = Provider<AuthorizationRepository>(
   ),
 );
 
+class PlanAlreadySubmittedFailure extends AuthorizationFailure {
+  const PlanAlreadySubmittedFailure()
+    : super('This diet plan has already been submitted for review.');
+}
+
 class AuthorizationRepository {
   AuthorizationRepository(this.dio, this.firestore);
   final Dio dio;
@@ -30,6 +35,11 @@ class AuthorizationRepository {
         'FitNEP account services are not configured. Contact support.',
       );
     }
+    final submittingPlan =
+        method == 'PATCH' &&
+        path.startsWith('clients/') &&
+        path.contains('/diet-plans/') &&
+        data?['action'] == 'submit';
     try {
       final response = await dio.request<Object?>(
         path,
@@ -39,12 +49,38 @@ class AuthorizationRepository {
       );
       final result = response.data;
       if (result is! Map || result['data'] is! Map) {
+        if (submittingPlan) {
+          throw const AuthorizationFailure('Could not confirm the submission.');
+        }
         throw const FormatException('Invalid account response.');
       }
       return Map<String, dynamic>.from(result['data'] as Map);
     } on DioException catch (error) {
       final payload = error.response?.data;
-      throw AuthorizationFailure(switch (error.response?.statusCode) {
+      final status = error.response?.statusCode;
+      if (status == 409 &&
+          payload is Map &&
+          payload['code'] == 'plan-already-submitted') {
+        throw const PlanAlreadySubmittedFailure();
+      }
+      if (submittingPlan &&
+          (status == null || status == 408 || status >= 500)) {
+        throw AuthorizationFailure(switch (error.type) {
+          DioExceptionType.connectionTimeout ||
+          DioExceptionType.sendTimeout ||
+          DioExceptionType.receiveTimeout =>
+            'The diet plan submission timed out. Please try again.',
+          _ when status == 408 || status == 504 =>
+            'The diet plan submission timed out. Please try again.',
+          _
+              when payload is Map &&
+                  payload['code'] == 'plan-submission-unavailable' =>
+            'Unable to confirm your diet plan submission. The server could not save it or verify the result. Please try again.',
+          _ when status != null => 'Unable to submit your diet plan. The server is temporarily unavailable. Please try again.',
+          _ => 'Unable to submit your diet plan. Please check your internet connection and try again.',
+        });
+      }
+      throw AuthorizationFailure(switch (status) {
         401 => 'Your session has ended. Please sign in again.',
         403
             when payload is Map &&
@@ -53,9 +89,8 @@ class AuthorizationRepository {
         403 => 'You do not have permission to access this feature.',
         413 => 'The submitted data is too large.',
         400 =>
-          error.response?.data is Map
-              ? (error.response!.data['error'] as String? ??
-                    'Check the information and try again.')
+          payload is Map && payload['error'] is String
+              ? payload['error'] as String
               : 'Check the information and try again.',
         _ => 'FitNEP could not verify access. Check your connection and try again.',
       });

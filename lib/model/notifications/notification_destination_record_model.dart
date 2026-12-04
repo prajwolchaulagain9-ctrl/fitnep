@@ -1,4 +1,8 @@
+import 'package:intl/intl.dart';
+
+import '../authorization/assigned_client.dart';
 import '../authorization/diet_plan.dart';
+import '../authorization/diet_plan_meals.dart';
 import '../nutrition/diet_plan_food.dart' as nutrition;
 import 'notification_destination_record.dart';
 import 'notification_entity.dart';
@@ -11,6 +15,8 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     required super.fields,
     super.planDays,
     super.planFoods,
+    super.readOnly,
+    super.revision,
   });
 
   factory NotificationDestinationRecordModel.fromJson(
@@ -29,13 +35,20 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
         _firstString(json, _titleKeys(type)) ??
         '${_recordLabel(type)} $referenceId';
     final description = _firstString(json, _descriptionKeys(type));
+    final submitted =
+        type == NotificationType.dietPlan &&
+        json['status'] == AssignedClientPlanStatus.submitted.apiValue;
 
     return NotificationDestinationRecordModel(
       id: responseId ?? referenceId,
       title: title,
       description: description,
+      readOnly: submitted,
+      revision: type == NotificationType.dietPlan && json['revision'] is int
+          ? json['revision'] as int
+          : null,
       fields: List<NotificationDestinationField>.unmodifiable(
-        _buildFields(json, type),
+        _buildFields(json, type, submitted: submitted),
       ),
       planDays: type == NotificationType.dietPlan && json['days'] != null
           ? DietPlanDay.fromJson(json['days'])
@@ -84,12 +97,13 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
 
   static List<NotificationDestinationField> _buildFields(
     Map<String, dynamic> json,
-    NotificationType type,
-  ) {
+    NotificationType type, {
+    required bool submitted,
+  }) {
     final fields = <NotificationDestinationField>[];
 
-    void add(String label, List<String> keys) {
-      final value = _firstString(json, keys);
+    void add(String label, List<String> keys, [Map<String, dynamic>? source]) {
+      final value = _firstString(source ?? json, keys);
       if (value != null) {
         fields.add(NotificationDestinationField(label: label, value: value));
       }
@@ -97,11 +111,110 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
 
     switch (type) {
       case NotificationType.dietPlan:
-        add('Status', const ['status']);
+        add('Version', const ['version']);
+        if (json['restored_from_version'] case final int sourceVersion) {
+          fields.add(
+            NotificationDestinationField(
+              label: 'Restored from',
+              value: 'Version $sourceVersion',
+            ),
+          );
+          add('Restored by', const ['saved_by_name']);
+        }
+        if (submitted) {
+          fields.add(
+            NotificationDestinationField(
+              label: 'Status',
+              value: AssignedClientPlanStatus.submitted.label,
+            ),
+          );
+        } else {
+          add('Status', const ['status']);
+        }
+        add('Saved by', const ['saved_by_name']);
+        final submission = json['submission'];
+        if (submission is Map<String, dynamic>) {
+          add('Submission ID', const ['submission_id'], submission);
+          add('Plan ID', const ['plan_id'], submission);
+          add('Client name', const ['client_name'], submission);
+          add('Client ID', const ['client_id'], submission);
+          add('Submitting dietitian', const ['dietitian_name'], submission);
+          add('Dietitian ID', const ['dietitian_id'], submission);
+          final previous = AssignedClientPlanStatus.fromApi(
+            submission['previous_status'],
+          );
+          final next = AssignedClientPlanStatus.fromApi(
+            submission['new_status'],
+          );
+          fields.add(
+            NotificationDestinationField(
+              label: 'Submission status change',
+              value: '${previous.label} \u2192 ${next.label}',
+            ),
+          );
+        }
+        final submittedAt = DateTime.tryParse(
+          _firstString(
+                submission is Map<String, dynamic> ? submission : json,
+                const ['submitted_at'],
+              ) ??
+              '',
+        );
+        final savedAt =
+            submittedAt ??
+            DateTime.tryParse(_firstString(json, const ['saved_at']) ?? '');
+        if (savedAt != null) {
+          fields.add(
+            NotificationDestinationField(
+              label: submittedAt == null ? 'Saved on' : 'Submitted on',
+              value: DateFormat.yMMMMd().add_jm().format(savedAt.toLocal()),
+            ),
+          );
+        }
         add('Dietitian', const ['dietitian_name', 'created_by_name']);
+        add('Changes requested', const ['return_reason']);
+        if (json['foods'] case final List foods) {
+          final names = [
+            for (final food in foods.whereType<Map>())
+              if (food['name'] case final String name) name,
+          ];
+          if (names.isNotEmpty) {
+            fields.add(
+              NotificationDestinationField(
+                label: 'Foods',
+                value: names.join(', '),
+              ),
+            );
+          }
+          for (final food in foods.whereType<Map>()) {
+            if (food['acknowledgement'] case final Map acknowledgement) {
+              final tags = [
+                if (acknowledgement['allergens'] case final List allergens)
+                  ...allergens.whereType<String>(),
+                if (acknowledgement['restrictions']
+                    case final List restrictions)
+                  ...restrictions.whereType<String>(),
+              ];
+              fields.add(
+                NotificationDestinationField(
+                  label: 'Food warning acknowledged',
+                  value: '${food['name']} (${tags.join(', ')})',
+                ),
+              );
+            }
+          }
+        }
         add('Start date', const ['start_date', 'starts_at']);
         add('End date', const ['end_date', 'ends_at']);
         add('Calorie target', const ['calorie_target', 'daily_calories']);
+        for (final day in dietPlanDaySummaries(json).entries) {
+          fields.add(
+            NotificationDestinationField(
+              label: 'Day ${day.key}',
+              value: day.value,
+            ),
+          );
+        }
       case NotificationType.message:
         add('From', const ['sender_name', 'participant_name']);
         add('Sent at', const ['sent_at', 'created_at']);

@@ -29,6 +29,8 @@ class NotificationDestinationRecord {
   final List<NotificationDestinationField> fields;
   final List<DietPlanDay> planDays;
   final List<nutrition.DietPlanFood> planFoods;
+  final bool readOnly;
+  final int? revision;
 
   const NotificationDestinationRecord({
     required this.id,
@@ -37,6 +39,8 @@ class NotificationDestinationRecord {
     required this.fields,
     this.planDays = const [],
     this.planFoods = const [],
+    this.readOnly = false,
+    this.revision,
   });
 }
 
