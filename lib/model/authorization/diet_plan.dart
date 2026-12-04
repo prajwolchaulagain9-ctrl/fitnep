@@ -9,18 +9,56 @@ enum DietMealType {
   final String label;
 }
 
+enum DietFoodCompatibility {
+  vegan('vegan', 'Vegan'),
+  vegetarian('vegetarian', 'Vegetarian only'),
+  nonVegetarian('non_vegetarian', 'Non-vegetarian');
+
+  const DietFoodCompatibility(this.value, this.label);
+
+  final String value;
+  final String label;
+}
+
 class DietPlanFood {
-  const DietPlanFood({required this.name, required this.portion});
+  const DietPlanFood({
+    required this.name,
+    required this.portion,
+    this.allergenTags = const [],
+    this.dietaryTag,
+    this.acknowledgements = const {},
+  });
 
   factory DietPlanFood.fromJson(Map<String, dynamic> json) => DietPlanFood(
     name: json['name'] as String,
     portion: json['portion'] as String,
+    allergenTags: List<String>.from(json['allergen_tags'] as List? ?? []),
+    dietaryTag: DietFoodCompatibility.values
+        .where((tag) => tag.value == json['dietary_tag'])
+        .firstOrNull,
+    acknowledgements: {
+      for (final entry in json['acknowledgements'] as List? ?? [])
+        entry['conflict'] as String: entry['reason'] as String,
+    },
   );
 
   final String name;
   final String portion;
+  final List<String> allergenTags;
+  final DietFoodCompatibility? dietaryTag;
+  final Map<String, String> acknowledgements;
 
-  Map<String, Object> toJson() => {'name': name, 'portion': portion};
+  Map<String, Object> toJson() => {
+    'name': name,
+    'portion': portion,
+    if (allergenTags.isNotEmpty) 'allergen_tags': allergenTags,
+    if (dietaryTag case final tag?) 'dietary_tag': tag.value,
+    if (acknowledgements.isNotEmpty)
+      'acknowledgements': [
+        for (final entry in acknowledgements.entries)
+          {'conflict': entry.key, 'reason': entry.value},
+      ],
+  };
 }
 
 class DietPlanMeal {

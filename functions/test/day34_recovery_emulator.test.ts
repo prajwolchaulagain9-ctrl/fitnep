@@ -792,6 +792,83 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await change(dietitian).send({ ...revision, version: 2 }).expect(403);
   });
 
+  it("blocks unresolved food warnings against the latest intake and records private acknowledgements", async () => {
+    await new FirestorePrivacyAcceptanceStore(db).recordForClient("client", {
+      age: 24, privacy_policy_accepted: true, privacy_policy_version: privacyPolicyVersion,
+    });
+    const preferences = new FirestorePrivacyPreferencesRepository(db);
+    await preferences.updateSharing("client", { shareNutritionRecords: true });
+    await db.doc("client_assignments/client").update({
+      team_member_ids: ["admin"], team_member_role_revisions: { admin: 0 },
+    });
+    const intake = db.doc("client_intakes/client");
+    await intake.update({ allergies: ["Groundnuts"], restrictions: { dietary_restrictions: "Vegetarian" } });
+    const api = request(createNotificationApp({
+      accounts, authVerifier: new FirebaseAuthVerifier(accounts),
+      notificationRepository: new InMemoryNotificationRepository(),
+      privateRecordsStore: new FirestorePrivateRecordsStore(db, preferences),
+    }));
+    const [dietitian, admin, client] = await Promise.all([
+      intakeTestToken(auth, "dietitian"), intakeTestToken(auth, "admin"), intakeTestToken(auth, "client"),
+    ]);
+    const reason = "Verified the reported allergy with the care team.";
+    const peanut = { conflict: "allergy:peanut", reason };
+    const vegetarian = { conflict: "restriction:vegetarian", reason: "Confirmed the dietary preference." };
+    const vegan = { conflict: "restriction:vegan", reason: "Confirmed an exception for this meal." };
+    const days = (acknowledgements: { conflict: string; reason: string }[]) =>
+      Array.from({ length: 15 }, (_, index) => ({
+        day: index + 1,
+        meals: index === 14 ? [{
+          type: "lunch", time: "12:00", foods: [{
+            name: "Test lunch", portion: "1 serving", allergen_tags: ["PEANUTS"],
+            dietary_tag: "non_vegetarian", acknowledgements,
+          }],
+        }] : [],
+      }));
+    const list = "/clients/client/diet-plans";
+    const draft = { title: "Meal plan", draft: true, days: days([vegan]), request_id: "allergy-test" };
+    const create = () => api.post(list).auth(dietitian, { type: "bearer" }).send(draft).expect(201);
+    const saved = (await create()).body.data.plan;
+    assert.equal(saved.days[14].meals[0].foods[0].acknowledgements, undefined);
+    assert.equal((await create()).body.data.plan.id, saved.id);
+    const planRef = db.doc("diet_plans/" + saved.id);
+    const auditTrail = () => db.collection("audit_events").where("target_id", "==", saved.id).get();
+    const change = (token = dietitian) => api.patch(list + "/" + saved.id).auth(token, { type: "bearer" });
+    const submit = (version: number) => change().send({ action: "submit", version });
+    assert.match((await submit(1).expect(400)).body.error, /Day 15.*Allergy conflict: peanut/);
+    assert.equal((await planRef.get()).get("status"), "draft");
+    assert(!(await auditTrail()).docs.some(doc => doc.get("action") === "plan.submitted"));
+    await change().send({ ...draft, version: 1, days: days([{ ...peanut, reason: " " }]) }).expect(400);
+    await change().send({ ...draft, version: 1, days: days([peanut]) }).expect(200);
+    assert.match((await submit(2).expect(400)).body.error, /vegetarian diet/);
+    await change().send({ ...draft, version: 2, days: days([peanut, vegetarian]) }).expect(200);
+
+    await intake.update({ version: 2, restrictions: { dietary_restrictions: "Strict vegan" } });
+    assert.match((await submit(3).expect(400)).body.error, /vegan diet/);
+    await change().send({ ...draft, version: 3, days: days([peanut, vegan]) }).expect(200);
+    await submit(4).expect(200);
+    const review = (await api.get("/diet-plans/" + saved.id).auth(admin, { type: "bearer" }).expect(200))
+      .body.data.diet_plan;
+    assert.deepEqual(review.days[14].meals[0].foods[0].acknowledgements, [peanut, vegan]);
+    const auditEvents = (await auditTrail()).docs.filter(doc => doc.get("action") === "plan.conflict_acknowledged");
+    assert.deepEqual(auditEvents.map(doc => doc.get("version")).sort(), [2, 3, 4]);
+    const accepted = auditEvents.find(doc => doc.get("version") === 4)!;
+    assert.equal(accepted.get("actor_id"), "dietitian");
+    assert(accepted.get("occurred_at") instanceof Timestamp);
+    assert(!JSON.stringify(accepted.data()).includes(reason));
+    const version = await planRef.collection("versions").doc("4").get();
+    assert.deepEqual(version.get("days")[14].meals[0].foods[0].acknowledgements, [peanut, vegan]);
+
+    await change(admin).send({ action: "approve", version: 4 }).expect(200);
+    await change().send({ action: "publish", version: 4 }).expect(200);
+    const published = (await api.get("/diet-plans/" + saved.id).auth(client, { type: "bearer" }).expect(200))
+      .body.data.diet_plan;
+    const visibleFood = { name: "Test lunch", portion: "1 serving" };
+    assert.deepEqual(published.days[14].meals[0].foods[0], visibleFood);
+    const plans = (await api.get(list).auth(client, { type: "bearer" }).expect(200)).body.data.plans;
+    assert.deepEqual(plans[0].days[14].meals[0].foods[0], visibleFood);
+  });
+
   it("accepts unpaid intake submissions and sends one notice after assignment", async () => {
     const { draft, submit } = await submissionFixture();
     const clientNotices = async () => {

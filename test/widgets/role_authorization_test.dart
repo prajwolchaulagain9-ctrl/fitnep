@@ -878,6 +878,110 @@ void main() {
     },
   );
   testWidgets(
+    'meal editor warns about tagged foods and retains written reasons',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(430, 850);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repository = _Repository(FitNepRole.dietitian);
+      await _open(
+        tester,
+        repository,
+        '/care/clients/client/records',
+        assignedIntake: const ClientIntake(
+          clientId: 'client',
+          allergies: ['Groundnuts'],
+          medicalConditions: [],
+          sections: [
+            ClientIntakeSection(
+              title: 'Restrictions',
+              fields: [
+                ClientIntakeField(
+                  label: 'Dietary restrictions',
+                  value: 'Vegan',
+                ),
+              ],
+            ),
+          ],
+          submittedAt: null,
+          updatedAt: null,
+        ),
+      );
+      await tester.tap(find.text('Create plan'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Plan title'),
+        'Client meal plan',
+      );
+      final addMeal = find.text('Add meal');
+      await tester.ensureVisible(addMeal);
+      await tester.tap(addMeal);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Set meal time'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      final name = find.widgetWithText(TextFormField, 'Food name');
+      final portion = find.widgetWithText(TextFormField, 'Portion');
+      final tags = find.widgetWithText(
+        TextFormField,
+        'Ingredient and allergen tags',
+      );
+      await tester.ensureVisible(name);
+      await tester.enterText(name, 'Test lunch');
+      await tester.ensureVisible(portion);
+      await tester.enterText(portion, '1 serving');
+      await tester.ensureVisible(tags);
+      await tester.enterText(tags, 'Peanuts, Milk');
+      await tester.pumpAndSettle();
+      expect(find.text('Allergy conflict: peanut'), findsOneWidget);
+      expect(
+        find.text("Conflicts with the client's vegan diet"),
+        findsOneWidget,
+      );
+
+      final reasons = find.widgetWithText(
+        TextFormField,
+        'Acknowledgement reason',
+      );
+      await tester.ensureVisible(reasons.first);
+      await tester.enterText(reasons.first, 'Checked the recorded allergy.');
+      await tester.tap(find.text('Save meal'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Unacknowledged food warnings'),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(find.byTooltip('Edit breakfast'));
+      await tester.tap(find.byTooltip('Edit breakfast'));
+      await tester.pumpAndSettle();
+      expect(find.text('Checked the recorded allergy.'), findsOneWidget);
+      await tester.ensureVisible(reasons.last);
+      await tester.enterText(reasons.last, 'Reviewed the ingredient label.');
+      await tester.tap(find.text('Save meal'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Unacknowledged food warnings'), findsNothing);
+      await tester.tap(find.text('Save draft'));
+      await tester.pumpAndSettle();
+      final firstDay = (repository.updates.single['days'] as List).first as Map;
+      final food = firstDay['meals'][0]['foods'][0];
+      expect(food['allergen_tags'], ['Peanuts', 'Milk']);
+      expect(food['acknowledgements'], [
+        {
+          'conflict': 'allergy:peanut',
+          'reason': 'Checked the recorded allergy.',
+        },
+        {
+          'conflict': 'restriction:vegan',
+          'reason': 'Reviewed the ingredient label.',
+        },
+      ]);
+    },
+  );
+
+  testWidgets(
     'the client dashboard nutrition action opens their records and diet plans',
     (tester) async {
       final repository = _Repository(FitNepRole.client);

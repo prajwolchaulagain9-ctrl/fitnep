@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../model/authorization/diet_plan.dart';
+import '../../../model/authorization/diet_plan_conflicts.dart';
+import '../../../viewmodel/health_assessment/client_intake_controller.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/diet_plan_client_context.dart';
 import '../widgets/diet_plan_meal_dialog.dart';
@@ -89,8 +91,10 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
     final day = _currentDay;
     final meal = await showDialog<DietPlanMeal>(
       context: context,
-      builder: (_) =>
-          DietPlanMealDialog(meal: index == null ? null : day.meals[index]),
+      builder: (_) => DietPlanMealDialog(
+        intakeAccess: (clientId: widget.clientId, viewerId: widget.viewerId),
+        meal: index == null ? null : day.meals[index],
+      ),
     );
     if (meal == null || !mounted) return;
     final meals = [...day.meals];
@@ -148,6 +152,13 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
         ),
       );
     }
+    final intake = ref.watch(
+      clientIntakeProvider((
+        clientId: widget.clientId,
+        viewerId: widget.viewerId,
+      )),
+    );
+    final checks = DietPlanChecks(intake.asData?.value);
     return PopScope(
       canPop: !_saving,
       child: Scaffold(
@@ -208,7 +219,7 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
                             ),
                           ] else ...[
                             const SizedBox(height: 20),
-                            _buildDay(context),
+                            _buildDay(context, checks),
                           ],
                         ],
                       ),
@@ -274,9 +285,13 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
     );
   }
 
-  Widget _buildDay(BuildContext context) {
+  Widget _buildDay(BuildContext context, DietPlanChecks checks) {
     final day = _currentDay;
     final colors = Theme.of(context).colorScheme;
+    final warningDays = {
+      for (final day in _days)
+        if (day.meals.any(checks.hasUnacknowledgedWarning)) day.number,
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -290,7 +305,10 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
                   for (final (index, day) in _days.indexed)
                     DropdownMenuItem(
                       value: index,
-                      child: Text('Day ${day.number}'),
+                      child: Text(
+                        'Day ${day.number}'
+                        '${warningDays.contains(day.number) ? ' · Food warnings' : ''}',
+                      ),
                     ),
                 ],
                 onChanged: (index) => _selectDay(index!),
@@ -312,6 +330,14 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
             ),
           ],
         ),
+        if (warningDays.isNotEmpty)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              'Resolve or acknowledge food warnings before submitting for review.',
+              style: TextStyle(color: colors.error),
+            ),
+          ),
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,
@@ -354,7 +380,10 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
                   margin: const EdgeInsets.only(bottom: 8),
                   child: ListTile(
                     title: Text(meal.type.label),
-                    subtitle: DietPlanMealDetails(meal: meal),
+                    subtitle: DietPlanMealDetails(
+                      meal: meal,
+                      hasFoodWarnings: checks.hasUnacknowledgedWarning(meal),
+                    ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [

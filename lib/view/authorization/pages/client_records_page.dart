@@ -166,7 +166,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         children: [
           if (saving) const LinearProgressIndicator(),
           if (error != null)
-            Padding(padding: const EdgeInsets.all(16), child: Text(error!)),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Semantics(liveRegion: true, child: Text(error!)),
+            ),
           Expanded(
             child: FutureBuilder(
               future: contents,
@@ -315,7 +318,14 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               ExpansionTile(
                 title: const Text('Meal schedule'),
                 tilePadding: EdgeInsets.zero,
-                children: [DietPlanSchedule(days: DietPlanDay.fromJson(days))],
+                children: [
+                  DietPlanSchedule(
+                    days: DietPlanDay.fromJson(days),
+                    showAcknowledgements:
+                        role == FitNepRole.admin ||
+                        role == FitNepRole.dietitian,
+                  ),
+                ],
               ),
             if (plan['return_reason'] case final String reason) ...[
               const SizedBox(height: 8),

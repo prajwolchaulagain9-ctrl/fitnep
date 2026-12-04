@@ -5,7 +5,9 @@ import { AccountInputError, accountFrom, accountMatchesActor, assignmentIncludes
   getCurrentAssignment, identifier } from "./account_service";
 import { FirestoreAuditWriter } from "./audit";
 import { PermissionDeniedError } from "./authorization_policy";
+import { dietPlanChecks, DietaryTag, dietaryTags, PlanFood } from "./diet_plan_conflicts";
 import { AuthenticatedUser } from "./domain";
+import { parseIntake } from "./firestore_client_intake_repository";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
@@ -21,7 +23,7 @@ export function publicDietPlan(id: string, data: DocumentData, owner: boolean) {
   const fields = owner && data.status !== "published" && data.status !== undefined ? data.published : data;
   if (!fields) return null;
   return { id, title: fields.title, description: fields.description, dietitian_name: fields.dietitian_name,
-    ...(fields.days === undefined ? {} : { days: fields.days }),
+    ...(fields.days === undefined ? {} : { days: owner ? clientPlanDays(fields.days) : fields.days }),
     status: fields.status ?? "published", version: fields.version ?? 1,
     ...(owner ? {} : { return_reason: fields.return_reason ?? null }),
     created_at: data.created_at instanceof Timestamp ? data.created_at.toDate().toISOString() : null };
@@ -60,6 +62,9 @@ export async function writeDietPlan(
   }
   const requestId = input.request_id === undefined ? undefined : identifier(input.request_id);
   const scopedId = requestId ? createHash("sha256").update(JSON.stringify([actor.uid, clientId, requestId])).digest("hex") : undefined;
+  const requestFingerprint = !planId && scopedId && days
+    ? createHash("sha256").update(JSON.stringify([title, description, days])).digest("hex")
+    : undefined;
   const plans = db.collection("diet_plans");
   const ref = planId || scopedId ? plans.doc(planId ?? scopedId!) : plans.doc();
   const audit = new FirestoreAuditWriter(db);
@@ -89,12 +94,13 @@ export async function writeDietPlan(
     if (!planId && previous) {
       // The same creation request can be replayed after a lost response.
       if (days !== undefined && (previous.status !== "draft" || previous.title !== title ||
-          previous.description !== description || !isDeepStrictEqual(previous.days, days))) {
+          previous.description !== description || (!isDeepStrictEqual(previous.days, days) &&
+            (previous.version !== 1 || previous.request_fingerprint !== requestFingerprint)))) {
         throw new AccountInputError("This draft was already saved. Open it from the diet plan list to make changes.");
       }
       return;
     }
-    const planDays = days ?? previous?.days;
+    const planDays: PlanDay[] | undefined = days ?? previous?.days;
     if (!transition && planDays === undefined && !description) {
       throw new AccountInputError("Supply a title and a diet plan description.");
     }
@@ -113,6 +119,35 @@ export async function writeDietPlan(
         (["submitted", "approved"].includes(priorStatus) || (!input.draft && priorStatus !== "published"))) {
       throw new AccountInputError("Wait for the current plan decision before editing.");
     }
+    let checkedDays = planDays;
+    let acknowledged = false;
+    if (planDays && (days || action === "submit") && planDays.some(day => day.meals.some(meal =>
+      meal.foods.some(food => Boolean(food.allergen_tags?.length || food.dietary_tag)),
+    ))) {
+      const intake = await transaction.get(db.doc("client_intakes/" + clientId));
+      const checks = dietPlanChecks(
+        intake.exists && intake.get("status") !== "draft" ? parseIntake(clientId, intake.data()) : undefined,
+      );
+      const validateFood = (food: PlanFood, day: number) => {
+        const conflicts = checks(food);
+        const { acknowledgements: reasons = [], ...content } = food;
+        if (action === "submit") {
+          for (const [conflict, label] of conflicts) {
+            if (!reasons.some(entry => entry.conflict === conflict && entry.reason.trim())) {
+              throw new AccountInputError(
+                "Day " + day + " · " + food.name + ". " + label +
+                ". Edit the plan to remove the food or acknowledge the warning before submitting.",
+              );
+            }
+          }
+          return food;
+        }
+        const accepted = reasons.filter(entry => conflicts.has(entry.conflict));
+        acknowledged ||= accepted.length > 0;
+        return accepted.length ? { ...content, acknowledgements: accepted } : content;
+      };
+      checkedDays = mapPlanFoods(planDays, validateFood);
+    }
     const version = transition ? priorVersion : previous ? priorVersion + 1 : 1;
     const versionRef = ref.collection("versions").doc(String(version));
     const scopedActor = { ...actor, displayName: account.full_name || actor.displayName || actor.uid };
@@ -125,13 +160,15 @@ export async function writeDietPlan(
       title: transition ? previous!.title : title,
       description: transition ? previous!.description : description,
       dietitian_name: transition ? previous!.dietitian_name : account.full_name,
-      ...(planDays === undefined ? {} : { days: planDays }),
+      ...(checkedDays === undefined ? {} : { days: checkedDays }),
       status, version,
     };
     const updatedAt = FieldValue.serverTimestamp();
-    const published = status === "published" ? content : previous?.published ??
+    const published = status === "published" ? { ...content,
+      ...(checkedDays === undefined ? {} : { days: clientPlanDays(checkedDays) }),
+    } : previous?.published ??
       (previous && priorStatus === "published" ? { title: previous.title, description: previous.description,
-        ...(previous.days === undefined ? {} : { days: previous.days }),
+        ...(previous.days === undefined ? {} : { days: clientPlanDays(previous.days) }),
         dietitian_name: previous.dietitian_name ?? "", status: "published", version: priorVersion } : undefined);
     const update = {
       ...content, client_id: clientId, assigned_by_id: assignment.team.dietitianId, assigned_by_role: "dietitian",
@@ -140,12 +177,15 @@ export async function writeDietPlan(
       ...(status === "published" ? { published_at: updatedAt } : {}),
     };
     if (current.exists) transaction.update(ref, update);
-    else transaction.create(ref, { ...update, created_at: updatedAt });
+    else transaction.create(ref, { ...update, created_at: updatedAt,
+      ...(requestFingerprint === undefined ? {} : { request_fingerprint: requestFingerprint }) });
     if (transition) transaction.update(versionRef, { status, return_reason: update.return_reason, updated_at: updatedAt });
     else transaction.create(versionRef, { ...content, client_id: clientId, plan_id: ref.id,
       dietitian_id: assignment.team.dietitianId, created_at: updatedAt });
     if (!transition) auditPlan(current.exists ? "plan.revised" : "plan.created", status);
     else if (transition.event !== "plan.published") auditPlan(transition.event, status);
+    // The immutable plan version keeps reasons inside the clinical access boundary.
+    if (acknowledged) auditPlan("plan.conflict_acknowledged", status);
     if (status === "published") audit.appendWithEvent(transaction, {
       actor: scopedActor, action: "plan.published", targetType: "plan", targetId: ref.id, clientId,
       dietitianId: assignment.team.dietitianId, version, status, outcome: "succeeded", correlationId,
@@ -157,6 +197,18 @@ export async function writeDietPlan(
 
 const mealTypes = new Set(["breakfast", "lunch", "dinner", "snack"]);
 const mealTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+type PlanDay = ReturnType<typeof parsePlanDays>[number];
+
+function mapPlanFoods(days: PlanDay[], project: (food: PlanFood, day: number) => PlanFood): PlanDay[] {
+  return days.map(day => ({ ...day, meals: day.meals.map(meal => ({
+    ...meal, foods: meal.foods.map(food => project(food, day.day)),
+  })) }));
+}
+
+function clientPlanDays(days: PlanDay[]): PlanDay[] {
+  return mapPlanFoods(days, ({ name, portion }) => ({ name, portion }));
+}
 
 function parsePlanDays(value: unknown) {
   if (!Array.isArray(value) || value.length !== 15) {
@@ -176,10 +228,7 @@ function parsePlanDays(value: unknown) {
       if (!Array.isArray(foods) || foods.length < 1 || foods.length > 12) {
         throw new AccountInputError(`Each meal on day ${day} needs between 1 and 12 foods.`);
       }
-      const items = foods.map(entry => {
-        const { name, portion } = planFields(entry, ["name", "portion"]);
-        return { name: planText(name, "Food name", 120), portion: planText(portion, "Portion", 80) };
-      });
+      const items = foods.map(parsePlanFood);
       return { type, time, foods: items, notes: planText(notes === undefined ? "" : notes, "Special notes", 500, true) };
     });
     return { day, meals };
@@ -188,6 +237,39 @@ function parsePlanDays(value: unknown) {
     throw new AccountInputError("Add at least one meal before saving.");
   }
   return days;
+}
+
+function parsePlanFood(value: unknown): PlanFood {
+  const { name, portion, allergen_tags: tags, dietary_tag: dietaryTag, acknowledgements } = planFields(
+    value, ["name", "portion", "allergen_tags", "dietary_tag", "acknowledgements"],
+  );
+  if (tags !== undefined && (!Array.isArray(tags) || tags.length > 12)) {
+    throw new AccountInputError("Enter up to 12 allergen tags per food.");
+  }
+  if (dietaryTag !== undefined && !dietaryTags.includes(dietaryTag as DietaryTag)) {
+    throw new AccountInputError("Choose a valid dietary tag.");
+  }
+  if (acknowledgements !== undefined && (!Array.isArray(acknowledgements) || acknowledgements.length > 25)) {
+    throw new AccountInputError("Supply valid food warning acknowledgements.");
+  }
+  const allergenTags = tags?.map(tag => planText(tag, "Allergen tag", 64));
+  const reasons = acknowledgements?.map(entry => {
+    const { conflict, reason } = planFields(entry, ["conflict", "reason"]);
+    return { conflict: planText(conflict, "Food warning", 88), reason: planText(reason, "Written reason", 500) };
+  });
+  if (reasons?.length && !allergenTags?.length && dietaryTag === undefined) {
+    throw new AccountInputError("Add food tags before acknowledging food warnings.");
+  }
+  if (reasons && new Set(reasons.map(entry => entry.conflict)).size !== reasons.length) {
+    throw new AccountInputError("Enter one reason per food warning.");
+  }
+  return {
+    name: planText(name, "Food name", 120),
+    portion: planText(portion, "Portion", 80),
+    ...(allergenTags?.length ? { allergen_tags: allergenTags } : {}),
+    ...(dietaryTag === undefined ? {} : { dietary_tag: dietaryTag as DietaryTag }),
+    ...(reasons?.length ? { acknowledgements: reasons } : {}),
+  };
 }
 
 function planFields(value: unknown, allowed: string[]): Record<string, unknown> {

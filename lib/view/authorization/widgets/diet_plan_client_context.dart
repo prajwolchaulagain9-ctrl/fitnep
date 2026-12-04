@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../model/authorization/diet_plan_conflicts.dart';
 import '../../../model/health_assessment/client_intake.dart';
 import '../../../repo/health_assessment/client_intake_remote_datasource.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';
@@ -79,7 +80,7 @@ class _IntakeSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final styles = Theme.of(context).textTheme;
     final preferences = <String>{};
-    final restrictions = <String>{};
+    final restrictions = dietPlanRestrictions(intake).toSet();
     final goals = <String>{};
     for (final section in intake.sections) {
       final name = section.title.toLowerCase();
@@ -87,8 +88,6 @@ class _IntakeSummary extends StatelessWidget {
         final label = field.label.toLowerCase();
         if (label == 'food preferences' || label == 'dietary preferences') {
           preferences.add(field.value);
-        } else if (name == 'restrictions' || label == 'dietary restrictions') {
-          restrictions.add(field.value);
         } else if (name == 'goals' || label == 'fitness goals') {
           goals.add(field.value);
         }
