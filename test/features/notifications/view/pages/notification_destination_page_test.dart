@@ -5,6 +5,7 @@ import 'package:fitnep/model/notifications/notification_entity.dart';
 import 'package:fitnep/repo/notifications/notification_destination_repository.dart';
 import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
 import 'package:fitnep/view/notifications/pages/notification_destination_page.dart';
+import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,6 +41,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          routeSessionProvider.overrideWith((ref) async => null),
           notificationDestinationRepositoryProvider.overrideWithValue(
             _FakeDestinationRepository(record),
           ),

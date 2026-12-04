@@ -20,11 +20,16 @@ import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
 import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
 import 'package:fitnep/model/health_assessment/client_intake.dart';
 import 'package:fitnep/model/health_assessment/client_intake_form.dart';
+import 'package:fitnep/model/notifications/notification_destination_record_model.dart';
+import 'package:fitnep/model/notifications/notification_entity.dart';
+import 'package:fitnep/repo/notifications/notification_destination_repository.dart';
 import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
+import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 
 import '../support/empty_notifications.dart';
 
@@ -97,6 +102,31 @@ Map<String, dynamic> _data(FitNepRole role) => {
   'updated_at': '2026-11-20T00:00:00Z',
 };
 
+const _submittedAt = '2026-11-30T12:34:00Z';
+const _submissionConfirmation =
+    'Diet Plan Successfully Submitted for Staff Review.';
+
+class _SubmittedPlanDetails extends Fake
+    implements NotificationDestinationRepository {
+  _SubmittedPlanDetails(this.plan);
+
+  final Map<String, dynamic> plan;
+  String? requestedId;
+
+  @override
+  Future<NotificationDestinationRecordModel> getRecord(
+    NotificationType type,
+    String referenceId,
+  ) async {
+    requestedId = referenceId;
+    return NotificationDestinationRecordModel.fromJson(
+      plan,
+      type: type,
+      referenceId: referenceId,
+    );
+  }
+}
+
 class _Repository extends AuthorizationRepository {
   _Repository(FitNepRole role)
     : account = FitNepAccount.fromJson(_data(role)),
@@ -115,6 +145,11 @@ class _Repository extends AuthorizationRepository {
   bool failPlanSave = false;
   Map<String, dynamic>? savedPlan;
   int recordRequests = 0;
+  List<Map<String, dynamic>> foodOptions = [];
+  List<Map<String, dynamic>> plans = [];
+  String? submitError;
+  Future<Map<String, dynamic>> Function(Map<String, dynamic>)? submitResponse;
+  Future<Map<String, dynamic>> Function()? planStatusResponse;
   @override
   Future<FitNepAccount> current() async => account;
   @override
@@ -249,18 +284,49 @@ class _Repository extends AuthorizationRepository {
       }
       return {'records': [], 'next_cursor': null};
     }
-    if (path.endsWith('/diet-plans') && method == 'GET') {
-      return {
-        'plans': [?savedPlan],
-        'next_cursor': null,
-      };
+    if (path.endsWith('/diet-plans/food-options') && method == 'GET') {
+      return {'foods': foodOptions, 'next_cursor': null};
     }
-    if (path.endsWith('/diet-plans') && method == 'POST') {
+    if (path.endsWith('/diet-plans') && method == 'GET') {
+      final listed = [...plans];
+      if (savedPlan case final plan?) {
+        listed.removeWhere((entry) => entry['id'] == plan['id']);
+        listed.add(plan);
+      }
+      return {'plans': listed, 'next_cursor': null};
+    }
+    if (path == 'diet-plans/plan' && method == 'GET') {
+      if (planStatusResponse case final respond?) return respond();
+      return {'diet_plan': plans.single};
+    }
+    if ((path.endsWith('/diet-plans') && method == 'POST') ||
+        (path == 'clients/client/diet-plans/plan' && method == 'PATCH')) {
       updates.add(data!);
       if (failPlanSave) {
         throw const AuthorizationFailure('Draft could not be saved.');
       }
-      savedPlan = {...data, 'id': 'plan', 'version': 1, 'status': 'draft'};
+      if (data['action'] == 'submit') {
+        if (submitResponse case final respond?) return respond(data);
+        if (submitError case final failure?) {
+          throw AuthorizationFailure(failure);
+        }
+        final submitted = {
+          ...(plans.isEmpty ? (savedPlan ?? {'id': 'plan'}) : plans.single),
+          'status': 'submitted',
+          'submitted_at': _submittedAt,
+          'version': 1,
+        };
+        plans = [submitted];
+        return {'plan': submitted};
+      }
+      final base = plans.isEmpty ? savedPlan : plans.single;
+      savedPlan = {
+        ...?base,
+        ...data,
+        'id': base?['id'] ?? 'plan',
+        'version': base?['version'] ?? 1,
+        'status': 'draft',
+      };
       return {'plan': savedPlan};
     }
     throw const AuthorizationFailure('Unavailable in this isolated UI test.');
@@ -273,6 +339,7 @@ Future<ProviderContainer> _open(
   String path, {
   bool submittedIntake = false,
   ClientIntake? assignedIntake,
+  NotificationDestinationRepository? planDetails,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -300,6 +367,10 @@ Future<ProviderContainer> _open(
       ),
       authorizationRepositoryProvider.overrideWithValue(repository),
       notificationControllerProvider.overrideWith(EmptyNotifications.new),
+      if (planDetails != null)
+        notificationDestinationRepositoryProvider.overrideWithValue(
+          planDetails,
+        ),
       membershipControllerProvider.overrideWith(_EmptyMembership.new),
     ],
   );
@@ -741,7 +812,7 @@ void main() {
       container.read(authorizationRefreshProvider.notifier).refresh();
       await tester.pumpAndSettle();
       expect(repository.recordRequests, 1);
-      await tester.tap(find.text('Create plan'));
+      await tester.tap(find.text('New 15-day plan'));
       await tester.pumpAndSettle();
       final title = find.widgetWithText(TextFormField, 'Plan title');
       expect(find.text('Peanuts'), findsOneWidget);
@@ -867,7 +938,7 @@ void main() {
       });
       expect(days[1]['meals'][0]['foods'][0]['portion'], '2 cups');
       expect(days[2], {'day': 3, 'meals': []});
-      expect(find.textContaining('Version 1 • Draft'), findsOneWidget);
+      expect(find.text('Draft'), findsOneWidget);
       await tester.tap(find.text('Edit plan'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Client intake'));
@@ -877,6 +948,182 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('revising the current plan saves a draft, not a snapshot', (
+    tester,
+  ) async {
+    final repository = _Repository(FitNepRole.dietitian)
+      ..plans = [
+        {
+          'id': 'plan',
+          'title': 'Current meal plan',
+          'description': 'Current meal plan details.',
+          'status': 'published',
+          'version': 3,
+          'revision': 7,
+        },
+      ];
+    await _open(tester, repository, '/care/clients/client/records');
+    await tester.ensureVisible(find.text('Revise plan'));
+    await tester.tap(find.text('Revise plan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Revise diet plan'), findsOneWidget);
+    expect(
+      find.textContaining('Saved versions stay unchanged.'),
+      findsOneWidget,
+    );
+    expect(find.text('Current meal plan details.'), findsWidgets);
+    await tester.enterText(
+      find.byType(TextFormField).first,
+      'Revised meal plan',
+    );
+    await tester.tap(find.text('Save draft'));
+    await tester.pumpAndSettle();
+    expect(repository.updates.single, {
+      'title': 'Revised meal plan',
+      'description': 'Current meal plan details.',
+      'food_ids': [],
+      'meal_days': List.generate(15, (_) => {'meals': []}),
+      'draft': true,
+      'revision': 7,
+    });
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets(
+    'meal plan editor lets a dietitian remove or acknowledge a conflict',
+    (tester) async {
+      final repository = _Repository(FitNepRole.dietitian)
+        ..foodOptions = [
+          {
+            'id': 'peanut-bar',
+            'name': 'Peanut bar',
+            'conflicts': ['Peanuts'],
+            'restriction_conflicts': ['Dairy-free'],
+          },
+          {'id': 'rice', 'name': 'Rice', 'conflicts': <String>[]},
+        ];
+      await _open(tester, repository, '/care/clients/client/records');
+      expect(find.text('Meal Plan Management'), findsOneWidget);
+      await tester.tap(find.text('Create plan'));
+      await tester.pumpAndSettle();
+      final picker = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(DropdownButton<String>),
+      );
+      await tester.ensureVisible(picker);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Peanut bar').last);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Allergy conflict detected: Peanut bar contains Peanuts.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Dietary restriction conflict: Peanut bar conflicts with Dairy-free.',
+        ),
+        findsOneWidget,
+      );
+      final removeFood = find.text('Remove Food');
+      await tester.ensureVisible(removeFood);
+      await tester.tap(removeFood);
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), findsNothing);
+      expect(find.textContaining('Allergy conflict detected'), findsNothing);
+      await tester.ensureVisible(picker);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Peanut bar').last);
+      await tester.pumpAndSettle();
+      final acknowledge = find.text('Acknowledge');
+      await tester.ensureVisible(acknowledge);
+      await tester.tap(acknowledge);
+      await tester.pumpAndSettle();
+      final confirm = find.widgetWithText(
+        FilledButton,
+        'Confirm acknowledgement',
+      );
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.enterText(
+        find.widgetWithText(
+          TextField,
+          'Reason for keeping this food (required)',
+        ),
+        'Synthetic test reason',
+      );
+      await tester.pump();
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(confirm, findsNothing);
+      await tester.ensureVisible(picker);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rice').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), findsNWidgets(2));
+
+      final addMeal = find.text('Add meal');
+      await tester.ensureVisible(addMeal);
+      await tester.tap(addMeal);
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), findsNothing);
+      await tester.ensureVisible(picker);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rice').last);
+      await tester.pumpAndSettle();
+
+      final dayPicker = find.byType(DropdownButton<int>).first;
+      await tester.ensureVisible(dayPicker);
+      await tester.tap(dayPicker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Day 2 (0 meals)').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), findsNothing);
+      await tester.ensureVisible(picker);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rice').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextFormField).first, 'Weekly plan');
+      await tester.enterText(find.byType(TextFormField).last, 'Lunch plan');
+      await tester.tap(find.text('Save draft'));
+      await tester.pumpAndSettle();
+      expect(repository.updates.single['food_ids'], isEmpty);
+      expect(repository.updates.single['meal_days'], [
+        {
+          'meals': [
+            {
+              'food_ids': ['peanut-bar', 'rice'],
+            },
+            {
+              'food_ids': ['rice'],
+            },
+          ],
+        },
+        {
+          'meals': [
+            {
+              'food_ids': ['rice'],
+            },
+          ],
+        },
+        for (var index = 2; index < 15; index++) {'meals': []},
+      ]);
+      expect(repository.updates.single['food_acknowledgements'], [
+        {
+          'food_id': 'peanut-bar',
+          'allergens': ['Peanuts'],
+          'restrictions': ['Dairy-free'],
+          'reason': 'Synthetic test reason',
+        },
+      ]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets(
     'meal editor warns about tagged foods and retains written reasons',
     (tester) async {
@@ -908,7 +1155,7 @@ void main() {
           updatedAt: null,
         ),
       );
-      await tester.tap(find.text('Create plan'));
+      await tester.tap(find.text('New 15-day plan'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Plan title'),
@@ -993,11 +1240,461 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Records and diet plans'), findsOneWidget);
+      expect(find.text('Published diet plans'), findsOneWidget);
+      expect(
+        find.textContaining('No published diet plans yet.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('No entries yet for nutrition records.'),
+        findsOneWidget,
+      );
       expect(find.text('Create plan'), findsNothing);
       expect(repository.recordRequests, 1);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('a saved draft still opens the meal editor and can be changed', (
+    tester,
+  ) async {
+    final repository = _Repository(FitNepRole.dietitian)
+      ..plans = [
+        {
+          'id': 'plan',
+          'title': 'Lunch plan',
+          'description': 'Draft notes',
+          'status': 'draft',
+          'revision': 1,
+          'foods': [
+            {'id': 'rice', 'name': 'Rice'},
+          ],
+          'meal_days': [
+            {
+              'meals': [
+                {
+                  'food_ids': ['rice'],
+                },
+              ],
+            },
+          ],
+        },
+      ];
+    await _open(tester, repository, '/care/clients/client/records');
+    expect(find.text('Draft'), findsOneWidget);
+    final edit = find.text('Edit plan');
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    expect(find.text('Edit diet plan'), findsOneWidget);
+    for (final label in ['Add meal', 'Remove meal']) {
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, label))
+            .onPressed,
+        isNotNull,
+      );
+    }
+    await tester.enterText(
+      find.byType(TextFormField).last,
+      'Edited draft notes',
+    );
+    await tester.tap(find.text('Save draft'));
+    await tester.pumpAndSettle();
+    expect(
+      repository.updates.single,
+      containsPair('description', 'Edited draft notes'),
+    );
+    expect(repository.updates.single, containsPair('draft', true));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  final submissionTime = DateFormat.yMMMMd().add_jm().format(
+    DateTime.parse(_submittedAt).toLocal(),
+  );
+
+  testWidgets(
+    'plan submission shows validation errors, then updates to read only on success',
+    (tester) async {
+      const failure =
+          'Add at least one meal to days 2, 15.\n'
+          'Allergy conflict detected: Peanut oil contains Peanuts.';
+      final repository = _Repository(FitNepRole.dietitian)
+        ..submitError = failure
+        ..plans = [
+          {
+            'id': 'plan',
+            'title': 'Draft plan',
+            'status': 'draft',
+            'revision': 1,
+          },
+        ];
+      await _open(tester, repository, '/care/clients/client/records');
+      final submit = find.text('Submit for review');
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(find.text(failure), findsOneWidget);
+      expect(find.text(_submissionConfirmation), findsNothing);
+      expect(find.text('Submitted on $submissionTime'), findsNothing);
+      expect(repository.updates.single, {'action': 'submit', 'revision': 1});
+      expect(find.text('Draft'), findsOneWidget);
+      repository.submitError = null;
+      repository.submitResponse = (_) async => {
+        'plan': repository.plans.single,
+      };
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Could not confirm the submission.'),
+        findsOneWidget,
+      );
+      expect(find.text(_submissionConfirmation), findsNothing);
+
+      final reply = Completer<Map<String, dynamic>>();
+      addTearDown(() {
+        if (!reply.isCompleted) reply.complete({});
+      });
+      repository.submitResponse = (_) => reply.future;
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pump();
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Edit plan'))
+            .onPressed,
+        isNull,
+      );
+      expect(find.text(_submissionConfirmation), findsNothing);
+      reply.complete({
+        'plan': {
+          ...repository.plans.single,
+          'status': 'submitted',
+          'submitted_at': _submittedAt,
+          'version': 1,
+          'revision': 2,
+        },
+      });
+      await tester.pumpAndSettle();
+      expect(find.text(failure), findsNothing);
+      expect(find.text(_submissionConfirmation), findsOneWidget);
+      expect(
+        find.text('Version 1 \u2022 Submitted for Review'),
+        findsOneWidget,
+      );
+      expect(find.text('Submitted on $submissionTime'), findsOneWidget);
+      expect(find.text('Read only while under review.'), findsOneWidget);
+      expect(find.text('View plan details'), findsOneWidget);
+      expect(find.text('Draft'), findsNothing);
+      expect(find.text('Edit plan'), findsNothing);
+      expect(find.text('Revise plan'), findsNothing);
+      expect(submit, findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  const draftToSubmit = {
+    'id': 'plan',
+    'title': 'Lunch plan',
+    'status': 'draft',
+    'revision': 1,
+  };
+  final submittedPlan = {
+    ...draftToSubmit,
+    'status': 'submitted',
+    'revision': 2,
+    'version': 1,
+    'submitted_at': _submittedAt,
+  };
+  final submitButton = find.widgetWithText(TextButton, 'Submit for review');
+
+  testWidgets(
+    'a fresh app session shows the saved confirmation and opens the submitted plan',
+    (tester) async {
+      final repository = _Repository(FitNepRole.dietitian)
+        ..plans = [submittedPlan];
+      final details = _SubmittedPlanDetails(submittedPlan);
+      await _open(
+        tester,
+        repository,
+        '/care/clients/client/records',
+        planDetails: details,
+      );
+
+      expect(find.text(_submissionConfirmation), findsOneWidget);
+      expect(
+        find.text('Version 1 \u2022 Submitted for Review'),
+        findsOneWidget,
+      );
+      expect(find.text('Submitted on $submissionTime'), findsOneWidget);
+      expect(repository.updates, isEmpty);
+      final viewPlan = find.text('View plan details');
+      await tester.ensureVisible(viewPlan);
+      await tester.tap(viewPlan);
+      await tester.pumpAndSettle();
+
+      expect(details.requestedId, 'plan');
+      expect(find.text('Diet Plan Details'), findsOneWidget);
+      expect(find.text('Read only'), findsOneWidget);
+      expect(find.text('Submitted for Review'), findsOneWidget);
+      expect(find.text('Submitted on'), findsOneWidget);
+      expect(find.text(submissionTime), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('rapid submit taps send only one request and show progress', (
+    tester,
+  ) async {
+    final reply = Completer<Map<String, dynamic>>();
+    addTearDown(() {
+      if (!reply.isCompleted) reply.complete({});
+    });
+    final repository = _Repository(FitNepRole.dietitian)
+      ..plans = [draftToSubmit]
+      ..submitResponse = (_) => reply.future;
+    await _open(tester, repository, '/care/clients/client/records');
+    await tester.ensureVisible(submitButton);
+    await tester.tap(submitButton);
+    await tester.tap(submitButton);
+    await tester.pump();
+    expect(repository.updates, hasLength(1));
+    expect(tester.widget<TextButton>(submitButton).onPressed, isNull);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+    repository.plans = [submittedPlan];
+    reply.complete({'plan': submittedPlan});
+    await tester.pumpAndSettle();
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.textContaining('Submitted for Review'), findsOneWidget);
+    expect(submitButton, findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  const cases = [
+    (
+      'disconnection',
+      DioExceptionType.connectionError,
+      null,
+      null,
+      'Unable to submit your diet plan. Please check your internet connection and try again.',
+    ),
+    (
+      'timeout',
+      DioExceptionType.receiveTimeout,
+      null,
+      null,
+      'The diet plan submission timed out. Please try again.',
+    ),
+    (
+      'server error',
+      DioExceptionType.badResponse,
+      500,
+      null,
+      'Unable to submit your diet plan. The server is temporarily unavailable. Please try again.',
+    ),
+    (
+      'database error',
+      DioExceptionType.badResponse,
+      503,
+      'plan-submission-unavailable',
+      'Unable to confirm your diet plan submission. The server could not save it or verify the result. Please try again.',
+    ),
+  ];
+  for (final (scenario, type, status, code, message) in cases) {
+    testWidgets(
+      '$scenario preserves the draft and restores submit for a safe retry',
+      (tester) async {
+        final repository = _Repository(FitNepRole.dietitian)
+          ..plans = [draftToSubmit];
+        final transport = AuthorizationRepository(
+          repository.dio,
+          repository.firestore,
+        );
+        repository.submitResponse = (data) => transport.request(
+          'clients/client/diet-plans/plan',
+          method: 'PATCH',
+          data: data,
+        );
+        repository.planStatusResponse = () =>
+            transport.request('diet-plans/plan');
+        var firstAttempt = true;
+        repository.dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              if (options.method == 'GET') {
+                if (type == DioExceptionType.connectionError) {
+                  handler.reject(
+                    DioException(requestOptions: options, type: type),
+                  );
+                } else {
+                  handler.resolve(
+                    Response(
+                      requestOptions: options,
+                      data: {
+                        'data': {
+                          'diet_plan': {...draftToSubmit, 'revision': 2},
+                        },
+                      },
+                    ),
+                  );
+                }
+              } else if (firstAttempt) {
+                firstAttempt = false;
+                handler.reject(
+                  DioException(
+                    requestOptions: options,
+                    type: type,
+                    response: status == null
+                        ? null
+                        : Response(
+                            requestOptions: options,
+                            statusCode: status,
+                            data: {'code': code},
+                          ),
+                  ),
+                );
+              } else {
+                repository.plans = [submittedPlan];
+                handler.resolve(
+                  Response(
+                    requestOptions: options,
+                    data: {
+                      'data': {'plan': submittedPlan},
+                    },
+                  ),
+                );
+              }
+            },
+          ),
+        );
+
+        await _open(tester, repository, '/care/clients/client/records');
+        await tester.ensureVisible(submitButton);
+        await tester.tap(submitButton);
+        await tester.pumpAndSettle();
+        expect(find.textContaining(message), findsOneWidget);
+        expect(find.text('Draft'), findsOneWidget);
+        expect(
+          repository.requestedPaths.where((path) => path == 'diet-plans/plan'),
+          hasLength(1),
+        );
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(tester.widget<TextButton>(submitButton).onPressed, isNotNull);
+        expect(find.text(_submissionConfirmation), findsNothing);
+
+        await tester.ensureVisible(submitButton);
+        await tester.tap(submitButton);
+        await tester.pumpAndSettle();
+        expect(repository.updates, [
+          {'action': 'submit', 'revision': 1},
+          {
+            'action': 'submit',
+            'revision': type == DioExceptionType.connectionError ? 1 : 2,
+          },
+        ]);
+        expect(find.textContaining('Submitted for Review'), findsOneWidget);
+        expect(find.text('Edit plan'), findsNothing);
+        expect(submitButton, findsNothing);
+        expect(find.text(_submissionConfirmation), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  for (final unavailableChecks in [0, 1, 2]) {
+    testWidgets(
+      switch (unavailableChecks) {
+        0 => 'a timeout after commit refreshes to submitted without a second write',
+        1 => 'offline status check can be retried and a duplicate response refreshes the plan',
+        _ => 'a known duplicate stays locked when its status check also fails',
+      },
+      (tester) async {
+        final repository = _Repository(FitNepRole.dietitian)
+          ..plans = [draftToSubmit];
+        final transport = AuthorizationRepository(
+          repository.dio,
+          repository.firestore,
+        );
+        repository.submitResponse = (data) => transport.request(
+          'clients/client/diet-plans/plan',
+          method: 'PATCH',
+          data: data,
+        );
+        var remainingFailures = unavailableChecks;
+        repository.planStatusResponse = () async {
+          if (remainingFailures > 0) {
+            remainingFailures--;
+            throw const AuthorizationFailure('No connection.');
+          }
+          return {'diet_plan': repository.plans.single};
+        };
+        var firstAttempt = true;
+        repository.dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              if (firstAttempt) {
+                firstAttempt = false;
+                repository.plans = [submittedPlan];
+                handler.reject(
+                  DioException(
+                    requestOptions: options,
+                    type: DioExceptionType.receiveTimeout,
+                  ),
+                );
+              } else {
+                handler.reject(
+                  DioException(
+                    requestOptions: options,
+                    type: DioExceptionType.badResponse,
+                    response: Response(
+                      requestOptions: options,
+                      statusCode: 409,
+                      data: {'code': 'plan-already-submitted'},
+                    ),
+                  ),
+                );
+              }
+            },
+          ),
+        );
+
+        await _open(tester, repository, '/care/clients/client/records');
+        await tester.ensureVisible(submitButton);
+        await tester.tap(submitButton);
+        await tester.pumpAndSettle();
+        if (unavailableChecks > 0) {
+          expect(
+            find.textContaining('Could not verify the current plan status.'),
+            findsOneWidget,
+          );
+          expect(tester.widget<TextButton>(submitButton).onPressed, isNotNull);
+          await tester.ensureVisible(submitButton);
+          await tester.tap(submitButton);
+          await tester.pumpAndSettle();
+        }
+        expect(repository.updates, hasLength(unavailableChecks > 0 ? 2 : 1));
+        expect(
+          find.textContaining(
+            'This diet plan has already been submitted for review.',
+          ),
+          findsOneWidget,
+        );
+        if (unavailableChecks == 2) {
+          expect(find.text('Status unavailable'), findsOneWidget);
+          expect(find.text('Edit plan'), findsNothing);
+          expect(submitButton, findsNothing);
+          await tester.tap(find.byTooltip('Refresh'));
+          await tester.pumpAndSettle();
+        }
+        expect(find.textContaining('Submitted for Review'), findsOneWidget);
+        expect(find.text('Edit plan'), findsNothing);
+        expect(submitButton, findsNothing);
+        expect(find.text(_submissionConfirmation), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
   testWidgets(
     'record screens distinguish own-client access from assigned-dietitian access',
     (tester) async {
