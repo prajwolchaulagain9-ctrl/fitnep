@@ -173,7 +173,8 @@ describe("food catalogue search", () => {
 
 it("validates assigned amounts and takes food labels and units from the catalogue", () => {
   assert.deepEqual(resolvePlanFoodItems(parsePlanFoodSelections([{ food_id: "bhat-cooked", amount: 150.5 }])), [
-    { food_id: "bhat-cooked", name: "Bhat (cooked rice)", amount: 150.5, unit: "g" },
+    { food_id: "bhat-cooked", name: "Bhat (cooked rice)", amount: 150.5, unit: "g",
+      nutrition: { standard_portion_size: 100, calories_kcal: 129, protein_g: 2.5, carbohydrates_g: 29.4, fat_g: 0.17 } },
   ]);
   assert.deepEqual(resolvePlanFoodItems([]), []);
   for (const invalid of [
@@ -181,7 +182,45 @@ it("validates assigned amounts and takes food labels and units from the catalogu
     [{ food_id: "bhat-cooked", amount: 0 }], [{ food_id: "bhat-cooked", amount: Infinity }],
     [{ food_id: "bhat-cooked", amount: "150" }],
     [{ food_id: "bhat-cooked", amount: 150, unit: "kg" }],
-  ]) assert.throws(() => parsePlanFoodSelections(invalid), AccountInputError);
+    [{ food_id: "bhat-cooked", amount: 150, nutrition: { calories_kcal: 0 } }],
+    [{ food_id: "bhat-cooked", amount: 150, refresh_nutrition: "true" }],
+  ]) assert.throws(() => resolvePlanFoodItems(parsePlanFoodSelections(invalid)), AccountInputError);
+});
+
+it("validates optional meal slots and uses each portion's own slot for a reused custom food", () => {
+  const food_id = `custom-${"a".repeat(64)}`;
+  const custom = { food_id, name: "Soup", unit: "ml", amount: 100,
+    allergen_tags: ["milk"], slot: { day: 2, meal: "dinner" as const },
+    nutrition: { standard_portion_size: 100, calories_kcal: 0, protein_g: null, carbohydrates_g: 0, fat_g: 0 } };
+  const selections = [
+    { food_id, amount: 150, slot: { day: 1, meal: "lunch" } },
+    { food_id, amount: 75 },
+  ];
+  assert.deepEqual(resolvePlanFoodItems(parsePlanFoodSelections(selections), new Map(), [custom]),
+    selections.map(selection => ({ ...selection, name: "Soup", unit: "ml", allergen_tags: ["milk"], nutrition: custom.nutrition })));
+  for (const slot of [null, { day: 1 }, { day: 0, meal: "lunch" }, { day: 16, meal: "lunch" },
+    { day: 1.5, meal: "lunch" }, { day: 1, meal: "brunch" }]) {
+    assert.throws(() => parsePlanFoodSelections([{ food_id, amount: 100, slot }]), AccountInputError);
+  }
+});
+
+it("retains an existing nutrition reference when a catalogue food changes or disappears", () => {
+  const nutrition = { standard_portion_size: 1, calories_kcal: 75, protein_g: 1, carbohydrates_g: 20, fat_g: 0 };
+  const saved = ["bhat-cooked", "retired-food"].map(food_id => ({
+    food_id, name: "Saved food", amount: 1, unit: "serving", nutrition,
+  }));
+  const selections = saved.map(({ food_id }) => ({ food_id, amount: 1.5 }));
+  assert.deepEqual(resolvePlanFoodItems(parsePlanFoodSelections(selections), new Map(), saved),
+    saved.map(food => ({ ...food, amount: 1.5 })));
+  const { nutrition: _, ...legacy } = saved[0]!;
+  assert.deepEqual(resolvePlanFoodItems(parsePlanFoodSelections([selections[0]]), new Map(), [legacy]),
+    [{ ...legacy, amount: 1.5 }]);
+  const refresh = parsePlanFoodSelections([{ ...selections[0], refresh_nutrition: true }]);
+  const complete = { ...saved[0]!, unit: "g" };
+  const unmatchedUnit = { ...saved[0]!, nutrition: { ...nutrition, fat_g: null } };
+  for (const oldFood of [complete, unmatchedUnit]) {
+    assert.throws(() => resolvePlanFoodItems(refresh, new Map(), [oldFood]), AccountInputError);
+  }
 });
 
 it("matches complete allergen names in multilingual intake answers", () => {

@@ -1,4 +1,5 @@
 import { AccountInputError } from "./account_service";
+import { isObject } from "./client_intake_answers";
 import { FoodCatalogueEntry, foodCatalogueSeed } from "./food_catalogue_seed";
 
 const aliases: Readonly<Record<string, readonly string[]>> = {
@@ -109,14 +110,26 @@ export function isCustomFoodId(id: string): boolean {
   return /^custom-[a-f0-9]{64}$/.test(id);
 }
 
-export type PlanFoodSelection =
-  | { food_id: string; amount: number }
-  | { food_id: string; amount_text: string };
-export type PlanFoodItem = PlanFoodSelection & {
+const mealSlots = ["breakfast", "lunch", "dinner", "snack"] as const;
+type PlanFoodSlot = { day: number; meal: (typeof mealSlots)[number] };
+type PlanFoodQuantity =
+  | { amount: number; amount_text?: never }
+  | { amount?: never; amount_text: string };
+type PlanFoodPortion = { food_id: string; slot?: PlanFoodSlot } & PlanFoodQuantity;
+export type PlanFoodSelection = PlanFoodPortion & { refresh_nutrition?: true };
+export type PlanFoodItem = PlanFoodPortion & {
   name: string;
   unit: string;
   allergen_tags?: readonly string[];
+  nutrition?: {
+    standard_portion_size: number;
+    calories_kcal: number | null;
+    protein_g: number | null;
+    carbohydrates_g: number | null;
+    fat_g: number | null;
+  };
 };
+export type PlanFoodDetails = Omit<PlanFoodItem, keyof PlanFoodSelection>;
 
 export const planQuantityTextMaxLength = 40;
 
@@ -129,50 +142,96 @@ function isValidAmountText(value: string): boolean {
 export function parsePlanFoodSelections(input: unknown): PlanFoodSelection[] {
   if (!Array.isArray(input)) throw new AccountInputError("Supply a list of food portions.");
   return input.map((item: unknown) => {
-    if (!item || typeof item !== "object" || Array.isArray(item) || Object.keys(item).length !== 2) {
+    if (!isObject(item) || Object.keys(item).some(key => !["food_id", "amount", "amount_text", "slot", "refresh_nutrition"].includes(key))) {
       throw new AccountInputError("Each food needs a catalogue ID and an amount.");
     }
-    const { food_id, amount, amount_text: amountText } = item as Record<string, unknown>;
-    if (typeof food_id !== "string" || (!foodsById.has(food_id) && !isCustomFoodId(food_id))) {
+    const { food_id, amount, amount_text: amountText, slot, refresh_nutrition } = item;
+    if (typeof food_id !== "string" || !/^[a-z0-9-]{1,120}$/.test(food_id)) {
       throw new AccountInputError("Choose a food from the catalogue.");
     }
     if ((amount === undefined) === (amountText === undefined)) {
       throw new AccountInputError("Enter either an amount or a quantity description for each food.");
     }
+    if (refresh_nutrition !== undefined && refresh_nutrition !== true) {
+      throw new AccountInputError("Choose whether to use updated nutrition for this food.");
+    }
+    let quantity: PlanFoodQuantity;
     if (amount !== undefined) {
       if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
         throw new AccountInputError("Enter a positive amount for each food.");
       }
-      return { food_id, amount };
+      quantity = { amount };
+    } else {
+      if (typeof amountText !== "string" || !isValidAmountText(amountText)) {
+        throw new AccountInputError("Enter a quantity description of up to 40 characters.");
+      }
+      quantity = { amount_text: amountText.trim() };
     }
-    if (typeof amountText !== "string" || !isValidAmountText(amountText)) {
-      throw new AccountInputError("Enter a quantity description of up to 40 characters.");
+    const selection: PlanFoodSelection = { food_id, ...quantity,
+      ...(refresh_nutrition === true ? { refresh_nutrition } : {}) };
+    if (slot === undefined) return selection;
+    if (!isObject(slot) || Object.keys(slot).length !== 2 ||
+        typeof slot.day !== "number" || !Number.isInteger(slot.day) || slot.day < 1 || slot.day > 15) {
+      throw new AccountInputError("Choose a plan day from 1 to 15 and a meal.");
     }
-    return { food_id, amount_text: amountText.trim() };
+    const meal = mealSlots.find(option => option === slot.meal);
+    if (!meal) throw new AccountInputError("Choose a plan day from 1 to 15 and a meal.");
+    return { ...selection, slot: { day: slot.day, meal } };
   });
+}
+
+export function planFoodDetails(food: FoodCatalogueEntry): PlanFoodDetails {
+  const size = food.standard_portion_size;
+  const nutrient = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+  return {
+    name: food.name,
+    unit: food.standard_portion_unit,
+    ...(food.is_custom || food.allergen_tags?.length ? { allergen_tags: food.allergen_tags ?? [] } : {}),
+    ...(Number.isFinite(size) && size > 0 ? { nutrition: {
+      standard_portion_size: size,
+      calories_kcal: nutrient(food.calories_kcal),
+      protein_g: nutrient(food.protein_g),
+      carbohydrates_g: nutrient(food.carbohydrates_g),
+      fat_g: nutrient(food.fat_g),
+    } } : {}),
+  };
 }
 
 export function resolvePlanFoodItems(
-  selections: readonly PlanFoodSelection[], customFoods: ReadonlyMap<string, PlanFoodItem> = new Map(),
+  selections: readonly PlanFoodSelection[], customFoods: ReadonlyMap<string, PlanFoodDetails> = new Map(),
+  previous: readonly PlanFoodItem[] = [],
 ): PlanFoodItem[] {
-  return selections.map(selection => {
-    const { food_id } = selection;
-    // Build the quantity explicitly: a custom food's reference amount must not
-    // survive next to a text quantity.
-    const quantity: PlanFoodSelection = "amount" in selection
-      ? { food_id, amount: selection.amount }
-      : { food_id, amount_text: selection.amount_text };
+  const previousById = new Map(previous.map(food => [food.food_id, food]));
+  const refreshIds = new Set(selections.filter(food => food.refresh_nutrition).map(food => food.food_id));
+  return selections.map(({ food_id, amount, amount_text, slot }) => {
+    const saved = previousById.get(food_id);
     const food = foodsById.get(food_id);
-    if (food) return { ...quantity, name: food.name, unit: food.standard_portion_unit };
-    const custom = customFoods.get(food_id);
-    if (!custom) throw new AccountInputError("Choose a food from your catalogue.");
-    return { ...quantity, name: custom.name, unit: custom.unit,
-      ...(custom.allergen_tags === undefined ? {} : { allergen_tags: custom.allergen_tags }) };
+    const current = food ? planFoodDetails(food) : customFoods.get(food_id);
+    const refresh = refreshIds.has(food_id);
+    if (refresh && (!saved || completeNutrition(saved.nutrition) || !current ||
+        current.unit !== saved.unit || !completeNutrition(current.nutrition))) {
+      throw new AccountInputError("Reload the plan and choose a food with complete nutrition in the same unit.");
+    }
+    // Revised amounts retain a saved reference unless incomplete nutrition is explicitly replaced.
+    const details = !refresh && saved && (saved.nutrition || current?.unit !== saved.unit) ? saved : current;
+    if (!details) throw new AccountInputError("Choose a food from your catalogue.");
+    const { name, unit, nutrition, allergen_tags } = details;
+    const quantity: PlanFoodQuantity = amount === undefined ? { amount_text } : { amount };
+    return { food_id, ...quantity, ...(slot === undefined ? {} : { slot }), name, unit,
+      ...(nutrition === undefined ? {} : { nutrition }),
+      ...(allergen_tags === undefined ? {} : { allergen_tags }) };
   });
 }
 
+function completeNutrition(nutrition: PlanFoodItem["nutrition"]): boolean {
+  return nutrition != null && Number.isFinite(nutrition.standard_portion_size) &&
+    nutrition.standard_portion_size > 0 &&
+    [nutrition.calories_kcal, nutrition.protein_g, nutrition.carbohydrates_g, nutrition.fat_g]
+      .every(value => typeof value === "number" && Number.isFinite(value) && value >= 0);
+}
+
 export function planFoodAllergenTags(item: PlanFoodItem): readonly string[] {
-  return item.allergen_tags ?? foodsById.get(item.food_id)?.allergen_tags ?? [];
+  return foodsById.get(item.food_id)?.allergen_tags ?? item.allergen_tags ?? [];
 }
 
 export function searchFoodCatalogue(query: Record<string, unknown>, customFoods: readonly FoodCatalogueEntry[] = []) {

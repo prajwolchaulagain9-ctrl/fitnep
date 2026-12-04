@@ -70,6 +70,30 @@ Map<String, dynamic> _data(FitNepRole role) => {
   'updated_at': '2026-11-20T00:00:00Z',
 };
 
+Map<String, dynamic> _nutritionPlan(String status) => {
+  'id': 'plan-1',
+  'title': 'Lunch plan',
+  'description': 'Include a fruit serving with lunch.',
+  'status': status,
+  'version': 2,
+  'food_items': [
+    {
+      'food_id': 'bhat-cooked',
+      'name': 'Cooked rice',
+      'amount': 150,
+      'unit': 'g',
+      'slot': {'day': 1, 'meal': 'lunch'},
+      'nutrition': {
+        'standard_portion_size': 100,
+        'calories_kcal': 129,
+        'protein_g': 2.5,
+        'carbohydrates_g': 29.4,
+        'fat_g': 0.17,
+      },
+    },
+  ],
+};
+
 const _submittedAt = '2026-11-30T12:34:00Z';
 const _submissionConfirmation =
     'Diet Plan Successfully Submitted for Staff Review.';
@@ -791,6 +815,7 @@ void main() {
       container.read(authorizationRefreshProvider.notifier).refresh();
       await tester.pumpAndSettle();
       expect(repository.recordRequests, 1);
+      await tester.ensureVisible(find.text('New 15-day plan'));
       await tester.tap(find.text('New 15-day plan'));
       await tester.pumpAndSettle();
       final title = find.widgetWithText(TextFormField, 'Plan title');
@@ -918,7 +943,7 @@ void main() {
       expect(days[1]['meals'][0]['foods'][0]['portion'], '2 cups');
       expect(days[2], {'day': 3, 'meals': []});
       expect(find.text('Draft'), findsOneWidget);
-      await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+      await tester.ensureVisible(find.text('Edit plan'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Edit plan'));
       await tester.pumpAndSettle();
@@ -1219,6 +1244,8 @@ void main() {
       await tester.drag(find.byType(ListView).last, const Offset(0, -300));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(nutrition, 180);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(nutrition);
       await tester.tap(nutrition);
       await tester.pumpAndSettle();
 
@@ -1233,10 +1260,72 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Create plan'), findsNothing);
+      expect(find.text('Approve plan'), findsNothing);
       expect(repository.recordRequests, 1);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('client sees meal and daily totals on a published plan', (
+    tester,
+  ) async {
+    final repository = _Repository(FitNepRole.client)
+      ..plans = [_nutritionPlan('published')];
+    await _open(tester, repository, AppRoutes.clientRecords);
+
+    expect(find.text('Version 2 • Published'), findsOneWidget);
+    expect(find.text('193.5 kcal'), findsNWidgets(2));
+    expect(find.text('3.75 g protein'), findsNWidgets(2));
+    expect(find.text('Approve plan'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('dietitian can create a nutrition draft from the records page', (
+    tester,
+  ) async {
+    final repository = _Repository(FitNepRole.dietitian);
+    await _open(tester, repository, '/care/clients/client/records');
+    final create = find.text('New nutrition plan');
+    await tester.ensureVisible(create);
+    await tester.tap(create);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add food'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Plan title'),
+      'Nutrition draft',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Diet plan'),
+      'Meal notes',
+    );
+    await tester.tap(find.text('Save plan'));
+    await tester.pumpAndSettle();
+    expect(
+      repository.updates.single,
+      allOf(
+        containsPair('food_items', isEmpty),
+        containsPair('draft', true),
+        contains('request_id'),
+      ),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('admin plan review shows the submitted version nutrition', (
+    tester,
+  ) async {
+    final repository = _Repository(FitNepRole.admin)
+      ..plans = [_nutritionPlan('submitted')];
+    await _open(tester, repository, '${AppRoutes.adminClients}/client/plans');
+
+    expect(find.text('Review diet plans'), findsOneWidget);
+    expect(find.text('Version 2 • Submitted for Review'), findsOneWidget);
+    expect(find.text('193.5 kcal'), findsNWidgets(2));
+    expect(find.text('44.1 g carbs'), findsNWidgets(2));
+    expect(find.text('Approve plan'), findsOneWidget);
+    expect(repository.requestedPaths, contains('clients/client/diet-plans'));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('a saved draft still opens the meal editor and can be changed', (
     tester,
   ) async {
@@ -1268,6 +1357,7 @@ void main() {
       await tester.drag(find.byType(ListView).last, const Offset(0, -300));
       await tester.pumpAndSettle();
     await tester.ensureVisible(edit);
+    await tester.pumpAndSettle();
     await tester.tap(edit);
     await tester.pumpAndSettle();
     expect(find.text('Edit diet plan'), findsOneWidget);
@@ -1416,6 +1506,7 @@ void main() {
       await tester.drag(find.byType(ListView).last, const Offset(0, -300));
       await tester.pumpAndSettle();
       await tester.ensureVisible(viewPlan);
+      await tester.pumpAndSettle();
       await tester.tap(viewPlan);
       await tester.pumpAndSettle();
 

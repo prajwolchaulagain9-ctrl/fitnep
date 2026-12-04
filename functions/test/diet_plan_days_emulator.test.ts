@@ -4,11 +4,17 @@ import { App, deleteApp, initializeApp } from "firebase-admin/app";
 import { Auth, getAuth } from "firebase-admin/auth";
 import { Firestore, getFirestore, Timestamp } from "firebase-admin/firestore";
 import request from "supertest";
+import { planFoodDetails } from "../src/food_catalogue";
+import { foodCatalogueSeed } from "../src/food_catalogue_seed";
 import { FirestoreAccountService } from "../src/account_service";
 import { createNotificationApp } from "../src/http_app";
 import { createFitnepDependencies } from "../src/api_factory";
 import { FirestorePrivacyAcceptanceStore, privacyPolicyVersion } from "../src/privacy_policy_acceptance";
 import { FirestorePrivacyPreferencesRepository } from "../src/firestore_privacy_preferences_repository";
+
+function catalogueDetails(foodId: string) {
+  return planFoodDetails(foodCatalogueSeed.find(food => food.id === foodId)!);
+}
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -89,11 +95,11 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
         days: fifteenDays() }).expect(201);
     const id = created.body.data.plan.id as string;
     assert.deepEqual(created.body.data.plan.days[0].meals[0].items, [
-      { food_id: "oatmeal-cooked-water", amount: 50, name: "Oatmeal (cooked in water)", unit: "g" },
-      { food_id: "dudh-cow", amount_text: "150–200 ml", name: "Dudh (cow's milk)", unit: "g" },
+      { food_id: "oatmeal-cooked-water", amount: 50, ...catalogueDetails("oatmeal-cooked-water") },
+      { food_id: "dudh-cow", amount_text: "150–200 ml", ...catalogueDetails("dudh-cow") },
     ]);
     assert.deepEqual(created.body.data.plan.days[0].meals[2].items[0],
-      { food_id: "chiura-taichin", amount_text: "50–60 gms", name: "Chiura (Taichin beaten rice)", unit: "g" });
+      { food_id: "chiura-taichin", amount_text: "50–60 gms", ...catalogueDetails("chiura-taichin") });
     assert.equal(created.body.data.plan.days[3].meals[0].note, "Oat porridge with milk");
     assert.equal(created.body.data.plan.days.length, 15);
     assert.equal(created.body.data.plan.days[14].meals[2].items[1].amount, 134);
@@ -108,12 +114,12 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(saved.body.data.plan.version, 2);
     assert.deepEqual(saved.body.data.plan.days[4].meals[2], {
       title: "Dinner", note: "Updated dinner", items: [
-        { food_id: "chiura-taichin", amount_text: "50–60 gms", name: "Chiura (Taichin beaten rice)", unit: "g" },
-        { food_id: "rohu-raw", amount: 175, name: "Rahu machha (raw rohu)", unit: "g" },
+        { food_id: "chiura-taichin", amount_text: "50–60 gms", ...catalogueDetails("chiura-taichin") },
+        { food_id: "rohu-raw", amount: 175, ...catalogueDetails("rohu-raw") },
       ],
     });
     assert.deepEqual(saved.body.data.plan.days[9].meals[1].items[0],
-      { food_id: "bhat-cooked", amount_text: "1–1.5 cups", name: "Bhat (cooked rice)", unit: "g" });
+      { food_id: "bhat-cooked", amount_text: "1–1.5 cups", ...catalogueDetails("bhat-cooked") });
 
     const firstVersion = (await db.doc(`diet_plans/${id}/versions/1`).get()).data()!;
     assert.equal(firstVersion.status, "draft");
@@ -153,8 +159,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const id = created.body.data.plan.id as string;
     assert.equal(created.body.data.plan.days, undefined);
     assert.deepEqual(created.body.data.plan.food_items, [
-      { food_id: "bhat-cooked", amount: 150.5, name: "Bhat (cooked rice)", unit: "g" },
-      { food_id: "dal-cooked", amount_text: "1 bowl", name: "Dal (cooked pulses)", unit: "g" },
+      { food_id: "bhat-cooked", amount: 150.5, ...catalogueDetails("bhat-cooked") },
+      { food_id: "dal-cooked", amount_text: "1 bowl", ...catalogueDetails("dal-cooked") },
     ]);
 
     const saved = await request(api).patch(planPath(id)).set(bearer("dietitian"))
@@ -222,7 +228,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await act(id, "dietitian", "publish", 1).expect(200);
     const published = await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200);
     assert.deepEqual(published.body.data.diet_plan.days[7].meals[1].items[2],
-      { food_id: "dudh-cow", amount_text: "1 glass", name: "Dudh (cow's milk)", unit: "g" });
+      { food_id: "dudh-cow", amount_text: "1 glass", ...catalogueDetails("dudh-cow") });
   });
 
   it("revises an approved day-wise plan but still waits on an approved plan with no content", async () => {
@@ -247,8 +253,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(revised.body.data.plan.version, 2);
     assert.deepEqual(revised.body.data.plan.days, [{ meals: [{
       title: "Breakfast", note: "Soaked overnight", items: [
-        { food_id: "chiura-taichin", amount_text: "60–70 gms", name: "Chiura (Taichin beaten rice)", unit: "g" },
-        { food_id: "dudh-cow", amount: 150, name: "Dudh (cow's milk)", unit: "g" },
+        { food_id: "chiura-taichin", amount_text: "60–70 gms", ...catalogueDetails("chiura-taichin") },
+        { food_id: "dudh-cow", amount: 150, ...catalogueDetails("dudh-cow") },
       ],
     }] }]);
     const approvedVersion = (await db.doc(`diet_plans/${id}/versions/1`).get()).data()!;
@@ -257,11 +263,12 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(revisedVersion.status, "draft");
     assert.deepEqual(revisedVersion.days, revised.body.data.plan.days);
 
-    const empty = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
-      .send({ title: "Empty plan", description: "No content yet.", draft: true }).expect(201);
-    const emptyId = empty.body.data.plan.id as string;
-    await act(emptyId, "dietitian", "submit", 1).expect(200);
-    await act(emptyId, "admin", "approve", 1).expect(200);
+    // A pre-existing approved notes-only plan must keep its review state.
+    const emptyId = "approved-legacy-plan";
+    await db.doc(`diet_plans/${emptyId}`).set({
+      client_id: "client", assigned_by_id: "dietitian", title: "Empty plan",
+      description: "No content yet.", status: "approved", version: 1,
+    });
     const blocked = await request(api).patch(planPath(emptyId)).set(bearer("dietitian"))
       .send({ title: "Empty plan", description: "No content yet.", draft: true, version: 1, days });
     assert.equal(blocked.status, 400);
@@ -284,10 +291,10 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const id = created.body.data.plan.id as string;
     assert.deepEqual(created.body.data.plan.days, [
       { meals: [{ title: "Breakfast", items: [
-        { food_id: food.id, amount: 175, name: "Custom smoothie", unit: "ml", allergen_tags: ["milk"] },
+        { food_id: food.id, amount: 175, ...planFoodDetails(food) },
       ] }] },
       { meals: [{ title: "Snack", items: [
-        { food_id: food.id, amount_text: "1–2 tbsp", name: "Custom smoothie", unit: "ml", allergen_tags: ["milk"] },
+        { food_id: food.id, amount_text: "1–2 tbsp", ...planFoodDetails(food) },
       ] }] },
     ]);
     assert(!("amount" in created.body.data.plan.days[1].meals[0].items[0]));

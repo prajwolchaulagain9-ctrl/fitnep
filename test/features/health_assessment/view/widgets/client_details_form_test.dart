@@ -27,7 +27,10 @@ void main() {
     await _tap(tester, 'Save profile');
     expect(api.profileUpdate, containsPair('date_of_birth', '$year-01-01'));
     expect(api.profileUpdate, containsPair('guardian_consent_confirmed', true));
-    expect(api.lastDraft?['answers'], {'full_name': 'Saved Name', 'height_cm': '175'});
+    expect(api.lastDraft?['answers'], {
+      'full_name': 'Saved Name',
+      'height_cm': '175',
+    });
   });
 
   testWidgets('Nepali date wheel saves the equivalent English date', (
@@ -82,11 +85,26 @@ void main() {
       final api = _IntakeApi().._answers['gender'] = 'Male';
       final theme = AppTheme.dark;
       await _open(tester, api, theme: theme);
-      await tester.enterText(find.byKey(const ValueKey('contact_phone')), '+977 9800000000');
-      await tester.enterText(find.byKey(const ValueKey('contact_email')), 'client@example.test');
-      await tester.enterText(find.byKey(const ValueKey('current_country')), 'Nepal');
-      await tester.enterText(find.byKey(const ValueKey('emergency_contact_phone')), '+977 9800000001');
-      await tester.enterText(find.byKey(const ValueKey('package_choice')), 'basic');
+      await tester.enterText(
+        find.byKey(const ValueKey('contact_phone')),
+        '+977 9800000000',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('contact_email')),
+        'client@example.test',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('current_country')),
+        'Nepal',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('emergency_contact_phone')),
+        '+977 9800000001',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('package_choice')),
+        'basic',
+      );
       final height = find.byKey(const ValueKey('height_cm'));
       await tester.ensureVisible(height);
       await tester.tap(height);
@@ -105,7 +123,10 @@ void main() {
             find.descendant(of: goals, matching: find.byType(InputDecorator)),
           )
           .decoration;
-      expect(goalsDecoration.labelText, 'Main goal, specific concerns, or challenges');
+      expect(
+        goalsDecoration.labelText,
+        'Main goal, specific concerns, or challenges',
+      );
       expect(goalsDecoration.prefixIcon, isA<Icon>());
       expect(goalsDecoration.fillColor, theme.inputDecorationTheme.fillColor);
       expect(
@@ -116,7 +137,9 @@ void main() {
         goalsDecoration.focusedBorder,
         theme.inputDecorationTheme.focusedBorder,
       );
-      final goalsLabel = find.text('Main goal, specific concerns, or challenges');
+      final goalsLabel = find.text(
+        'Main goal, specific concerns, or challenges',
+      );
       final inlineY = tester.getCenter(goalsLabel).dy;
       await tester.tap(goals);
       await tester.pumpAndSettle();
@@ -225,7 +248,10 @@ void main() {
     expect(api.lastDraft, isNull);
 
     await _tap(tester, 'Retry autosave');
-    expect(api.lastDraft?['answers'], {'full_name': 'Saved Name', 'height_cm': '175'});
+    expect(api.lastDraft?['answers'], {
+      'full_name': 'Saved Name',
+      'height_cm': '175',
+    });
     expect(find.text('Draft saved'), findsOneWidget);
     expect(find.text('Retry autosave'), findsNothing);
   });
@@ -260,7 +286,10 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Open intake'), findsOneWidget);
-    expect(api.lastDraft?['answers'], {'full_name': 'Saved Name', 'height_cm': '175'});
+    expect(api.lastDraft?['answers'], {
+      'full_name': 'Saved Name',
+      'height_cm': '175',
+    });
   });
 
   testWidgets(
@@ -269,7 +298,10 @@ void main() {
       final api = _IntakeApi()..prepareRequestedRevision();
       await _open(tester, api);
       expect(find.text('Pending information'), findsOneWidget);
-      expect(find.text('Main goal, specific concerns, or challenges'), findsOneWidget);
+      expect(
+        find.text('Main goal, specific concerns, or challenges'),
+        findsOneWidget,
+      );
       expect(find.text('Step 1 of 3'), findsNothing);
       expect(find.text('Next'), findsNothing);
       expect(find.text('Personal details and measurements'), findsOneWidget);

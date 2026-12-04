@@ -10,7 +10,18 @@ import 'custom_food_dialog.dart';
 import 'nutrition_form_dialog.dart';
 
 class FoodCataloguePicker extends ConsumerStatefulWidget {
-  const FoodCataloguePicker({super.key});
+  const FoodCataloguePicker({
+    this.savedFoods = const {},
+    this.initialSlot,
+    this.replacing,
+    this.allowScheduling = true,
+    super.key,
+  });
+
+  final Map<String, DietPlanFood> savedFoods;
+  final DietPlanMealSlot? initialSlot;
+  final DietPlanFood? replacing;
+  final bool allowScheduling;
 
   @override
   ConsumerState<FoodCataloguePicker> createState() =>
@@ -52,14 +63,35 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
 
   Future<void> _choose(FoodCatalogueItem food) async {
     FocusScope.of(context).unfocus();
+    final saved = widget.savedFoods[food.id];
+    final unit = saved?.unit ?? food.standardPortionUnit;
+    final current = unit == food.standardPortionUnit ? food.nutrition : null;
+    final savedNutrition = saved?.nutrition;
+    final canRefresh =
+        savedNutrition?.isComplete == false && current?.isComplete == true;
+    final nutrition = canRefresh ? current : savedNutrition ?? current;
+    final replacing = widget.replacing;
+    final amountText = replacing?.foodId == food.id
+        ? replacing?.amountText
+        : null;
     final item = await showFoodAmountDialog(
       context,
       DietPlanFood(
         foodId: food.id,
-        name: food.name,
-        unit: food.standardPortionUnit,
-        amount: food.standardPortionSize,
+        name: saved?.name ?? food.name,
+        unit: unit,
+        amount: amountText == null
+            ? (replacing?.foodId == food.id ? replacing?.amount : null) ??
+                  nutrition?.standardPortionSize ??
+                  saved?.amount ??
+                  food.standardPortionSize
+            : null,
+        amountText: amountText,
+        nutrition: nutrition,
+        refreshNutrition: canRefresh || saved?.refreshNutrition == true,
+        slot: widget.initialSlot,
       ),
+      allowScheduling: widget.allowScheduling,
     );
     if (item != null && mounted) Navigator.of(context).pop(item);
   }
@@ -291,16 +323,28 @@ class _FoodResult extends StatelessWidget {
 /// [DietPlanFood.amount] and [DietPlanFood.amountText].
 Future<DietPlanFood?> showFoodAmountDialog(
   BuildContext context,
-  DietPlanFood food,
-) => showDialog<DietPlanFood>(
+  DietPlanFood food, {
+  bool allowScheduling = true,
+  Future<DietPlanFood?> Function(DietPlanMealSlot?)? pickReplacement,
+}) => showDialog<DietPlanFood>(
   context: context,
-  builder: (_) => _FoodAmountDialog(food: food),
+  builder: (_) => _FoodAmountDialog(
+    food: food,
+    allowScheduling: allowScheduling,
+    pickReplacement: pickReplacement,
+  ),
 );
 
 class _FoodAmountDialog extends StatefulWidget {
-  const _FoodAmountDialog({required this.food});
+  const _FoodAmountDialog({
+    required this.food,
+    required this.allowScheduling,
+    this.pickReplacement,
+  });
 
   final DietPlanFood food;
+  final bool allowScheduling;
+  final Future<DietPlanFood?> Function(DietPlanMealSlot?)? pickReplacement;
 
   @override
   State<_FoodAmountDialog> createState() => _FoodAmountDialogState();
@@ -317,6 +361,10 @@ class _FoodAmountDialogState extends State<_FoodAmountDialog> {
     text: widget.food.amountText ?? '',
   );
   late bool _textMode = widget.food.amountText != null;
+  late int _day = widget.food.slot?.day ?? 0;
+  late DietPlanMeal? _meal = widget.food.slot?.meal;
+  DietPlanMealSlot? get _slot =>
+      _day == 0 || _meal == null ? null : (day: _day, meal: _meal!);
 
   @override
   void dispose() {
@@ -347,19 +395,16 @@ class _FoodAmountDialogState extends State<_FoodAmountDialog> {
 
   void _submit() {
     if (!_form.currentState!.validate()) return;
-    final quantity = _textMode
-        ? DietPlanFood(
-            foodId: widget.food.foodId,
-            name: widget.food.name,
-            unit: widget.food.unit,
-            amountText: _quantity.text.trim(),
-          )
-        : DietPlanFood(
-            foodId: widget.food.foodId,
-            name: widget.food.name,
-            unit: widget.food.unit,
-            amount: double.parse(_amount.text.trim()),
-          );
+    final quantity = DietPlanFood(
+      foodId: widget.food.foodId,
+      name: widget.food.name,
+      unit: widget.food.unit,
+      amount: _textMode ? null : double.parse(_amount.text.trim()),
+      amountText: _textMode ? _quantity.text.trim() : null,
+      slot: _slot,
+      nutrition: widget.food.nutrition,
+      refreshNutrition: widget.food.refreshNutrition,
+    );
     Navigator.of(context).pop(quantity);
   }
 
@@ -411,10 +456,48 @@ class _FoodAmountDialogState extends State<_FoodAmountDialog> {
                 ),
                 validator: _validateAmount,
               ),
+            if (widget.allowScheduling)
+              DropdownButtonFormField<int>(
+                initialValue: _day,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Plan day'),
+                items: [
+                  const DropdownMenuItem(value: 0, child: Text('Unscheduled')),
+                  for (
+                    var number = 1;
+                    number <= DietPlanFood.dayCount;
+                    number++
+                  )
+                    DropdownMenuItem(value: number, child: Text('Day $number')),
+                ],
+                onChanged: (value) => setState(() => _day = value!),
+              ),
+            if (widget.allowScheduling && _day != 0)
+              DropdownButtonFormField<DietPlanMeal>(
+                initialValue: _meal,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Meal'),
+                items: [
+                  for (final option in DietPlanMeal.values)
+                    DropdownMenuItem(value: option, child: Text(option.label)),
+                ],
+                onChanged: (value) => setState(() => _meal = value),
+                validator: (value) => value == null ? 'Choose a meal.' : null,
+              ),
           ],
         ),
       ),
       actions: [
+        if (widget.pickReplacement case final pickReplacement?)
+          TextButton(
+            onPressed: () async {
+              final replacement = await pickReplacement(_slot);
+              if (context.mounted && replacement != null) {
+                Navigator.of(context).pop(replacement);
+              }
+            },
+            child: const Text('Replace food'),
+          ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),

@@ -25,8 +25,8 @@ export const intakeFields = {
   diabetes_type: { label: "Diabetes type", max: 32 },
   diabetes_onset_year: { label: "Year of diabetes onset", max: 4 },
   diabetes_hba1c: { label: "HbA1c", max: 8, minValue: 0, maxValue: 100 },
-  diabetes_fbs: { label: "Fasting blood sugar (FBS)", max: 8, minValue: 0 },
-  diabetes_pbs: { label: "Post-meal blood sugar (PPBS)", max: 8, minValue: 0 },
+  diabetes_fbs: { label: "Fasting blood sugar (FBS)", max: 8, minValue: 0, maxValue: 999 },
+  diabetes_pbs: { label: "Post-meal blood sugar (PPBS)", max: 8, minValue: 0, maxValue: 999 },
   diabetes_monitoring: { label: "Home blood sugar monitoring habits", max: 1000 },
   diabetes_insulin_use: { label: "Insulin use", max: 8 },
   dietary_preference: { label: "Food preference", max: 32 },
@@ -73,14 +73,12 @@ export type IntakeChoiceField = keyof typeof intakeChoices;
 export class IntakeAnswerError extends Error {}
 
 export function parseIntakeAnswers(value: unknown): IntakeAnswers {
-
   if (!isObject(value) || Object.keys(value).some(key => !Object.hasOwn(intakeFields, key))) {
     throw new IntakeAnswerError("Supply only the intake form fields.");
   }
 
   const answers: IntakeAnswers = {};
   for (const field of Object.keys(intakeFields) as IntakeField[]) {
-
     const raw = value[field];
     if (raw === undefined) continue;
     if (typeof raw !== "string" || raw.length > intakeFields[field].max) {
@@ -92,7 +90,6 @@ export function parseIntakeAnswers(value: unknown): IntakeAnswers {
 }
 
 export function intakeAge(value: string, today: Date): number {
-
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw invalidBirthDate();
   const birth = new Date(`${value}T00:00:00Z`);
   if (!Number.isFinite(birth.getTime()) || birth.toISOString().slice(0, 10) !== value) {
@@ -108,12 +105,10 @@ export function intakeAge(value: string, today: Date): number {
 }
 
 function invalidBirthDate(): IntakeAnswerError {
-
   return new IntakeAnswerError("Enter a valid date of birth for an age from 1 to 120.");
 }
 
 export function ageRequiresGuardian(answers: IntakeAnswers, today: Date): boolean {
-
   const entered = answers.age;
   const birthDate = answers.date_of_birth;
   if (entered !== undefined && (!/^\d{1,3}$/.test(entered) || Number(entered) < 1 || Number(entered) > 120)) {
@@ -125,27 +120,25 @@ export function ageRequiresGuardian(answers: IntakeAnswers, today: Date): boolea
 }
 
 export function hasLegacyIntakeDetails(answers: IntakeAnswers): boolean {
-
-  return (["full_name", "age", "date_of_birth", "contact_email", "contact_phone"] as const)
+  if (answers.age !== undefined || answers.date_of_birth !== undefined) return true;
+  if (hasCompanyIntakeDetails(answers)) return false;
+  // Older forms collected profile details in the intake itself.
+  return (["full_name", "contact_email", "contact_phone"] as const)
     .some(field => answers[field] !== undefined);
 }
 
 export function validateIntakeSubmission(answers: IntakeAnswers, today = new Date(), healthOnly = false): number {
-
+  const companyForm = hasCompanyIntakeDetails(answers);
   const required = [
-    "full_name", "contact_email", "contact_phone", "gender", "current_country",
-    "emergency_contact_phone", "package_choice", "height_cm", "weight_kg",
-    "medical_history", "allergies", "dietary_restrictions", "food_preferences",
-    "dietary_preference", "meal_types", "daily_cooking_time", "can_cook_daily",
-    "meal_complexity", "repeat_meals", "cook_lunch_dinner_separately",
-    "disliked_foods", "two_day_food_intake_log", "daily_energy_levels",
-    "daily_water_intake", "average_nightly_sleep_hours", "daily_activity_level",
-    "workout_frequency",
+    "height_cm", "weight_kg", "medical_history", "allergies",
+    "dietary_restrictions", "food_preferences",
+    ...(companyForm ? companyFormFields : ["fitness_goals"] as const),
   ] as const;
   for (const field of required) {
     if (!answers[field]) throw new IntakeAnswerError(`${intakeFields[field].label} is required.`);
   }
   if (!healthOnly) validateLegacyIntakeDetails(answers, today);
+  if (!healthOnly || companyForm) validateContact(answers);
   validateIntakeChoices(answers);
   validateIntakeMeasurements(answers);
   const bmi = Number(answers.weight_kg) / (Number(answers.height_cm) / 100) ** 2;
@@ -153,15 +146,31 @@ export function validateIntakeSubmission(answers: IntakeAnswers, today = new Dat
 }
 
 function validateLegacyIntakeDetails(answers: IntakeAnswers, today: Date): void {
-
   for (const field of ["full_name", "age", "date_of_birth"] as const) {
     if (!answers[field]) throw new IntakeAnswerError(`${intakeFields[field].label} is required.`);
   }
   if (!/^\d{1,3}$/.test(answers.age!) || Number(answers.age!) !== intakeAge(answers.date_of_birth!, today)) {
     throw new IntakeAnswerError("Age must match the date of birth you entered.");
   }
+}
+
+const companyFormFields = [
+  "full_name", "contact_email", "contact_phone", "gender", "current_country",
+  "emergency_contact_phone", "package_choice", "dietary_preference", "meal_types",
+  "daily_cooking_time", "can_cook_daily", "meal_complexity", "repeat_meals",
+  "cook_lunch_dinner_separately", "disliked_foods", "two_day_food_intake_log",
+  "daily_energy_levels", "daily_water_intake", "average_nightly_sleep_hours",
+  "daily_activity_level", "workout_frequency",
+] as const;
+
+function hasCompanyIntakeDetails(answers: IntakeAnswers) {
+  return companyFormFields.some(field => field !== "full_name" && field !== "contact_email" &&
+    field !== "contact_phone" && answers[field] !== undefined);
+}
+
+function validateContact(answers: IntakeAnswers) {
   const { contact_email: email, contact_phone: phone } = answers;
-  if (!email || !phone) throw new IntakeAnswerError("Enter a contact email and phone number.");
+  if (!email && !phone) throw new IntakeAnswerError("Enter a contact email or phone number.");
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw new IntakeAnswerError("Enter a valid contact email.");
   }
@@ -169,13 +178,9 @@ function validateLegacyIntakeDetails(answers: IntakeAnswers, today: Date): void 
       !/^\d{7,15}$/.test(phone.replace(/\D/g, "")))) {
     throw new IntakeAnswerError("Enter a phone number with 7 to 15 digits.");
   }
-  for (const field of ["current_country", "emergency_contact_phone", "package_choice"] as const) {
-    if (!answers[field]) throw new IntakeAnswerError(`${intakeFields[field].label} is required.`);
-  }
 }
 
 export function validateIntakeChoices(answers: IntakeAnswers): void {
-
   const single: IntakeChoiceField[] = [
     "gender", "diabetes", "diabetes_type", "dietary_preference", "daily_energy_levels",
     "daily_activity_level", "can_cook_daily", "meal_complexity", "repeat_meals",
@@ -199,8 +204,7 @@ export function validateIntakeChoices(answers: IntakeAnswers): void {
 }
 
 export function validateIntakeMeasurements(answers: IntakeAnswers): void {
-
-    for (const field of Object.keys(intakeFields) as IntakeField[]) {
+  for (const field of Object.keys(intakeFields) as IntakeField[]) {
     const spec: { label: string; minValue?: number; maxValue?: number } =
         intakeFields[field];
     if (spec.minValue === undefined) continue;
@@ -213,6 +217,5 @@ export function validateIntakeMeasurements(answers: IntakeAnswers): void {
 }
 
 export function isObject(value: unknown): value is Record<string, unknown> {
-
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

@@ -1,5 +1,5 @@
 import { AccountInputError } from "./account_service";
-import { parsePlanFoodSelections, PlanFoodItem, PlanFoodSelection, resolvePlanFoodItems } from "./food_catalogue";
+import { parsePlanFoodSelections, PlanFoodDetails, PlanFoodItem, PlanFoodSelection, resolvePlanFoodItems } from "./food_catalogue";
 
 // Day order is array order and meal sections are free text, so a plan can cover
 // any number of days and any meal structure a dietitian uses.
@@ -56,6 +56,9 @@ function parseMeal(input: unknown, label: string): PlanMealSelection {
     throw new AccountInputError(`${label} can have up to ${planDaysLimits.maxItemsPerMeal} foods.`);
   }
   const items = rawItems === undefined ? [] : parsePlanFoodSelections(rawItems);
+  if (items.some(item => item.slot !== undefined)) {
+    throw new AccountInputError(`${label} already determines the day and meal for its foods.`);
+  }
   return { title, ...(note ? { note } : {}), items };
 }
 
@@ -82,16 +85,24 @@ export function parsePlanDays(input: unknown): PlanDaySelection[] {
   });
 }
 
+export function isCataloguePlanDays(input: unknown): input is PlanDay[] {
+  return Array.isArray(input) && input.some(day => isRecord(day) && Array.isArray(day.meals) &&
+    day.meals.some(meal => isRecord(meal) && (Object.hasOwn(meal, "title") || Object.hasOwn(meal, "items"))));
+}
+
 export function resolvePlanDays(
   days: readonly PlanDaySelection[],
-  customFoods: ReadonlyMap<string, PlanFoodItem> = new Map(),
+  customFoods: ReadonlyMap<string, PlanFoodDetails> = new Map(),
+  previous: readonly PlanFoodItem[] = [],
 ): PlanDay[] {
+  const foods = resolvePlanFoodItems(planDaySelections(days), customFoods, previous);
+  let offset = 0;
   const resolved = days.map(day => ({
-    meals: day.meals.map(meal => ({
-      title: meal.title,
-      ...(meal.note === undefined ? {} : { note: meal.note }),
-      items: resolvePlanFoodItems(meal.items, customFoods),
-    })),
+    meals: day.meals.map(meal => {
+      const items = foods.slice(offset, offset + meal.items.length);
+      offset += meal.items.length;
+      return { title: meal.title, ...(meal.note === undefined ? {} : { note: meal.note }), items };
+    }),
   }));
   requireContentSize(resolved);
   return resolved;
@@ -101,6 +112,6 @@ export function planDayFoodItems(days: readonly PlanDay[]): PlanFoodItem[] {
   return days.flatMap(day => day.meals.flatMap(meal => meal.items));
 }
 
-export function planDaySelectionFoodIds(days: readonly PlanDaySelection[]): string[] {
-  return days.flatMap(day => day.meals.flatMap(meal => meal.items.map(item => item.food_id)));
+export function planDaySelections(days: readonly PlanDaySelection[]): PlanFoodSelection[] {
+  return days.flatMap(day => day.meals.flatMap(meal => meal.items));
 }

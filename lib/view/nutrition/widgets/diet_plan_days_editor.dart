@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../model/nutrition/diet_plan_day.dart';
-import '../../../model/nutrition/diet_plan_food.dart';
+import '../../../model/nutrition/diet_plan_food.dart' show DietPlanFood;
 import 'diet_plan_portions.dart';
 import 'food_catalogue_picker.dart';
 
@@ -73,13 +73,17 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
   Future<void> _addFood(_MealDraft meal) async {
     final food = await showDialog<DietPlanFood>(
       context: context,
-      builder: (_) => const FoodCataloguePicker(),
+      builder: (_) => const FoodCataloguePicker(allowScheduling: false),
     );
     if (food != null && mounted) setState(() => meal.foods.add(food));
   }
 
   Future<void> _changeAmount(_MealDraft meal, int index) async {
-    final food = await showFoodAmountDialog(context, meal.foods[index]);
+    final food = await showFoodAmountDialog(
+      context,
+      meal.foods[index],
+      allowScheduling: false,
+    );
     if (food != null && mounted) setState(() => meal.foods[index] = food);
   }
 

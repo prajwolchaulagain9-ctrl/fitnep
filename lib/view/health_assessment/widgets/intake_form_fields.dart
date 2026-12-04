@@ -37,19 +37,19 @@ class IntakeFormFields extends StatelessWidget {
             child: field == IntakeField.height && heightInput != null
                 ? heightInput!
                 : isIntakeSelectionField(field)
-                    ? IntakeSelectionField(
-                        field: field,
-                        controller: controllers[field]!,
-                        enabled: enabled,
-                        onChanged: onChanged,
-                      )
-                    : _IntakeInput(
-                        field: field,
-                        controller: controllers[field]!,
-                        enabled: enabled,
-                        onChanged: () => onChanged(field),
-                        validator: () => validator(field),
-                      ),
+                ? IntakeSelectionField(
+                    field: field,
+                    controller: controllers[field]!,
+                    enabled: enabled,
+                    onChanged: onChanged,
+                  )
+                : _IntakeInput(
+                    field: field,
+                    controller: controllers[field]!,
+                    enabled: enabled,
+                    onChanged: () => onChanged(field),
+                    validator: () => validator(field),
+                  ),
           ),
         if (step == IntakeStep.training)
           TrainingPreferencesFields(
@@ -94,8 +94,8 @@ List<IntakeField> visibleIntakeStepFields(
 ) {
   var fields = step == IntakeStep.training
       ? step.fields
-          .where((field) => !_trainingPreferenceFields.contains(field))
-          .toList()
+            .where((field) => !_trainingPreferenceFields.contains(field))
+            .toList()
       : step.fields;
   // Only render fields the host provided a controller for (for example,
   // the onboarding measurements step only collects height and weight).
@@ -103,7 +103,9 @@ List<IntakeField> visibleIntakeStepFields(
   if (step != IntakeStep.health) return fields;
   final diabetes = controllers[IntakeField.diabetes]?.text.trim() ?? '';
   if (diabetes != 'Yes') {
-    return fields.where((field) => !_diabetesSubFields.contains(field)).toList();
+    return fields
+        .where((field) => !_diabetesSubFields.contains(field))
+        .toList();
   }
   return fields;
 }

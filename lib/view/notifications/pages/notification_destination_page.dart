@@ -100,14 +100,20 @@ class NotificationDestinationPage extends ConsumerWidget {
               icon: const Icon(Icons.history),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => _PlanHistoryPage(planId: referenceId),
+                  builder: (_) => _PlanHistoryPage(
+                    planId: referenceId,
+                    canCompare: !state.requireValue.usesStructuredPlan,
+                  ),
                 ),
               ),
             ),
         ],
       ),
       bottomNavigationBar:
-          version != null && _isPreviousVersion && canManagePlanVersions
+          version != null &&
+              _isPreviousVersion &&
+              canManagePlanVersions &&
+              !state.requireValue.usesStructuredPlan
           ? _RestorePlanVersionButton(planId: referenceId, version: version)
           : null,
       body: SafeArea(
@@ -196,7 +202,10 @@ class _RestorePlanVersionButtonState
   Widget build(BuildContext context) {
     final current = ref.watch(_workingPlanProvider).value;
     final revision = current?.revision;
-    if (current == null || current.readOnly || revision == null) {
+    if (current == null ||
+        current.readOnly ||
+        current.usesStructuredPlan ||
+        revision == null) {
       return const SizedBox.shrink();
     }
 
@@ -292,9 +301,10 @@ class _RestorePlanVersionButtonState
 }
 
 class _PlanHistoryPage extends ConsumerWidget {
-  const _PlanHistoryPage({required this.planId});
+  const _PlanHistoryPage({required this.planId, required this.canCompare});
 
   final String planId;
+  final bool canCompare;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -318,7 +328,7 @@ class _PlanHistoryPage extends ConsumerWidget {
                     )
                   : ListView(
                       children: [
-                        if (versions.length >= 2)
+                        if (canCompare && versions.length >= 2)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                             child: OutlinedButton.icon(
@@ -550,9 +560,9 @@ class _RecordView extends StatelessWidget {
                         ?.copyWith(height: 1.5),
                   ),
                 ],
-                if (record.planDays.isNotEmpty) ...[
+                if (record.catalogueDays.isNotEmpty) ...[
                   const SizedBox(height: 16),
-                  DietPlanDaysView(days: record.planDays),
+                  DietPlanDaysView(days: record.catalogueDays),
                 ] else if (record.planFoods.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   DietPlanPortions(foods: record.planFoods),
@@ -594,13 +604,13 @@ class _RecordView extends StatelessWidget {
               icon: const Icon(Icons.folder_open_outlined),
               label: const Text('Open records and diet plans'),
             ),
-          if (record.structuredDays.isNotEmpty) ...[
+          if (record.planDays.isNotEmpty) ...[
             const SizedBox(height: 16),
             Text(
               'Meal schedule',
               style: Theme.of(context).textTheme.titleLarge,
             ),
-            DietPlanSchedule(days: record.structuredDays),
+            DietPlanSchedule(days: record.planDays),
           ],
           if (record.fields.isNotEmpty) ...[
             const SizedBox(height: 18),

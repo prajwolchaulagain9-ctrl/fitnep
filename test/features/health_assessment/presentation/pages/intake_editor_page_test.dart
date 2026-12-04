@@ -13,11 +13,26 @@ void main() {
       final api = _IntakeApi()..profileReady = false;
       await _open(tester, api);
       expect(find.text('Step 1 of 4'), findsOneWidget);
-      await tester.enterText(find.byKey(const ValueKey('contact_phone')), '+977 9800000000');
-      await tester.enterText(find.byKey(const ValueKey('contact_email')), 'client@example.test');
-      await tester.enterText(find.byKey(const ValueKey('current_country')), 'Nepal');
-      await tester.enterText(find.byKey(const ValueKey('emergency_contact_phone')), '+977 9800000001');
-      await tester.enterText(find.byKey(const ValueKey('package_choice')), 'basic');
+      await tester.enterText(
+        find.byKey(const ValueKey('contact_phone')),
+        '+977 9800000000',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('contact_email')),
+        'client@example.test',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('current_country')),
+        'Nepal',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('emergency_contact_phone')),
+        '+977 9800000001',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('package_choice')),
+        'basic',
+      );
       await _tap(tester, 'Male');
       await tester.enterText(find.byKey(const ValueKey('height_cm')), '175');
       await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
@@ -123,11 +138,26 @@ void main() {
         find.text('Enter your height and weight to see your estimate.'),
         findsOneWidget,
       );
-      await tester.enterText(find.byKey(const ValueKey('contact_phone')), '+977 9800000000');
-      await tester.enterText(find.byKey(const ValueKey('contact_email')), 'client@example.test');
-      await tester.enterText(find.byKey(const ValueKey('current_country')), 'Nepal');
-      await tester.enterText(find.byKey(const ValueKey('emergency_contact_phone')), '+977 9800000001');
-      await tester.enterText(find.byKey(const ValueKey('package_choice')), 'basic');
+      await tester.enterText(
+        find.byKey(const ValueKey('contact_phone')),
+        '+977 9800000000',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('contact_email')),
+        'client@example.test',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('current_country')),
+        'Nepal',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('emergency_contact_phone')),
+        '+977 9800000001',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('package_choice')),
+        'basic',
+      );
       await _tap(tester, 'Male');
       await _tap(tester, 'Next');
       expect(find.text('Height (cm) is required.'), findsOneWidget);

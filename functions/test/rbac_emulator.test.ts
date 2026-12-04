@@ -65,8 +65,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   }
   after(async () => { await deleteApp(app); });
   const bearer = (uid: string) => ({ Authorization: "Bearer " + tokens[uid] });
-  const denied = (response: { status: number; body: { code?: string } }) => {
-    assert.equal(response.status, 403); assert.equal(response.body.code, "permission-denied");
+  const denied = (response: { status: number; body: { code?: string } }, code = "permission-denied") => {
+    assert.equal(response.status, 403); assert.equal(response.body.code, code);
   };
   async function extraDietitian(uid: string): Promise<string> {
     await auth.createUser({ uid, email: uid + "@fitnep.test", password: "Password!123", emailVerified: true });
@@ -550,10 +550,11 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     }
     await request(api).patch("/privacy/preferences").set(bearer("client"))
       .send({ share_nutrition_records: false }).expect(200);
-    denied(await request(api).get(legacyHistory).set(bearer("dietitian")));
+    denied(await request(api).get(legacyHistory).set(bearer("dietitian")), "nutrition-sharing-required");
     for (const uid of ["staff", "dietitian"]) {
       denied(await request(api).get("/diet-plans/" + id).set(bearer(uid)));
-      denied(await request(api).get(path).set(bearer(uid)));
+      denied(await request(api).get(path).set(bearer(uid)),
+        uid === "dietitian" ? "nutrition-sharing-required" : "permission-denied");
     }
   });
   const reviewPath = "/clients/client/diet-plans";
@@ -932,7 +933,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       db.doc("food_catalog/seasoned-side").set({ name: "Seasoned side", allergens: [], restriction_conflicts: ["Low sodium"] }),
       db.doc("food_catalog/untagged").set({ name: "Incomplete tags", allergens: [] }),
     ]);
-    denied(await request(api).get(options).set(bearer("dietitian")));
+    denied(await request(api).get(options).set(bearer("dietitian")), "nutrition-sharing-required");
     await request(api).patch("/privacy/preferences").set(bearer("client"))
       .send({ share_nutrition_records: true }).expect(200);
     denied(await request(api).get(options).set(bearer("staff")));

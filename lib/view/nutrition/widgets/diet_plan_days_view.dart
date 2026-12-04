@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../model/nutrition/diet_plan_day.dart';
+import '../../../model/nutrition/diet_plan_nutrition.dart';
+import 'diet_plan_nutrition_summary.dart';
 import 'diet_plan_portions.dart';
 
 /// Read-only, ordered presentation of a structured diet plan.
@@ -55,6 +57,14 @@ class _DaySection extends StatelessWidget {
               ),
             ),
           ),
+          if (day.meals.any((meal) => meal.foods.isNotEmpty))
+            DietPlanNutritionSummary(
+              title: 'Daily nutrition',
+              total: NutritionTotal.fromFoods(
+                day.meals.expand((meal) => meal.foods),
+              ),
+              isDaily: true,
+            ),
           for (final meal in day.meals) _MealSection(meal: meal),
         ],
       ),
@@ -91,8 +101,13 @@ class _MealSection extends StatelessWidget {
               height: 1.4,
             ),
           ),
-        if (meal.foods.isNotEmpty)
+        if (meal.foods.isNotEmpty) ...[
+          DietPlanNutritionSummary(
+            title: 'Meal nutrition',
+            total: NutritionTotal.fromFoods(meal.foods),
+          ),
           DietPlanPortions(foods: meal.foods, showHeader: false),
+        ],
       ],
     );
   }

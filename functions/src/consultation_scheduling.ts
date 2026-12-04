@@ -250,11 +250,11 @@ export async function scheduleConsultation(
     if (!clientSnapshot.exists) throw new ConsultationError(404, "Client account not found.");
     const client = accountFrom(clientId, clientSnapshot.data());
     if (client.role !== "client") throw new ConsultationError(404, "Client account not found.");
-    await requireSubmittedIntake(db, clientId, transaction);
     const assignment = await getCurrentAssignment(db, clientId, transaction);
     if (actor.role === "dietitian" && assignment?.team.dietitianId !== actor.uid) {
       throw new PermissionDeniedError("The client is outside the current assignment.");
     }
+    await requireSubmittedIntake(db, clientId, transaction);
     const existing = await listConsultations(db, clientId, transaction);
     const clash = existing.find(item => item.status === "scheduled" &&
       Math.abs(Date.parse(item.scheduled_at) - parsed.scheduledAt.getTime()) < 60_000);

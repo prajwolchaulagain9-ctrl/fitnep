@@ -50,10 +50,7 @@ class IntakeSelectionField extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          _label(field),
-          style: theme.textTheme.titleMedium,
-        ),
+        Text(_label(field), style: theme.textTheme.titleMedium),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -94,7 +91,12 @@ class IntakeSelectionField extends StatelessWidget {
     return switch (field) {
       IntakeField.gender => const ['Male', 'Female', 'Other'],
       IntakeField.diabetes => const ['Yes', 'No'],
-      IntakeField.diabetesType => const ['Type 1', 'Type 2', 'Gestational', 'Other'],
+      IntakeField.diabetesType => const [
+        'Type 1',
+        'Type 2',
+        'Gestational',
+        'Other',
+      ],
       IntakeField.dietaryPreference => const ['Vegetarian', 'Non-vegetarian'],
       IntakeField.dailyEnergyLevels => const ['Low', 'Medium', 'High'],
       IntakeField.dailyActivityLevel => const ['Low', 'Medium', 'High'],
@@ -119,7 +121,8 @@ class IntakeSelectionField extends StatelessWidget {
       IntakeField.canCookDaily => 'Ability to cook daily',
       IntakeField.mealComplexity => 'Preference for simple or elaborate meals',
       IntakeField.repeatMeals => 'Willingness to repeat meals',
-      IntakeField.cookLunchDinner => 'Ability to cook different meals for lunch and dinner',
+      IntakeField.cookLunchDinner =>
+        'Ability to cook different meals for lunch and dinner',
       IntakeField.diabetesInsulinUse => 'Insulin use',
       IntakeField.mealTypes => 'Preferred meal types',
       _ => field.label,

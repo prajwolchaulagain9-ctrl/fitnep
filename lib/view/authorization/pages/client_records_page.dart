@@ -10,19 +10,19 @@ import '../../../model/authorization/account.dart' show AuthorizationFailure;
 import '../../../model/authorization/assigned_client.dart';
 import '../../../model/authorization/diet_plan.dart';
 import '../../../model/authorization/diet_plan_meals.dart';
-import '../../../model/nutrition/diet_plan_day.dart' as catalog;
+import '../../../model/nutrition/diet_plan_day.dart' as named;
 import '../../../model/nutrition/diet_plan_food.dart' as nutrition;
-import '../../../model/onboarding/onboarding_journey.dart';
-import '../../../repo/authorization/authorization_repository.dart';
-import '../../../repo/packages/package_repository.dart'
-    show newPackageRequestId;
+import '../../routes/app_routes.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../consultations/widgets/consultation_card.dart';
+import '../../../repo/authorization/authorization_repository.dart';
+import '../../../model/onboarding/onboarding_journey.dart';
+import '../../onboarding/widgets/onboarding_progress_panel.dart';
+import '../../../repo/packages/package_repository.dart'
+    show newPackageRequestId;
 import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_editor.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
-import '../../onboarding/widgets/onboarding_progress_panel.dart';
-import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/diet_plan_meals.dart';
 import 'diet_plan_editor_page.dart';
@@ -78,11 +78,32 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     ]);
   }
 
+  void _invalidateOnboarding() {
+    ref.invalidate(clientOnboardingJourneyProvider(widget.clientId));
+    ref.invalidate(assignedOnboardingJourneyProvider(widget.clientId));
+  }
+
+  Future<void> _refresh() async {
+    _invalidateOnboarding();
+    ref.invalidate(clientConsultationsProvider(widget.clientId));
+    setState(() {
+      error = null;
+      _load();
+    });
+    try {
+      await contents;
+    } catch (_) {
+      // The page displays the load error.
+    }
+  }
+
   Future<void> _editPlan([Map<String, dynamic>? plan]) async {
     final viewer = ref.read(routeSessionProvider).value;
     if (viewer == null || viewer.role != FitNepRole.dietitian) return;
     // Stored 15-day structured plans keep their dedicated editor.
-    if (plan != null && _structuredDays(plan['days'])) {
+    if (plan != null &&
+        plan['days'] != null &&
+        !named.DietPlanDay.isCatalogueDays(plan['days'])) {
       final saved = await Navigator.of(context).push<bool>(
         MaterialPageRoute(
           fullscreenDialog: true,
@@ -107,21 +128,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           .showSnackBar(const SnackBar(content: Text('Draft saved.')));
       return;
     }
-    // Catalogue plans keep the shared editor, which covers day-wise meals and
-    // flat food portions.
+    // Plans saved with food portions but no catalog schedule keep the
+    // portion editor; the 15-day editor preserves those portions as well.
     if (plan != null &&
-        (plan['food_items'] != null || plan['days'] != null)) {
-      await showDialog<void>(
-        context: context,
-        builder: (_) => DietPlanEditor(
-          plan: plan,
-          onSave: (submission) => _savePlan(
-            {...submission, 'draft': true, 'version': plan['version'] ?? 1},
-            plan: plan,
-            showPageError: false,
-          ),
-        ),
-      );
+        (plan['food_items'] != null ||
+            named.DietPlanDay.isCatalogueDays(plan['days']))) {
+      await _editNutritionPlan(plan);
       return;
     }
     await showDialog<void>(
@@ -137,6 +149,32 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           if (plan == null)
             'request_id': _newPlanRequestId ??= newPackageRequestId(),
         }, plan: plan),
+      ),
+    );
+  }
+
+  Future<void> _editNutritionPlan([Map<String, dynamic>? plan]) async {
+    if (saving ||
+        ref.read(routeSessionProvider).value?.role != FitNepRole.dietitian) {
+      return;
+    }
+    final requestId = plan == null ? newPackageRequestId() : null;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => DietPlanEditor(
+        plan: plan,
+        onSave: (submission) => _savePlan(
+          {
+            ...submission,
+            'draft': true,
+            if (!submission.containsKey('days'))
+              'food_items': submission['food_items'] ?? const [],
+            if (plan != null) 'version': plan['version'] ?? 1,
+            'request_id': ?requestId,
+          },
+          plan: plan,
+          showPageError: false,
+        ),
       ),
     );
   }
@@ -234,12 +272,9 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       } else {
         if (plan == null) _newPlanRequestId = null;
       }
-      // Every plan action is a real workflow event, so derived onboarding
-      // stages refresh without manual updates.
-      ref.invalidate(clientOnboardingJourneyProvider(widget.clientId));
-      ref.invalidate(assignedOnboardingJourneyProvider(widget.clientId));
       if (refreshList) setState(_load);
       if (!mounted) return null;
+      _invalidateOnboarding();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -280,6 +315,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           method: plan == null ? 'POST' : 'PATCH',
           data: submission,
         );
+    if (mounted) _invalidateOnboarding();
   }
 
   Future<void> _replacePlan(Map<String, dynamic> plan) async {
@@ -358,12 +394,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         actions: [
           IconButton(
             tooltip: 'Refresh',
-            onPressed: saving
-                ? null
-                : () => setState(() {
-                    error = null;
-                    _load();
-                  }),
+            onPressed: saving ? null : _refresh,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -400,24 +431,9 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                 final recordsError = snapshot.data![0].error,
                     plansError = snapshot.data![1].error;
                 return RefreshIndicator(
-                  onRefresh: () async {
-                    ref.invalidate(
-                      clientOnboardingJourneyProvider(widget.clientId),
-                    );
-                    ref.invalidate(
-                      assignedOnboardingJourneyProvider(widget.clientId),
-                    );
-                    ref.invalidate(
-                      clientConsultationsProvider(widget.clientId),
-                    );
-                    setState(_load);
-                    try {
-                      await contents;
-                    } catch (_) {
-                      // The page renders the load error below.
-                    }
-                  },
+                  onRefresh: _refresh,
                   child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
                     padding: EdgeInsets.fromLTRB(
                       16,
                       16,
@@ -444,9 +460,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                           ),
                           if (mayManage && plansError == null) ...[
                             OutlinedButton(
-                              onPressed: saving
-                                  ? null
-                                  : _createStructuredPlan,
+                              onPressed: saving ? null : _editNutritionPlan,
+                              child: const Text('New nutrition plan'),
+                            ),
+                            OutlinedButton(
+                              onPressed: saving ? null : _createStructuredPlan,
                               child: const Text('New 15-day plan'),
                             ),
                             FilledButton(
@@ -456,7 +474,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                           ],
                         ],
                       ),
-                      if (mayManageConsultations)
+                      if (plansError != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          child: Text(plansError),
+                        ),
+                      if (!widget.plansOnly && mayManageConsultations)
                         Padding(
                           padding: const EdgeInsets.only(top: 8, bottom: 16),
                           child: ConsultationCard(
@@ -466,32 +489,17 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                             compact: true,
                           ),
                         ),
-                      if (plansError != null)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: Text(plansError),
-                        ),
-                      // Staff monitor onboarding through the read-only, assigned
-                      // progress view regardless of whether a plan exists.
-                      if (role == FitNepRole.staff)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8, bottom: 8),
-                          child: ClientOnboardingProgressCard(
-                            clientId: widget.clientId,
-                            compact: true,
-                            assigned: true,
-                          ),
-                        ),
-                      if (plans.isEmpty &&
-                          plansError == null &&
-                          (role == FitNepRole.client ||
-                              role == FitNepRole.dietitian))
+                      if (!widget.plansOnly &&
+                          (role == FitNepRole.staff ||
+                              (plans.isEmpty &&
+                                  plansError == null &&
+                                  (isClient || role == FitNepRole.dietitian))))
                         Padding(
                           padding: const EdgeInsets.only(top: 8),
                           child: ClientOnboardingProgressCard(
                             clientId: widget.clientId,
                             compact: true,
-                            assigned: role != FitNepRole.client,
+                            assigned: !isClient,
                             onOpenIntake: switch (role) {
                               FitNepRole.client => () => context.pushNamed(
                                 AppRoutes.intakeEditorName,
@@ -526,6 +534,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                         ),
                       if (!widget.plansOnly) ...[
                         const SizedBox(height: 24),
+                        Text(
+                          'Records',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 8),
                         DropdownButtonFormField<String>(
                           initialValue: category,
                           decoration: const InputDecoration(
@@ -551,8 +564,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                         if (recordsError != null) Text(recordsError),
                         if (records.isEmpty && recordsError == null)
                           Text(
-                            'No entries yet for '
-                            '${categories[category]!.toLowerCase()}.',
+                            'No entries yet for ${categories[category]!.toLowerCase()}.',
                           ),
                         for (final record in records)
                           Card(
@@ -595,13 +607,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     );
     final description = plan['description'] as String? ?? '';
     final portions = nutrition.DietPlanFood.readList(plan['food_items']);
-    final structuredDays = _structuredDays(plan['days'])
-        ? DietPlanDay.fromJson(plan['days'])
-        : const <DietPlanDay>[];
-    final catalogDays = _catalogDays(plan['days'])
-        ? catalog.DietPlanDay.readList(plan['days'])
-        : const <catalog.DietPlanDay>[];
-    final mealDays = dietPlanDaySummaries(plan);
+    final hasCatalogueDays = named.DietPlanDay.isCatalogueDays(plan['days']);
+    final structuredDays = plan['days'] == null || hasCatalogueDays
+        ? const <DietPlanDay>[]
+        : DietPlanDay.fromJson(plan['days']);
+    final days = dietPlanDaySummaries(plan);
     final canOpenDetails = role == FitNepRole.dietitian;
     final submitted =
         canOpenDetails && status == AssignedClientPlanStatus.submitted;
@@ -664,9 +674,9 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             ],
             const SizedBox(height: 8),
             Text(description),
-            if (catalogDays.isNotEmpty)
-              DietPlanDaysView(days: catalogDays),
             if (portions.isNotEmpty) DietPlanPortions(foods: portions),
+            if (hasCatalogueDays)
+              DietPlanDaysView(days: named.DietPlanDay.readList(plan['days'])),
             if (structuredDays.isNotEmpty)
               ExpansionTile(
                 title: const Text('15-day meal schedule'),
@@ -680,13 +690,13 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                   ),
                 ],
               ),
-            if (mealDays.isNotEmpty)
+            if (days.isNotEmpty)
               ExpansionTile(
                 title: const Text('Meal schedule'),
                 tilePadding: EdgeInsets.zero,
                 expandedCrossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final day in mealDays.entries)
+                  for (final day in days.entries)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text('Day ${day.key}'),
@@ -1268,29 +1278,6 @@ class _PlanWarning extends StatelessWidget {
     ),
   );
 }
-
-
-bool _structuredDays(Object? value) =>
-    value is List &&
-    value.any(
-      (day) =>
-          day is Map &&
-          day['meals'] is List &&
-          (day['meals'] as List).any(
-            (meal) => meal is Map && meal['foods'] is List,
-          ),
-    );
-
-bool _catalogDays(Object? value) =>
-    value is List &&
-    value.any(
-      (day) =>
-          day is Map &&
-          day['meals'] is List &&
-          (day['meals'] as List).any(
-            (meal) => meal is Map && meal['items'] is List,
-          ),
-    );
 
 class _WorkspaceSection {
   const _WorkspaceSection(this.items, this.error);

@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../model/nutrition/diet_plan_day.dart';
 import '../../../model/nutrition/diet_plan_food.dart';
+import '../../../model/nutrition/food_catalogue_item.dart';
+import '../../../repo/nutrition/food_catalogue_repository.dart';
 import '../../routes/route_access_gate.dart';
 import 'diet_plan_days_editor.dart';
 import 'diet_plan_portions.dart';
@@ -28,14 +30,17 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
   late final _description = TextEditingController(
     text: widget.plan?['description'] as String?,
   );
-  late final _foods = DietPlanFood.readList(widget.plan?['food_items']);
+  late final _savedFoods = DietPlanFood.readList(widget.plan?['food_items']);
+  late final _foods = [..._savedFoods];
+  late final _legacyCatalogue =
+      _savedFoods.any((food) => food.nutrition == null)
+      ? ref
+            .read(foodCatalogueRepositoryProvider)
+            .search('')
+            .then((foods) => {for (final food in foods) food.id: food})
+      : null;
 
-  /// A plan keeps the meal layout it was created with. New plans start
-  /// day-wise; the flat list stays available for legacy-style plans.
-  late bool _dayWise =
-      widget.plan == null ||
-      (widget.plan!['days'] is List &&
-          (widget.plan!['days'] as List).isNotEmpty);
+  late bool _dayWise = DietPlanDay.isCatalogueDays(widget.plan?['days']);
 
   bool _saving = false;
   String? _saveError;
@@ -47,17 +52,59 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
     super.dispose();
   }
 
+  Future<DietPlanFood?> _pickFood({
+    DietPlanMealSlot? slot,
+    DietPlanFood? replacing,
+  }) => showDialog<DietPlanFood>(
+    context: context,
+    builder: (_) => FoodCataloguePicker(
+      savedFoods: {
+        for (final food in _savedFoods) food.foodId: food,
+        for (final food in _foods)
+          if (food.refreshNutrition) food.foodId: food,
+      },
+      initialSlot: slot,
+      replacing: replacing,
+    ),
+  );
+
   Future<void> _addFood() async {
-    final food = await showDialog<DietPlanFood>(
-      context: context,
-      builder: (_) => const FoodCataloguePicker(),
-    );
-    if (food != null && mounted) setState(() => _foods.add(food));
+    final food = await _pickFood();
+    if (food != null && mounted) _acceptFood(food);
   }
 
   Future<void> _changeAmount(int index) async {
-    final food = await showFoodAmountDialog(context, _foods[index]);
-    if (food != null && mounted) setState(() => _foods[index] = food);
+    final existing = _foods[index];
+    final food = await showFoodAmountDialog(
+      context,
+      existing,
+      pickReplacement: (slot) => _pickFood(slot: slot, replacing: existing),
+    );
+    if (food != null && mounted) _acceptFood(food, index: index);
+  }
+
+  void _acceptFood(DietPlanFood food, {int? index}) {
+    setState(() {
+      if (index == null) {
+        _foods.add(food);
+      } else {
+        _foods[index] = food;
+      }
+      if (!food.refreshNutrition) return;
+      for (final (row, portion) in _foods.indexed) {
+        if (portion.foodId != food.foodId || portion.refreshNutrition) continue;
+        _foods[row] = DietPlanFood(
+          foodId: portion.foodId,
+          name: food.name,
+          unit: food.unit,
+          amount: portion.amount,
+          amountText: portion.amountText,
+          slot: portion.slot,
+          nutrition: food.nutrition,
+          refreshNutrition: true,
+        );
+      }
+    });
   }
 
   Future<void> _submit() async {
@@ -153,11 +200,16 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
                 )
               else ...[
                 if (_foods.isNotEmpty)
-                  DietPlanPortions(
-                    foods: _foods,
-                    enabled: !_saving,
-                    onEdit: _changeAmount,
-                    onRemove: (index) => setState(() => _foods.removeAt(index)),
+                  FutureBuilder<Map<String, FoodCatalogueItem>>(
+                    future: _legacyCatalogue,
+                    builder: (_, snapshot) => DietPlanPortions(
+                      foods: _foods,
+                      draftCatalogue: snapshot.data ?? const {},
+                      enabled: !_saving,
+                      onEdit: _changeAmount,
+                      onRemove: (index) =>
+                          setState(() => _foods.removeAt(index)),
+                    ),
                   ),
                 Align(
                   alignment: Alignment.centerLeft,

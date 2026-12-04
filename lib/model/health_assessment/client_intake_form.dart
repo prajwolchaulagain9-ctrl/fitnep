@@ -20,11 +20,7 @@ enum IntakeField {
   waist('waist_cm', 'Waist (cm)', 16, range: (1, 500)),
   hip('hip_cm', 'Hips (cm)', 16, range: (1, 500)),
   chest('chest_cm', 'Chest (cm)', 16, range: (1, 500)),
-  goals(
-    'fitness_goals',
-    'Main goal, specific concerns, or challenges',
-    1000,
-  ),
+  goals('fitness_goals', 'Main goal, specific concerns, or challenges', 1000),
   trainingLocation('training_location', 'Training location', 32),
   gymName('gym_name', 'Gym name', 120),
   trainingExperience('training_experience', 'Training experience', 32),
@@ -37,20 +33,34 @@ enum IntakeField {
     1000,
     required: true,
   ),
-  medications('medications', 'Current medications, supplements, and dosages', 1000),
+  medications(
+    'medications',
+    'Current medications, supplements, and dosages',
+    1000,
+  ),
   diabetes('diabetes', 'Diabetes', 8),
   diabetesType('diabetes_type', 'Diabetes type', 32),
   diabetesOnsetYear('diabetes_onset_year', 'Year of diabetes onset', 4),
   diabetesHbA1c('diabetes_hba1c', 'HbA1c', 8, range: (0, 100)),
   diabetesFbs('diabetes_fbs', 'Fasting blood sugar (FBS)', 8, range: (0, 999)),
-  diabetesPbs('diabetes_pbs', 'Post-meal blood sugar (PPBS)', 8, range: (0, 999)),
+  diabetesPbs(
+    'diabetes_pbs',
+    'Post-meal blood sugar (PPBS)',
+    8,
+    range: (0, 999),
+  ),
   diabetesMonitoring(
     'diabetes_monitoring',
     'Home blood sugar monitoring habits',
     1000,
   ),
   diabetesInsulinUse('diabetes_insulin_use', 'Insulin use', 8),
-  dietaryPreference('dietary_preference', 'Food preference', 32, required: true),
+  dietaryPreference(
+    'dietary_preference',
+    'Food preference',
+    32,
+    required: true,
+  ),
   mealTypes('meal_types', 'Preferred meal types', 64, required: true),
   dailyCookingTime(
     'daily_cooking_time',
@@ -60,7 +70,12 @@ enum IntakeField {
     required: true,
   ),
   canCookDaily('can_cook_daily', 'Ability to cook daily', 8, required: true),
-  mealComplexity('meal_complexity', 'Preference for simple or elaborate meals', 16, required: true),
+  mealComplexity(
+    'meal_complexity',
+    'Preference for simple or elaborate meals',
+    16,
+    required: true,
+  ),
   repeatMeals('repeat_meals', 'Willingness to repeat meals', 8, required: true),
   cookLunchDinner(
     'cook_lunch_dinner_separately',
@@ -68,16 +83,63 @@ enum IntakeField {
     8,
     required: true,
   ),
-  dislikedFoods('disliked_foods', 'Disliked or excluded foods', 1000, required: true),
-  twoDayFoodIntakeLog('two_day_food_intake_log', 'Recent two-day food intake log', 4000, required: true),
-  dailyEnergyLevels('daily_energy_levels', 'Daily energy levels', 32, required: true),
-  dailyWaterIntake('daily_water_intake', 'Daily water intake (liters)', 8, range: (0, 100), required: true),
-  averageSleepHours('average_nightly_sleep_hours', 'Average nightly sleep hours', 8, range: (0, 24), required: true),
-  dailyActivityLevel('daily_activity_level', 'Daily physical activity level', 32, required: true),
-  workoutFrequency('workout_frequency', 'Workout/exercise frequency', 16, required: true),
+  dislikedFoods(
+    'disliked_foods',
+    'Disliked or excluded foods',
+    1000,
+    required: true,
+  ),
+  twoDayFoodIntakeLog(
+    'two_day_food_intake_log',
+    'Recent two-day food intake log',
+    4000,
+    required: true,
+  ),
+  dailyEnergyLevels(
+    'daily_energy_levels',
+    'Daily energy levels',
+    32,
+    required: true,
+  ),
+  dailyWaterIntake(
+    'daily_water_intake',
+    'Daily water intake (liters)',
+    8,
+    range: (0, 100),
+    required: true,
+  ),
+  averageSleepHours(
+    'average_nightly_sleep_hours',
+    'Average nightly sleep hours',
+    8,
+    range: (0, 24),
+    required: true,
+  ),
+  dailyActivityLevel(
+    'daily_activity_level',
+    'Daily physical activity level',
+    32,
+    required: true,
+  ),
+  workoutFrequency(
+    'workout_frequency',
+    'Workout/exercise frequency',
+    16,
+    required: true,
+  ),
   allergies('allergies', 'Food allergies', 1000, required: true),
-  restrictions('dietary_restrictions', 'Dietary restrictions', 1000, required: true),
-  foodPreferences('food_preferences', 'Most enjoyed foods', 1000, required: true);
+  restrictions(
+    'dietary_restrictions',
+    'Dietary restrictions',
+    1000,
+    required: true,
+  ),
+  foodPreferences(
+    'food_preferences',
+    'Most enjoyed foods',
+    1000,
+    required: true,
+  );
 
   const IntakeField(
     this.key,
@@ -104,69 +166,57 @@ enum IntakeField {
 }
 
 enum IntakeStep {
-  measurements(
-    'Personal details and measurements',
-    [
-      IntakeField.fullName,
-      IntakeField.contactPhone,
-      IntakeField.contactEmail,
-      IntakeField.gender,
-      IntakeField.currentCountry,
-      IntakeField.emergencyContactPhone,
-      IntakeField.packageChoice,
-      IntakeField.height,
-      IntakeField.weight,
-      IntakeField.targetWeight,
-    ],
-  ),
-  training(
-    'Goals, training and health',
-    [
-      IntakeField.goals,
-      IntakeField.trainingLocation,
-      IntakeField.gymName,
-      IntakeField.trainingExperience,
-      IntakeField.workoutDays,
-      IntakeField.sessionDuration,
-      IntakeField.workoutPlan,
-      IntakeField.medicalHistory,
-      IntakeField.medications,
-    ],
-  ),
-  health(
-    'Diabetes and lifestyle',
-    [
-      IntakeField.diabetes,
-      IntakeField.dailyEnergyLevels,
-      IntakeField.dailyWaterIntake,
-      IntakeField.averageSleepHours,
-      IntakeField.dailyActivityLevel,
-      IntakeField.workoutFrequency,
-      IntakeField.diabetesType,
-      IntakeField.diabetesOnsetYear,
-      IntakeField.diabetesHbA1c,
-      IntakeField.diabetesFbs,
-      IntakeField.diabetesPbs,
-      IntakeField.diabetesMonitoring,
-      IntakeField.diabetesInsulinUse,
-    ],
-  ),
-  food(
-    'Food and dietary habits',
-    [
-      IntakeField.dietaryPreference,
-      IntakeField.foodPreferences,
-      IntakeField.mealTypes,
-      IntakeField.dailyCookingTime,
-      IntakeField.canCookDaily,
-      IntakeField.mealComplexity,
-      IntakeField.repeatMeals,
-      IntakeField.cookLunchDinner,
-      IntakeField.allergies,
-      IntakeField.dislikedFoods,
-      IntakeField.twoDayFoodIntakeLog,
-    ],
-  );
+  measurements('Personal details and measurements', [
+    IntakeField.fullName,
+    IntakeField.contactPhone,
+    IntakeField.contactEmail,
+    IntakeField.gender,
+    IntakeField.currentCountry,
+    IntakeField.emergencyContactPhone,
+    IntakeField.packageChoice,
+    IntakeField.height,
+    IntakeField.weight,
+    IntakeField.targetWeight,
+  ]),
+  training('Goals, training and health', [
+    IntakeField.goals,
+    IntakeField.trainingLocation,
+    IntakeField.gymName,
+    IntakeField.trainingExperience,
+    IntakeField.workoutDays,
+    IntakeField.sessionDuration,
+    IntakeField.workoutPlan,
+    IntakeField.medicalHistory,
+    IntakeField.medications,
+  ]),
+  health('Diabetes and lifestyle', [
+    IntakeField.diabetes,
+    IntakeField.dailyEnergyLevels,
+    IntakeField.dailyWaterIntake,
+    IntakeField.averageSleepHours,
+    IntakeField.dailyActivityLevel,
+    IntakeField.workoutFrequency,
+    IntakeField.diabetesType,
+    IntakeField.diabetesOnsetYear,
+    IntakeField.diabetesHbA1c,
+    IntakeField.diabetesFbs,
+    IntakeField.diabetesPbs,
+    IntakeField.diabetesMonitoring,
+    IntakeField.diabetesInsulinUse,
+  ]),
+  food('Food and dietary habits', [
+    IntakeField.dietaryPreference,
+    IntakeField.foodPreferences,
+    IntakeField.mealTypes,
+    IntakeField.dailyCookingTime,
+    IntakeField.canCookDaily,
+    IntakeField.mealComplexity,
+    IntakeField.repeatMeals,
+    IntakeField.cookLunchDinner,
+    IntakeField.allergies,
+    IntakeField.dislikedFoods,
+    IntakeField.twoDayFoodIntakeLog,
+  ]);
 
   const IntakeStep(this.label, this.fields);
 
@@ -218,7 +268,9 @@ String? heightInCentimeters(String feet, String inches) {
   }
   final wholeFeet = int.tryParse(feet);
   final remainingInches = inches.isEmpty ? 0 : double.tryParse(inches);
-  if (wholeFeet == null || remainingInches == null || remainingInches >= inchesPerFoot) {
+  if (wholeFeet == null ||
+      remainingInches == null ||
+      remainingInches >= inchesPerFoot) {
     return null;
   }
   return ((wholeFeet * inchesPerFoot + remainingInches) * centimetersPerInch)
@@ -255,7 +307,12 @@ bool _isChoice(IntakeField field, String value) {
   final choices = switch (field) {
     IntakeField.gender => const ['Male', 'Female', 'Other'],
     IntakeField.diabetes => const ['Yes', 'No'],
-    IntakeField.diabetesType => const ['Type 1', 'Type 2', 'Gestational', 'Other'],
+    IntakeField.diabetesType => const [
+      'Type 1',
+      'Type 2',
+      'Gestational',
+      'Other',
+    ],
     IntakeField.dietaryPreference => const ['Vegetarian', 'Non-vegetarian'],
     IntakeField.dailyEnergyLevels => const ['Low', 'Medium', 'High'],
     IntakeField.dailyActivityLevel => const ['Low', 'Medium', 'High'],
@@ -297,7 +354,8 @@ String? validateIntakeField(
   if (_isChoiceField(field) && !_isChoice(field, value)) {
     return '${field.label} has an invalid value.';
   }
-  if ((field == IntakeField.contactPhone || field == IntakeField.emergencyContactPhone) &&
+  if ((field == IntakeField.contactPhone ||
+          field == IntakeField.emergencyContactPhone) &&
       !_isPhoneNumber(value)) {
     return 'Enter a phone number with 7 to 15 digits.';
   }

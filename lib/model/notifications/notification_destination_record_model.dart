@@ -1,9 +1,9 @@
 import 'package:intl/intl.dart';
 
 import '../authorization/assigned_client.dart';
-import '../authorization/diet_plan.dart' as structured;
+import '../authorization/diet_plan.dart';
 import '../authorization/diet_plan_meals.dart';
-import '../nutrition/diet_plan_day.dart';
+import '../nutrition/diet_plan_day.dart' as named;
 import '../nutrition/diet_plan_food.dart' as nutrition;
 import 'notification_destination_record.dart';
 import 'notification_entity.dart';
@@ -15,9 +15,10 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     required super.description,
     required super.fields,
     super.planDays,
-    super.structuredDays,
+    super.catalogueDays,
     super.planFoods,
     super.readOnly,
+    super.usesStructuredPlan,
     super.revision,
   });
 
@@ -41,26 +42,32 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
         type == NotificationType.dietPlan &&
         json['status'] == AssignedClientPlanStatus.submitted.apiValue;
 
+    final days = type == NotificationType.dietPlan ? json['days'] : null;
+    final catalogueDays = named.DietPlanDay.isCatalogueDays(days);
     return NotificationDestinationRecordModel(
       id: responseId ?? referenceId,
       title: title,
       description: description,
       readOnly: submitted,
+      usesStructuredPlan:
+          type == NotificationType.dietPlan &&
+          (json['days'] != null || json['food_items'] != null),
       revision: type == NotificationType.dietPlan && json['revision'] is int
           ? json['revision'] as int
           : null,
       fields: List<NotificationDestinationField>.unmodifiable(
         _buildFields(json, type, submitted: submitted),
       ),
-      planDays: type == NotificationType.dietPlan && _isCatalogDays(json['days'])
-          ? List.unmodifiable(DietPlanDay.readList(json['days']))
-          : const [],
-      structuredDays:
-          type == NotificationType.dietPlan && _isStructuredDays(json['days'])
-          ? List.unmodifiable(structured.DietPlanDay.fromJson(json['days']))
+      planDays: days != null && !catalogueDays
+          ? DietPlanDay.fromJson(days)
           : const [],
       planFoods: type == NotificationType.dietPlan
-          ? List.unmodifiable(nutrition.DietPlanFood.readList(json['food_items']))
+          ? List.unmodifiable(
+              nutrition.DietPlanFood.readList(json['food_items']),
+            )
+          : const [],
+      catalogueDays: catalogueDays
+          ? List.unmodifiable(named.DietPlanDay.readList(days))
           : const [],
     );
   }
@@ -268,28 +275,6 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     }
     return null;
   }
-
-  static bool _isStructuredDays(Object? value) =>
-      value is List &&
-      value.any(
-        (day) =>
-            day is Map &&
-            day['meals'] is List &&
-            (day['meals'] as List).any(
-              (meal) => meal is Map && meal['foods'] is List,
-            ),
-      );
-
-  static bool _isCatalogDays(Object? value) =>
-      value is List &&
-      value.any(
-        (day) =>
-            day is Map &&
-            day['meals'] is List &&
-            (day['meals'] as List).any(
-              (meal) => meal is Map && meal['items'] is List,
-            ),
-      );
 
   static String _recordLabel(NotificationType type) => switch (type) {
     NotificationType.dietPlan => 'Diet plan',

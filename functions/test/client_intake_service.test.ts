@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { ageRequiresGuardian, intakeAge, parseIntakeAnswers, validateIntakeSubmission } from "../src/client_intake_answers";
+import { ageRequiresGuardian, hasLegacyIntakeDetails, intakeAge, parseIntakeAnswers, validateIntakeSubmission } from "../src/client_intake_answers";
 import {
   ClientIntakeRecord,
   ClientIntakeRepository,
@@ -39,6 +39,16 @@ describe("US 12 client intake answers", () => {
       { allergies: "None" });
     assert.equal(validateIntakeSubmission(parseIntakeAnswers(answers), today), 22.9);
     assert.throws(() => validateIntakeSubmission({ ...answers, allergies: "" }, today), /allergies is required/i);
+  });
+
+  it("uses the existing profile birth date for the company intake and accepts older health-only submissions", () => {
+    const { age: _age, date_of_birth: _birthDate, ...company } = answers;
+    assert.equal(hasLegacyIntakeDetails(company), false);
+    assert.equal(validateIntakeSubmission(company, today, true), 22.9);
+    assert.equal(validateIntakeSubmission({
+      height_cm: "175", weight_kg: "70", fitness_goals: "Build endurance",
+      medical_history: "None", allergies: "None", dietary_restrictions: "None", food_preferences: "Rice",
+    }, today, true), 22.9);
   });
 
   it("validates the new company form choice and required lifestyle answers", () => {

@@ -21,8 +21,8 @@ import { AccountInputError, FirestoreAccountService, FirestoreAuditStore } from 
 import { PermissionDeniedError, requirePermission } from "./authorization_policy";
 import { endpointAccess } from "./endpoint_access";
 import { BackendUnavailableError, createRbacRouter } from "./rbac_http";
-import { PlanAlreadySubmittedError } from "./diet_plan_workflow";
 import { ConsultationError } from "./consultation_scheduling";
+import { PlanAlreadySubmittedError } from "./diet_plan_workflow";
 import {
   AuthenticatedUser,
   NotificationRecord,

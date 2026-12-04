@@ -1,3 +1,17 @@
+import 'food_nutrition_reference.dart';
+
+enum DietPlanMeal {
+  breakfast('Breakfast'),
+  lunch('Lunch'),
+  dinner('Dinner'),
+  snack('Snack');
+
+  const DietPlanMeal(this.label);
+  final String label;
+}
+
+typedef DietPlanMealSlot = ({int day, DietPlanMeal meal});
+
 class DietPlanFood {
   const DietPlanFood({
     required this.foodId,
@@ -5,21 +19,25 @@ class DietPlanFood {
     required this.unit,
     this.amount,
     this.amountText,
-  }) : assert(
-         (amount == null) != (amountText == null),
-         'Provide exactly one quantity for a plan food.',
-       );
+    this.slot,
+    this.nutrition,
+    this.refreshNutrition = false,
+  }) : assert((amount == null) != (amountText == null));
+
+  static const dayCount = 15;
 
   final String foodId;
   final String name;
   final String unit;
   final double? amount;
-
-  /// A range or free-text quantity, stored exactly as entered, for example
-  /// "50–60 gms" or "2–3 pcs". Text quantities are never estimated.
   final String? amountText;
 
   static const maxAmountTextLength = 40;
+  static final _customFoodId = RegExp(r'^custom-[a-f0-9]{64}$');
+  bool get isCustom => _customFoodId.hasMatch(foodId);
+  final DietPlanMealSlot? slot;
+  final FoodNutritionReference? nutrition;
+  final bool refreshNutrition;
 
   static List<DietPlanFood> readList(Object? value) {
     if (value == null) return [];
@@ -46,6 +64,8 @@ class DietPlanFood {
           name: name,
           unit: unit,
           amount: amount.toDouble(),
+          slot: _readSlot(item['slot']),
+          nutrition: _readNutrition(item['nutrition']),
         );
       }
       if (amountText is! String) {
@@ -57,20 +77,46 @@ class DietPlanFood {
           RegExp(r'[\x00-\x1F\x7F]').hasMatch(text)) {
         throw const FormatException('Invalid plan food quantity.');
       }
-      return DietPlanFood(foodId: id, name: name, unit: unit, amountText: text);
+      return DietPlanFood(
+        foodId: id,
+        name: name,
+        unit: unit,
+        amountText: text,
+        slot: _readSlot(item['slot']),
+        nutrition: _readNutrition(item['nutrition']),
+      );
     }).toList();
   }
 
   String get portionLabel => amountText ?? '${formatFoodNumber(amount!)} $unit';
 
-  /// Matches the backend's custom-food ID rule (`isCustomFoodId`), so seeded
-  /// catalogue IDs are never presented as custom foods.
-  static final _customFoodId = RegExp(r'^custom-[a-f0-9]{64}$');
-  bool get isCustom => _customFoodId.hasMatch(foodId);
+  static FoodNutritionReference? _readNutrition(Object? value) {
+    if (value == null) return null;
+    if (value is Map<String, dynamic>) {
+      return FoodNutritionReference.fromJson(value);
+    }
+    throw const FormatException('Invalid plan nutrition reference.');
+  }
 
-  Map<String, Object> toSelection() => amountText == null
-      ? {'food_id': foodId, 'amount': amount!}
-      : {'food_id': foodId, 'amount_text': amountText!};
+  static DietPlanMealSlot? _readSlot(Object? value) {
+    if (value == null) return null;
+    if (value case {'day': final int day, 'meal': final String meal}
+        when day >= 1 && day <= dayCount) {
+      for (final option in DietPlanMeal.values) {
+        if (option.name == meal) return (day: day, meal: option);
+      }
+    }
+    throw const FormatException('Invalid meal or day.');
+  }
+
+  Map<String, Object> toSelection() => {
+    'food_id': foodId,
+    'amount': ?amount,
+    'amount_text': ?amountText,
+    if (refreshNutrition) 'refresh_nutrition': true,
+    if (slot case final assigned?)
+      'slot': {'day': assigned.day, 'meal': assigned.meal.name},
+  };
 }
 
 String formatFoodNumber(double value) =>

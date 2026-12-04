@@ -1,4 +1,4 @@
-import 'diet_plan_food.dart';
+import 'diet_plan_food.dart' show DietPlanFood;
 
 class DietPlanMeal {
   const DietPlanMeal({required this.title, this.note, this.foods = const []});
@@ -49,6 +49,16 @@ class DietPlanDay {
   const DietPlanDay({required this.meals});
 
   final List<DietPlanMeal> meals;
+
+  static bool isCatalogueDays(Object? value) =>
+      value is List &&
+      value.whereType<Map>().any((day) {
+        final meals = day['meals'];
+        return meals is List &&
+            meals.whereType<Map>().any(
+              (meal) => meal.containsKey('title') || meal.containsKey('items'),
+            );
+      });
 
   static List<DietPlanDay> readList(Object? value) {
     if (value == null) return [];

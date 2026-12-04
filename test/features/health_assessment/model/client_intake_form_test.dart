@@ -112,7 +112,11 @@ void main() {
       isNotNull,
     );
     expect(
-      validateIntakeField(IntakeField.mealTypes, 'Breakfast, Dinner', complete: true),
+      validateIntakeField(
+        IntakeField.mealTypes,
+        'Breakfast, Dinner',
+        complete: true,
+      ),
       isNull,
     );
     expect(
@@ -197,10 +201,8 @@ void main() {
       IntakeField.diabetesMonitoring,
       IntakeField.diabetesInsulinUse,
     ];
-    Iterable<IntakeField> visibleFields() => visibleIntakeStepFields(
-      IntakeStep.health,
-      controllers,
-    );
+    Iterable<IntakeField> visibleFields() =>
+        visibleIntakeStepFields(IntakeStep.health, controllers);
     expect(visibleFields(), isNot(containsAll(diabetesSubFields)));
     controllers[IntakeField.diabetes]!.text = 'Yes';
     for (final field in diabetesSubFields) {

@@ -6,10 +6,10 @@ import { createFitnepDependencies } from "./api_factory";
 import { ClientAssignmentAlreadyExistsError } from "./client_assignment_service";
 import type { AuthenticatedUser, UserRole } from "./domain";
 import { enrollmentPrograms } from "./enrollment_programs";
-import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { createNotificationApp } from "./http_app";
 import { saveOnboarding } from "./onboarding";
 import { FirestorePrivacyAcceptanceStore, privacyPolicyVersion } from "./privacy_policy_acceptance";
+import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { parseRecord } from "./private_records";
 import { startWorkflowRecovery } from "./workflow_delivery";
 
@@ -115,7 +115,7 @@ async function main() {
   await seedClientConsent("demo-client");
   await seedAccount("demo-staff", "staff", "Demo Staff");
   const demoDietitian = await seedAccount("demo-dietitian", "dietitian", "Demo Dietitian");
-  await seedNutrition(demoClient.uid, demoDietitian);
+  await seedNutrition(demoClient.uid, demoDietitian, true);
 
   for (const [id, { name, durationMonths, price, features }] of Object.entries(enrollmentPrograms)) {
     await db.collection("package_catalog").doc(id).set({
@@ -133,7 +133,6 @@ async function main() {
     const client = await seedAccount(`demo-${id}-client`, "client", `Demo ${name} Client`);
     const dietitian = await seedAccount(`demo-${id}-dietitian`, "dietitian", `Demo ${name} Dietitian`);
     await saveOnboarding(db, client, { status: "skipped" });
-    await seedClientConsent(client.uid);
     const membership = await dependencies.packageService.select(
       client.uid, id, `demo-membership-${id}`, client,
     );

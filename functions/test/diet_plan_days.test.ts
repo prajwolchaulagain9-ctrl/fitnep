@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AccountInputError } from "../src/account_service";
 import { parsePlanFoodSelections, PlanFoodItem, resolvePlanFoodItems } from "../src/food_catalogue";
-import { parsePlanDays, planDayFoodItems, planDaySelectionFoodIds, resolvePlanDays } from "../src/diet_plan_days";
+import { parsePlanDays, PlanDaySelection, planDayFoodItems, planDaySelections, resolvePlanDays } from "../src/diet_plan_days";
+
+const planDaySelectionFoodIds = (days: readonly PlanDaySelection[]) => planDaySelections(days).map(food => food.food_id);
+
+const riceNutrition = {
+  standard_portion_size: 100, calories_kcal: 129, protein_g: 2.5, carbohydrates_g: 29.4, fat_g: 0.17,
+};
 
 const customFoodId = `custom-${"a".repeat(64)}`;
 const customFoods: ReadonlyMap<string, PlanFoodItem> = new Map([[customFoodId, {
@@ -14,7 +20,7 @@ describe("plan food quantities", () => {
     assert.deepEqual(parsePlanFoodSelections([{ food_id: "bhat-cooked", amount: 150.5 }]),
       [{ food_id: "bhat-cooked", amount: 150.5 }]);
     assert.deepEqual(resolvePlanFoodItems(parsePlanFoodSelections([{ food_id: "bhat-cooked", amount: 150.5 }])), [
-      { food_id: "bhat-cooked", amount: 150.5, name: "Bhat (cooked rice)", unit: "g" },
+      { food_id: "bhat-cooked", amount: 150.5, name: "Bhat (cooked rice)", unit: "g", nutrition: riceNutrition },
     ]);
   });
 
@@ -25,7 +31,7 @@ describe("plan food quantities", () => {
     }
     assert.deepEqual(resolvePlanFoodItems(parsePlanFoodSelections([
       { food_id: "bhat-cooked", amount_text: "50–60 gms" },
-    ])), [{ food_id: "bhat-cooked", amount_text: "50–60 gms", name: "Bhat (cooked rice)", unit: "g" }]);
+    ])), [{ food_id: "bhat-cooked", amount_text: "50–60 gms", name: "Bhat (cooked rice)", unit: "g", nutrition: riceNutrition }]);
   });
 
   it("rejects missing, duplicate, empty, overlong and malformed quantities", () => {
@@ -78,6 +84,7 @@ describe("day-wise plan content", () => {
     const resolved = resolvePlanDays(parsePlanDays(sample));
     assert.deepEqual(resolved[0]!.meals[1]!.items[0], {
       food_id: "chiura-taichin", amount_text: "50–60 gms", name: "Chiura (Taichin beaten rice)", unit: "g",
+      nutrition: { standard_portion_size: 100, calories_kcal: 360, protein_g: 7.68, carbohydrates_g: 77.9, fat_g: 1.94 },
     });
     assert.deepEqual(planDayFoodItems(resolved).map(food => food.name), [
       "Oatmeal (cooked in water)", "Chiura (Taichin beaten rice)", "Dudh (cow's milk)",

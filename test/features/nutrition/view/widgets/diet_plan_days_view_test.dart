@@ -1,5 +1,5 @@
 import 'package:fitnep/model/nutrition/diet_plan_day.dart';
-import 'package:fitnep/model/nutrition/diet_plan_food.dart';
+import 'package:fitnep/model/nutrition/diet_plan_food.dart' show DietPlanFood;
 import 'package:fitnep/view/nutrition/widgets/diet_plan_days_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
