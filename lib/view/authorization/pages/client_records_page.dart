@@ -3,12 +3,14 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../model/nutrition/diet_plan_day.dart';
 import '../../../model/nutrition/diet_plan_food.dart';
 import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_editor.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
+import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../consultations/widgets/consultation_card.dart';
@@ -267,6 +269,16 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                             clientId: widget.clientId,
                             compact: true,
                             assigned: role != FitNepRole.client,
+                            onOpenIntake: switch (role) {
+                              FitNepRole.client => () => context.pushNamed(
+                                AppRoutes.intakeEditorName,
+                              ),
+                              FitNepRole.dietitian => () => context.pushNamed(
+                                AppRoutes.dietitianClientIntakeName,
+                                pathParameters: {'id': widget.clientId},
+                              ),
+                              _ => null,
+                            },
                           ),
                         )
                       else if (plans.isEmpty && plansError == null)

@@ -149,4 +149,86 @@ void main() {
     // Dispose the card so its refresh timer does not outlive the test.
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  ClientOnboardingJourney journeyWithIntake({
+    String state = 'in_progress',
+    bool redacted = false,
+  }) => ClientOnboardingJourney.fromJson({
+    'current_step': 'intake',
+    'completed_count': 3,
+    'total': 6,
+    'steps': [
+      for (final (key, label, stepState) in [
+        ('registration', 'Registration', 'completed'),
+        ('package', 'Package Selected', 'completed'),
+        ('payment', 'Payment Verified', 'completed'),
+        ('intake', 'Intake Submitted', state),
+        ('consultation', 'Consultation Scheduled', 'not_started'),
+        ('plan', 'Plan Published', 'not_started'),
+      ])
+        {
+          'key': key,
+          'label': label,
+          'state': stepState,
+          if (redacted && key == 'intake') 'redacted': true,
+        },
+    ],
+  });
+
+  testWidgets('the intake stage opens the health intake form', (tester) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OnboardingProgressPanel(
+            journey: journeyWithIntake(),
+            onOpenIntake: () => opened++,
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Intake Submitted'));
+    await tester.pump();
+
+    expect(opened, 1);
+  });
+
+  testWidgets('only the intake stage is linked to the form', (tester) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OnboardingProgressPanel(
+            journey: journeyWithIntake(),
+            onOpenIntake: () => opened++,
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Consultation Scheduled'));
+    await tester.pump();
+
+    expect(opened, 0);
+  });
+
+  testWidgets('a redacted intake step cannot be opened', (tester) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OnboardingProgressPanel(
+            journey: journeyWithIntake(redacted: true),
+            onOpenIntake: () => opened++,
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Intake Submitted'));
+    await tester.pump();
+
+    expect(opened, 0);
+  });
 }

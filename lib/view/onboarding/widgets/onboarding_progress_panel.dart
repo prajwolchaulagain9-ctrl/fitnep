@@ -14,11 +14,16 @@ class ClientOnboardingProgressCard extends ConsumerStatefulWidget {
     required this.clientId,
     this.compact = false,
     this.assigned = false,
+    this.onOpenIntake,
     super.key,
   });
 
   final String clientId;
   final bool compact;
+
+  /// Opens the intake form this tracker reports on. Omitted when the viewer
+  /// cannot open it, such as a client without permission or a redacted row.
+  final VoidCallback? onOpenIntake;
 
   /// True when a staff member is viewing an assigned client, which reads the
   /// assignment-scoped endpoint so intake and plan redaction still applies.
@@ -74,8 +79,11 @@ class _ClientOnboardingProgressCardState
         ),
       ),
       error: (error, _) => OnboardingProgressError(onRetry: _refresh),
-      data: (journey) =>
-          OnboardingProgressPanel(journey: journey, compact: widget.compact),
+      data: (journey) => OnboardingProgressPanel(
+        journey: journey,
+        compact: widget.compact,
+        onOpenIntake: widget.onOpenIntake,
+      ),
     );
   }
 }
@@ -110,11 +118,16 @@ class OnboardingProgressPanel extends StatelessWidget {
   const OnboardingProgressPanel({
     required this.journey,
     this.compact = false,
+    this.onOpenIntake,
     super.key,
   });
 
   final ClientOnboardingJourney journey;
   final bool compact;
+
+  /// Submitted and missing-information intakes are opened from their step
+  /// instead of being reported as a passive status only.
+  final VoidCallback? onOpenIntake;
 
   @override
   Widget build(BuildContext context) {
@@ -158,6 +171,7 @@ class OnboardingProgressPanel extends StatelessWidget {
                 child: _StepRow(
                   step: step,
                   current: step.key == journey.currentStepKey,
+                  onOpenIntake: step.key == 'intake' ? onOpenIntake : null,
                 ),
               ),
           ],
@@ -168,10 +182,15 @@ class OnboardingProgressPanel extends StatelessWidget {
 }
 
 class _StepRow extends StatelessWidget {
-  const _StepRow({required this.step, required this.current});
+  const _StepRow({
+    required this.step,
+    required this.current,
+    this.onOpenIntake,
+  });
 
   final ClientOnboardingStep step;
   final bool current;
+  final VoidCallback? onOpenIntake;
 
   @override
   Widget build(BuildContext context) {
@@ -192,7 +211,9 @@ class _StepRow extends StatelessWidget {
       ),
     };
     final statusLabel = step.redacted ? 'Not shared' : step.state.label;
-    return Row(
+    // A redacted step is not readable for this viewer, so it cannot be opened.
+    final open = step.redacted ? null : onOpenIntake;
+    final row = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
@@ -234,7 +255,21 @@ class _StepRow extends StatelessWidget {
             ),
           ),
         ),
+        if (open != null) ...[
+          const SizedBox(width: 4),
+          Icon(Icons.chevron_right_rounded, size: 18, color: colors.outline),
+        ],
       ],
+    );
+    if (open == null) return row;
+    return Semantics(
+      button: true,
+      label: '${step.label}: open health intake',
+      child: InkWell(
+        onTap: open,
+        borderRadius: BorderRadius.circular(8),
+        child: row,
+      ),
     );
   }
 }
