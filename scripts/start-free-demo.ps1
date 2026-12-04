@@ -5,6 +5,8 @@ $fitnepPreviousJavaOptions = $env:JAVA_TOOL_OPTIONS
 try {
     if (Test-Path -LiteralPath 'D:\studio\jbr\bin\java.exe') {
         $env:PATH = 'D:\studio\jbr\bin;' + $env:PATH
+    } elseif (Test-Path -LiteralPath "$env:ProgramFiles\Android\Android Studio\jbr\bin\java.exe") {
+        $env:PATH = "$env:ProgramFiles\Android\Android Studio\jbr\bin;" + $env:PATH
     }
     $env:JAVA_TOOL_OPTIONS = '-Xmx384m -XX:ActiveProcessorCount=2'
     $fitnepDemoArgs = @('emulators:exec', '--only', 'auth,firestore', '--project', 'demo-fitnep', '--non-interactive')

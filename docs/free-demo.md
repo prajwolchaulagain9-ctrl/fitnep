@@ -78,6 +78,38 @@ The original US 9 criterion requires a verified payment, not a gateway. Manual
 admin verification satisfies that workflow; the demonstration uses simulated
 verification because real money handling is outside the project scope.
 
+## Repeat the phone check
+
+To check the sample meals and published plan without a phone, start the demo
+backend (no reset needed), wait for **Free FitNEP demo ready**, then run:
+
+```powershell
+python -u scripts/check-free-demo.py --api-only
+```
+
+Build the USB demo APK once:
+
+```powershell
+flutter build apk --debug --target-platform=android-arm64 --dart-define=USE_FIREBASE_EMULATORS=true
+```
+
+Start a fresh local demo with `scripts/start-free-demo.ps1 -Reset`, then run:
+
+```powershell
+python -u scripts/check-free-demo.py --apk build/app/outputs/flutter-apk/app-debug.apk
+```
+
+The checker installs the APK, restores USB port forwarding, selects Basic,
+verifies it through the admin screen and reloads the client's Active membership.
+It checks saved dates, 30 days remaining, the Rs. 2,000 price snapshot and a 403
+response when the client tries to approve its own payment. Screenshots are saved
+to `.dart_tool/free-demo-check/`. With multiple ADB devices connected, choose
+one with `--device <serial>`.
+
+The checker requires an empty demo membership list and stops early if previous
+demo selections remain. Stop the current server before starting with `-Reset`;
+an existing Active package correctly prevents a second overlapping activation.
+Keep the phone unlocked and FitNEP visible during the check.
 ## Verified on 19 November 2026
 
 The ARM64 demo APK passed the complete USB journey on the Infinix X6817:

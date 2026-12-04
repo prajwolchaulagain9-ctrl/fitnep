@@ -4,6 +4,41 @@ This folder contains the mobile application's Firebase Cloud Functions backend.
 It exposes authenticated HTTPS APIs for the Flutter app; it does not contain a
 website or browser UI.
 
+### Meal plan food catalog
+
+Populate `food_catalog/{food_id}` in Firestore with verified records before
+using the Dietitian dashboard food picker. Use a document ID containing letters,
+digits, underscores or hyphens, a `name` string, an `allergens` string array and
+a `restriction_conflicts` string array. `restriction_conflicts` names the diets
+the food is incompatible with, not the diets it suits. Use `[]` only for a
+verified record with no applicable tags; missing tags block the check. Catalog
+writes are backend-only.
+
+Use `dietary_tags` to describe a verified food: `vegetarian`, `vegan`,
+`contains-meat`, `contains-fish`, `contains-dairy`, `contains-eggs`, and
+`contains-other-animal-products`. A `vegan` tag also satisfies `vegetarian`.
+Incompatible ingredient tags take precedence over suitability tags. An entry
+without a suitable tag or explicit conflict warns that compatibility is not
+verified. Use `restriction_conflicts` for other diets and specific exclusions.
+
+The picker and submission checks use the client's submitted allergy and dietary
+restriction records. Use consistent labels in the catalog and intake. Matching
+ignores case and spacing; intake lists may separate labels with commas,
+semicolons or line breaks. Standalone `Vegetarian` and `Vegan` labels (including
+`Vegetarian diet` and `Vegan diet`) also count in food preferences. Free-text
+plan notes and synonyms are not checked.
+
+To keep a food that triggers a warning, the assigned dietitian must acknowledge
+the matching tags and give a written reason when saving the draft. FitNep
+records the reason, food, dietitian ID and server timestamp in the backend-only
+`plan.allergy_acknowledged` audit event, or `plan.food_conflict_acknowledged`
+when a dietary restriction is involved. The reason is excluded from the general
+audit feed and client plan. Submission rechecks every catalog food and lists
+unresolved conflicts. Changed matching tags require a new acknowledgement or
+removal before review or publication.
+
+### Runtime
+
 The shared project stays on **Spark**. These Functions are local emulator
 implementations; they are not deployed. Cloud Functions deployment requires a
 billing-enabled project and is outside the agreed scope. The Flutter API URL
@@ -140,6 +175,41 @@ medical conditions are returned separately for priority display, while health
 information, goals, restrictions, responses, and remaining intake fields are
 returned as complete sections. Direct mobile access to intake documents is
 denied.
+
+## Diet plan versions
+
+New drafts use `meal_days`, an ordered array of day objects. Each day has a `meals` array, and each meal has nonempty catalog `food_ids`. Drafts can have empty or missing days, but the existing `submit` action requires exactly 15 days with at least one meal on each. Submission checks the selected ingredients against the latest intake and rejects conflicts without a current acknowledgement. Existing flat `food_ids` remain readable but do not count as scheduled meals.
+
+Submitting a plan that is already under review returns `409` with `code: "plan-already-submitted"`. The status, revision, version snapshot and submission audit are written together, so simultaneous requests or retries of the same draft cannot create another submission.
+
+If the server cannot save or confirm a submission, the submission endpoint
+returns `503` with `code: "plan-submission-unavailable"`. The mobile app checks
+`GET /diet-plans/:id` after a failed response before offering another attempt.
+It never sends an automatic write retry. An unsuccessful transaction leaves no
+submission version, audit event, or notification queued.
+
+The submission response and care-team plan reads include `submitted_at` while the plan is under review. It is the saved server timestamp of the submission, not the draft creation time.
+
+The immutable `diet_plans/{planId}/versions/{version}` snapshot also records the
+client name and previous status at submission, with `submission_id` set to the
+existing `plan.submitted` audit ID. The working plan points to the latest
+submission via `latest_submission_version`. The existing plan details API
+includes `submission` only for authorized staff/admins and the currently assigned
+dietitian who submitted it. The dietitian's version details retain their own
+earlier submissions. Client views never include this metadata. Older snapshots
+are not backfilled with names or statuses that were not captured at the time.
+
+A successful submission also queues a `plan.submitted` event in that transaction. The existing delivery worker adds one **New Diet Plan Submitted** notification per submitted version to each eligible reviewer's inbox, with the client and dietitian names, plan ID, and submission time. Eligible reviewers are active staff or admins on the client's current care team, with current consent and nutrition sharing. The inbox rechecks those conditions and hides the notice once the version is no longer under review. The linked Diet Plan Details screen uses the existing record permissions. Delivery retries do not repeat the submission or create duplicate notices.
+
+Run the submission-notification retry and access tests with
+`firebase emulators:exec --only auth,firestore --project demo-fitnep "npm --prefix functions run test:rbac:emulator"`.
+These tests use the worker directly to simulate a failed delivery and retry.
+
+Draft saves only update the working plan. Every update to an existing plan requires the current `revision` from the working plan response, not a version number from history. Submitting or publishing creates the next numbered snapshot with a create-only write. Editing, approving, and returning a working plan never alters a saved snapshot. The history endpoints reject writes, and Firestore rules deny direct client writes to plans and their versions. Clients continue to see only the latest published plan.
+
+An assigned dietitian can list `GET /diet-plans/:id/versions` (newest first, paginated with `after`) and open a complete snapshot with `GET /diet-plans/:id/versions/:version`. Both include `saved_by_name` and `saved_at`, captured when the dietitian submitted or published the version. For older snapshots, the API uses the matching plan audit event when available, otherwise the stored author and date. Both reads require current nutrition-record sharing. Existing historical numbers are preserved, so older histories can have gaps where drafts previously consumed a number.
+
+`POST /diet-plans/:id/versions/:version/restore` takes the current working plan `revision` and returns the newly allocated `version`. The currently assigned dietitian can restore a previous version while nutrition sharing is enabled and the plan is not under review. The transaction creates a numbered, read-only draft snapshot, updates the working copy, and logs `plan.restored`. It leaves existing snapshots and the client-visible published plan unchanged. The new snapshot preserves the source content and records `restored_from_version_id`, `saved_by_id`, `saved_by_name`, and a server-set `created_at`. History and version details include `restored_from_version`. Prior food warning acknowledgements remain in the historical snapshot but do not carry forward to the editable draft, which goes through the ordinary submission and review checks.
 
 ## Customer purchase APIs
 
