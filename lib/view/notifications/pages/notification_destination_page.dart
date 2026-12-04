@@ -1,43 +1,131 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
+import '../../../model/authorization/account.dart';
+import '../../../model/authorization/assigned_client.dart';
+import '../../../model/notifications/notification_destination_record_model.dart';
+import '../../../repo/authorization/authorization_repository.dart';
+import '../../../repo/authorization/diet_plan_versions.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../routes/app_routes.dart';
+import '../../routes/route_access_gate.dart';
 import '../../theme/app_theme.dart';
+import '../../authorization/widgets/diet_plan_meals.dart';
 import '../../../repo/notifications/notification_destination_remote_datasource.dart';
 import '../../../model/notifications/notification_destination_record.dart';
 import '../../../model/notifications/notification_entity.dart';
 import '../../../viewmodel/notifications/notification_destination_controller.dart';
 import '../../../widgets/loading_message.dart';
+import 'plan_comparison_page.dart';
+
+final _planHistoryProvider = FutureProvider.autoDispose.family((
+  ref,
+  String planId,
+) {
+  return ref
+      .watch(authorizationRepositoryProvider)
+      .all(dietPlanVersionsPath(planId), 'versions');
+});
+
+final _planVersionProvider = FutureProvider.autoDispose
+    .family<NotificationDestinationRecord, ({String planId, int version})>((
+      ref,
+      request,
+    ) async {
+      final snapshot = await fetchDietPlanVersion(
+        ref.watch(authorizationRepositoryProvider),
+        request.planId,
+        request.version,
+      );
+      return NotificationDestinationRecordModel.fromJson(
+        snapshot,
+        type: NotificationType.dietPlan,
+        referenceId: request.planId,
+      );
+    });
 
 class NotificationDestinationPage extends ConsumerWidget {
   final NotificationType type;
   final String referenceId;
+  final int? _version;
+  final bool _isPreviousVersion;
 
   const NotificationDestinationPage({
     super.key,
     required this.type,
     required this.referenceId,
-  });
+  }) : _version = null,
+       _isPreviousVersion = false;
+
+  const NotificationDestinationPage._planVersion(
+    this.referenceId,
+    this._version, {
+    required bool isPreviousVersion,
+  }) : type = NotificationType.dietPlan,
+       // ignore: prefer_initializing_formals
+       _isPreviousVersion = isPreviousVersion;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final request = NotificationDestinationRequest(
-      type: type,
-      referenceId: referenceId,
-    );
-    final state = ref.watch(notificationDestinationProvider(request));
+    final version = _version;
+    final provider = version == null
+        ? notificationDestinationProvider(
+            NotificationDestinationRequest(
+              type: type,
+              referenceId: referenceId,
+            ),
+          )
+        : _planVersionProvider((planId: referenceId, version: version));
+    final state = ref.watch(provider);
+    final canManagePlanVersions =
+        type == NotificationType.dietPlan &&
+        state.hasValue &&
+        ref.watch(routeSessionProvider).value?.role == FitNepRole.dietitian;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: Text(_pageTitle)),
+      appBar: AppBar(
+        title: Text(
+          version == null
+              ? _pageTitle
+              : 'Version $version${_isPreviousVersion ? ' – Historical Plan' : ''}',
+        ),
+        actions: [
+          if (version == null && canManagePlanVersions)
+            TextButton.icon(
+              label: const Text('Version History'),
+              icon: const Icon(Icons.history),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => _PlanHistoryPage(
+                    planId: referenceId,
+                    canCompare: !state.requireValue.usesStructuredPlan,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+      bottomNavigationBar:
+          version != null &&
+              _isPreviousVersion &&
+              canManagePlanVersions &&
+              !state.requireValue.usesStructuredPlan
+          ? _RestorePlanVersionButton(planId: referenceId, version: version)
+          : null,
       body: SafeArea(
         top: false,
         child: state.when(
           data: (record) => _RecordView(
             type: type,
             record: record,
+            versionLabel: version == null
+                ? null
+                : _isPreviousVersion
+                ? 'Previous version'
+                : 'Current version',
             onOpenIntake: type == NotificationType.assignment
                 ? () => context.pushNamed(
                     AppRoutes.dietitianClientIntakeName,
@@ -51,14 +139,13 @@ class NotificationDestinationPage extends ConsumerWidget {
                   )
                 : null,
             onRefresh: () async {
-              ref.invalidate(notificationDestinationProvider(request));
-              await ref.read(notificationDestinationProvider(request).future);
+              ref.invalidate(provider);
+              await ref.read(provider.future);
             },
           ),
           error: (error, _) => _DestinationErrorView(
             error: error,
-            onRetry: () =>
-                ref.invalidate(notificationDestinationProvider(request)),
+            onRetry: () => ref.invalidate(provider),
             onBack: () => Navigator.of(context).maybePop(),
           ),
           loading: () => LoadingMessage(message: 'Loading $_recordLabel...'),
@@ -90,9 +177,301 @@ class NotificationDestinationPage extends ConsumerWidget {
   };
 }
 
+class _RestorePlanVersionButton extends ConsumerStatefulWidget {
+  const _RestorePlanVersionButton({
+    required this.planId,
+    required this.version,
+  });
+
+  final String planId;
+  final int version;
+
+  @override
+  ConsumerState<_RestorePlanVersionButton> createState() =>
+      _RestorePlanVersionButtonState();
+}
+
+class _RestorePlanVersionButtonState
+    extends ConsumerState<_RestorePlanVersionButton> {
+  bool _restoring = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = ref.watch(_workingPlanProvider).value;
+    final revision = current?.revision;
+    if (current == null ||
+        current.readOnly ||
+        current.usesStructuredPlan ||
+        revision == null) {
+      return const SizedBox.shrink();
+    }
+
+    return PopScope(
+      canPop: !_restoring,
+      child: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: FilledButton.icon(
+          onPressed: _restoring ? null : () => _confirmRestore(revision),
+          icon: _restoring
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.restore),
+          label: Text(
+            _restoring
+                ? 'Restoring Version ${widget.version}…'
+                : 'Restore as New Version',
+          ),
+        ),
+      ),
+    );
+  }
+
+  FutureProvider<NotificationDestinationRecord> get _workingPlanProvider =>
+      notificationDestinationProvider(
+        NotificationDestinationRequest(
+          type: NotificationType.dietPlan,
+          referenceId: widget.planId,
+        ),
+      );
+
+  Future<void> _confirmRestore(int revision) async {
+    final version = widget.version;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Restore Version $version?'),
+        scrollable: true,
+        content: Text(
+          'Are you sure you want to restore Version $version? This will create '
+          'a new version using the selected version’s data and replace the '
+          'working copy with a draft. Existing versions and the published '
+          'plan will remain unchanged.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Confirm Restore'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || _restoring) return;
+    setState(() => _restoring = true);
+    try {
+      final restoredVersion = await restoreDietPlanVersion(
+        ref.read(authorizationRepositoryProvider),
+        widget.planId,
+        version,
+        revision,
+      );
+      if (!mounted) return;
+      ref.invalidate(_workingPlanProvider);
+      ref.invalidate(_planHistoryProvider(widget.planId));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Restored Version $version as Version $restoredVersion.',
+          ),
+        ),
+      );
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _restoring = false);
+      ref.invalidate(_workingPlanProvider);
+      ref.invalidate(_planHistoryProvider(widget.planId));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error is AuthorizationFailure ? error.toString() : 'Could not confirm the restore. Check Version History before trying again.',
+          ),
+        ),
+      );
+    }
+  }
+}
+
+class _PlanHistoryPage extends ConsumerWidget {
+  const _PlanHistoryPage({required this.planId, required this.canCompare});
+
+  final String planId;
+  final bool canCompare;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = _planHistoryProvider(planId);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Plan Version History')),
+      body: SafeArea(
+        child: ref
+            .watch(provider)
+            .when(
+              loading: () =>
+                  const LoadingMessage(message: 'Loading plan versions...'),
+              error: (error, _) => _DestinationErrorView(
+                error: error,
+                onRetry: () => ref.invalidate(provider),
+                onBack: () => Navigator.of(context).maybePop(),
+              ),
+              data: (versions) => versions.isEmpty
+                  ? const Center(
+                      child: Text('No submitted or published versions yet.'),
+                    )
+                  : ListView(
+                      children: [
+                        if (canCompare && versions.length >= 2)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                            child: OutlinedButton.icon(
+                              onPressed: () =>
+                                  _compareVersions(context, versions),
+                              icon: const Icon(Icons.compare_arrows),
+                              label: const Text('Compare versions'),
+                            ),
+                          ),
+                        for (final (index, entry) in versions.indexed)
+                          _versionTile(context, entry, isCurrent: index == 0),
+                      ],
+                    ),
+            ),
+      ),
+    );
+  }
+
+  Future<void> _compareVersions(
+    BuildContext context,
+    List<Map<String, dynamic>> versions,
+  ) async {
+    final numbers =
+        versions.map((entry) => entry['version'] as int).toSet().toList()
+          ..sort((first, second) => second.compareTo(first));
+    if (numbers.length < 2) return;
+    var older = numbers[1];
+    var newer = numbers.first;
+    DropdownMenuItem<int> option(int version) =>
+        DropdownMenuItem(value: version, child: Text('Version $version'));
+    final selected = await showDialog<({int older, int newer})>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Compare versions'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<int>(
+                initialValue: older,
+                decoration: const InputDecoration(labelText: 'Older version'),
+                items: numbers.skip(1).map(option).toList(),
+                onChanged: (version) => setDialogState(() {
+                  older = version!;
+                  if (newer <= older) newer = numbers.first;
+                }),
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<int>(
+                key: ValueKey(older),
+                initialValue: newer,
+                decoration: const InputDecoration(labelText: 'Newer version'),
+                items: numbers
+                    .where((version) => version > older)
+                    .map(option)
+                    .toList(),
+                onChanged: (version) => setDialogState(() => newer = version!),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(context, (older: older, newer: newer)),
+              child: const Text('Compare'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted || selected == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PlanComparisonPage(
+          planId: planId,
+          older: selected.older,
+          newer: selected.newer,
+        ),
+      ),
+    );
+  }
+
+  Widget _versionTile(
+    BuildContext context,
+    Map<String, dynamic> entry, {
+    required bool isCurrent,
+  }) {
+    final version = entry['version'] as int;
+    final status = AssignedClientPlanStatus.fromApi(entry['status']);
+    final savedAt = dietPlanVersionSavedAt(entry);
+    final dateLabel = savedAt == null
+        ? 'Date not recorded'
+        : DateFormat.yMMMMd().add_jm().format(savedAt.toLocal());
+    final name = entry['saved_by_name'] as String?;
+    final sourceVersion = entry['restored_from_version'];
+    final action = sourceVersion is int
+        ? 'Restored'
+        : version == 1
+        ? 'Created'
+        : 'Updated';
+    final attribution = name == null
+        ? 'Dietitian not recorded'
+        : '$action by $name';
+    return ListTile(
+      title: Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('Version $version'),
+          Badge(label: Text(isCurrent ? 'Current' : 'Previous version')),
+        ],
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('$dateLabel · $attribution'),
+          Text('${status.label} · Read only'),
+          if (sourceVersion is int)
+            Text('Restored from Version $sourceVersion'),
+          TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => NotificationDestinationPage._planVersion(
+                  planId,
+                  version,
+                  isPreviousVersion: !isCurrent,
+                ),
+              ),
+            ),
+            child: Text('View Version $version'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _RecordView extends StatelessWidget {
   final NotificationType type;
   final NotificationDestinationRecord record;
+  final String? versionLabel;
   final Future<void> Function() onRefresh;
   final VoidCallback? onOpenIntake;
   final VoidCallback? onOpenRecords;
@@ -100,6 +479,7 @@ class _RecordView extends StatelessWidget {
   const _RecordView({
     required this.type,
     required this.record,
+    required this.versionLabel,
     required this.onRefresh,
     required this.onOpenIntake,
     required this.onOpenRecords,
@@ -119,6 +499,29 @@ class _RecordView extends StatelessWidget {
           24 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
+          if (versionLabel != null || record.readOnly) ...[
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.lock_outline),
+                title: const Text('Read only'),
+                subtitle: Text(
+                  versionLabel != null
+                      ? '$versionLabel\nEditing and deletion are disabled.'
+                      : 'This plan cannot be edited while it is under review.',
+                ),
+                isThreeLine: versionLabel != null,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (onOpenRecords != null) ...[
+            FilledButton.icon(
+              onPressed: onOpenRecords,
+              icon: const Icon(Icons.folder_open_outlined),
+              label: const Text('Records and diet plans'),
+            ),
+            const SizedBox(height: 16),
+          ],
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -183,7 +586,7 @@ class _RecordView extends StatelessWidget {
           ),
           if (onOpenIntake != null) ...[
             const SizedBox(height: 16),
-            FilledButton.icon(
+            OutlinedButton.icon(
               onPressed: onOpenIntake,
               icon: const Icon(Icons.assignment_outlined),
               label: const Text('Open full intake form'),
@@ -195,6 +598,14 @@ class _RecordView extends StatelessWidget {
               icon: const Icon(Icons.folder_open_outlined),
               label: const Text('Open records and diet plans'),
             ),
+          if (record.planDays.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(
+              'Meal schedule',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            DietPlanSchedule(days: record.planDays),
+          ],
           if (record.fields.isNotEmpty) ...[
             const SizedBox(height: 18),
             Text('Details', style: Theme.of(context).textTheme.titleLarge),

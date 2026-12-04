@@ -8,20 +8,124 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:fitnep/view/notifications/pages/notification_destination_page.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/model/health_assessment/client_intake.dart';
 import 'package:fitnep/repo/health_assessment/client_intake_repository.dart';
 import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
 import 'package:fitnep/model/notifications/notification_destination_record.dart';
+import 'package:fitnep/model/notifications/notification_destination_record_model.dart';
 import 'package:fitnep/model/notifications/notification_entity.dart';
+import 'package:fitnep/model/notifications/notification_model.dart';
 import 'package:fitnep/repo/notifications/notification_destination_repository.dart';
+import 'package:fitnep/repo/notifications/notification_repository.dart';
+import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:intl/intl.dart';
 
 import '../../support/denied_permission_repository.dart';
+
+class _DietPlanApi extends Fake implements AuthorizationRepository {
+  int? unavailableVersion;
+  int restoreRequests = 0;
+  Completer<void>? restoreResponse;
+  bool restored = false;
+  final requestedVersions = <int>[];
+
+  @override
+  Future<List<Map<String, dynamic>>> all(
+    String path,
+    String key, {
+    Map<String, dynamic>? query,
+  }) async {
+    if (path == 'clients/client-1/diet-plans' && key == 'plans' ||
+        path == 'clients/client-1/records/nutrition-records' &&
+            key == 'records') {
+      return [];
+    }
+    expect(path, 'diet-plans/record-99/versions');
+    expect(key, 'versions');
+    return [
+      if (restored)
+        {
+          'version': 4,
+          'status': 'draft',
+          'restored_from_version': 1,
+          'saved_by_name': 'Dietitian A',
+          'saved_at': '2026-12-03T12:00:00Z',
+        },
+      {
+        'version': 3,
+        'status': 'published',
+        'saved_by_name': 'Dietitian A',
+        'saved_at': '2026-11-30T12:00:00Z',
+      },
+      {
+        'version': 2,
+        'status': 'submitted',
+        'saved_by_name': 'Dietitian A',
+        'saved_at': '2026-11-28T12:00:00Z',
+      },
+      {
+        'version': 1,
+        'status': 'published',
+        'saved_by_name': 'Dietitian B',
+        'saved_at': '2026-11-25T12:00:00Z',
+      },
+    ];
+  }
+
+  @override
+  Future<Map<String, dynamic>> request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? query,
+  }) async {
+    if (method == 'POST') {
+      expect(path, 'diet-plans/record-99/versions/1/restore');
+      expect(data, {'revision': 7});
+      restoreRequests++;
+      await restoreResponse?.future;
+      restored = true;
+      return {'version': 4};
+    }
+    final version = int.parse(path.split('/').last);
+    expect(path, 'diet-plans/record-99/versions/$version');
+    expect(method, 'GET');
+    expect(data, isNull);
+    requestedVersions.add(version);
+    if (version == unavailableVersion) return {};
+    return {
+      'diet_plan': {
+        'id': 'record-99',
+        'title': version == 2 ? 'Original lunch plan' : 'Daily meal plan',
+        'description': switch (version) {
+          1 => 'Breakfast: 2 boiled eggs\nLunch: Rice and chicken\nDinner: Salad and bread',
+          2 => 'Rice and vegetables for lunch.',
+          3 =>
+            'Breakfast: Oatmeal\nLunch: Rice, chicken and fruit\nDinner: Salad',
+          _ => throw StateError('Unexpected version $version'),
+        },
+        'foods': [
+          if (version == 2) {'id': 'rice', 'name': 'Rice'},
+        ],
+        'status': version == 2 ? 'submitted' : 'published',
+        'version': version,
+        'saved_by_name': 'Dietitian A',
+        'saved_at': switch (version) {
+          1 => '2026-11-25T12:00:00Z',
+          2 => '2026-11-28T12:00:00Z',
+          _ => '2026-11-30T12:00:00Z',
+        },
+      },
+    };
+  }
+}
 
 void main() {
   testWidgets('payment notification opens the requested payment details', (
@@ -62,6 +166,85 @@ void main() {
     expect(find.text('Payment details'), findsOneWidget);
   });
 
+  testWidgets('staff opens a review submission from the dashboard inbox', (
+    tester,
+  ) async {
+    final submission = NotificationModel.fromJson({
+      'id': 'notice-1',
+      'recipient_id': 'staff-1',
+      'title': 'New Diet Plan Submitted',
+      'message': 'Client: Client A\nDietitian: Dietitian B\nPlan ID: record-99',
+      'type': 'diet_plan',
+      'reference_id': 'record-99',
+      'is_read': false,
+      'created_at': '2026-11-30T12:00:00Z',
+    });
+    final inbox = _SubmissionInbox(submission);
+    final destination = _FakeDestinationRepository(includeSubmission: true);
+    final container = ProviderContainer(
+      overrides: [
+        offlineHostedSessionOverride,
+        routeSessionProvider.overrideWith(
+          (ref) async => (
+            uid: 'staff-1',
+            role: FitNepRole.staff,
+            auditRead: false,
+            paymentsVerify: false,
+          ),
+        ),
+        notificationRepositoryProvider.overrideWithValue(inbox),
+        notificationDestinationRepositoryProvider.overrideWithValue(
+          destination,
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final router = container.read(appRouterProvider);
+    router.go(AppRoutes.staffHome);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Staff dashboard'), findsOneWidget);
+    await tester.tap(find.text('Notifications'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(submission.message), findsOneWidget);
+    expect(
+      find.text(
+        DateFormat('MMM d, yyyy \u2022 h:mm a')
+            .format(submission.createdAt.toLocal()),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text(submission.title));
+    await tester.pumpAndSettle();
+
+    expect(destination.lastType, NotificationType.dietPlan);
+    expect(destination.lastReferenceId, 'record-99');
+    expect(inbox.readIds, ['notice-1']);
+    expect(find.text('Diet Plan Details'), findsOneWidget);
+    expect(find.text('Submitted for Review'), findsOneWidget);
+    expect(find.text('Read only'), findsOneWidget);
+    expect(find.text('Edit plan'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Submission ID'), 200);
+    for (final text in [
+      'submission-1',
+      'record-99',
+      'Client A',
+      'client-1',
+      'Dietitian B',
+      'dietitian-1',
+      'Draft \u2192 Submitted for Review',
+      DateFormat.yMMMMd().add_jm().format(submission.createdAt.toLocal()),
+    ]) {
+      expect(find.text(text), findsOneWidget);
+    }
+  });
+
   final cases = <(String, NotificationType, String)>[
     (
       AppRoutes.dietPlanDetailsName,
@@ -91,6 +274,7 @@ void main() {
           notificationDestinationRepositoryProvider.overrideWithValue(
             repository,
           ),
+          authorizationRepositoryProvider.overrideWithValue(_DietPlanApi()),
         ],
       );
       addTearDown(container.dispose);
@@ -109,8 +293,229 @@ void main() {
       expect(find.text('Reference: record-99'), findsOneWidget);
       expect(repository.lastType, testCase.$2);
       expect(repository.lastReferenceId, 'record-99');
+      if (testCase.$2 == NotificationType.dietPlan) {
+        expect(find.text('Read only'), findsOneWidget);
+        expect(find.text('Submitted for Review'), findsOneWidget);
+        expect(find.text('Edit plan'), findsNothing);
+        expect(find.text('Add meal'), findsNothing);
+        await tester.scrollUntilVisible(find.text('Meal 1: Rice'), 150);
+        expect(find.text('Meal 1: Rice'), findsOneWidget);
+        await tester.tap(find.text('Version History'));
+        await tester.pumpAndSettle();
+        expect(find.text('Plan Version History'), findsOneWidget);
+        expect(find.text('Current'), findsOneWidget);
+        expect(find.text('Previous version'), findsNWidgets(2));
+        for (final (date, attribution) in [
+          ('2026-11-30T12:00:00Z', 'Updated by Dietitian A'),
+          ('2026-11-28T12:00:00Z', 'Updated by Dietitian A'),
+          ('2026-11-25T12:00:00Z', 'Created by Dietitian B'),
+        ]) {
+          final savedAt = DateFormat.yMMMMd().add_jm().format(
+            DateTime.parse(date).toLocal(),
+          );
+          expect(find.text('$savedAt · $attribution'), findsOneWidget);
+        }
+        await tester.tap(find.text('View Version 2'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Version 2 – Historical Plan'), findsOneWidget);
+        expect(find.text('Read only'), findsOneWidget);
+        expect(
+          find.text('Previous version\nEditing and deletion are disabled.'),
+          findsOneWidget,
+        );
+        expect(find.text('Original lunch plan'), findsOneWidget);
+        expect(find.text('Rice and vegetables for lunch.'), findsOneWidget);
+        await tester.scrollUntilVisible(find.text('Rice'), 150);
+        expect(find.text('Rice'), findsOneWidget);
+        expect(find.text('Dietitian A'), findsOneWidget);
+        expect(find.textContaining('November 28, 2026'), findsOneWidget);
+        expect(find.text('Edit plan'), findsNothing);
+        expect(find.text('Revise plan'), findsNothing);
+        expect(find.text('Delete plan'), findsNothing);
+        expect(find.text('Version History'), findsNothing);
+        expect(find.text('Restore as New Version'), findsNothing);
+      }
     });
   }
+
+  testWidgets('confirms a historical restore and refreshes version history', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = _DietPlanApi();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          routeSessionProvider.overrideWith(
+            (ref) async => (
+              uid: 'dietitian-1',
+              role: FitNepRole.dietitian,
+              auditRead: false,
+              paymentsVerify: false,
+            ),
+          ),
+          notificationDestinationRepositoryProvider.overrideWithValue(
+            _FakeDestinationRepository(planStatus: 'published'),
+          ),
+          authorizationRepositoryProvider.overrideWithValue(api),
+        ],
+        child: const MaterialApp(
+          home: NotificationDestinationPage(
+            type: NotificationType.dietPlan,
+            referenceId: 'record-99',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Version History'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View Version 3'));
+    await tester.pumpAndSettle();
+    final restore = find.text('Restore as New Version');
+    expect(restore, findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View Version 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(restore);
+    await tester.pumpAndSettle();
+    expect(find.text('Restore Version 1?'), findsOneWidget);
+    expect(find.textContaining('Existing versions'), findsOneWidget);
+    expect(api.restoreRequests, 0);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(api.restoreRequests, 0);
+    api.restoreResponse = Completer<void>();
+    await tester.tap(restore);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirm Restore'));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(api.restoreRequests, 1);
+    api.restoreResponse!.completeError(StateError('Server unavailable'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Could not confirm the restore'),
+      findsOneWidget,
+    );
+    expect(find.text('Version 1 – Historical Plan'), findsOneWidget);
+    expect(api.restored, isFalse);
+    ScaffoldMessenger.of(tester.element(restore)).hideCurrentSnackBar();
+    await tester.pumpAndSettle();
+
+    api.restoreResponse = null;
+    await tester.tap(restore);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirm Restore'));
+    await tester.pumpAndSettle();
+
+    expect(api.restoreRequests, 2);
+    expect(find.text('Plan Version History'), findsOneWidget);
+    expect(find.text('View Version 4'), findsOneWidget);
+    expect(find.text('View Version 1'), findsOneWidget);
+    expect(find.text('Restored from Version 1'), findsOneWidget);
+    expect(find.textContaining('Restored by Dietitian A'), findsOneWidget);
+    expect(find.text('Restored Version 1 as Version 4.'), findsOneWidget);
+  });
+
+  testWidgets(
+    'compares distinct saved versions and retries a missing version',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final api = _DietPlanApi()..unavailableVersion = 1;
+      final container = ProviderContainer(
+        overrides: [
+          offlineHostedSessionOverride,
+          routeSessionProvider.overrideWith(
+            (ref) async => (
+              uid: 'dietitian-1',
+              role: FitNepRole.dietitian,
+              auditRead: false,
+              paymentsVerify: false,
+            ),
+          ),
+          notificationDestinationRepositoryProvider.overrideWithValue(
+            _FakeDestinationRepository(),
+          ),
+          authorizationRepositoryProvider.overrideWithValue(api),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      router.goNamed(
+        AppRoutes.dietPlanDetailsName,
+        pathParameters: {'id': 'record-99'},
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Version History'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Compare versions'));
+      await tester.pumpAndSettle();
+
+      final selectors = find.byType(DropdownButton<int>);
+      expect(
+        tester
+            .widget<DropdownButton<int>>(selectors.last)
+            .items!
+            .map((item) => item.value),
+        [3],
+      );
+      await tester.tap(selectors.first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Version 1').last);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<DropdownButton<int>>(selectors.last)
+            .items!
+            .map((item) => item.value),
+        [3, 2],
+      );
+      await tester.tap(find.text('Compare'));
+      await tester.pumpAndSettle();
+      expect(api.requestedVersions, [1, 3]);
+      expect(
+        find.text('One or both saved versions are unavailable.'),
+        findsOneWidget,
+      );
+
+      api.unavailableVersion = null;
+      await tester.tap(find.text('Try Again'));
+      await tester.pumpAndSettle();
+      expect(api.requestedVersions, [1, 3, 1, 3]);
+      expect(find.text('Plan Comparison'), findsOneWidget);
+      expect(find.text('Older · Version 1'), findsOneWidget);
+      expect(find.text('Newer · Version 3'), findsOneWidget);
+      expect(find.text('November 25, 2026'), findsOneWidget);
+      expect(find.text('November 30, 2026'), findsOneWidget);
+      expect(find.text('Added items'), findsOneWidget);
+      expect(find.text('fruit'), findsOneWidget);
+      expect(find.text('Removed items'), findsOneWidget);
+      expect(find.text('bread'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Changed items'), 150);
+      expect(
+        find.text('Before: 2 boiled eggs\nAfter: Oatmeal'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'assigned dietitian opens the complete intake with priority health alerts first',
@@ -136,6 +541,7 @@ void main() {
           clientIntakeRepositoryProvider.overrideWithValue(
             _FakeClientIntakeRepository(),
           ),
+          authorizationRepositoryProvider.overrideWithValue(_DietPlanApi()),
         ],
       );
       addTearDown(container.dispose);
@@ -153,8 +559,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      final records = find.text('Records and diet plans');
+      expect(records.hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(records).dy,
+        lessThan(tester.getTopLeft(find.text('Open full intake form')).dy),
+      );
+      await tester.tap(records);
+      await tester.pumpAndSettle();
+      expect(find.text('Meal Plan Management'), findsOneWidget);
+      expect(find.text('No diet plans have been assigned.'), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+
       expect(find.text('Open full intake form'), findsOneWidget);
-      expect(find.text('Open records and diet plans'), findsOneWidget);
       await tester.tap(find.text('Open full intake form'));
       await tester.pumpAndSettle();
 
@@ -298,7 +716,29 @@ class _RoleToken extends Fake implements IdTokenResult {
   Map<String, dynamic> get claims => {'role': role};
 }
 
+class _SubmissionInbox extends Fake implements NotificationRepository {
+  _SubmissionInbox(this.submission);
+
+  final NotificationEntity submission;
+  final readIds = <String>[];
+
+  @override
+  Future<List<NotificationEntity>> getNotifications() async => [submission];
+
+  @override
+  Future<void> markAsRead(String notificationId) async {
+    readIds.add(notificationId);
+  }
+}
+
 class _FakeDestinationRepository implements NotificationDestinationRepository {
+  _FakeDestinationRepository({
+    this.includeSubmission = false,
+    this.planStatus = 'submitted',
+  });
+
+  final bool includeSubmission;
+  final String planStatus;
   NotificationType? lastType;
   String? lastReferenceId;
 
@@ -309,6 +749,42 @@ class _FakeDestinationRepository implements NotificationDestinationRepository {
   ) async {
     lastType = type;
     lastReferenceId = referenceId;
+    if (type == NotificationType.dietPlan) {
+      return NotificationDestinationRecordModel.fromJson(
+        {
+          'id': referenceId,
+          'title': 'Submitted lunch plan',
+          'status': planStatus,
+          'revision': 7,
+          if (includeSubmission)
+            'submission': {
+              'submission_id': 'submission-1',
+              'plan_id': referenceId,
+              'client_id': 'client-1',
+              'client_name': 'Client A',
+              'dietitian_id': 'dietitian-1',
+              'dietitian_name': 'Dietitian B',
+              'previous_status': 'draft',
+              'new_status': 'submitted',
+              'submitted_at': '2026-11-30T12:00:00Z',
+            },
+          'foods': [
+            {'id': 'rice', 'name': 'Rice'},
+          ],
+          'meal_days': [
+            {
+              'meals': [
+                {
+                  'food_ids': ['rice'],
+                },
+              ],
+            },
+          ],
+        },
+        type: type,
+        referenceId: referenceId,
+      );
+    }
     return NotificationDestinationRecord(
       id: referenceId,
       title: 'Loaded record',

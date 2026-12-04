@@ -505,7 +505,7 @@ function requireAssignment(
   }
 }
 
-function parseIntake(
+export function parseIntake(
   clientId: string,
   data: DocumentData | undefined,
 ): ClientIntakeRecord {

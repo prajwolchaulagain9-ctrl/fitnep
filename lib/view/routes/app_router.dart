@@ -27,7 +27,6 @@ import '../onboarding/pages/welcome_page.dart';
 import '../../widgets/app_page.dart';
 import '../packages/pages/packages_page.dart';
 import '../packages/pages/package_approvals_page.dart';
-import '../onboarding/pages/demo_entry_page.dart';
 import '../../model/shared/app_config.dart';
 import '../admin/pages/client_list_page.dart';
 import '../admin/pages/client_profile_page.dart';
@@ -98,9 +97,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = ref.watch(_routerRefreshProvider);
   final router = GoRouter(
     navigatorKey: refreshNotifier.navigatorKey,
-    initialLocation: AppConfig.useFirebaseEmulators
-        ? AppRoutes.dashboard
-        : AppRoutes.welcomePath,
+    initialLocation: AppRoutes.welcomePath,
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
       if (ref.read(authenticationControllerProvider).isLoading) return null;
@@ -118,14 +115,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         AppRoutes.signupPath,
         AppRoutes.forgotPasswordPath,
         AppRoutes.resetPasswordPath,
-        if (AppConfig.useFirebaseEmulators) AppRoutes.demoEntry,
       }.contains(path);
 
-      if (!isAuthenticated && !isPublicRoute) {
-        return AppConfig.useFirebaseEmulators
-            ? AppRoutes.demoEntry
-            : AppRoutes.loginPath;
-      }
+      if (!isAuthenticated && !isPublicRoute) return AppRoutes.loginPath;
       if (isAuthenticated) {
         final change = ref.read(staffPasswordChangeRequiredProvider);
         if (change.isLoading) return null;
@@ -354,11 +346,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               ClientRecordsPage(clientId: state.pathParameters['id']!),
         ),
       ),
-      if (AppConfig.useFirebaseEmulators)
-        GoRoute(
-          path: AppRoutes.demoEntry,
-          builder: (context, state) => const DemoEntryPage(),
-        ),
       GoRoute(
         path: AppRoutes.adminPackageApprovals,
         name: 'admin-package-approvals',
