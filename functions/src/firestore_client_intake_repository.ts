@@ -11,8 +11,9 @@ import { AuditWriter, FirestoreAuditWriter } from "./audit";
 import { getCurrentAssignment, legacyProfileDetails } from "./account_service";
 import {
   ageRequiresGuardian, hasLegacyIntakeDetails, intakeAge, IntakeAnswerError, IntakeAnswers,
-  parseIntakeAnswers, validateIntakeSubmission,
+  parseIntakeAnswers, validateIntakeSubmission, IntakeField,
 } from "./client_intake_answers";
+import { intakeFields as intakeAnswerFields } from "./client_intake_answers";
 import { AuthenticatedUser } from "./domain";
 import { FirestorePrivateRecordsStore } from "./firestore_private_records_store";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
@@ -212,6 +213,14 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
       if (healthOnly && Object.keys(legacy).length) transaction.update(profile.ref, legacy);
       const version = workspace.version + 1;
       const submitted = submittedData(actor.uid, input.answers, version, bmi, now);
+      // Keep intake answers that are not mapped into a structured
+      // projection (personal details, choices, lifestyle questions) on the
+      // submitted document so they appear in the intake record sections.
+      for (const key of Object.keys(intakeAnswerFields) as IntakeField[]) {
+        if (input.answers[key] !== undefined && !(key in submitted)) {
+          submitted[key] = input.answers[key];
+        }
+      }
       // Preserve records written before immutable version documents existed.
       if (previous && !previous.exists) {
         transaction.create(previous.ref, {
@@ -473,7 +482,7 @@ function submittedData(
     },
     allergies: reportedItems(answers.allergies!),
     medical_conditions: reportedItems(answers.medical_history!),
-    goals: { fitness_goals: answers.fitness_goals },
+    goals: answers.fitness_goals === undefined ? {} : { fitness_goals: answers.fitness_goals },
     training_preferences: Object.fromEntries(
       (["training_location", "gym_name", "training_experience", "workout_days", "session_duration", "workout_plan"] as const)
         .flatMap(key => answers[key] ? [[key, answers[key]]] : []),

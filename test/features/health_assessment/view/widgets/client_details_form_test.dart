@@ -27,7 +27,10 @@ void main() {
     await _tap(tester, 'Save profile');
     expect(api.profileUpdate, containsPair('date_of_birth', '$year-01-01'));
     expect(api.profileUpdate, containsPair('guardian_consent_confirmed', true));
-    expect(api.lastDraft?['answers'], {'height_cm': '175'});
+    expect(api.lastDraft?['answers'], {
+      'full_name': 'Saved Name',
+      'height_cm': '175',
+    });
   });
 
   testWidgets('Nepali date wheel saves the equivalent English date', (
@@ -79,9 +82,29 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final api = _IntakeApi();
+      final api = _IntakeApi().._answers['gender'] = 'Male';
       final theme = AppTheme.dark;
       await _open(tester, api, theme: theme);
+      await tester.enterText(
+        find.byKey(const ValueKey('contact_phone')),
+        '+977 9800000000',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('contact_email')),
+        'client@example.test',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('current_country')),
+        'Nepal',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('emergency_contact_phone')),
+        '+977 9800000001',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('package_choice')),
+        'basic',
+      );
       final height = find.byKey(const ValueKey('height_cm'));
       await tester.ensureVisible(height);
       await tester.tap(height);
@@ -100,7 +123,10 @@ void main() {
             find.descendant(of: goals, matching: find.byType(InputDecorator)),
           )
           .decoration;
-      expect(goalsDecoration.labelText, 'Fitness goals');
+      expect(
+        goalsDecoration.labelText,
+        'Main goal, specific concerns, or challenges',
+      );
       expect(goalsDecoration.prefixIcon, isA<Icon>());
       expect(goalsDecoration.fillColor, theme.inputDecorationTheme.fillColor);
       expect(
@@ -111,7 +137,9 @@ void main() {
         goalsDecoration.focusedBorder,
         theme.inputDecorationTheme.focusedBorder,
       );
-      final goalsLabel = find.text('Fitness goals');
+      final goalsLabel = find.text(
+        'Main goal, specific concerns, or challenges',
+      );
       final inlineY = tester.getCenter(goalsLabel).dy;
       await tester.tap(goals);
       await tester.pumpAndSettle();
@@ -166,6 +194,7 @@ void main() {
     expect(tester.widget<TextFormField>(feet).controller?.text, '5');
     await _tap(tester, 'Save profile');
     expect(api.lastDraft?['answers'], {
+      'full_name': 'Saved Name',
       'height_cm': '170.18',
       'weight_kg': '65.5',
     });
@@ -199,7 +228,11 @@ void main() {
     expect(api.draftWrites, hasLength(2));
     expect(api.draftWrites.first['expected_draft_revision'], 1);
     expect(api.lastDraft?['expected_draft_revision'], 2);
-    expect(api.lastDraft?['answers'], {'height_cm': '175', 'weight_kg': '67'});
+    expect(api.lastDraft?['answers'], {
+      'full_name': 'Saved Name',
+      'height_cm': '175',
+      'weight_kg': '67',
+    });
     expect(find.text('Draft saved'), findsOneWidget);
   });
 
@@ -215,7 +248,10 @@ void main() {
     expect(api.lastDraft, isNull);
 
     await _tap(tester, 'Retry autosave');
-    expect(api.lastDraft?['answers'], {'height_cm': '175'});
+    expect(api.lastDraft?['answers'], {
+      'full_name': 'Saved Name',
+      'height_cm': '175',
+    });
     expect(find.text('Draft saved'), findsOneWidget);
     expect(find.text('Retry autosave'), findsNothing);
   });
@@ -250,7 +286,10 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Open intake'), findsOneWidget);
-    expect(api.lastDraft?['answers'], {'height_cm': '175'});
+    expect(api.lastDraft?['answers'], {
+      'full_name': 'Saved Name',
+      'height_cm': '175',
+    });
   });
 
   testWidgets(
@@ -259,11 +298,14 @@ void main() {
       final api = _IntakeApi()..prepareRequestedRevision();
       await _open(tester, api);
       expect(find.text('Pending information'), findsOneWidget);
-      expect(find.text('Update your goals.'), findsOneWidget);
+      expect(
+        find.text('Main goal, specific concerns, or challenges'),
+        findsOneWidget,
+      );
       expect(find.text('Step 1 of 3'), findsNothing);
       expect(find.text('Next'), findsNothing);
-      expect(find.text('Measurements and BMI'), findsOneWidget);
-      expect(find.text('Food and dietary information'), findsOneWidget);
+      expect(find.text('Personal details and measurements'), findsOneWidget);
+      expect(find.text('Food and dietary habits'), findsOneWidget);
       final goals = find.byKey(const ValueKey('fitness_goals'));
       await tester.ensureVisible(goals);
       await tester.enterText(goals, 'Improve endurance');
@@ -430,6 +472,25 @@ class _IntakeApi {
       'allergies': 'None',
       'dietary_restrictions': 'None',
       'food_preferences': 'Rice',
+      'contact_phone': '+977 9800000000',
+      'gender': 'Male',
+      'current_country': 'Nepal',
+      'emergency_contact_phone': '+977 9800000001',
+      'package_choice': 'basic',
+      'dietary_preference': 'Vegetarian',
+      'meal_types': 'Breakfast, Lunch',
+      'daily_cooking_time': '2',
+      'can_cook_daily': 'Yes',
+      'meal_complexity': 'Simple',
+      'repeat_meals': 'Yes',
+      'cook_lunch_dinner_separately': 'No',
+      'disliked_foods': 'None',
+      'two_day_food_intake_log': 'Sample routine',
+      'daily_energy_levels': 'Medium',
+      'daily_water_intake': '2',
+      'average_nightly_sleep_hours': '7',
+      'daily_activity_level': 'High',
+      'workout_frequency': '3',
     };
   }
 

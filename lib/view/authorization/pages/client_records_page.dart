@@ -10,6 +10,7 @@ import '../../../model/authorization/account.dart' show AuthorizationFailure;
 import '../../../model/authorization/assigned_client.dart';
 import '../../../model/authorization/diet_plan.dart';
 import '../../../model/authorization/diet_plan_meals.dart';
+import '../../../model/nutrition/diet_plan_day.dart' as named;
 import '../../../model/nutrition/diet_plan_food.dart' as nutrition;
 import '../../routes/app_routes.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
@@ -19,6 +20,7 @@ import '../../../model/onboarding/onboarding_journey.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
+import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_editor.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../routes/route_access_gate.dart';
@@ -99,7 +101,9 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final viewer = ref.read(routeSessionProvider).value;
     if (viewer == null || viewer.role != FitNepRole.dietitian) return;
     // Stored 15-day structured plans keep their dedicated editor.
-    if (plan != null && plan['days'] != null) {
+    if (plan != null &&
+        plan['days'] != null &&
+        !named.DietPlanDay.isCatalogueDays(plan['days'])) {
       final saved = await Navigator.of(context).push<bool>(
         MaterialPageRoute(
           fullscreenDialog: true,
@@ -126,7 +130,9 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     }
     // Plans saved with food portions but no catalog schedule keep the
     // portion editor; the 15-day editor preserves those portions as well.
-    if (plan != null && plan['food_items'] != null) {
+    if (plan != null &&
+        (plan['food_items'] != null ||
+            named.DietPlanDay.isCatalogueDays(plan['days']))) {
       await _editNutritionPlan(plan);
       return;
     }
@@ -161,7 +167,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           {
             ...submission,
             'draft': true,
-            'food_items': submission['food_items'] ?? const [],
+            if (!submission.containsKey('days'))
+              'food_items': submission['food_items'] ?? const [],
             if (plan != null) 'version': plan['version'] ?? 1,
             'request_id': ?requestId,
           },
@@ -493,6 +500,16 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                             clientId: widget.clientId,
                             compact: true,
                             assigned: !isClient,
+                            onOpenIntake: switch (role) {
+                              FitNepRole.client => () => context.pushNamed(
+                                AppRoutes.intakeEditorName,
+                              ),
+                              FitNepRole.dietitian => () => context.pushNamed(
+                                AppRoutes.dietitianClientIntakeName,
+                                pathParameters: {'id': widget.clientId},
+                              ),
+                              _ => null,
+                            },
                           ),
                         ),
                       if (plans.isEmpty && plansError == null)
@@ -590,7 +607,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     );
     final description = plan['description'] as String? ?? '';
     final portions = nutrition.DietPlanFood.readList(plan['food_items']);
-    final structuredDays = plan['days'] == null
+    final hasCatalogueDays = named.DietPlanDay.isCatalogueDays(plan['days']);
+    final structuredDays = plan['days'] == null || hasCatalogueDays
         ? const <DietPlanDay>[]
         : DietPlanDay.fromJson(plan['days']);
     final days = dietPlanDaySummaries(plan);
@@ -657,6 +675,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             const SizedBox(height: 8),
             Text(description),
             if (portions.isNotEmpty) DietPlanPortions(foods: portions),
+            if (hasCatalogueDays)
+              DietPlanDaysView(days: named.DietPlanDay.readList(plan['days'])),
             if (structuredDays.isNotEmpty)
               ExpansionTile(
                 title: const Text('15-day meal schedule'),

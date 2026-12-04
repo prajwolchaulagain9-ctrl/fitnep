@@ -10,6 +10,7 @@ import '../../../widgets/fitnep_wordmark.dart';
 import '../../authorization/pages/role_home_page.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../consultations/widgets/consultation_card.dart';
+import '../../../model/health_assessment/client_intake.dart';
 import '../../../repo/health_assessment/client_intake_remote_datasource.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';
 import '../../../viewmodel/notifications/notification_controller.dart';
@@ -38,11 +39,34 @@ class ClientHomePage extends ConsumerWidget {
         ClientOnboardingStatus.skipped;
     final intake = ref.watch(ownClientIntakeProvider(clientId));
     final intakeError = intake.error;
+    final journey = ref.watch(clientOnboardingJourneyProvider(clientId));
+    ClientOnboardingStep? intakeStep;
+    for (final step in journey.value?.steps ?? const <ClientOnboardingStep>[]) {
+      if (step.key == 'intake') {
+        intakeStep = step;
+        break;
+      }
+    }
+    // An intake that was never started, saved as a draft or returned for more
+    // information must stay reachable until the tracker completes that step.
+    // A successfully submitted form still hides the card even while the
+    // tracker refreshes.
+    final submitted =
+        intake.value?.status == ClientIntakeStatus.submitted ||
+        intake.value?.status == ClientIntakeStatus.reviewed;
+    final intakeIncomplete =
+        intakeStep != null && intakeStep.state != OnboardingStepState.completed;
     final showIntake =
-        !intake.isLoading &&
-        !intake.hasValue &&
-        intakeError is ClientIntakeException &&
-        intakeError.failure == ClientIntakeFailure.notFound;
+        !submitted &&
+        (intakeIncomplete ||
+            (!intake.isLoading &&
+                !intake.hasValue &&
+                intakeError is ClientIntakeException &&
+                intakeError.failure == ClientIntakeFailure.notFound));
+    final intakeNeedsUpdate =
+        !submitted &&
+        (intake.value?.status == ClientIntakeStatus.informationRequested ||
+            intakeStep?.state == OnboardingStepState.inProgress);
 
     return Scaffold(
       drawer: const RoleNavigationDrawer(),
@@ -105,7 +129,11 @@ class ClientHomePage extends ConsumerWidget {
             children: [
               const _WelcomeCard(),
               const SizedBox(height: 16),
-              ClientOnboardingProgressCard(clientId: clientId),
+              ClientOnboardingProgressCard(
+                clientId: clientId,
+                onOpenIntake: () =>
+                    context.pushNamed(AppRoutes.intakeEditorName),
+              ),
               const SizedBox(height: 16),
               ConsultationCard(clientId: clientId, compact: true),
               const SizedBox(height: 20),
@@ -175,7 +203,11 @@ class ClientHomePage extends ConsumerWidget {
                   child: ListTile(
                     leading: const Icon(Icons.assignment_outlined),
                     title: const Text('Health intake'),
-                    subtitle: const Text('Start or resume your intake form'),
+                    subtitle: Text(
+                      intakeNeedsUpdate
+                          ? 'Continue your intake form'
+                          : 'Start or resume your intake form',
+                    ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => context.pushNamed(AppRoutes.intakeEditorName),
                   ),

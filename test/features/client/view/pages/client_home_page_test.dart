@@ -205,6 +205,13 @@ void main() {
 
 class _DraftIntake extends Fake implements IntakeWorkspaceRepository {
   static const _answers = {
+    IntakeField.fullName: 'Saved Name',
+    IntakeField.contactPhone: '+977 9800000000',
+    IntakeField.contactEmail: 'client@example.test',
+    IntakeField.gender: 'Male',
+    IntakeField.currentCountry: 'Nepal',
+    IntakeField.emergencyContactPhone: '+977 9800000001',
+    IntakeField.packageChoice: 'basic',
     IntakeField.height: '175',
     IntakeField.weight: '70',
     IntakeField.goals: 'Improve endurance',
@@ -212,6 +219,20 @@ class _DraftIntake extends Fake implements IntakeWorkspaceRepository {
     IntakeField.allergies: 'None',
     IntakeField.restrictions: 'None',
     IntakeField.foodPreferences: 'Rice',
+    IntakeField.dietaryPreference: 'Vegetarian',
+    IntakeField.mealTypes: 'Breakfast, Lunch',
+    IntakeField.dailyCookingTime: '2',
+    IntakeField.canCookDaily: 'Yes',
+    IntakeField.mealComplexity: 'Simple',
+    IntakeField.repeatMeals: 'Yes',
+    IntakeField.cookLunchDinner: 'No',
+    IntakeField.dislikedFoods: 'None',
+    IntakeField.twoDayFoodIntakeLog: 'Sample routine',
+    IntakeField.dailyEnergyLevels: 'Medium',
+    IntakeField.dailyWaterIntake: '2',
+    IntakeField.averageSleepHours: '7',
+    IntakeField.dailyActivityLevel: 'High',
+    IntakeField.workoutFrequency: '3',
   };
   ClientIntake? latest;
 

@@ -254,6 +254,7 @@ export async function scheduleConsultation(
     if (actor.role === "dietitian" && assignment?.team.dietitianId !== actor.uid) {
       throw new PermissionDeniedError("The client is outside the current assignment.");
     }
+    await requireSubmittedIntake(db, clientId, transaction);
     const existing = await listConsultations(db, clientId, transaction);
     const clash = existing.find(item => item.status === "scheduled" &&
       Math.abs(Date.parse(item.scheduled_at) - parsed.scheduledAt.getTime()) < 60_000);
@@ -293,6 +294,20 @@ export async function scheduleConsultation(
       completed_by: null,
     };
   });
+}
+
+/**
+ * A consultation can only be scheduled once the client has submitted their
+ * intake form. Drafts and clients without a submitted intake are rejected.
+ * The check runs inside the scheduling transaction.
+ */
+async function requireSubmittedIntake(
+  db: Firestore, clientId: string, transaction: Transaction,
+): Promise<void> {
+  const snapshot = await transaction.get(db.doc(`client_intakes/${clientId}`));
+  if (!snapshot.exists || snapshot.get("status") === "draft") {
+    throw new ConsultationError(409, "The client has not submitted their intake.");
+  }
 }
 
 /**

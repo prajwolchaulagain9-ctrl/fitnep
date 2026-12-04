@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../model/nutrition/diet_plan_day.dart';
 import '../../../model/nutrition/diet_plan_food.dart';
 import '../../../model/nutrition/food_catalogue_item.dart';
 import '../../../repo/nutrition/food_catalogue_repository.dart';
 import '../../routes/route_access_gate.dart';
+import 'diet_plan_days_editor.dart';
 import 'diet_plan_portions.dart';
 import 'food_catalogue_picker.dart';
 import 'nutrition_form_dialog.dart';
@@ -21,6 +23,7 @@ class DietPlanEditor extends ConsumerStatefulWidget {
 
 class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
   final _formKey = GlobalKey<FormState>();
+  final _daysKey = GlobalKey<DietPlanDaysEditorState>();
   late final _title = TextEditingController(
     text: widget.plan?['title'] as String?,
   );
@@ -36,6 +39,9 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
             .search('')
             .then((foods) => {for (final food in foods) food.id: food})
       : null;
+
+  late bool _dayWise = DietPlanDay.isCatalogueDays(widget.plan?['days']);
+
   bool _saving = false;
   String? _saveError;
 
@@ -92,6 +98,7 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
           name: food.name,
           unit: food.unit,
           amount: portion.amount,
+          amountText: portion.amountText,
           slot: portion.slot,
           nutrition: food.nutrition,
           refreshNutrition: true,
@@ -106,10 +113,15 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
       _saving = true;
       _saveError = null;
     });
+    final days = _dayWise ? _daysKey.currentState?.days : null;
     final error = await widget.onSave({
       'title': _title.text.trim(),
       'description': _description.text.trim(),
-      if (_foods.isNotEmpty || widget.plan?['food_items'] != null)
+      if (_dayWise)
+        'days': (days ?? const <DietPlanDay>[])
+            .map((day) => day.toJson())
+            .toList()
+      else if (_foods.isNotEmpty || widget.plan?['food_items'] != null)
         'food_items': _foods.map((food) => food.toSelection()).toList(),
     });
     if (!mounted) return;
@@ -161,25 +173,53 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
                     ? 'Enter the diet plan.'
                     : null,
               ),
-              if (_foods.isNotEmpty)
-                FutureBuilder<Map<String, FoodCatalogueItem>>(
-                  future: _legacyCatalogue,
-                  builder: (_, snapshot) => DietPlanPortions(
-                    foods: _foods,
-                    draftCatalogue: snapshot.data ?? const {},
-                    enabled: !_saving,
-                    onEdit: _changeAmount,
-                    onRemove: (index) => setState(() => _foods.removeAt(index)),
+              if (widget.plan == null)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (final (label, dayWise) in const [
+                      ('Day-wise meals', true),
+                      ('Flat food list', false),
+                    ])
+                      ChoiceChip(
+                        label: Text(label),
+                        selected: _dayWise == dayWise,
+                        onSelected: _saving
+                            ? null
+                            : (_) => setState(() => _dayWise = dayWise),
+                      ),
+                  ],
+                ),
+              if (_dayWise)
+                DietPlanDaysEditor(
+                  key: _daysKey,
+                  initialDays: DietPlanDay.readList(widget.plan?['days']),
+                  enabled: !_saving,
+                )
+              else ...[
+                if (_foods.isNotEmpty)
+                  FutureBuilder<Map<String, FoodCatalogueItem>>(
+                    future: _legacyCatalogue,
+                    builder: (_, snapshot) => DietPlanPortions(
+                      foods: _foods,
+                      draftCatalogue: snapshot.data ?? const {},
+                      enabled: !_saving,
+                      onEdit: _changeAmount,
+                      onRemove: (index) =>
+                          setState(() => _foods.removeAt(index)),
+                    ),
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: _saving ? null : _addFood,
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add food'),
                   ),
                 ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  onPressed: _saving ? null : _addFood,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add food'),
-                ),
-              ),
+              ],
               if (_saveError case final String error)
                 Semantics(
                   liveRegion: true,

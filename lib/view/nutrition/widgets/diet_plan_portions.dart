@@ -5,13 +5,39 @@ import '../../../model/nutrition/diet_plan_nutrition.dart';
 import '../../../model/nutrition/food_catalogue_item.dart';
 import 'diet_plan_nutrition_summary.dart';
 
+/// Compact reorder control shared by portion rows and the day-wise editor.
+class DietPlanReorderButton extends StatelessWidget {
+  const DietPlanReorderButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+    super.key,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    onPressed: onPressed,
+    icon: Icon(icon, size: 18),
+    visualDensity: VisualDensity.compact,
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+  );
+}
+
 class DietPlanPortions extends StatelessWidget {
   const DietPlanPortions({
     required this.foods,
     this.draftCatalogue = const {},
     this.onEdit,
     this.onRemove,
+    this.onMove,
     this.enabled = true,
+    this.showHeader = true,
     super.key,
   });
 
@@ -21,7 +47,13 @@ class DietPlanPortions extends StatelessWidget {
   final Map<String, FoodCatalogueItem> draftCatalogue;
   final ValueChanged<int>? onEdit;
   final ValueChanged<int>? onRemove;
+
+  /// Moves the food at the given index by `delta` (-1 up, 1 down).
+  final void Function(int index, int delta)? onMove;
   final bool enabled;
+
+  /// Hidden when a parent (for example a meal heading) already labels the list.
+  final bool showHeader;
 
   @override
   Widget build(BuildContext context) {
@@ -37,10 +69,11 @@ class DietPlanPortions extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
-        Semantics(
-          header: true,
-          child: Text('Food portions', style: theme.textTheme.titleSmall),
-        ),
+        if (showHeader)
+          Semantics(
+            header: true,
+            child: Text('Food portions', style: theme.textTheme.titleSmall),
+          ),
         for (final day in days) ...[
           DietPlanNutritionSummary(
             title: 'Day $day',
@@ -68,10 +101,11 @@ class DietPlanPortions extends StatelessWidget {
               header: true,
               child: Text('Unscheduled', style: theme.textTheme.titleSmall),
             ),
-          Text(
-            'Unscheduled portions are excluded from meal and daily totals.',
-            style: theme.textTheme.bodySmall,
-          ),
+          if (showHeader)
+            Text(
+              'Unscheduled portions are excluded from meal and daily totals.',
+              style: theme.textTheme.bodySmall,
+            ),
           for (final index in indices)
             _portionRow(theme, index, missingNutrition.contains(foods[index])),
         ],
@@ -104,17 +138,39 @@ class DietPlanPortions extends StatelessWidget {
                   : food.portionLabel,
               style: theme.textTheme.bodySmall,
             ),
-            if (missingNutrition)
+            if (missingNutrition && food.amount != null)
               Text('Nutrition unavailable', style: theme.textTheme.bodySmall),
           ],
         ),
         onTap: enabled && onEdit != null ? () => onEdit!(index) : null,
-        trailing: onRemove == null
+        trailing: onRemove == null && onMove == null
             ? null
-            : IconButton(
-                tooltip: 'Remove ${food.name}',
-                onPressed: enabled ? () => onRemove!(index) : null,
-                icon: const Icon(Icons.close),
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (onMove != null) ...[
+                    DietPlanReorderButton(
+                      tooltip: 'Move ${food.name} up',
+                      icon: Icons.keyboard_arrow_up,
+                      onPressed: enabled && index > 0
+                          ? () => onMove!(index, -1)
+                          : null,
+                    ),
+                    DietPlanReorderButton(
+                      tooltip: 'Move ${food.name} down',
+                      icon: Icons.keyboard_arrow_down,
+                      onPressed: enabled && index + 1 < foods.length
+                          ? () => onMove!(index, 1)
+                          : null,
+                    ),
+                  ],
+                  if (onRemove != null)
+                    IconButton(
+                      tooltip: 'Remove ${food.name}',
+                      onPressed: enabled ? () => onRemove!(index) : null,
+                      icon: const Icon(Icons.close),
+                    ),
+                ],
               ),
       ),
     );

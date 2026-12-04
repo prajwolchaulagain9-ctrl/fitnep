@@ -96,7 +96,7 @@ async function main() {
   const demoClient = await seedAccount("demo-client", "client", "Demo Client");
   await seedAccount("demo-staff", "staff", "Demo Staff");
   const demoDietitian = await seedAccount("demo-dietitian", "dietitian", "Demo Dietitian");
-  await seedNutrition(demoClient.uid, demoDietitian);
+  await seedNutrition(demoClient.uid, demoDietitian, true);
 
   for (const [id, { name, durationMonths, price, features }] of Object.entries(enrollmentPrograms)) {
     await db.collection("package_catalog").doc(id).set({

@@ -10,6 +10,8 @@ import { AuthenticatedUser } from "./domain";
 import { parseIntake } from "./firestore_client_intake_repository";
 import { ClientIntakeError } from "./client_intake_service";
 import { parsePlanFoodSelections, PlanFoodItem, resolvePlanFoodItems } from "./food_catalogue";
+import { isCataloguePlanDays, parsePlanDays, planDayFoodItems, planDaySelections,
+  resolvePlanDays } from "./diet_plan_days";
 import { customFoodsForPlan } from "./custom_foods";
 import { checkedPlanFoods, PlanFood, planFoodAcknowledgements, planFoodIds } from "./meal_plan_foods";
 import { PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
@@ -62,7 +64,7 @@ export function publicDietPlan(id: string, data: DocumentData, owner: boolean) {
 
 function structuredSnapshot(fields: DocumentData, owner: boolean) {
   return {
-    ...(fields.days === undefined ? {} : { days: owner ? clientStructuredDays(fields.days) : fields.days }),
+    ...(fields.days === undefined ? {} : { days: owner ? clientVisibleDays(fields.days) : fields.days }),
     ...(fields.food_items === undefined ? {} : { food_items: fields.food_items }),
   };
 }
@@ -388,10 +390,8 @@ async function writeStructuredDietPlan(
       (input.draft !== undefined && typeof input.draft !== "boolean")) {
     throw new AccountInputError("The plan includes an unsupported field.");
   }
-  if (input.days !== undefined && input.draft !== true) {
-    throw new AccountInputError("Save the 15-day plan as a draft.");
-  }
-  const days = input.days === undefined ? undefined : parseStructuredDays(input.days);
+  const namedDays = isCataloguePlanDays(input.days);
+  const days = input.days === undefined || namedDays ? undefined : parseStructuredDays(input.days);
   const title = typeof input.title === "string" ? input.title.trim() : "";
   const description = typeof input.description === "string" ? input.description.trim() : "";
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
@@ -400,18 +400,23 @@ async function writeStructuredDietPlan(
       (action === "return" ? !reason || reason.length > 500 : input.reason !== undefined)) {
     throw new AccountInputError(action === "return" ? "Enter a reason up to 500 characters." : "Supply a plan title and valid plan notes.");
   }
-  if (input.food_items !== undefined && input.draft !== true) {
+  if (input.days !== undefined && input.food_items !== undefined) {
+    throw new AccountInputError("Use either day-wise meals or a flat food list, not both.");
+  }
+  if ((input.food_items !== undefined || input.days !== undefined) && input.draft !== true) {
     throw new AccountInputError("Save food portions as a draft before submitting the plan.");
   }
   const selections = input.food_items === undefined ? undefined : parsePlanFoodSelections(input.food_items);
+  const daySelections = namedDays ? parsePlanDays(input.days) : undefined;
   if ((transition || (input.draft && planId) || input.version !== undefined) &&
       (!Number.isSafeInteger(input.version) || Number(input.version) < 1)) {
     throw new AccountInputError("Reload the plan to get the current version.");
   }
   const requestId = input.request_id === undefined ? undefined : identifier(input.request_id);
   const scopedId = requestId ? createHash("sha256").update(JSON.stringify([actor.uid, clientId, requestId])).digest("hex") : undefined;
-  const requestFingerprint = !planId && scopedId && days
-    ? createHash("sha256").update(JSON.stringify([title, description, days])).digest("hex")
+  const requestedDays = days ?? daySelections;
+  const requestFingerprint = !planId && scopedId && requestedDays
+    ? createHash("sha256").update(JSON.stringify([title, description, requestedDays])).digest("hex")
     : undefined;
   const plans = db.collection("diet_plans");
   const ref = planId || scopedId ? plans.doc(planId ?? scopedId!) : plans.doc();
@@ -427,8 +432,19 @@ async function writeStructuredDietPlan(
     }
     const previous = current.data();
     const previousFoods = previous?.food_items as PlanFoodItem[] | undefined;
+    const savedDays: unknown = previous?.days;
+    const previousNamedDays = isCataloguePlanDays(savedDays) ? savedDays : undefined;
+    const previousTimedDays = previousNamedDays === undefined ? savedDays as StructuredDay[] | undefined : undefined;
+    // A plan keeps one content layout for its lifetime. Converting a flat plan
+    // to day-wise content (or the reverse) would silently reorganize it.
+    if ((input.days !== undefined && previousFoods !== undefined) ||
+        (input.food_items !== undefined && savedDays !== undefined) ||
+        (daySelections !== undefined && previousTimedDays !== undefined) ||
+        (days !== undefined && previousNamedDays !== undefined)) {
+      throw new AccountInputError("This plan already uses a different meal layout. Start a new plan to use this content.");
+    }
     // Plan writes that read intake data require the same current sharing consent.
-    if (actor.role === "admin" || input.draft || transition || previousFoods?.length) {
+    if (actor.role === "admin" || input.draft || transition || previousFoods?.length || previous?.days?.length) {
       const [accepted, sharing] = await Promise.all([
         new FirestorePrivacyAcceptanceStore(db).hasCurrentAcceptance(clientId, transaction),
         new FirestorePrivacyPreferencesRepository(db).getForClient(clientId, transaction),
@@ -442,18 +458,18 @@ async function writeStructuredDietPlan(
     }
     if (!planId && previous) {
       // The same creation request can be replayed after a lost response.
-      if (days !== undefined && (previous.status !== "draft" || previous.title !== title ||
-          previous.description !== description || (!isDeepStrictEqual(previous.days, days) &&
+      if (requestedDays !== undefined && (previous.status !== "draft" || previous.title !== title ||
+          previous.description !== description || (!isDeepStrictEqual(previous.days, requestedDays) &&
             (previous.version !== 1 || previous.request_fingerprint !== requestFingerprint)))) {
         throw new AccountInputError("This draft was already saved. Open it from the diet plan list to make changes.");
       }
       return;
     }
-    const planDays: StructuredDay[] | undefined = days ?? previous?.days;
-    if (!transition && planDays === undefined && !description && selections === undefined) {
+    const planDays: StructuredDay[] | undefined = days ?? previousTimedDays;
+    if (!transition && !requestedDays && !savedDays && !description && selections === undefined) {
       throw new AccountInputError("Supply a title and a diet plan description.");
     }
-    if (!transition && planDays !== undefined && input.draft !== true) {
+    if (!transition && (planDays !== undefined || previousNamedDays !== undefined) && input.draft !== true) {
       throw new AccountInputError("Save the 15-day plan as a draft.");
     }
     if (!transition && input.draft !== true && previousFoods?.length) {
@@ -468,17 +484,22 @@ async function writeStructuredDietPlan(
       throw new AccountInputError("This plan status changed. Refresh before continuing.");
     }
     if (previous && !transition &&
-        (priorStatus === "submitted" || (priorStatus === "approved" && !previousFoods?.length) ||
+        (priorStatus === "submitted" || (priorStatus === "approved" && !previousFoods?.length && !previousNamedDays?.length) ||
          (!input.draft && priorStatus !== "published"))) {
       throw new AccountInputError("Wait for the current plan decision before editing.");
     }
     // Older editors omit this field. An explicit empty list removes the foods.
     const selectedFoods = selections === undefined ? previousFoods : resolvePlanFoodItems(selections,
       await customFoodsForPlan(db, transaction, actor.uid, selections, previousFoods ?? []), previousFoods);
-    if (selectedFoods?.length && action !== "return" && input.draft !== true) {
+    const previousNamedFoods = previousNamedDays === undefined ? [] : planDayFoodItems(previousNamedDays);
+    const selectedDays = daySelections === undefined ? previousNamedDays : resolvePlanDays(daySelections,
+      await customFoodsForPlan(db, transaction, actor.uid, planDaySelections(daySelections), previousNamedFoods),
+      previousNamedFoods);
+    const allSelectedFoods = selectedFoods ?? (selectedDays === undefined ? undefined : planDayFoodItems(selectedDays));
+    if (allSelectedFoods?.length && action !== "return" && input.draft !== true) {
       const intake = (await transaction.get(db.doc(`client_intakes/${clientId}`))).data();
       if (intake && intake.status !== "draft" && (intake.client_id ?? clientId) === clientId) {
-        const conflicts = foodsMatchingReportedAllergies(selectedFoods, intake.allergies ?? intake.food_allergies);
+        const conflicts = foodsMatchingReportedAllergies(allSelectedFoods, intake.allergies ?? intake.food_allergies);
         if (conflicts.length) {
           const names = conflicts.slice(0, 4).join(", ");
           const extra = conflicts.length > 4 ? ` and ${conflicts.length - 4} more` : "";
@@ -523,11 +544,12 @@ async function writeStructuredDietPlan(
         targetId: ref.id, clientId, dietitianId: assignment.team.dietitianId, version, status,
         outcome: "succeeded", correlationId });
     const status = transition?.to ?? (input.draft ? "draft" : "published");
+    const contentDays = checkedDays ?? selectedDays;
     const content = {
       title: transition ? previous!.title : title,
       description: transition ? previous!.description : description,
       dietitian_name: transition ? previous!.dietitian_name : account.full_name,
-      ...(checkedDays === undefined ? {} : { days: checkedDays }),
+      ...(contentDays === undefined ? {} : { days: contentDays }),
       ...(selectedFoods === undefined ? {} : { food_items: selectedFoods }),
       status, version,
     };
@@ -536,7 +558,7 @@ async function writeStructuredDietPlan(
       ...(checkedDays === undefined ? {} : { days: clientStructuredDays(checkedDays) }),
     } : previous?.published ??
       (previous && priorStatus === "published" ? { title: previous.title, description: previous.description,
-        ...(previous.days === undefined ? {} : { days: clientStructuredDays(previous.days) }),
+        ...(previous.days === undefined ? {} : { days: clientVisibleDays(previous.days) }),
         dietitian_name: previous.dietitian_name ?? "", status: "published", version: priorVersion,
         ...(previous.food_items === undefined ? {} : { food_items: previous.food_items }) } : undefined);
     const update = {
@@ -573,6 +595,10 @@ function mapStructuredFoods(days: StructuredDay[], project: (food: DayFood, day:
   return days.map(day => ({ ...day, meals: day.meals.map(meal => ({
     ...meal, foods: meal.foods.map(food => project(food, day.day)),
   })) }));
+}
+
+function clientVisibleDays(days: StructuredDay[] | ReturnType<typeof resolvePlanDays>) {
+  return isCataloguePlanDays(days) ? days : clientStructuredDays(days);
 }
 
 function clientStructuredDays(days: StructuredDay[]): StructuredDay[] {

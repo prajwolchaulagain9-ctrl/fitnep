@@ -1,6 +1,8 @@
 import 'package:fitnep/model/authorization/profile_age.dart';
 import 'package:fitnep/model/health_assessment/client_intake_form.dart';
+import 'package:fitnep/view/health_assessment/widgets/intake_form_fields.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/widgets.dart';
 
 void main() {
   test('derives age from date of birth at the guardian threshold', () {
@@ -28,5 +30,190 @@ void main() {
     expect(heightInCentimeters('5', '12'), isNull);
     expect(heightInCentimeters('5.5', '7'), isNull);
     expect(heightInCentimeters('', '7'), isNull);
+  });
+
+  test('organizes the company intake questions into the four steps', () {
+    expect(IntakeStep.values.map((step) => step.label), [
+      'Personal details and measurements',
+      'Goals, training and health',
+      'Diabetes and lifestyle',
+      'Food and dietary habits',
+    ]);
+    expect(IntakeStep.values.map((step) => step.fields.map((f) => f.key)), [
+      [
+        'full_name',
+        'contact_phone',
+        'contact_email',
+        'gender',
+        'current_country',
+        'emergency_contact_phone',
+        'package_choice',
+        'height_cm',
+        'weight_kg',
+        'target_weight_kg',
+      ],
+      [
+        'fitness_goals',
+        'training_location',
+        'gym_name',
+        'training_experience',
+        'workout_days',
+        'session_duration',
+        'workout_plan',
+        'medical_history',
+        'medications',
+      ],
+      [
+        'diabetes',
+        'daily_energy_levels',
+        'daily_water_intake',
+        'average_nightly_sleep_hours',
+        'daily_activity_level',
+        'workout_frequency',
+        'diabetes_type',
+        'diabetes_onset_year',
+        'diabetes_hba1c',
+        'diabetes_fbs',
+        'diabetes_pbs',
+        'diabetes_monitoring',
+        'diabetes_insulin_use',
+      ],
+      [
+        'dietary_preference',
+        'food_preferences',
+        'meal_types',
+        'daily_cooking_time',
+        'can_cook_daily',
+        'meal_complexity',
+        'repeat_meals',
+        'cook_lunch_dinner_separately',
+        'allergies',
+        'disliked_foods',
+        'two_day_food_intake_log',
+      ],
+    ]);
+  });
+
+  test('validates the new choice, phone, email and meal type fields', () {
+    expect(
+      validateIntakeField(IntakeField.gender, 'Male', complete: true),
+      isNull,
+    );
+    expect(
+      validateIntakeField(IntakeField.gender, 'Unknown', complete: true),
+      isNotNull,
+    );
+    expect(
+      validateIntakeField(IntakeField.contactPhone, '123', complete: true),
+      isNotNull,
+    );
+    expect(
+      validateIntakeField(IntakeField.contactEmail, 'nope', complete: true),
+      isNotNull,
+    );
+    expect(
+      validateIntakeField(
+        IntakeField.mealTypes,
+        'Breakfast, Dinner',
+        complete: true,
+      ),
+      isNull,
+    );
+    expect(
+      validateIntakeField(IntakeField.mealTypes, 'Snacks', complete: true),
+      isNotNull,
+    );
+    expect(
+      validateIntakeField(IntakeField.diabetes, 'Yes', complete: true),
+      isNull,
+    );
+    expect(
+      validateIntakeField(IntakeField.dailyWaterIntake, '2.5', complete: true),
+      isNull,
+    );
+    expect(
+      validateIntakeField(IntakeField.dailyWaterIntake, '101', complete: true),
+      isNotNull,
+    );
+  });
+
+  test('marks the required company form questions as required', () {
+    const required = [
+      IntakeField.fullName,
+      IntakeField.contactPhone,
+      IntakeField.contactEmail,
+      IntakeField.gender,
+      IntakeField.currentCountry,
+      IntakeField.emergencyContactPhone,
+      IntakeField.packageChoice,
+      IntakeField.height,
+      IntakeField.weight,
+      IntakeField.medicalHistory,
+      IntakeField.allergies,
+      IntakeField.restrictions,
+      IntakeField.foodPreferences,
+      IntakeField.dietaryPreference,
+      IntakeField.mealTypes,
+      IntakeField.dailyCookingTime,
+      IntakeField.canCookDaily,
+      IntakeField.mealComplexity,
+      IntakeField.repeatMeals,
+      IntakeField.cookLunchDinner,
+      IntakeField.dislikedFoods,
+      IntakeField.twoDayFoodIntakeLog,
+      IntakeField.dailyEnergyLevels,
+      IntakeField.dailyWaterIntake,
+      IntakeField.averageSleepHours,
+      IntakeField.dailyActivityLevel,
+      IntakeField.workoutFrequency,
+    ];
+    for (final field in required) {
+      expect(field.required, isTrue, reason: field.key);
+    }
+    for (final field in [
+      IntakeField.coupon,
+      IntakeField.targetWeight,
+      IntakeField.goals,
+      IntakeField.medications,
+      IntakeField.diabetes,
+      IntakeField.diabetesType,
+      IntakeField.diabetesOnsetYear,
+      IntakeField.diabetesHbA1c,
+      IntakeField.diabetesFbs,
+      IntakeField.diabetesPbs,
+      IntakeField.diabetesMonitoring,
+      IntakeField.diabetesInsulinUse,
+    ]) {
+      expect(field.required, isFalse, reason: field.key);
+    }
+  });
+
+  test('diabetes-specific questions are optional and only visible when diabetes is Yes', () {
+    final controllers = <IntakeField, TextEditingController>{
+      for (final field in IntakeField.values) field: TextEditingController(),
+    };
+    final diabetesSubFields = const [
+      IntakeField.diabetesType,
+      IntakeField.diabetesOnsetYear,
+      IntakeField.diabetesHbA1c,
+      IntakeField.diabetesFbs,
+      IntakeField.diabetesPbs,
+      IntakeField.diabetesMonitoring,
+      IntakeField.diabetesInsulinUse,
+    ];
+    Iterable<IntakeField> visibleFields() =>
+        visibleIntakeStepFields(IntakeStep.health, controllers);
+    expect(visibleFields(), isNot(containsAll(diabetesSubFields)));
+    controllers[IntakeField.diabetes]!.text = 'Yes';
+    for (final field in diabetesSubFields) {
+      expect(visibleFields(), contains(field), reason: field.key);
+      expect(
+        validateIntakeField(field, '', complete: true),
+        isNull,
+        reason: '${field.key} is optional',
+      );
+    }
+    controllers[IntakeField.diabetes]!.text = 'No';
+    expect(visibleFields(), isNot(containsAll(diabetesSubFields)));
   });
 }

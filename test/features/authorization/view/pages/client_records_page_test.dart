@@ -1,0 +1,158 @@
+import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/view/authorization/pages/client_records_page.dart';
+import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _PlansApi extends Fake implements AuthorizationRepository {
+  _PlansApi(this.plans);
+
+  final List<Map<String, dynamic>> plans;
+
+  @override
+  Future<List<Map<String, dynamic>>> all(
+    String path,
+    String key, {
+    Map<String, dynamic>? query,
+  }) async {
+    expect(key, 'plans');
+    expect(path, 'clients/client/diet-plans');
+    return plans;
+  }
+}
+
+Future<void> _pumpPage(
+  WidgetTester tester,
+  List<Map<String, dynamic>> plans,
+) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        authorizationRepositoryProvider.overrideWithValue(_PlansApi(plans)),
+        routeSessionProvider.overrideWith(
+          (_) async => (
+            uid: 'client',
+            role: FitNepRole.client,
+            auditRead: false,
+            paymentsVerify: false,
+          ),
+        ),
+      ],
+      child: const MaterialApp(
+        home: ClientRecordsPage(clientId: 'client', plansOnly: true),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('shows a structured plan card grouped by days and meals', (
+    tester,
+  ) async {
+    await _pumpPage(tester, [
+      {
+        'id': 'plan-1',
+        'title': '15-day plan',
+        'description': 'General dietary guidance.',
+        'status': 'published',
+        'version': 1,
+        'days': [
+          {
+            'meals': [
+              {
+                'title': 'Early morning',
+                'note': 'Warm water first',
+                'items': [
+                  {
+                    'food_id': 'chiura-taichin',
+                    'name': 'Chiura',
+                    'unit': 'g',
+                    'amount_text': '50–60 gms',
+                  },
+                ],
+              },
+              {
+                'title': 'Breakfast',
+                'items': [
+                  {
+                    'food_id': 'bhat-cooked',
+                    'name': 'Bhat',
+                    'unit': 'g',
+                    'amount': 150,
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            'meals': [
+              {
+                'title': 'Lunch',
+                'items': [
+                  {
+                    'food_id': 'dudh-cow',
+                    'name': 'Dudh',
+                    'unit': 'g',
+                    'amount_text': '1 glass',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+
+    expect(find.text('15-day plan'), findsOneWidget);
+    expect(find.text('Day 1'), findsOneWidget);
+    expect(find.text('Day 2'), findsOneWidget);
+    expect(find.text('Early morning'), findsOneWidget);
+    expect(find.text('Warm water first'), findsOneWidget);
+    expect(find.text('Chiura'), findsOneWidget);
+    expect(find.text('50–60 gms'), findsOneWidget);
+    expect(find.text('Bhat'), findsOneWidget);
+    expect(find.text('150 g'), findsOneWidget);
+    expect(find.text('Lunch'), findsOneWidget);
+    expect(find.text('1 glass'), findsOneWidget);
+    expect(find.text('Food portions'), findsNothing);
+    expect(find.text('Edit plan'), findsNothing);
+  });
+
+  testWidgets('keeps the flat plan card unchanged when days are absent', (
+    tester,
+  ) async {
+    await _pumpPage(tester, [
+      {
+        'id': 'plan-legacy',
+        'title': 'Flat plan',
+        'description': 'Legacy layout.',
+        'status': 'published',
+        'version': 1,
+        'food_items': [
+          {
+            'food_id': 'bhat-cooked',
+            'name': 'Bhat',
+            'unit': 'g',
+            'amount': 150,
+          },
+          {
+            'food_id': 'dudh-cow',
+            'name': 'Dudh',
+            'unit': 'g',
+            'amount_text': '1 glass',
+          },
+        ],
+      },
+    ]);
+
+    expect(find.text('Flat plan'), findsOneWidget);
+    expect(find.text('Food portions'), findsOneWidget);
+    expect(find.text('Bhat'), findsOneWidget);
+    expect(find.text('150 g'), findsOneWidget);
+    expect(find.text('Dudh'), findsOneWidget);
+    expect(find.text('1 glass'), findsOneWidget);
+    expect(find.text('Day 1'), findsNothing);
+  });
+}

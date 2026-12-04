@@ -112,8 +112,12 @@ export function isCustomFoodId(id: string): boolean {
 
 const mealSlots = ["breakfast", "lunch", "dinner", "snack"] as const;
 type PlanFoodSlot = { day: number; meal: (typeof mealSlots)[number] };
-export type PlanFoodSelection = { food_id: string; amount: number; slot?: PlanFoodSlot; refresh_nutrition?: true };
-export type PlanFoodItem = Omit<PlanFoodSelection, "refresh_nutrition"> & {
+type PlanFoodQuantity =
+  | { amount: number; amount_text?: never }
+  | { amount?: never; amount_text: string };
+type PlanFoodPortion = { food_id: string; slot?: PlanFoodSlot } & PlanFoodQuantity;
+export type PlanFoodSelection = PlanFoodPortion & { refresh_nutrition?: true };
+export type PlanFoodItem = PlanFoodPortion & {
   name: string;
   unit: string;
   allergen_tags?: readonly string[];
@@ -127,23 +131,43 @@ export type PlanFoodItem = Omit<PlanFoodSelection, "refresh_nutrition"> & {
 };
 export type PlanFoodDetails = Omit<PlanFoodItem, keyof PlanFoodSelection>;
 
+export const planQuantityTextMaxLength = 40;
+
+function isValidAmountText(value: string): boolean {
+  const text = value.trim();
+  return text.length > 0 && text.length <= planQuantityTextMaxLength &&
+    !/[\u0000-\u001f\u007f]/.test(text);
+}
+
 export function parsePlanFoodSelections(input: unknown): PlanFoodSelection[] {
   if (!Array.isArray(input)) throw new AccountInputError("Supply a list of food portions.");
   return input.map((item: unknown) => {
-    if (!isObject(item) || Object.keys(item).some(key => !["food_id", "amount", "slot", "refresh_nutrition"].includes(key))) {
+    if (!isObject(item) || Object.keys(item).some(key => !["food_id", "amount", "amount_text", "slot", "refresh_nutrition"].includes(key))) {
       throw new AccountInputError("Each food needs a catalogue ID and an amount.");
     }
-    const { food_id, amount, slot, refresh_nutrition } = item;
+    const { food_id, amount, amount_text: amountText, slot, refresh_nutrition } = item;
     if (typeof food_id !== "string" || !/^[a-z0-9-]{1,120}$/.test(food_id)) {
       throw new AccountInputError("Choose a food from the catalogue.");
     }
-    if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
-      throw new AccountInputError("Enter a positive amount for each food.");
+    if ((amount === undefined) === (amountText === undefined)) {
+      throw new AccountInputError("Enter either an amount or a quantity description for each food.");
     }
     if (refresh_nutrition !== undefined && refresh_nutrition !== true) {
       throw new AccountInputError("Choose whether to use updated nutrition for this food.");
     }
-    const selection: PlanFoodSelection = { food_id, amount,
+    let quantity: PlanFoodQuantity;
+    if (amount !== undefined) {
+      if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+        throw new AccountInputError("Enter a positive amount for each food.");
+      }
+      quantity = { amount };
+    } else {
+      if (typeof amountText !== "string" || !isValidAmountText(amountText)) {
+        throw new AccountInputError("Enter a quantity description of up to 40 characters.");
+      }
+      quantity = { amount_text: amountText.trim() };
+    }
+    const selection: PlanFoodSelection = { food_id, ...quantity,
       ...(refresh_nutrition === true ? { refresh_nutrition } : {}) };
     if (slot === undefined) return selection;
     if (!isObject(slot) || Object.keys(slot).length !== 2 ||
@@ -179,7 +203,7 @@ export function resolvePlanFoodItems(
 ): PlanFoodItem[] {
   const previousById = new Map(previous.map(food => [food.food_id, food]));
   const refreshIds = new Set(selections.filter(food => food.refresh_nutrition).map(food => food.food_id));
-  return selections.map(({ food_id, amount, slot }) => {
+  return selections.map(({ food_id, amount, amount_text, slot }) => {
     const saved = previousById.get(food_id);
     const food = foodsById.get(food_id);
     const current = food ? planFoodDetails(food) : customFoods.get(food_id);
@@ -192,7 +216,8 @@ export function resolvePlanFoodItems(
     const details = !refresh && saved && (saved.nutrition || current?.unit !== saved.unit) ? saved : current;
     if (!details) throw new AccountInputError("Choose a food from your catalogue.");
     const { name, unit, nutrition, allergen_tags } = details;
-    return { food_id, amount, ...(slot === undefined ? {} : { slot }), name, unit,
+    const quantity: PlanFoodQuantity = amount === undefined ? { amount_text } : { amount };
+    return { food_id, ...quantity, ...(slot === undefined ? {} : { slot }), name, unit,
       ...(nutrition === undefined ? {} : { nutrition }),
       ...(allergen_tags === undefined ? {} : { allergen_tags }) };
   });

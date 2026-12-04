@@ -8,6 +8,7 @@ import '../../../model/authorization/assigned_client.dart';
 import '../../../model/notifications/notification_destination_record_model.dart';
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/authorization/diet_plan_versions.dart';
+import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
@@ -559,7 +560,10 @@ class _RecordView extends StatelessWidget {
                         ?.copyWith(height: 1.5),
                   ),
                 ],
-                if (record.planFoods.isNotEmpty) ...[
+                if (record.catalogueDays.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  DietPlanDaysView(days: record.catalogueDays),
+                ] else if (record.planFoods.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   DietPlanPortions(foods: record.planFoods),
                 ],

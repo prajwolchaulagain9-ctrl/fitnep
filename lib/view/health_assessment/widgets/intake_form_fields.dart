@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../model/health_assessment/client_intake_form.dart';
 import '../../onboarding/widgets/journey_step_heading.dart';
 import 'training_preferences_fields.dart';
+import 'intake_selection_fields.dart';
 
 class IntakeFormFields extends StatelessWidget {
   const IntakeFormFields({
@@ -29,13 +30,19 @@ class IntakeFormFields extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final field
-            in step == IntakeStep.training ? [IntakeField.goals] : step.fields)
+        for (final field in visibleIntakeStepFields(step, controllers))
           Padding(
             key: fieldKeys?[field],
             padding: const EdgeInsets.only(bottom: 18),
             child: field == IntakeField.height && heightInput != null
                 ? heightInput!
+                : isIntakeSelectionField(field)
+                ? IntakeSelectionField(
+                    field: field,
+                    controller: controllers[field]!,
+                    enabled: enabled,
+                    onChanged: onChanged,
+                  )
                 : _IntakeInput(
                     field: field,
                     controller: controllers[field]!,
@@ -60,6 +67,47 @@ class IntakeFormFields extends StatelessWidget {
       ],
     );
   }
+}
+
+const List<IntakeField> _diabetesSubFields = [
+  IntakeField.diabetesType,
+  IntakeField.diabetesOnsetYear,
+  IntakeField.diabetesHbA1c,
+  IntakeField.diabetesFbs,
+  IntakeField.diabetesPbs,
+  IntakeField.diabetesMonitoring,
+  IntakeField.diabetesInsulinUse,
+];
+
+const List<IntakeField> _trainingPreferenceFields = [
+  IntakeField.trainingLocation,
+  IntakeField.gymName,
+  IntakeField.trainingExperience,
+  IntakeField.workoutDays,
+  IntakeField.sessionDuration,
+  IntakeField.workoutPlan,
+];
+
+List<IntakeField> visibleIntakeStepFields(
+  IntakeStep step,
+  Map<IntakeField, TextEditingController> controllers,
+) {
+  var fields = step == IntakeStep.training
+      ? step.fields
+            .where((field) => !_trainingPreferenceFields.contains(field))
+            .toList()
+      : step.fields;
+  // Only render fields the host provided a controller for (for example,
+  // the onboarding measurements step only collects height and weight).
+  fields = fields.where((field) => controllers.containsKey(field)).toList();
+  if (step != IntakeStep.health) return fields;
+  final diabetes = controllers[IntakeField.diabetes]?.text.trim() ?? '';
+  if (diabetes != 'Yes') {
+    return fields
+        .where((field) => !_diabetesSubFields.contains(field))
+        .toList();
+  }
+  return fields;
 }
 
 class IntakeSectionHeading extends StatelessWidget {

@@ -15,6 +15,11 @@ class NutritionTotal {
   final NutritionValues? values;
   final int excludedPortions;
 
+  factory NutritionTotal.fromFoods(Iterable<DietPlanFood> foods) =>
+      NutritionTotal._sum([
+        for (final food in foods) DietPlanNutrition.forPortion(food, null),
+      ]);
+
   factory NutritionTotal._sum(List<NutritionValues?> portions) {
     var calories = 0.0;
     var protein = 0.0;
@@ -82,7 +87,8 @@ class DietPlanNutrition {
     DietPlanFood food,
     FoodCatalogueItem? catalogueFood,
   ) {
-    if (!food.amount.isFinite || food.amount <= 0) return null;
+    final amount = food.amount;
+    if (amount == null || !amount.isFinite || amount <= 0) return null;
     final reference =
         food.nutrition ??
         (catalogueFood?.id == food.foodId &&
@@ -98,7 +104,7 @@ class DietPlanNutrition {
       return null;
     }
 
-    final scale = food.amount / reference.standardPortionSize;
+    final scale = amount / reference.standardPortionSize;
     return _finiteValues(
       calories * scale,
       protein * scale,
