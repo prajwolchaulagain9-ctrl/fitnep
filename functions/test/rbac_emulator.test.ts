@@ -68,6 +68,19 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   const denied = (response: { status: number; body: { code?: string } }, code = "permission-denied") => {
     assert.equal(response.status, 403); assert.equal(response.body.code, code);
   };
+  async function extraDietitian(uid: string): Promise<string> {
+    await auth.createUser({ uid, email: uid + "@fitnep.test", password: "Password!123", emailVerified: true });
+    await auth.setCustomUserClaims(uid, { role: "dietitian" });
+    await accounts.provision(await auth.getUser(uid));
+    const signedIn = await fetch("http://" + authHost +
+      "/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: uid + "@fitnep.test", password: "Password!123", returnSecureToken: true }),
+    });
+    return (await signedIn.json() as { idToken: string }).idToken;
+  }
+  const videoBody = (scheduledAt: string) => ({ scheduled_at: scheduledAt, duration_minutes: 30,
+    mode: "video", location: "https://meet.example.test/room" });
   it("registers a default client role from Firebase identity without accepting client role input", async () => {
     const identity = await auth.createUser({ uid: "new", email: "new@fitnep.test", password: "Password!123" });
     const [first, second] = await Promise.all([accounts.provision(identity), accounts.provision(identity)]);
@@ -1288,5 +1301,259 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       "--apply", "--bootstrap-admin=client"]);
     assert.equal((await accounts.get("client")).role, "admin");
     assert.equal((await accounts.get("ceo")).role, "client");
+  });
+  it("serves onboarding progress to the client and only their assigned staff", async () => {
+    const own = await request(api).get("/onboarding/me").set(bearer("client")).expect(200);
+    const progress = own.body.data.onboarding;
+    assert.deepEqual(progress.steps.map((step: { key: string }) => step.key),
+      ["registration", "package", "payment", "intake", "consultation", "plan"]);
+    assert.deepEqual(progress.steps.map((step: { state: string }) => step.state),
+      ["completed", "completed", "completed", "not_started", "not_started", "not_started"]);
+    assert.equal(progress.current_step, "intake");
+    assert.equal(progress.completed_count, 3);
+    assert.equal(progress.total, 6);
+
+    for (const uid of ["dietitian", "staff", "ceo"]) {
+      denied(await request(api).get("/onboarding/me").set(bearer(uid)));
+    }
+    denied(await request(api).get("/clients/client/onboarding").set(bearer("dietitian")));
+    denied(await request(api).get("/clients/client/onboarding").set(bearer("client")));
+
+    await db.doc("client_assignments/client").set({
+      active: true, client_id: "client", dietitian_id: "dietitian", staff_ids: ["staff"],
+    });
+    denied(await request(api).get("/clients/client/onboarding").set(bearer("other")));
+    for (const uid of ["dietitian", "staff"]) {
+      const assigned = await request(api).get("/clients/client/onboarding").set(bearer(uid)).expect(200);
+      const steps = assigned.body.data.onboarding.steps;
+      assert.equal(assigned.body.data.onboarding.current_step, "intake");
+      assert.equal(steps[3].state, "not_started");
+      assert.equal(steps[3].redacted, true);
+      assert.equal(steps[5].redacted, true);
+    }
+  });
+  it("schedules and cancels consultations for the care team", async () => {
+    await db.doc("client_assignments/client").set({
+      active: true, client_id: "client", dietitian_id: "dietitian", staff_ids: ["staff"],
+    });
+    await db.doc("users/dietitian").update({ full_name: "Assigned Dietitian" });
+    const scheduledAt = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    const body = { scheduled_at: scheduledAt, duration_minutes: 45, mode: "video",
+      location: "https://meet.example.test/room", notes: "Bring your intake notes." };
+
+    denied(await request(api).post("/clients/client/consultations").set(bearer("staff")).send(body));
+    denied(await request(api).post("/clients/client/consultations").set(bearer("other")).send(body));
+    const past = await request(api).post("/clients/client/consultations").set(bearer("dietitian"))
+      .send({ ...body, scheduled_at: new Date(Date.now() - 3_600_000).toISOString() });
+    assert.equal(past.status, 400);
+
+    const created = await request(api).post("/clients/client/consultations").set(bearer("dietitian"))
+      .send(body).expect(201);
+    const consultation = created.body.data.consultation;
+    assert.equal(consultation.status, "scheduled");
+    assert.equal(consultation.mode, "video");
+    assert.equal(consultation.duration_minutes, 45);
+    assert.equal(consultation.dietitian_name, "Assigned Dietitian");
+
+    const own = await request(api).get("/consultations/me").set(bearer("client")).expect(200);
+    assert.equal(own.body.data.consultations.length, 1);
+    assert.equal(own.body.data.consultations[0].id, consultation.id);
+    assert.equal(own.body.data.consultations[0].dietitian_name, "Assigned Dietitian");
+    denied(await request(api).get("/consultations/me").set(bearer("dietitian")));
+    denied(await request(api).get("/clients/client/consultations").set(bearer("staff")));
+    const admin = await request(api).get("/clients/client/consultations").set(bearer("ceo")).expect(200);
+    assert.equal(admin.body.data.consultations.length, 1);
+    const assigned = await request(api).get("/clients/client/consultations").set(bearer("dietitian")).expect(200);
+    assert.equal(assigned.body.data.consultations.length, 1);
+
+    const detail = await request(api).get("/consultations/" + consultation.id)
+      .set(bearer("client")).expect(200);
+    assert.equal(detail.body.data.consultation.id, consultation.id);
+    assert.equal(detail.body.data.consultation.dietitian_name, "Assigned Dietitian");
+    await request(api).get("/consultations/" + consultation.id).set(bearer("dietitian")).expect(200);
+    await request(api).get("/consultations/" + consultation.id).set(bearer("ceo")).expect(200);
+    denied(await request(api).get("/consultations/" + consultation.id).set(bearer("other")));
+    denied(await request(api).get("/consultations/" + consultation.id).set(bearer("staff")));
+    await request(api).get("/consultations/missing-consultation").set(bearer("client")).expect(404);
+
+    const progress = await request(api).get("/onboarding/me").set(bearer("client")).expect(200);
+    assert.equal(progress.body.data.onboarding.steps[4].state, "completed");
+
+    const rescheduledAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    const rescheduled = await request(api).patch("/consultations/" + consultation.id)
+      .set(bearer("dietitian")).send({ ...body, scheduled_at: rescheduledAt }).expect(200);
+    assert.equal(rescheduled.body.data.consultation.scheduled_at, rescheduledAt);
+    const notifications = await db.collection("notifications").where("recipient_id", "==", "client").get();
+    assert.equal(notifications.docs.filter(doc => doc.get("type") === "consultation").length, 2);
+
+    const cancelled = await request(api).patch("/consultations/" + consultation.id)
+      .set(bearer("dietitian")).send({ status: "cancelled" }).expect(200);
+    assert.equal(cancelled.body.data.consultation.status, "cancelled");
+    const after = await request(api).get("/onboarding/me").set(bearer("client")).expect(200);
+    assert.equal(after.body.data.onboarding.steps[4].state, "not_started");
+    denied(await request(api).patch("/consultations/" + consultation.id)
+      .set(bearer("staff")).send({ status: "cancelled" }));
+    // A cancelled consultation is still readable by its owner, while an
+    // unassigned dietitian can no longer open it.
+    await request(api).get("/consultations/" + consultation.id).set(bearer("client")).expect(200);
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: null, staff_ids: [] }).expect(200);
+    denied(await request(api).get("/consultations/" + consultation.id).set(bearer("dietitian")));
+  });
+  it("serves a dietitian only the agenda of currently assigned clients", async () => {
+    await db.doc("client_assignments/client").set({
+      active: true, client_id: "client", dietitian_id: "dietitian", staff_ids: ["staff"],
+    });
+    await db.doc("users/dietitian").update({ full_name: "Assigned Dietitian" });
+    await db.doc("users/client").update({ full_name: "Client One" });
+    const day = 86_400_000;
+    const attendance = (offset: number) =>
+      videoBody(new Date(Date.now() + offset * day).toISOString());
+
+    const scheduled = await request(api).post("/clients/client/consultations")
+      .set(bearer("dietitian")).send(attendance(1)).expect(201);
+    const completed = await request(api).post("/clients/client/consultations")
+      .set(bearer("dietitian")).send(attendance(2)).expect(201);
+    // Completion is only allowed once the appointment has started, so move the
+    // stored appointment into the past before closing it.
+    await db.doc("consultations/" + completed.body.data.consultation.id).update({
+      scheduled_at: Timestamp.fromDate(new Date(Date.now() - 2 * day)),
+    });
+    await request(api).patch("/consultations/" + completed.body.data.consultation.id)
+      .set(bearer("dietitian")).send({ status: "completed" }).expect(200);
+    const cancelled = await request(api).post("/clients/client/consultations")
+      .set(bearer("dietitian")).send(attendance(3)).expect(201);
+    await request(api).patch("/consultations/" + cancelled.body.data.consultation.id)
+      .set(bearer("dietitian")).send({ status: "cancelled" }).expect(200);
+
+    const agenda = await request(api).get("/dietitian/consultations")
+      .set(bearer("dietitian")).expect(200);
+    const rows = agenda.body.data.consultations as Record<string, unknown>[];
+    assert.equal(rows.length, 3);
+    assert(rows.every(row => row.client_name === "Client One"));
+    assert(rows.every(row => row.location === "https://meet.example.test/room"));
+    assert.deepEqual(rows.map(row => row.status).sort(), ["cancelled", "completed", "scheduled"]);
+    assert(rows.some(row => row.id === scheduled.body.data.consultation.id));
+
+    for (const uid of ["client", "other", "staff", "ceo"]) {
+      denied(await request(api).get("/dietitian/consultations").set(bearer(uid)));
+    }
+
+    const secondDietitian = await extraDietitian("agenda-dietitian");
+    const empty = await request(api).get("/dietitian/consultations")
+      .set({ Authorization: "Bearer " + secondDietitian }).expect(200);
+    assert.deepEqual(empty.body.data.consultations, []);
+
+    // Reassigning the client moves the whole agenda to the new dietitian.
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "agenda-dietitian", staff_ids: [] }).expect(200);
+    const former = await request(api).get("/dietitian/consultations")
+      .set(bearer("dietitian")).expect(200);
+    assert.deepEqual(former.body.data.consultations, []);
+    const current = await request(api).get("/dietitian/consultations")
+      .set({ Authorization: "Bearer " + secondDietitian }).expect(200);
+    assert.equal(current.body.data.consultations.length, 3);
+  });
+  it("lets only the assigned dietitian complete a scheduled consultation", async () => {
+    await db.doc("client_assignments/client").set({
+      active: true, client_id: "client", dietitian_id: "dietitian", staff_ids: ["staff"],
+    });
+    const day = 86_400_000;
+    const created = await request(api).post("/clients/client/consultations")
+      .set(bearer("dietitian"))
+      .send(videoBody(new Date(Date.now() + day).toISOString())).expect(201);
+    const id: string = created.body.data.consultation.id;
+    const secondDietitian = await extraDietitian("completion-dietitian");
+
+    for (const uid of ["client", "staff", "ceo", "other"]) {
+      denied(await request(api).patch("/consultations/" + id).set(bearer(uid))
+        .send({ status: "completed" }));
+    }
+    denied(await request(api).patch("/consultations/" + id)
+      .set({ Authorization: "Bearer " + secondDietitian }).send({ status: "completed" }));
+    const mixed = await request(api).patch("/consultations/" + id).set(bearer("dietitian"))
+      .send({ status: "completed", notes: "Changed with completion" });
+    assert.equal(mixed.status, 400);
+    await request(api).get("/consultations/" + id).set(bearer("client"))
+      .expect(res => assert.equal(res.body.data.consultation.status, "scheduled"));
+
+    // A future appointment cannot be closed before it happens.
+    const early = await request(api).patch("/consultations/" + id).set(bearer("dietitian"))
+      .send({ status: "completed" });
+    assert.equal(early.status, 409);
+    assert.equal((await request(api).get("/consultations/" + id).set(bearer("client")))
+      .body.data.consultation.status, "scheduled");
+    await db.doc("consultations/" + id).update({
+      scheduled_at: Timestamp.fromDate(new Date(Date.now() - 3_600_000)),
+    });
+
+    const completed = await request(api).patch("/consultations/" + id).set(bearer("dietitian"))
+      .send({ status: "completed" }).expect(200);
+    assert.equal(completed.body.data.consultation.status, "completed");
+    assert.equal(completed.body.data.consultation.completed_by, "dietitian");
+    assert.equal(typeof completed.body.data.consultation.completed_at, "string");
+    const stored = await db.doc("consultations/" + id).get();
+    assert(stored.get("completed_at") instanceof Timestamp);
+    assert.equal(stored.get("completed_by"), "dietitian");
+
+    // Completing finishes the consultation step and keeps it finished.
+    const progress = await request(api).get("/onboarding/me").set(bearer("client")).expect(200);
+    assert.equal(progress.body.data.onboarding.steps[4].state, "completed");
+
+    const repeat = await request(api).patch("/consultations/" + id).set(bearer("dietitian"))
+      .send({ status: "completed" });
+    assert.equal(repeat.status, 409);
+    const cancelCompleted = await request(api).patch("/consultations/" + id)
+      .set(bearer("dietitian")).send({ status: "cancelled" });
+    assert.equal(cancelCompleted.status, 409);
+
+    // A cancelled consultation can never be marked completed.
+    const second = await request(api).post("/clients/client/consultations")
+      .set(bearer("dietitian"))
+      .send(videoBody(new Date(Date.now() + 2 * day).toISOString())).expect(201);
+    await request(api).patch("/consultations/" + second.body.data.consultation.id)
+      .set(bearer("dietitian")).send({ status: "cancelled" }).expect(200);
+    const cancelThenComplete = await request(api).patch("/consultations/" + second.body.data.consultation.id)
+      .set(bearer("dietitian")).send({ status: "completed" });
+    assert.equal(cancelThenComplete.status, 409);
+  });
+  it("notifies the client and assigned dietitian once when a consultation is cancelled", async () => {
+    await db.doc("client_assignments/client").set({
+      active: true, client_id: "client", dietitian_id: "dietitian", staff_ids: ["staff"],
+    });
+    await db.doc("users/client").update({ full_name: "Client One" });
+    const created = await request(api).post("/clients/client/consultations")
+      .set(bearer("dietitian"))
+      .send(videoBody(new Date(Date.now() + 86_400_000).toISOString())).expect(201);
+    const id: string = created.body.data.consultation.id;
+
+    denied(await request(api).patch("/consultations/" + id).set(bearer("staff"))
+      .send({ status: "cancelled" }));
+    await request(api).patch("/consultations/" + id).set(bearer("dietitian"))
+      .send({ status: "cancelled" }).expect(200);
+
+    const notifications = await db.collection("notifications").get();
+    const cancelled = notifications.docs.filter(doc =>
+      doc.get("type") === "consultation" && String(doc.get("event_key")).includes(":cancelled:"));
+    assert.equal(cancelled.length, 2);
+    const toClient = cancelled.find(doc => doc.get("recipient_id") === "client")!;
+    const toDietitian = cancelled.find(doc => doc.get("recipient_id") === "dietitian")!;
+    assert.equal(toClient.get("reference_id"), id);
+    assert.match(toClient.get("message"), /cancelled/);
+    assert.match(toClient.get("message"), /NPT/);
+    assert.equal(toDietitian.get("reference_id"), id);
+    assert.match(toDietitian.get("message"), /Client One/);
+    assert.notEqual(toClient.get("event_key"), toDietitian.get("event_key"));
+
+    // A second cancellation is rejected and never adds another notification.
+    const repeat = await request(api).patch("/consultations/" + id).set(bearer("dietitian"))
+      .send({ status: "cancelled" });
+    assert.equal(repeat.status, 409);
+    assert.equal((await db.collection("notifications").get()).size, notifications.size);
+
+    // The cancelled appointment is still reachable from the notification.
+    const detail = await request(api).get("/consultations/" + id).set(bearer("client")).expect(200);
+    assert.equal(detail.body.data.consultation.status, "cancelled");
+    await request(api).get("/consultations/" + id).set(bearer("dietitian")).expect(200);
   });
 });

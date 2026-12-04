@@ -82,6 +82,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     NotificationType.assignment => const ['name', 'title'],
     NotificationType.intake ||
     NotificationType.membership ||
+    NotificationType.consultation ||
     NotificationType.other => const ['title', 'name'],
   };
 
@@ -98,6 +99,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     NotificationType.assignment => const ['email'],
     NotificationType.intake ||
     NotificationType.membership ||
+    NotificationType.consultation ||
     NotificationType.other => const ['description', 'message'],
   };
 
@@ -249,6 +251,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
         add('Status', const ['assignment_status']);
       case NotificationType.intake:
       case NotificationType.membership:
+      case NotificationType.consultation:
       case NotificationType.other:
         add('Status', const ['status']);
     }
@@ -274,6 +277,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     NotificationType.assignment => 'Assigned client',
     NotificationType.intake ||
     NotificationType.membership ||
+    NotificationType.consultation ||
     NotificationType.other => 'Record',
   };
 }

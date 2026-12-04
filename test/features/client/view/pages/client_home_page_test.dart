@@ -1,4 +1,4 @@
-import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/model/onboarding/onboarding_journey.dart';
 import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
 import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 
@@ -7,7 +7,6 @@ import '../../../../support/offline_hosted_session.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
-import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/view/client/pages/client_home_page.dart';
 import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
@@ -30,15 +29,18 @@ void main() {
   testWidgets(
     'the dashboard hides the intake card after a successful submission',
     (tester) async {
-      final theme = AppTheme.dark;
       final workspace = _DraftIntake();
       final container = ProviderContainer(
+        retry: (_, _) => null,
         overrides: [
           offlineHostedSessionOverride,
           clientOnboardingProgressProvider.overrideWith(
             (ref, uid) async => const ClientOnboardingProgress(
               status: ClientOnboardingStatus.completed,
             ),
+          ),
+          clientOnboardingJourneyProvider.overrideWith(
+            (ref, uid) async => _journey(),
           ),
           registrationAcceptedProvider.overrideWith((ref, uid) async => true),
           routeSessionProvider.overrideWith(
@@ -55,7 +57,6 @@ void main() {
           packagePurchaseRepositoryProvider.overrideWithValue(
             _EmptyPurchases(),
           ),
-          authorizationRepositoryProvider.overrideWithValue(_ProfileApi()),
           intakeWorkspaceRepositoryProvider.overrideWithValue(workspace),
           ownClientIntakeProvider('authenticated-client')
               .overrideWith((ref) async {
@@ -76,19 +77,23 @@ void main() {
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
-          child: MaterialApp.router(routerConfig: router, theme: theme),
+          child: MaterialApp.router(routerConfig: router),
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue your onboarding'));
+      final intakeCard = find.text('Health intake');
+      await tester.scrollUntilVisible(intakeCard, 200);
+      await tester.tap(intakeCard);
       await tester.pumpAndSettle();
-      expect(find.textContaining('Step 6 of 6'), findsOneWidget);
-      final submit = find.text('Finish health intake');
+      final submit = find.text('Submit intake');
       await tester.ensureVisible(submit);
       await tester.tap(submit);
       await tester.pumpAndSettle();
+      expect(find.text('Health intake submitted.'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       expect(find.byType(ClientHomePage), findsOneWidget);
-      expect(find.text('Continue your onboarding'), findsNothing);
+      expect(find.text('Health intake'), findsNothing);
     },
   );
 
@@ -115,6 +120,7 @@ void main() {
       _notification('older-unread', isRead: false, day: 16),
     ]);
     final container = ProviderContainer(
+      retry: (_, _) => null,
       overrides: [
         offlineHostedSessionOverride,
         clientOnboardingProgressProvider.overrideWith(
@@ -161,7 +167,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('FitNEP'), findsOneWidget);
-    expect(find.text('Continue your onboarding'), findsNothing);
+    expect(find.text('Health intake'), findsNothing);
     expect(find.byKey(ClientHomePage.notificationButtonKey), findsOneWidget);
     expect(find.byKey(ClientHomePage.notificationBadgeKey), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
@@ -195,27 +201,6 @@ void main() {
     expect(find.byType(ClientHomePage), findsOneWidget);
     expect(find.byKey(ClientHomePage.notificationBadgeKey), findsNothing);
   });
-}
-
-class _ProfileApi extends Fake implements AuthorizationRepository {
-  @override
-  Future<Map<String, dynamic>> request(
-    String path, {
-    String method = 'GET',
-    Map<String, dynamic>? data,
-    Map<String, dynamic>? query,
-  }) async => {
-    'account': {
-      'id': 'authenticated-client',
-      'full_name': 'Test Client',
-      'email': 'client@example.test',
-      'role': 'client',
-      'account_status': 'active',
-      'created_at': '2026-11-20T00:00:00Z',
-      'updated_at': '2026-11-20T00:00:00Z',
-      'date_of_birth': '2000-05-14',
-    },
-  };
 }
 
 class _DraftIntake extends Fake implements IntakeWorkspaceRepository {
@@ -292,6 +277,44 @@ class _FakeNotificationRepository implements NotificationRepository {
         .toList(growable: false);
   }
 }
+
+ClientOnboardingJourney _journey() => const ClientOnboardingJourney(
+  steps: [
+    ClientOnboardingStep(
+      key: 'registration',
+      label: 'Registration',
+      state: OnboardingStepState.completed,
+    ),
+    ClientOnboardingStep(
+      key: 'package',
+      label: 'Package Selected',
+      state: OnboardingStepState.notStarted,
+    ),
+    ClientOnboardingStep(
+      key: 'payment',
+      label: 'Payment Verified',
+      state: OnboardingStepState.notStarted,
+    ),
+    ClientOnboardingStep(
+      key: 'intake',
+      label: 'Intake Submitted',
+      state: OnboardingStepState.notStarted,
+    ),
+    ClientOnboardingStep(
+      key: 'consultation',
+      label: 'Consultation Scheduled',
+      state: OnboardingStepState.notStarted,
+    ),
+    ClientOnboardingStep(
+      key: 'plan',
+      label: 'Plan Published',
+      state: OnboardingStepState.notStarted,
+    ),
+  ],
+  currentStepKey: 'package',
+  completedCount: 1,
+  total: 6,
+);
 
 NotificationEntity _notification(
   String id, {

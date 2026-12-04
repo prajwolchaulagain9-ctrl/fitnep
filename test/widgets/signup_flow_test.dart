@@ -283,7 +283,6 @@ Future<ProviderContainer> _open(
         ),
         availablePackagesProvider.overrideWith((ref) async => []),
         packageMembershipsProvider.overrideWith((ref) async => []),
-        paymentCheckoutProvider.overrideWith((ref) async => null),
         intakeWorkspaceRepositoryProvider.overrideWithValue(_IntakeWorkspace()),
         ownClientIntakeProvider.overrideWith(
           (ref, uid) async => throw const ClientIntakeException(
@@ -680,7 +679,7 @@ void main() {
     await tester.ensureVisible(verify);
     await tester.tap(verify);
     await tester.pumpAndSettle();
-    expect(find.text('Your FitNEP journey'), findsOneWidget);
+    expect(find.text('A little about you'), findsOneWidget);
     await _close(tester, auth);
   });
 
@@ -711,49 +710,29 @@ void main() {
       expect(savedConsent!.containsKey('age'), isFalse);
       expect(savedConsent, containsPair('terms_accepted', true));
       expect(savedConsent, containsPair('guardian_consent_confirmed', false));
-      expect(find.text('Your FitNEP journey'), findsOneWidget);
+      expect(find.text('A little about you'), findsOneWidget);
       final router = container.read(appRouterProvider);
-      await tester.tap(find.text('Choose a program'));
+      router.go(AppRoutes.clientPackages);
       await tester.pumpAndSettle();
-      expect(find.text('Available packages'), findsOneWidget);
-      await tester.tap(find.byTooltip('Back'));
-      await tester.pumpAndSettle();
-      expect(find.text('Your FitNEP journey'), findsOneWidget);
+      expect(find.text('A little about you'), findsOneWidget);
       router.goNamed(
         AppRoutes.clientCheckoutName,
         pathParameters: {'membershipId': 'pending-id'},
       );
       await tester.pumpAndSettle();
-      expect(find.text('Checkout'), findsOneWidget);
-      router.go(AppRoutes.clientOnboarding);
-      await tester.pumpAndSettle();
-      expect(find.text('Your FitNEP journey'), findsOneWidget);
-      final dashboard = find.text('Do it later');
-      await tester.ensureVisible(dashboard);
-      await tester.tap(dashboard);
-      await tester.pumpAndSettle();
-      expect(find.byType(ClientHomePage), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('client_view_packages_button')));
+      expect(find.text('A little about you'), findsOneWidget);
+      await tester.ensureVisible(find.text('Skip for now'));
+      await tester.tap(find.text('Skip for now'));
       await tester.pumpAndSettle();
       expect(find.text('Available packages'), findsOneWidget);
-      expect(dashboard, findsNothing);
-      await tester.tap(find.byTooltip('Back'));
+      router.go(AppRoutes.clientHome);
       await tester.pumpAndSettle();
-      expect(find.byType(ClientHomePage), findsOneWidget);
-
-      expect(find.text('Finish onboarding'), findsNothing);
-      final intake = find.text('Continue your onboarding');
-      expect(intake, findsOneWidget);
-      await tester.ensureVisible(intake);
-      await tester.tap(intake);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Step 1 of 6'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Finish onboarding'), 200);
+      expect(find.text('Finish onboarding'), findsOneWidget);
       router.go(AppRoutes.ownProfile);
       await tester.pumpAndSettle();
-      expect(find.text('My profile'), findsOneWidget);
       final birthDate = find.widgetWithText(TextField, 'Date of birth');
-      expect(find.byKey(const ValueKey('height_cm')), findsOneWidget);
+      expect(find.byKey(const ValueKey('height_cm')), findsNothing);
       final year = DateTime.now().toUtc().year - 17;
       await tester.ensureVisible(birthDate);
       await tester.enterText(birthDate, '$year-01-01');
@@ -801,7 +780,7 @@ void main() {
     await tester.enterText(find.byType(TextFormField), '123456');
     await tester.tap(find.widgetWithText(FilledButton, 'Verify email'));
     await tester.pumpAndSettle();
-    expect(find.text('Your FitNEP journey'), findsOneWidget);
+    expect(find.text('A little about you'), findsOneWidget);
     await _close(tester, auth);
   });
 
@@ -828,7 +807,7 @@ void main() {
       await tester.tap(find.text('Continue with Google'));
       await tester.pumpAndSettle();
       expect(auth.googleSignIns, 1);
-      expect(find.text('Your FitNEP journey'), findsOneWidget);
+      expect(find.text('A little about you'), findsOneWidget);
       expect(find.text('Verify your email'), findsNothing);
       await _close(tester, auth);
     },

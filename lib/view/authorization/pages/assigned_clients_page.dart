@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
+import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../model/authorization/account.dart';
 import '../../../model/authorization/assigned_client.dart';
@@ -109,10 +110,18 @@ class _AssignedClientsPageState extends ConsumerState<AssignedClientsPage> {
     if (mounted) await _reload();
   }
 
+  Future<void> _openRecords(AssignedClient client) async {
+    await context.pushNamed(
+      AppRoutes.assignedClientRecordsName,
+      pathParameters: {'id': client.id},
+    );
+    if (mounted) await _reload();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDietitian =
-        ref.watch(routeSessionProvider).value?.role == FitNepRole.dietitian;
+    final role = ref.watch(routeSessionProvider).value?.role;
+    final isDietitian = role == FitNepRole.dietitian;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Assigned clients'),
@@ -178,14 +187,14 @@ class _AssignedClientsPageState extends ConsumerState<AssignedClientsPage> {
                   ],
                 ),
               ),
-            Expanded(child: _buildResults(isDietitian)),
+            Expanded(child: _buildResults(role)),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildResults(bool isDietitian) {
+  Widget _buildResults(FitNepRole? role) {
     if (_clients.isEmpty && _loading) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -217,7 +226,13 @@ class _AssignedClientsPageState extends ConsumerState<AssignedClientsPage> {
             _AssignedClientCard(
               key: ValueKey(client.id),
               client: client,
-              onOpen: isDietitian ? () => _open(client) : null,
+              onOpen: switch (role) {
+                FitNepRole.dietitian => () => _open(client),
+                // Staff only get the read-only records view; clinical intake
+                // stays behind view_assigned_client_records.
+                FitNepRole.staff => () => _openRecords(client),
+                _ => null,
+              },
             ),
           if (_clients.isEmpty)
             Padding(
@@ -256,29 +271,112 @@ class _AssignedClientCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final lastActivity = client.lastActivityAt;
     final activityLabel = lastActivity == null
         ? 'No activity recorded'
         : MaterialLocalizations.of(context)
               .formatMediumDate(lastActivity.toLocal());
     final intake = client.intakeStatus;
+    final onboarding = client.onboarding;
+    // Staff list rows carry only identity and onboarding progress, so the
+    // plan and activity metrics only appear when the server supplies them.
+    final hasMetrics =
+        client.packageStatus != 'Status unavailable' ||
+        client.planStatus != AssignedClientPlanStatus.unavailable ||
+        intake != null ||
+        lastActivity != null;
     return Card(
-      child: ListTile(
-        title: Text(client.fullName.isEmpty ? client.email : client.fullName),
-        subtitle: onOpen == null
-            ? Text(client.email)
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      child: InkWell(
+        onTap: onOpen,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Text('Package: ${client.packageStatus}'),
-                  Text('Plan: ${client.planStatus.label}'),
-                  if (intake != null) Text('Intake: $intake'),
-                  Text('Last activity: $activityLabel'),
+                  Expanded(
+                    child: Text(
+                      client.fullName.isEmpty ? client.email : client.fullName,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
+                  if (onOpen != null) const Icon(Icons.chevron_right),
                 ],
               ),
-        trailing: onOpen == null ? null : const Icon(Icons.chevron_right),
-        onTap: onOpen,
+              Text(
+                client.email,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              if (onboarding != null) ...[
+                const SizedBox(height: 12),
+                _OnboardingSummary(summary: onboarding),
+              ],
+              if (hasMetrics) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [
+                    Text('Package: ${client.packageStatus}'),
+                    Text('Plan: ${client.planStatus.label}'),
+                    if (intake != null) Text('Intake: $intake'),
+                    Text('Last activity: $activityLabel'),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
+    );
+  }
+}
+
+class _OnboardingSummary extends StatelessWidget {
+  const _OnboardingSummary({required this.summary});
+
+  final OnboardingProgressSummary summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final progress = summary.total == 0
+        ? 0.0
+        : summary.completedCount / summary.total;
+    final complete = summary.completedCount >= summary.total;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          complete
+              ? 'Onboarding complete'
+              : 'Onboarding: ${summary.completedCount} of ${summary.total} steps completed',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        LinearProgressIndicator(
+          value: progress,
+          minHeight: 4,
+          borderRadius: BorderRadius.circular(4),
+          semanticsLabel: 'Onboarding progress',
+        ),
+        const SizedBox(height: 6),
+        Text(
+          complete
+              ? 'All six steps are complete.'
+              : 'Current step: ${summary.currentStepLabel}',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 }

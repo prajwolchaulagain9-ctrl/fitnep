@@ -37,6 +37,8 @@ abstract final class FitNepPermissions {
       'view_own_client_records',
       'collect_own_records',
       'view_own_diet_plans',
+      'view_own_consultations',
+      'view_consultations',
     },
     FitNepRole.staff: {
       ...own,
@@ -54,6 +56,9 @@ abstract final class FitNepPermissions {
       'view_assigned_client_records',
       'manage_diet_plans',
       'view_own_diet_plans',
+      'manage_consultations',
+      'view_consultations',
+      'view_consultation_agenda',
     },
     FitNepRole.admin: {
       ...own,
@@ -69,6 +74,8 @@ abstract final class FitNepPermissions {
       'manage_client_assignments',
       'view_client_records',
       'view_own_diet_plans',
+      'manage_consultations',
+      'view_consultations',
     },
   };
 }
@@ -110,10 +117,11 @@ String? permissionForRoute(String path) {
   if (path.startsWith('/admin/clients')) return 'manage_client_accounts';
   if (path.startsWith('/admin/')) return 'manage_business_settings';
   if (path == '/care/clients') return 'view_assigned_clients';
+  if (path == '/dietitian/consultations') return 'view_consultation_agenda';
   if (path.startsWith('/dietitian/assigned-clients/')) {
     return 'view_assigned_client_records';
   }
-  if (path.startsWith('/care/clients/')) return 'view_assigned_client_records';
+  if (path.startsWith('/care/clients/')) return 'view_assigned_clients';
   if (path == '/client/records') return 'view_own_client_records';
   if (path == '/client/intake' || path.startsWith('/client/intake/')) {
     return 'view_own_client_records';
@@ -125,6 +133,7 @@ String? permissionForRoute(String path) {
   if (path == '/client/membership') return 'manage_own_membership';
   if (path == '/client/privacy-preferences') return 'manage_own_privacy';
   if (path.contains('notifications')) return 'view_own_notifications';
+  if (path.startsWith('/consultations/')) return 'view_consultations';
   if (path.startsWith('/diet-plans/') ||
       path.startsWith('/messages/') ||
       path.startsWith('/tasks/') ||

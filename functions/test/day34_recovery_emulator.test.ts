@@ -594,6 +594,12 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
         id: "client", full_name: "Hari Sharma", email: "client@fitnep.test",
         package_status: "active", plan_status: "published", intake_status: "submitted",
         last_activity_at: activity.toDate().toISOString(),
+        onboarding: {
+          // No consultation exists, so the published plan completes the fifth
+          // step and the consultation is still the step in progress.
+          completed_count: 5, current_step: "consultation",
+          current_step_label: "Consultation Scheduled", total: 6,
+        },
       }],
       next_cursor: "client",
     });

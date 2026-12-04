@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../routes/app_routes.dart';
 import '../../../widgets/app_page.dart';
+import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../repo/packages/package_repository.dart';
 import '../../../model/packages/payment_models.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
@@ -161,6 +162,7 @@ class _CheckoutFormState extends ConsumerState<_CheckoutForm> {
       ref.invalidate(paymentHistoryProvider);
       ref.invalidate(packageMembershipsProvider);
       ref.invalidate(membershipControllerProvider);
+      ref.invalidate(clientOnboardingJourneyProvider(widget.clientId));
       context.pushReplacementNamed(
         AppRoutes.paymentDetailsName,
         pathParameters: {'id': payment.id},

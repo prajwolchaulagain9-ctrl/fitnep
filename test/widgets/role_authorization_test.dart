@@ -41,46 +41,14 @@ class _EmptyMembership extends MembershipController {
 }
 
 class _SavedIntake extends Fake implements IntakeWorkspaceRepository {
-  _SavedIntake(this.profile, {this.submitted = false});
-
-  final _Repository profile;
-  final bool submitted;
-
   @override
-  Future<IntakeFormWorkspace> load(String uid) async => IntakeFormWorkspace(
-    answers: {
-      IntakeField.height: '175',
-      if (submitted) ...{
-        IntakeField.weight: '70',
-        IntakeField.goals: 'Stay active',
-        IntakeField.foodPreferences: 'Dal bhat',
-      },
-    },
-    version: submitted ? 1 : 0,
-    draftRevision: submitted ? 0 : 1,
-    profileReady: !profile.requireBirthDate || profile.dateOfBirth != null,
-    latest: submitted
-        ? ClientIntake(
-            clientId: uid,
-            allergies: [],
-            medicalConditions: [],
-            sections: [],
-            submittedAt: null,
-            updatedAt: null,
-          )
-        : null,
-  );
-
-  @override
-  Future<IntakeFormWorkspace> saveDraft(
-    String uid,
-    IntakeFormChange change,
-  ) async => IntakeFormWorkspace(
-    answers: change.answers,
-    version: change.version,
-    draftRevision: change.draftRevision + 1,
-    profileReady: true,
-  );
+  Future<IntakeFormWorkspace> load(String uid) async =>
+      const IntakeFormWorkspace(
+        answers: {IntakeField.height: '175'},
+        version: 0,
+        draftRevision: 1,
+        profileReady: true,
+      );
 }
 
 class _Firestore extends Fake implements FirebaseFirestore {}
@@ -156,8 +124,6 @@ class _Repository extends AuthorizationRepository {
     : account = FitNepAccount.fromJson(_data(role)),
       super(Dio(BaseOptions(baseUrl: 'https://fitnep.test/')), _Firestore());
   FitNepAccount account;
-  bool requireBirthDate = false;
-  String? dateOfBirth;
   final changes = StreamController<FitNepAccount?>.broadcast();
   final denied = <String>[];
   final updates = <Map<String, dynamic>>[];
@@ -213,12 +179,8 @@ class _Repository extends AuthorizationRepository {
   }) async {
     requestedPaths.add(path);
     if (path == 'profile/me') {
-      if (method == 'PATCH' && data?['date_of_birth'] is String) {
-        expect(data?['expected_client_id'], 'account');
-        dateOfBirth = data!['date_of_birth'] as String;
-      }
       return {
-        'account': {..._data(account.role), 'date_of_birth': dateOfBirth},
+        'account': _data(account.role),
         'onboarding': {'status': 'completed'},
       };
     }
@@ -269,7 +231,13 @@ class _Repository extends AuthorizationRepository {
       final filters = query ?? {};
       assignedQueries.add(filters);
       if (includeAssignedClients && filters['search'] != 'No match') {
-        const asha = {
+        const onboarding = {
+          'current_step': 'intake',
+          'current_step_label': 'Intake Submitted',
+          'completed_count': 3,
+          'total': 6,
+        };
+        final asha = <String, dynamic>{
           'id': 'asha',
           'full_name': 'Asha Sharma',
           'email': 'asha@fitnep.test',
@@ -277,14 +245,29 @@ class _Repository extends AuthorizationRepository {
           'plan_status': 'no_plan',
           'intake_status': 'submitted',
           'last_activity_at': '2026-11-24T14:00:00Z',
+          'onboarding': onboarding,
         };
-        const hari = {
+        final hari = <String, dynamic>{
           'id': 'hari',
           'full_name': 'Hari Sharma',
           'email': 'hari@fitnep.test',
           'package_status': 'pending',
           'plan_status': 'published',
+          'onboarding': onboarding,
         };
+        // The server returns only identity and onboarding progress to staff.
+        if (account.role != FitNepRole.dietitian) {
+          for (final row in [asha, hari]) {
+            row.removeWhere(
+              (key, _) => !const {
+                'id',
+                'full_name',
+                'email',
+                'onboarding',
+              }.contains(key),
+            );
+          }
+        }
         if (filters['after'] == 'asha' ||
             filters['plan_status'] == 'published') {
           return {
@@ -298,6 +281,30 @@ class _Repository extends AuthorizationRepository {
         };
       }
       return {'clients': [], 'next_cursor': null};
+    }
+    if (path == 'consultations/me' ||
+        RegExp(r'^clients/[^/]+/consultations$').hasMatch(path)) {
+      return {'consultations': []};
+    }
+    if (RegExp(r'^clients/[^/]+/onboarding$').hasMatch(path)) {
+      return {
+        'onboarding': {
+          'current_step': 'intake',
+          'completed_count': 3,
+          'total': 6,
+          'steps': [
+            for (final (key, label, state) in [
+              ('registration', 'Registration', 'completed'),
+              ('package', 'Package Selected', 'completed'),
+              ('payment', 'Payment Verified', 'completed'),
+              ('intake', 'Intake Submitted', 'in_progress'),
+              ('consultation', 'Consultation Scheduled', 'not_started'),
+              ('plan', 'Plan Published', 'not_started'),
+            ])
+              {'key': key, 'label': label, 'state': state},
+          ],
+        },
+      };
     }
     if (path.contains('/records/')) {
       recordRequests++;
@@ -361,7 +368,6 @@ Future<ProviderContainer> _open(
   WidgetTester tester,
   _Repository repository,
   String path, {
-  bool submittedIntake = false,
   ClientIntake? assignedIntake,
   NotificationDestinationRepository? planDetails,
 }) async {
@@ -369,9 +375,7 @@ Future<ProviderContainer> _open(
     overrides: [
       staffPasswordChangeRequiredProvider.overrideWith((ref) async => false),
       emptyPackageCatalogOverride,
-      intakeWorkspaceRepositoryProvider.overrideWithValue(
-        _SavedIntake(repository, submitted: submittedIntake),
-      ),
+      intakeWorkspaceRepositoryProvider.overrideWithValue(_SavedIntake()),
       ownClientIntakeProvider.overrideWith(
         (ref, uid) async => throw const ClientIntakeException(
           ClientIntakeFailure.notFound,
@@ -415,59 +419,29 @@ Future<ProviderContainer> _open(
 }
 
 void main() {
-  testWidgets('My profile includes saved measurements without a package', (
+  testWidgets('My profile opens saved health information without a package', (
     tester,
   ) async {
     await _open(tester, _Repository(FitNepRole.client), AppRoutes.ownProfile);
     expect(find.text('My profile'), findsOneWidget);
     expect(find.text('Date of birth'), findsOneWidget);
-    expect(find.byKey(const ValueKey('height_cm')), findsOneWidget);
-    expect(find.text('175'), findsOneWidget);
-    expect(find.text('Next'), findsNothing);
-  });
-
-  testWidgets('My profile saves personal and health fields on the same page', (
-    tester,
-  ) async {
-    final repository = _Repository(FitNepRole.client)..requireBirthDate = true;
-    await _open(tester, repository, AppRoutes.ownProfile);
-    final birth = find.widgetWithText(TextFormField, 'Date of birth');
-    await tester.enterText(birth, '2000-05-14');
-    final save = find.text('Save profile');
-    await tester.ensureVisible(save);
-    await tester.tap(save);
+    expect(find.byKey(const ValueKey('height_cm')), findsNothing);
+    await tester.drag(find.byType(ListView), const Offset(0, -240));
     await tester.pumpAndSettle();
-    expect(repository.dateOfBirth, '2000-05-14');
-    expect(tester.widget<TextFormField>(birth).controller?.text, '2000-05-14');
-    expect(find.text('My profile'), findsOneWidget);
-    expect(find.byKey(const ValueKey('height_cm')), findsOneWidget);
+    await tester.tap(find.text('Health information'));
+    await tester.pumpAndSettle();
+    expect(find.text('Step 1 of 4'), findsOneWidget);
+    expect(find.text('175'), findsOneWidget);
   });
 
-  testWidgets('the dashboard opens the onboarding journey', (tester) async {
+  testWidgets('the dashboard opens the intake form directly', (tester) async {
     await _open(tester, _Repository(FitNepRole.client), AppRoutes.clientHome);
-    final entry = find.text('Continue your onboarding');
-    await tester.ensureVisible(entry);
-    await tester.tap(entry);
+    final intake = find.text('Health intake');
+    await tester.scrollUntilVisible(intake, 200);
+    await tester.tap(intake);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Step 1 of 6'), findsOneWidget);
-    expect(find.text('A little about you'), findsOneWidget);
-  });
-
-  testWidgets('legacy intake edit links open the complete prefilled profile', (
-    tester,
-  ) async {
-    await _open(
-      tester,
-      _Repository(FitNepRole.client),
-      AppRoutes.intakeEditor,
-      submittedIntake: true,
-    );
-    expect(find.text('My profile'), findsOneWidget);
+    expect(find.text('Step 1 of 4'), findsOneWidget);
     expect(find.text('175'), findsOneWidget);
-    expect(find.text('Stay active'), findsOneWidget);
-    expect(find.text('Dal bhat'), findsOneWidget);
-    expect(find.text('Save profile'), findsOneWidget);
-    expect(find.text('Next'), findsNothing);
   });
 
   testWidgets(
@@ -704,7 +678,7 @@ void main() {
         AppRoutes.clientHome,
       );
       expect(find.text('Target Client'), findsNothing);
-      expect(find.text('Your plan today'), findsOneWidget);
+      expect(find.text('Welcome back'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -828,14 +802,20 @@ void main() {
           updatedAt: null,
         ),
       );
+      expect(find.text('Create plan'), findsOneWidget);
+      // The consultation panel sits above the record categories.
+      await tester.scrollUntilVisible(
+        find.text('You do not have permission to access this feature.'),
+        200,
+      );
       expect(
         find.text('You do not have permission to access this feature.'),
         findsOneWidget,
       );
-      expect(find.text('Create plan'), findsOneWidget);
       container.read(authorizationRefreshProvider.notifier).refresh();
       await tester.pumpAndSettle();
       expect(repository.recordRequests, 1);
+      await tester.ensureVisible(find.text('New 15-day plan'));
       await tester.tap(find.text('New 15-day plan'));
       await tester.pumpAndSettle();
       final title = find.widgetWithText(TextFormField, 'Plan title');
@@ -963,6 +943,8 @@ void main() {
       expect(days[1]['meals'][0]['foods'][0]['portion'], '2 cups');
       expect(days[2], {'day': 3, 'meals': []});
       expect(find.text('Draft'), findsOneWidget);
+      await tester.ensureVisible(find.text('Edit plan'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Edit plan'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Client intake'));
@@ -1260,6 +1242,8 @@ void main() {
 
       final nutrition = find.text('View nutrition');
       await tester.scrollUntilVisible(nutrition, 180);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(nutrition);
       await tester.tap(nutrition);
       await tester.pumpAndSettle();
 
@@ -1369,6 +1353,7 @@ void main() {
     expect(find.text('Draft'), findsOneWidget);
     final edit = find.text('Edit plan');
     await tester.ensureVisible(edit);
+    await tester.pumpAndSettle();
     await tester.tap(edit);
     await tester.pumpAndSettle();
     expect(find.text('Edit diet plan'), findsOneWidget);
@@ -1515,6 +1500,7 @@ void main() {
       expect(repository.updates, isEmpty);
       final viewPlan = find.text('View plan details');
       await tester.ensureVisible(viewPlan);
+      await tester.pumpAndSettle();
       await tester.tap(viewPlan);
       await tester.pumpAndSettle();
 
@@ -1786,7 +1772,6 @@ void main() {
     (tester) async {
       for (final role in [
         FitNepRole.client,
-        FitNepRole.staff,
         FitNepRole.admin,
         FitNepRole.dietitian,
       ]) {
@@ -1805,6 +1790,51 @@ void main() {
         expect(repository.recordRequests, 0);
         await tester.pumpWidget(const SizedBox.shrink());
       }
+    },
+  );
+  testWidgets(
+    'staff open read-only assigned records and onboarding but not clinical intake',
+    (tester) async {
+      final repository = _Repository(FitNepRole.staff);
+      final container = await _open(tester, repository, AppRoutes.dashboard);
+      container.read(appRouterProvider).go('/care/clients/asha/records');
+      await tester.pumpAndSettle();
+      expect(find.text('Records and diet plans'), findsOneWidget);
+      expect(find.text('Create plan'), findsNothing);
+      expect(find.text('Onboarding progress'), findsOneWidget);
+      expect(find.text('3 of 6 steps completed.'), findsOneWidget);
+      expect(repository.recordRequests, 1);
+
+      container
+          .read(appRouterProvider)
+          .go('/dietitian/assigned-clients/asha/intake');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('You do not have permission to access this feature.'),
+        findsOneWidget,
+      );
+      expect(repository.denied, contains('view_assigned_client_records'));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'staff assigned-client cards show onboarding summaries and open read-only records',
+    (tester) async {
+      final repository = _Repository(FitNepRole.staff)
+        ..includeAssignedClients = true;
+      await _open(tester, repository, AppRoutes.assignedClients);
+      expect(find.text('Asha Sharma'), findsOneWidget);
+      expect(find.text('Onboarding: 3 of 6 steps completed'), findsOneWidget);
+      expect(find.text('Current step: Intake Submitted'), findsOneWidget);
+      expect(find.textContaining('Package:'), findsNothing);
+
+      await tester.tap(find.text('Asha Sharma'));
+      await tester.pumpAndSettle();
+      expect(find.text('Records and diet plans'), findsOneWidget);
+      expect(find.text('Create plan'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 }

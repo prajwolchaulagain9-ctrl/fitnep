@@ -1,4 +1,5 @@
 import '../health_assessment/pages/client_intake_page.dart';
+import '../health_assessment/pages/intake_editor_page.dart';
 import '../health_assessment/pages/intake_history_page.dart';
 
 import 'package:flutter/material.dart';
@@ -36,6 +37,8 @@ import '../admin/pages/edit_package_page.dart';
 import '../admin/pages/package_management_page.dart';
 import '../admin/pages/package_history_page.dart';
 import '../../model/admin/package_entity.dart';
+import '../consultations/pages/consultation_details_page.dart';
+import '../consultations/pages/dietitian_consultation_agenda_page.dart';
 import '../client/pages/client_home_page.dart';
 import '../notifications/pages/notifications_page.dart';
 import '../../model/notifications/notification_entity.dart';
@@ -207,7 +210,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.intakeEditor,
         name: AppRoutes.intakeEditorName,
-        redirect: (_, _) => AppRoutes.ownProfile,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: 'view_own_client_records',
+          builder: (_) => IntakeEditorPage(
+            clientId: ref.read(routeSessionProvider).requireValue!.uid,
+          ),
+        ),
       ),
       for (final own in [true, false])
         GoRoute(
@@ -306,12 +314,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.ownProfile,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: 'view_own_profile',
-          builder: (_) {
-            final session = ref.read(routeSessionProvider).requireValue!;
-            return ProfilePage(
-              clientId: session.role == FitNepRole.client ? session.uid : null,
-            );
-          },
+          builder: (_) => const ProfilePage(),
         ),
       ),
       GoRoute(
@@ -341,9 +344,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.assignedClientRecords,
         name: AppRoutes.assignedClientRecordsName,
         builder: (context, state) => RouteAccessGate(
-          requiredPermission: 'view_assigned_client_records',
+          // Read-only records for assigned staff; clinical intake stays on
+          // view_assigned_client_records.
+          requiredPermission: 'view_assigned_clients',
           builder: (_) =>
               ClientRecordsPage(clientId: state.pathParameters['id']!),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.dietitianConsultations,
+        name: AppRoutes.dietitianConsultationsName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: 'view_consultation_agenda',
+          builder: (_) => const DietitianConsultationAgendaPage(),
         ),
       ),
       GoRoute(
@@ -449,6 +462,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: AppRoutes.clientPackagesName,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
+          requiresClientOnboarding: true,
           builder: (_) => PackagesPage(
             showDoItLater:
                 state.extra == AppRoutes.packagesFromInitialOnboarding,
@@ -460,6 +474,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: AppRoutes.clientCheckoutName,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
+          requiresClientOnboarding: true,
           builder: (_) =>
               CheckoutPage(membershipId: state.pathParameters['membershipId']!),
         ),
@@ -486,6 +501,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
           builder: (_) => const NotificationsPage(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.consultationDetails,
+        name: AppRoutes.consultationDetailsName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: 'view_consultations',
+          builder: (_) => ConsultationDetailsPage(
+            consultationId: state.pathParameters['id']!,
+          ),
         ),
       ),
       GoRoute(

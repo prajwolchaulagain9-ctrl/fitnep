@@ -38,6 +38,7 @@ class NotificationModel extends NotificationEntity {
       NotificationType.assignment => 'assignment',
       NotificationType.intake => 'intake',
       NotificationType.membership => 'membership',
+      NotificationType.consultation => 'consultation',
       NotificationType.other => 'other',
     },
     'reference_id': referenceId,
@@ -96,6 +97,7 @@ class NotificationModel extends NotificationEntity {
       'assignment' || 'client_assignment' => NotificationType.assignment,
       'intake' => NotificationType.intake,
       'membership' => NotificationType.membership,
+      'consultation' || 'appointment' => NotificationType.consultation,
       _ => NotificationType.other,
     };
   }

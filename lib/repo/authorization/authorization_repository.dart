@@ -88,7 +88,7 @@ class AuthorizationRepository {
           'Ask the client to enable Share nutrition records in Privacy preferences.',
         403 => 'You do not have permission to access this feature.',
         413 => 'The submitted data is too large.',
-        400 =>
+        400 || 404 || 409 =>
           payload is Map && payload['error'] is String
               ? payload['error'] as String
               : 'Check the information and try again.',

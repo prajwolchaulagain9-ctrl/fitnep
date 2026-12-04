@@ -162,6 +162,7 @@ class NotificationDestinationPage extends ConsumerWidget {
     NotificationType.assignment => 'Assigned Client',
     NotificationType.intake ||
     NotificationType.membership ||
+    NotificationType.consultation ||
     NotificationType.other => 'Details',
   };
 
@@ -173,6 +174,7 @@ class NotificationDestinationPage extends ConsumerWidget {
     NotificationType.assignment => 'assigned client',
     NotificationType.intake ||
     NotificationType.membership ||
+    NotificationType.consultation ||
     NotificationType.other => 'record',
   };
 }
@@ -644,6 +646,7 @@ class _RecordView extends StatelessWidget {
     NotificationType.task => Icons.task_alt_rounded,
     NotificationType.payment => Icons.receipt_long_outlined,
     NotificationType.assignment => Icons.person_pin_outlined,
+    NotificationType.consultation => Icons.event_available_rounded,
     NotificationType.intake ||
     NotificationType.membership ||
     NotificationType.other => Icons.description_outlined,
@@ -655,6 +658,7 @@ class _RecordView extends StatelessWidget {
     NotificationType.task => AppColors.actionPackageChange,
     NotificationType.payment => AppColors.warning,
     NotificationType.assignment => Theme.of(context).colorScheme.primary,
+    NotificationType.consultation => AppColors.success,
     NotificationType.intake ||
     NotificationType.membership ||
     NotificationType.other => Theme.of(context).colorScheme.primary,
