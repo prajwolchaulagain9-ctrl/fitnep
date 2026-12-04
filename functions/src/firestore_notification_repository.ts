@@ -17,6 +17,7 @@ import {
   NotificationType,
 } from "./domain";
 import { NotificationRepository } from "./notification_repository";
+import { canReadPlanReviewNotification, isPlanReviewNotification } from "./plan_review_notifications";
 
 const collectionName = "notifications";
 const maxListSize = 250;
@@ -35,12 +36,19 @@ export class FirestoreNotificationRepository
   constructor(private readonly firestore: Firestore) {}
 
   async listForRecipient(recipientId: string): Promise<NotificationRecord[]> {
-    const snapshot = await this.collection
+    const query = this.collection
       .where(fields.recipientId, "==", recipientId)
       .orderBy(fields.createdAt, "desc")
-      .limit(maxListSize)
-      .get();
-    return snapshot.docs.map(fromSnapshot);
+      .limit(maxListSize);
+    const notifications: NotificationRecord[] = [];
+    let cursor: QueryDocumentSnapshot | undefined;
+    while (notifications.length < maxListSize) {
+      const page = await (cursor ? query.startAfter(cursor) : query).get();
+      notifications.push(...await this.visibleRecords(page.docs.map(fromSnapshot)));
+      if (page.size < maxListSize) break;
+      cursor = page.docs.at(-1);
+    }
+    return notifications.slice(0, maxListSize);
   }
 
   async getForRecipient(
@@ -54,7 +62,8 @@ export class FirestoreNotificationRepository
     ) {
       return null;
     }
-    return fromSnapshot(snapshot);
+    const [notification] = await this.visibleRecords([fromSnapshot(snapshot)]);
+    return notification ?? null;
   }
 
   markReadForRecipient(
@@ -70,31 +79,46 @@ export class FirestoreNotificationRepository
       ) {
         return null;
       }
+      const [notification] = await this.visibleRecords([fromSnapshot(snapshot)], transaction);
+      if (!notification) return null;
       if (!snapshot.get(fields.isRead)) {
         transaction.update(reference, { [fields.isRead]: true });
       }
-      return { ...fromSnapshot(snapshot), isRead: true };
+      return { ...notification, isRead: true };
     });
   }
 
   async markAllReadForRecipient(recipientId: string): Promise<number> {
     let updatedCount = 0;
+    let cursor: QueryDocumentSnapshot | undefined;
+    const query = this.collection
+      .where(fields.recipientId, "==", recipientId)
+      .where(fields.isRead, "==", false)
+      .limit(batchSize);
 
     while (true) {
-      const snapshot = await this.collection
-        .where(fields.recipientId, "==", recipientId)
-        .where(fields.isRead, "==", false)
-        .limit(batchSize)
-        .get();
-      if (snapshot.empty) return updatedCount;
-
-      const batch = this.firestore.batch();
-      for (const document of snapshot.docs) {
-        batch.update(document.ref, { [fields.isRead]: true });
-      }
-      await batch.commit();
-      updatedCount += snapshot.size;
+      const result = await this.firestore.runTransaction(async transaction => {
+        const snapshot = await transaction.get(cursor ? query.startAfter(cursor) : query);
+        const visible = await this.visibleRecords(snapshot.docs.map(fromSnapshot), transaction);
+        for (const notification of visible) {
+          transaction.update(this.collection.doc(notification.id), { [fields.isRead]: true });
+        }
+        return { count: visible.length, cursor: snapshot.size === batchSize ? snapshot.docs.at(-1) : undefined };
+      });
+      updatedCount += result.count;
+      cursor = result.cursor;
+      if (!cursor) return updatedCount;
     }
+  }
+
+  private async visibleRecords(records: NotificationRecord[], transaction?: Transaction) {
+    if (!records.some(isPlanReviewNotification)) return records;
+    const filter = async (tx: Transaction) => {
+      const allowed = await Promise.all(records.map(notification => !isPlanReviewNotification(notification) ||
+        canReadPlanReviewNotification(this.firestore, tx, notification)));
+      return records.filter((_, index) => allowed[index]);
+    };
+    return transaction ? filter(transaction) : this.firestore.runTransaction(filter);
   }
 
   createIfAbsent(

@@ -12,6 +12,14 @@
       "collectionGroup": "audit_events",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "target_id", "order": "ASCENDING" },
+        { "fieldPath": "version", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "audit_events",
+      "queryScope": "COLLECTION",
+      "fields": [
         { "fieldPath": "client_id", "order": "ASCENDING" },
         { "fieldPath": "occurred_at", "order": "DESCENDING" }
       ]
