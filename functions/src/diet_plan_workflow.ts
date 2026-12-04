@@ -107,7 +107,7 @@ export async function writeDietPlan(
       throw new AccountInputError("This plan status changed. Refresh before continuing.");
     }
     if (previous && !transition &&
-        (priorStatus === "submitted" || (priorStatus === "approved" && !previousFoods?.length) ||
+        (priorStatus === "submitted" || (priorStatus === "approved" && !previousFoods?.length && !previousDays?.length) ||
          (!input.draft && priorStatus !== "published"))) {
       throw new AccountInputError("Wait for the current plan decision before editing.");
     }

@@ -62,7 +62,11 @@ class DietPlanFood {
   }
 
   String get portionLabel => amountText ?? '${formatFoodNumber(amount!)} $unit';
-  bool get isCustom => foodId.startsWith('custom-');
+
+  /// Matches the backend's custom-food ID rule (`isCustomFoodId`), so seeded
+  /// catalogue IDs are never presented as custom foods.
+  static final _customFoodId = RegExp(r'^custom-[a-f0-9]{64}$');
+  bool get isCustom => _customFoodId.hasMatch(foodId);
 
   Map<String, Object> toSelection() => amountText == null
       ? {'food_id': foodId, 'amount': amount!}

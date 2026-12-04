@@ -60,6 +60,16 @@ void main() {
       expect(foods.single.portionLabel, '175 ml');
     });
 
+    test('matches the backend custom-food ID rule exactly', () {
+      DietPlanFood food(String id) =>
+          DietPlanFood(foodId: id, name: 'Food', unit: 'g', amount: 100);
+
+      expect(food('custom-${'a' * 64}').isCustom, isTrue);
+      expect(food('custom-smoothie').isCustom, isFalse);
+      expect(food('custom-${'A' * 64}').isCustom, isFalse);
+      expect(food('bhat-cooked').isCustom, isFalse);
+    });
+
     test(
       'rejects missing, duplicate, empty, overlong and malformed quantities',
       () {

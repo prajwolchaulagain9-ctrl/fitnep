@@ -26,7 +26,7 @@ void main() {
             'unit': 'g',
           },
           {
-            'food_id': 'custom-soup',
+            'food_id': 'custom-${'a' * 64}',
             'name': 'Lentil soup',
             'amount': 125.5,
             'unit': 'ml',

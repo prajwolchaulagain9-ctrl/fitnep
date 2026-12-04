@@ -354,15 +354,14 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final hasStructuredDays = days.isNotEmpty;
     final actions = switch ((role, status)) {
       (FitNepRole.dietitian, 'draft') => {
-        if (!hasStructuredDays) 'edit': 'Edit plan',
+        'edit': 'Edit plan',
         'submit': 'Submit for review',
       },
       (FitNepRole.dietitian, 'returned' || 'published') => {
-        // Day-wise editing arrives with the structured editor.
-        if (!hasStructuredDays) 'edit': 'Revise plan',
+        'edit': 'Revise plan',
       },
       (FitNepRole.dietitian, 'approved') => {
-        if (!hasStructuredDays && foods.isNotEmpty) 'edit': 'Revise plan',
+        if (hasStructuredDays || foods.isNotEmpty) 'edit': 'Revise plan',
         'publish': 'Publish plan',
       },
       (FitNepRole.admin, 'submitted') => const {

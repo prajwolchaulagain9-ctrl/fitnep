@@ -673,13 +673,18 @@ void main() {
       await tester.scrollUntilVisible(find.text('Create plan'), -200);
       await tester.tap(find.text('Create plan'));
       await tester.pumpAndSettle();
+      // This scenario covers a legacy-style flat plan; day-wise plans require
+      // at least one named meal before they can be saved.
+      await tester.tap(find.text('Flat food list'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Save plan'));
       await tester.pumpAndSettle();
       expect(find.text('Enter a plan title.'), findsOneWidget);
       expect(find.text('Enter the diet plan.'), findsOneWidget);
       await tester.enterText(find.byType(TextFormField).first, 'Weekly plan');
+      // The description is the second field; day-wise meal fields follow it.
       await tester.enterText(
-        find.byType(TextFormField).last,
+        find.byType(TextFormField).at(1),
         'Assigned client nutrition plan.',
       );
       await tester.tap(find.text('Save plan'));

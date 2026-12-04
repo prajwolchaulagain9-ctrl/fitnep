@@ -225,6 +225,49 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       { food_id: "dudh-cow", amount_text: "1 glass", name: "Dudh (cow's milk)", unit: "g" });
   });
 
+  it("revises an approved day-wise plan but still waits on an approved plan with no content", async () => {
+    const days = [{ meals: [{ title: "Breakfast", items: [
+      { food_id: "chiura-taichin", amount_text: "50–60 gms" },
+    ] }] }];
+    const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+      .send({ title: "Approved plan", description: "Revise me.", draft: true, days }).expect(201);
+    const id = created.body.data.plan.id as string;
+    await act(id, "dietitian", "submit", 1).expect(200);
+    await act(id, "admin", "approve", 1).expect(200);
+    assert.equal((await db.doc(`diet_plans/${id}`).get()).get("status"), "approved");
+
+    const revisedDays = [{ meals: [{ title: "Breakfast", note: "Soaked overnight", items: [
+      { food_id: "chiura-taichin", amount_text: "60–70 gms" },
+      { food_id: "dudh-cow", amount: 150 },
+    ] }] }];
+    const revised = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Approved plan", description: "Revise me.", draft: true, version: 1,
+        days: revisedDays }).expect(200);
+    assert.equal(revised.body.data.plan.status, "draft");
+    assert.equal(revised.body.data.plan.version, 2);
+    assert.deepEqual(revised.body.data.plan.days, [{ meals: [{
+      title: "Breakfast", note: "Soaked overnight", items: [
+        { food_id: "chiura-taichin", amount_text: "60–70 gms", name: "Chiura (Taichin beaten rice)", unit: "g" },
+        { food_id: "dudh-cow", amount: 150, name: "Dudh (cow's milk)", unit: "g" },
+      ],
+    }] }]);
+    const approvedVersion = (await db.doc(`diet_plans/${id}/versions/1`).get()).data()!;
+    assert.deepEqual(approvedVersion.days, created.body.data.plan.days);
+    const revisedVersion = (await db.doc(`diet_plans/${id}/versions/2`).get()).data()!;
+    assert.equal(revisedVersion.status, "draft");
+    assert.deepEqual(revisedVersion.days, revised.body.data.plan.days);
+
+    const empty = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+      .send({ title: "Empty plan", description: "No content yet.", draft: true }).expect(201);
+    const emptyId = empty.body.data.plan.id as string;
+    await act(emptyId, "dietitian", "submit", 1).expect(200);
+    await act(emptyId, "admin", "approve", 1).expect(200);
+    const blocked = await request(api).patch(planPath(emptyId)).set(bearer("dietitian"))
+      .send({ title: "Empty plan", description: "No content yet.", draft: true, version: 1, days });
+    assert.equal(blocked.status, 400);
+    assert.match(blocked.body.error, /Wait for the current plan decision/);
+  });
+
   it("stores custom foods with numeric and text quantities without leaking an amount", async () => {
     const details = { name: "Custom smoothie", standard_portion_size: 200, standard_portion_unit: "ml",
       calories_kcal: 150, protein_g: 7, carbohydrates_g: 12, fat_g: 5, allergen_tags: ["Milk", "milk"] };
