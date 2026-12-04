@@ -8,7 +8,8 @@ import type { AuthenticatedUser, UserRole } from "./domain";
 import { enrollmentPrograms } from "./enrollment_programs";
 import { createNotificationApp } from "./http_app";
 import { saveOnboarding } from "./onboarding";
-import { privacyPolicyVersion } from "./privacy_policy_acceptance";
+import { FirestorePrivacyAcceptanceStore, privacyPolicyVersion } from "./privacy_policy_acceptance";
+import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { parseRecord } from "./private_records";
 import { startWorkflowRecovery } from "./workflow_delivery";
 
@@ -91,9 +92,27 @@ async function seedNutrition(clientId: string, dietitian: AuthenticatedUser, sha
   });
 }
 
+/**
+ * A real client accepts the privacy policy during registration and then
+ * chooses what to share. The seeded clients need the same records, otherwise
+ * the consent gate hides their intake, plans and consultations from the demo
+ * dietitian and the app cannot save an intake at all.
+ */
+async function seedClientConsent(uid: string): Promise<void> {
+  await new FirestorePrivacyAcceptanceStore(db).recordForClient(uid, {
+    age: 21,
+    privacy_policy_accepted: true,
+    privacy_policy_version: privacyPolicyVersion,
+    guardian_consent_confirmed: false,
+  });
+  await new FirestorePrivacyPreferencesRepository(db).updateSharing(uid, {
+    shareNutritionRecords: true,
+  });
+}
 async function main() {
   const admin = await seedAccount("demo-admin", "admin", "Demo Admin");
   const demoClient = await seedAccount("demo-client", "client", "Demo Client");
+  await seedClientConsent("demo-client");
   await seedAccount("demo-staff", "staff", "Demo Staff");
   const demoDietitian = await seedAccount("demo-dietitian", "dietitian", "Demo Dietitian");
   await seedNutrition(demoClient.uid, demoDietitian, true);

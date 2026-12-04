@@ -1241,6 +1241,8 @@ void main() {
       await _open(tester, repository, AppRoutes.dashboard);
 
       final nutrition = find.text('View nutrition');
+      await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(nutrition, 180);
       await tester.pumpAndSettle();
       await tester.ensureVisible(nutrition);
@@ -1352,6 +1354,8 @@ void main() {
     await _open(tester, repository, '/care/clients/client/records');
     expect(find.text('Draft'), findsOneWidget);
     final edit = find.text('Edit plan');
+      await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+      await tester.pumpAndSettle();
     await tester.ensureVisible(edit);
     await tester.pumpAndSettle();
     await tester.tap(edit);
@@ -1499,6 +1503,8 @@ void main() {
       expect(find.text('Submitted on $submissionTime'), findsOneWidget);
       expect(repository.updates, isEmpty);
       final viewPlan = find.text('View plan details');
+      await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(viewPlan);
       await tester.pumpAndSettle();
       await tester.tap(viewPlan);
