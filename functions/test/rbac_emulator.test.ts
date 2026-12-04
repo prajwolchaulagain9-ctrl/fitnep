@@ -76,6 +76,12 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   }
   const videoBody = (scheduledAt: string) => ({ scheduled_at: scheduledAt, duration_minutes: 30,
     mode: "video", location: "https://meet.example.test/room" });
+  // A submitted intake is required before a consultation can be scheduled.
+  async function seedSubmittedIntake(clientId: string) {
+    await db.doc("client_intakes/" + clientId).set({
+      client_id: clientId, version: 1, status: "submitted",
+    });
+  }
   it("registers a default client role from Firebase identity without accepting client role input", async () => {
     const identity = await auth.createUser({ uid: "new", email: "new@fitnep.test", password: "Password!123" });
     const [first, second] = await Promise.all([accounts.provision(identity), accounts.provision(identity)]);
@@ -692,6 +698,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await db.doc("client_assignments/client").set({
       active: true, client_id: "client", dietitian_id: "dietitian", staff_ids: ["staff"],
     });
+    await seedSubmittedIntake("client");
     await db.doc("users/dietitian").update({ full_name: "Assigned Dietitian" });
     const scheduledAt = new Date(Date.now() + 2 * 86_400_000).toISOString();
     const body = { scheduled_at: scheduledAt, duration_minutes: 45, mode: "video",
@@ -756,10 +763,36 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       .send({ dietitian_id: null, staff_ids: [] }).expect(200);
     denied(await request(api).get("/consultations/" + consultation.id).set(bearer("dietitian")));
   });
+  it("rejects consultation scheduling before the client submits their intake", async () => {
+    await db.doc("client_assignments/client").set({
+      active: true, client_id: "client", dietitian_id: "dietitian", staff_ids: ["staff"],
+    });
+    const scheduledAt = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    const body = { scheduled_at: scheduledAt, duration_minutes: 45, mode: "video",
+      location: "https://meet.example.test/room", notes: "Bring your intake notes." };
+    const beforeIntake = await request(api).post("/clients/client/consultations")
+      .set(bearer("dietitian")).send(body);
+    assert.equal(beforeIntake.status, 409);
+    assert.equal(beforeIntake.body.error, "The client has not submitted their intake.");
+
+    // An intake draft is not a submission, so scheduling stays rejected.
+    await db.doc("client_intakes/client").set({ client_id: "client", version: 0, status: "draft" });
+    const draftOnly = await request(api).post("/clients/client/consultations")
+      .set(bearer("dietitian")).send(body);
+    assert.equal(draftOnly.status, 409);
+    assert.equal(draftOnly.body.error, "The client has not submitted their intake.");
+
+    // Once the intake is submitted, the care team can schedule.
+    await db.doc("client_intakes/client").update({ status: "submitted" });
+    const created = await request(api).post("/clients/client/consultations")
+      .set(bearer("dietitian")).send(body).expect(201);
+    assert.equal(created.body.data.consultation.status, "scheduled");
+  });
   it("serves a dietitian only the agenda of currently assigned clients", async () => {
     await db.doc("client_assignments/client").set({
       active: true, client_id: "client", dietitian_id: "dietitian", staff_ids: ["staff"],
     });
+    await seedSubmittedIntake("client");
     await db.doc("users/dietitian").update({ full_name: "Assigned Dietitian" });
     await db.doc("users/client").update({ full_name: "Client One" });
     const day = 86_400_000;
@@ -814,6 +847,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await db.doc("client_assignments/client").set({
       active: true, client_id: "client", dietitian_id: "dietitian", staff_ids: ["staff"],
     });
+    await seedSubmittedIntake("client");
     const day = 86_400_000;
     const created = await request(api).post("/clients/client/consultations")
       .set(bearer("dietitian"))
@@ -877,6 +911,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await db.doc("client_assignments/client").set({
       active: true, client_id: "client", dietitian_id: "dietitian", staff_ids: ["staff"],
     });
+    await seedSubmittedIntake("client");
     await db.doc("users/client").update({ full_name: "Client One" });
     const created = await request(api).post("/clients/client/consultations")
       .set(bearer("dietitian"))

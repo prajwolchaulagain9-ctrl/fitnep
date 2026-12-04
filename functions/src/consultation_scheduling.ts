@@ -250,6 +250,7 @@ export async function scheduleConsultation(
     if (!clientSnapshot.exists) throw new ConsultationError(404, "Client account not found.");
     const client = accountFrom(clientId, clientSnapshot.data());
     if (client.role !== "client") throw new ConsultationError(404, "Client account not found.");
+    await requireSubmittedIntake(db, clientId, transaction);
     const assignment = await getCurrentAssignment(db, clientId, transaction);
     if (actor.role === "dietitian" && assignment?.team.dietitianId !== actor.uid) {
       throw new PermissionDeniedError("The client is outside the current assignment.");
@@ -293,6 +294,20 @@ export async function scheduleConsultation(
       completed_by: null,
     };
   });
+}
+
+/**
+ * A consultation can only be scheduled once the client has submitted their
+ * intake form. Drafts and clients without a submitted intake are rejected.
+ * The check runs inside the scheduling transaction.
+ */
+async function requireSubmittedIntake(
+  db: Firestore, clientId: string, transaction: Transaction,
+): Promise<void> {
+  const snapshot = await transaction.get(db.doc(`client_intakes/${clientId}`));
+  if (!snapshot.exists || snapshot.get("status") === "draft") {
+    throw new ConsultationError(409, "The client has not submitted their intake.");
+  }
 }
 
 /**
