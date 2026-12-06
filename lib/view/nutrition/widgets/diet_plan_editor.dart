@@ -40,7 +40,9 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
             .then((foods) => {for (final food in foods) food.id: food})
       : null;
 
-  late bool _dayWise = DietPlanDay.isCatalogueDays(widget.plan?['days']);
+  late bool _dayWise =
+      widget.plan == null || DietPlanDay.isCatalogueDays(widget.plan?['days']);
+  late List<DietPlanDay> _dayDraft = DietPlanDay.readList(widget.plan?['days']);
 
   bool _saving = false;
   String? _saveError;
@@ -108,19 +110,23 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
   }
 
   Future<void> _submit() async {
-    if (_saving || !_formKey.currentState!.validate()) return;
+    if (_saving) return;
+    final formValid = _formKey.currentState!.validate();
+    final dayEditor = _dayWise ? _daysKey.currentState! : null;
+    final dayError = dayEditor?.validate();
+    if (!formValid || dayError != null) {
+      setState(() => _saveError = dayError);
+      return;
+    }
     setState(() {
       _saving = true;
       _saveError = null;
     });
-    final days = _dayWise ? _daysKey.currentState?.days : null;
     final error = await widget.onSave({
       'title': _title.text.trim(),
       'description': _description.text.trim(),
-      if (_dayWise)
-        'days': (days ?? const <DietPlanDay>[])
-            .map((day) => day.toJson())
-            .toList()
+      if (dayEditor != null)
+        'days': dayEditor.days.map((day) => day.toJson()).toList()
       else if (_foods.isNotEmpty || widget.plan?['food_items'] != null)
         'food_items': _foods.map((food) => food.toSelection()).toList(),
     });
@@ -145,7 +151,7 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
     return PopScope(
       canPop: !_saving,
       child: NutritionFormDialog(
-        title: widget.plan == null ? 'Create diet plan' : 'Edit diet plan',
+        title: widget.plan == null ? 'Create New Plan' : 'Edit diet plan',
         content: Form(
           key: _formKey,
           child: Column(
@@ -166,7 +172,7 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
                 controller: _description,
                 enabled: !_saving,
                 maxLength: 10000,
-                minLines: 4,
+                minLines: _dayWise ? 2 : 4,
                 maxLines: 8,
                 decoration: const InputDecoration(labelText: 'Diet plan'),
                 validator: (value) => value == null || value.trim().isEmpty
@@ -188,14 +194,23 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
                         selected: _dayWise == dayWise,
                         onSelected: _saving
                             ? null
-                            : (_) => setState(() => _dayWise = dayWise),
+                            : (selected) {
+                                if (!selected) return;
+                                setState(() {
+                                  if (_dayWise) {
+                                    _dayDraft = _daysKey.currentState!.days;
+                                  }
+                                  _saveError = null;
+                                  _dayWise = dayWise;
+                                });
+                              },
                       ),
                   ],
                 ),
               if (_dayWise)
                 DietPlanDaysEditor(
                   key: _daysKey,
-                  initialDays: DietPlanDay.readList(widget.plan?['days']),
+                  initialDays: _dayDraft,
                   enabled: !_saving,
                 )
               else ...[

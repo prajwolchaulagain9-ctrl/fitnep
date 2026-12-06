@@ -84,7 +84,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       final intakeCard = find.text('Health intake');
-      await tester.scrollUntilVisible(intakeCard, 200);
+      await tester.scrollUntilVisible(intakeCard.hitTestable(), 200);
+      await tester.pumpAndSettle();
       await tester.tap(intakeCard);
       await tester.pumpAndSettle();
       final submit = find.text('Submit intake');
@@ -128,6 +129,7 @@ void main() {
         clientOnboardingProgressProvider.overrideWith(
           (ref, uid) async => const ClientOnboardingProgress(
             status: ClientOnboardingStatus.completed,
+            weightKg: 68.4,
           ),
         ),
         registrationAcceptedProvider.overrideWith((ref, uid) async => true),
@@ -163,17 +165,35 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp.router(routerConfig: router),
+        child: MaterialApp.router(
+          routerConfig: router,
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(find.text('FitNEP'), findsOneWidget);
+    expect(find.text('68.4 kg'), findsOneWidget);
     expect(find.text('Health intake'), findsNothing);
     expect(find.byKey(ClientHomePage.notificationButtonKey), findsOneWidget);
     expect(find.byKey(ClientHomePage.notificationBadgeKey), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    for (final label in ['Today’s meals', 'Device activity', 'Water intake']) {
+      final preview = find.text(label);
+      await tester.ensureVisible(preview);
+      await tester.tap(preview);
+      await tester.pumpAndSettle();
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        AppRoutes.clientHome,
+      );
+    }
+    await tester.tap(find.widgetWithText(TextButton, 'Home'));
+    await tester.pumpAndSettle();
 
     final scrollController = tester
         .widget<ListView>(find.byType(ListView))
@@ -220,6 +240,19 @@ void main() {
 
     expect(find.byType(ClientHomePage), findsOneWidget);
     expect(find.byKey(ClientHomePage.notificationBadgeKey), findsNothing);
+
+    tester.view.physicalSize = const Size(800, 900);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    final darkHeader = tester.widget<AppBar>(find.byType(AppBar));
+    expect(
+      darkHeader.backgroundColor,
+      AppTheme.dark.colorScheme.primaryContainer,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('bottom navigation adapts to light and dark appearance', (
