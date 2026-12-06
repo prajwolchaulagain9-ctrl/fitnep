@@ -5,7 +5,6 @@ import 'dart:async';
 import 'package:fitnep/view/app.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/widgets/fitnep_wordmark.dart';
-import 'package:fitnep/widgets/wellness_illustration.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -144,13 +143,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       final carousel = find.byKey(const Key('welcome_carousel'));
-      void expectSlide(WellnessScene scene, String title, String description) {
+      void expectSlide(IconData icon, String title, String description) {
         final viewport = tester.getRect(carousel);
-        final illustration = tester.getRect(
-          find.byWidgetPredicate(
-            (widget) => widget is WellnessIllustration && widget.scene == scene,
-          ),
-        );
+        final illustration = tester.getRect(find.byIcon(icon));
         final headline = tester.getRect(find.text(title));
         final body = tester.getRect(find.text(description));
 
@@ -162,33 +157,43 @@ void main() {
         }
       }
 
+      expect(find.text('1:1 NUTRITION SUPPORT'), findsOneWidget);
+      expect(find.text('HERE’S HOW IT WORKS'), findsOneWidget);
       expectSlide(
-        WellnessScene.nutrition,
-        'Small habits.\nA healthier you.',
-        'Eat well, move more and build a routine that fits your life.',
+        Icons.assignment_outlined,
+        'FILL OUT A NO-PRESSURE APPLICATION',
+        'Share a bit about your goals, challenges, lifestyle, and what you’re looking for in a coach.',
+      );
+      await tester.tap(find.byTooltip('Use dark theme'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Use light theme'), findsOneWidget);
+      expectSlide(
+        Icons.assignment_outlined,
+        'FILL OUT A NO-PRESSURE APPLICATION',
+        'Share a bit about your goals, challenges, lifestyle, and what you’re looking for in a coach.',
       );
       await tester.drag(carousel, const Offset(-280, 0));
       await tester.pumpAndSettle();
       expectSlide(
-        WellnessScene.movement,
-        'Your goals.\nYour kind of plan.',
-        'Choose a package that suits you, with nutrition and fitness guidance to help you make steady progress.',
+        Icons.handshake_outlined,
+        'GET MATCHED WITH THE RIGHT COACH',
+        'Choose a coach — or Kate will help match you based on your needs, communication style, and season of life.',
       );
       await tester.tap(find.byKey(const Key('welcome_next_button')));
       await tester.pumpAndSettle();
       expectSlide(
-        WellnessScene.care,
-        'Better together.\nSupported every day.',
-        'Connect with your care team for check-ins, messages and encouragement along the way.',
+        Icons.route_outlined,
+        'WE BUILD AN APPROACH THAT FITS YOUR REAL LIFE',
+        'Once we kick things off, your coach gets to know you as an individual, builds your custom nutrition roadmap, and coaching begins.',
       );
-      expect(find.text('Get started'), findsOneWidget);
+      expect(find.text('APPLY FOR COACHING'), findsOneWidget);
       await tester.tap(find.byKey(const Key('welcome_next_button')));
       await tester.pumpAndSettle();
       expect(find.text('Create your account'), findsOneWidget);
       await tester.ensureVisible(find.text('Back'));
       await tester.tap(find.text('Back'));
       await tester.pumpAndSettle();
-      expect(find.text('Get started'), findsOneWidget);
+      expect(find.text('APPLY FOR COACHING'), findsOneWidget);
       await tester.drag(carousel, const Offset(280, 0));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('welcome_skip_button')));

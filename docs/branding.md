@@ -8,10 +8,10 @@ The source asset is `lib/view/assets/images/fitnep_logo.png` (641×615).
 **Your Health Partner** tagline on startup, welcome, recovery, and the client
 header.
 
-The light theme pairs cool ivory surfaces and slate text with muted lavender
-actions. The dark theme uses charcoal surfaces, soft lavender, and muted sage.
-The FitNEP mark uses deep lavender on pearl in light mode and pale lavender on
-charcoal in dark mode.
+Linen & Olive pairs a linen background with olive actions and pale sage cards.
+Pine & Mint uses dark pine surfaces, ivory text, and soft mint actions.
+The FitNEP mark uses deep olive on sage in light mode and mint on pine in dark
+mode.
 Inter is bundled with its OFL license, so startup does not download a font.
 `AppTheme.light` and the legacy `lightTheme` name resolve to one shared theme.
 
@@ -21,6 +21,16 @@ logo bitmaps from the Flutter wordmark with
 `flutter test scripts/prepare_branding_test.dart`. If the scaffold background
 colors change, update the Android `launch_background` colors and the iOS
 `LaunchBackground` color asset.
+
+The text-free home-screen icon follows **Appearance** on Android and iOS.
+Light uses olive on pale linen and Dark uses mint on pine. System uses the
+platform’s automatic icon appearance where supported. iOS displays its system
+alert when FitNEP switches to an alternate icon. Android launchers control
+when the refreshed icon appears.
+
+Run `swift scripts/prepare_launcher_icons.swift` from the repository root on
+macOS to regenerate the Android, iOS, and installable web icons. The installed
+web app uses the icon from its manifest.
 
 The Flutter startup view shows the logo while Firebase initializes. Connection
 failure remains retryable. No forced delay or splash route is inserted, so cold

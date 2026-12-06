@@ -9,6 +9,25 @@ class _PlansApi extends Fake implements AuthorizationRepository {
   _PlansApi(this.plans);
 
   final List<Map<String, dynamic>> plans;
+  final actions = <String>[];
+
+  @override
+  Future<Map<String, dynamic>> request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? query,
+  }) async {
+    final plan = plans.single;
+    expect(path, 'clients/client/diet-plans/${plan['id']}');
+    expect(method, 'PATCH');
+    final action = data!['action'] as String;
+    expect(data['revision'], plan['revision']);
+    actions.add(action);
+    plan['status'] = action == 'approve' ? 'approved' : 'published';
+    plan['revision'] = (plan['revision'] as int) + 1;
+    return {'plan': plan};
+  }
 
   @override
   Future<List<Map<String, dynamic>>> all(
@@ -24,16 +43,20 @@ class _PlansApi extends Fake implements AuthorizationRepository {
 
 Future<void> _pumpPage(
   WidgetTester tester,
-  List<Map<String, dynamic>> plans,
-) async {
+  List<Map<String, dynamic>> plans, {
+  FitNepRole role = FitNepRole.client,
+  _PlansApi? api,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        authorizationRepositoryProvider.overrideWithValue(_PlansApi(plans)),
+        authorizationRepositoryProvider.overrideWithValue(
+          api ?? _PlansApi(plans),
+        ),
         routeSessionProvider.overrideWith(
           (_) async => (
             uid: 'client',
-            role: FitNepRole.client,
+            role: role,
             auditRead: false,
             paymentsVerify: false,
           ),
@@ -48,6 +71,49 @@ Future<void> _pumpPage(
 }
 
 void main() {
+  testWidgets('admin publishes a plan only after approving it', (tester) async {
+    final plans = [
+      <String, dynamic>{
+        'id': 'plan-approval',
+        'title': 'Week one',
+        'status': 'submitted',
+        'revision': 3,
+        'version': 1,
+      },
+    ];
+    final api = _PlansApi(plans);
+    await _pumpPage(tester, plans, role: FitNepRole.admin, api: api);
+
+    expect(find.text('Publish plan'), findsNothing);
+    await tester.tap(find.text('Approve plan'));
+    await tester.pumpAndSettle();
+    expect(api.actions, ['approve']);
+    expect(find.text('Publish plan'), findsOneWidget);
+    expect(find.text('Approve plan'), findsNothing);
+
+    await tester.tap(find.text('Publish plan'));
+    await tester.pumpAndSettle();
+    expect(api.actions, ['approve', 'publish']);
+    expect(find.text('Version 1 • Published'), findsOneWidget);
+    expect(find.text('Publish plan'), findsNothing);
+  });
+
+  testWidgets('dietitian sees an approved plan without a publish action', (
+    tester,
+  ) async {
+    await _pumpPage(tester, [
+      {
+        'id': 'approved-plan',
+        'title': 'Week one',
+        'status': 'approved',
+        'version': 1,
+      },
+    ], role: FitNepRole.dietitian);
+
+    expect(find.text('Version 1 • Approved'), findsOneWidget);
+    expect(find.text('Publish plan'), findsNothing);
+  });
+
   testWidgets('shows a structured plan card grouped by days and meals', (
     tester,
   ) async {

@@ -95,8 +95,10 @@ To verify the workflow, assign **50 g of Chiura** to breakfast and **100 g of
 Bhat** to lunch on Day 1. The editor should show **309 kcal, 6.34 g protein,
 68.35 g carbs, and 1.14 g fat** for the day. Change the Bhat to **150 g** and
 check that the daily calories update to **373.5 kcal** before saving. Reopen the
-draft, submit it for admin approval, and publish it as the dietitian. The admin
-review and the client's published plan should show the same saved totals.
+draft and submit it as the dietitian. As the assigned admin, open the client's
+profile, select **Review diet plans**, then select **Approve plan** followed by
+**Publish plan**. The client sees the plan after publication. The admin review
+and the client's published plan should show the same saved totals.
 
 ## Workspace and tools
 

@@ -296,7 +296,7 @@ class _ProfileHeader extends StatelessWidget {
                   child: Text(
                     client.initials,
                     style: TextStyle(
-                      color: _color,
+                      color: AppColors.statusTone(context, _color),
                       fontSize: 26,
                       fontWeight: FontWeight.w700,
                     ),

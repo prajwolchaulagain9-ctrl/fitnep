@@ -330,8 +330,8 @@ class _FilterButton extends StatelessWidget {
               ),
               child: Text(
                 '$count',
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onPrimary,
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
                 ),
@@ -647,7 +647,7 @@ class _FilterMenuSheetState extends ConsumerState<_FilterMenuSheet> {
                       }
                     }),
                     activeColor: Theme.of(context).colorScheme.primary,
-                    checkColor: Colors.white,
+                    checkColor: Theme.of(context).colorScheme.onPrimary,
                     side: BorderSide(
                       color: Theme.of(context).colorScheme.outlineVariant,
                     ),
@@ -675,7 +675,7 @@ class _FilterMenuSheetState extends ConsumerState<_FilterMenuSheet> {
                     }
                   }),
                   activeColor: Theme.of(context).colorScheme.primary,
-                  checkColor: Colors.white,
+                  checkColor: Theme.of(context).colorScheme.onPrimary,
                   side: BorderSide(
                     color: Theme.of(context).colorScheme.outlineVariant,
                   ),
@@ -699,7 +699,7 @@ class _FilterMenuSheetState extends ConsumerState<_FilterMenuSheet> {
                     }
                   }),
                   activeColor: Theme.of(context).colorScheme.primary,
-                  checkColor: Colors.white,
+                  checkColor: Theme.of(context).colorScheme.onPrimary,
                   side: BorderSide(
                     color: Theme.of(context).colorScheme.outlineVariant,
                   ),
@@ -727,7 +727,7 @@ class _FilterMenuSheetState extends ConsumerState<_FilterMenuSheet> {
                       }
                     }),
                     activeColor: Theme.of(context).colorScheme.primary,
-                    checkColor: Colors.white,
+                    checkColor: Theme.of(context).colorScheme.onPrimary,
                     side: BorderSide(
                       color: Theme.of(context).colorScheme.outlineVariant,
                     ),

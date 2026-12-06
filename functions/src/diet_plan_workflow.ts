@@ -23,7 +23,7 @@ const transitions = {
   submit: { from: "draft", to: "submitted", role: "dietitian", event: "plan.submitted" },
   return: { from: "submitted", to: "returned", role: "admin", event: "plan.returned" },
   approve: { from: "submitted", to: "approved", role: "admin", event: "plan.approved" },
-  publish: { from: "approved", to: "published", role: "dietitian", event: "plan.published" },
+  publish: { from: "approved", to: "published", role: "admin", event: "plan.published" },
 } as const;
 
 const planDayCount = 15;
@@ -126,7 +126,8 @@ export async function readPlanVersionAttribution(
     for (const event of events.docs) {
       const data = event.data();
       if (data.client_id !== clientId || data.target_type !== "plan" || data.outcome !== "succeeded" ||
-          data.actor_role !== "dietitian" || data.action !== missing.get(data.version) ||
+          data.action !== missing.get(data.version) ||
+          (data.actor_role !== "dietitian" && !(data.actor_role === "admin" && data.action === "plan.published")) ||
           typeof data.actor_name !== "string" || !(data.occurred_at instanceof Timestamp)) continue;
       const prior = audited.get(data.version);
       if (!prior || data.occurred_at.toMillis() > prior.at.toMillis()) {
@@ -200,15 +201,12 @@ async function writeCatalogueDietPlan(
     const priorIngredients = new Set(ingredientIds(priorDays));
     const unscheduledFoods = requestedFoods ?? previousFoods.map(food => food.id).filter(id => !priorIngredients.has(id));
     const foodIds = restoring ? [] : planFoodIds([...new Set([...unscheduledFoods, ...ingredientIds(mealDays)])]);
-    // Reviewing a plan requires the same current consent as opening its contents.
-    if (restoring || actor.role === "admin" || input.draft || transition || priorStatus === "submitted" || requestedFoods !== undefined || foodIds.length) {
-      const [accepted, sharing] = await Promise.all([
-        new FirestorePrivacyAcceptanceStore(db).hasCurrentAcceptance(clientId, transaction),
-        new FirestorePrivacyPreferencesRepository(db).getForClient(clientId, transaction),
-      ]);
-      if (!accepted || !sharing.shareNutritionRecords) throw new PermissionDeniedError();
-    }
-    if (!planId && current.exists) return undefined; // Retry of the same scoped creation.
+    // Plan writes require the same current consent as opening the plan.
+    const [accepted, sharing] = await Promise.all([
+      new FirestorePrivacyAcceptanceStore(db).hasCurrentAcceptance(clientId, transaction),
+      new FirestorePrivacyPreferencesRepository(db).getForClient(clientId, transaction),
+    ]);
+    if (!accepted || !sharing.shareNutritionRecords) throw new PermissionDeniedError();
     const priorVersion = (previous ? previous.version ?? 1 : 0) as number;
     const priorRevision = (previous?.revision ?? priorVersion) as number;
     if (action === "submit" && priorStatus === "submitted") {
@@ -217,6 +215,10 @@ async function writeCatalogueDietPlan(
     if (!transition && priorStatus === "submitted") {
       throw new AccountInputError("This diet plan is submitted for review and is read-only.");
     }
+    if (!restoring && !transition && input.draft !== true) {
+      throw new AccountInputError("Save the plan as a draft and submit it for admin approval.");
+    }
+    if (!planId && current.exists) return undefined; // Retry of the same scoped creation.
     if (input.revision !== undefined && input.revision !== priorRevision) {
       throw new AccountInputError("This plan changed. Refresh before continuing.");
     }
@@ -225,9 +227,6 @@ async function writeCatalogueDietPlan(
     }
     if (action === "submit" && !completePlan(previous?.title, previous?.description)) {
       throw new AccountInputError("Add a valid title and description before submitting this plan.");
-    }
-    if (previous && !restoring && !transition && !input.draft && priorStatus !== "published") {
-      throw new AccountInputError("Wait for the current plan decision before editing.");
     }
     const versions = ref.collection("versions");
     const legacy = previous && legacyPublishedSnapshot(previous);
@@ -252,8 +251,8 @@ async function writeCatalogueDietPlan(
     const checked = restored
       ? { foods: ((restored.foods ?? []) as PlanFood[]).map(({ id, name }) => ({ id, name })), acknowledged: [] }
       : !transition || action === "submit" || action === "publish"
-      ? await checkedPlanFoods(db, transaction, clientId, foodIds, actor.uid,
-        input.draft || transition ? previousFoods : [], requestedAcknowledgements)
+      ? await checkedPlanFoods(db, transaction, clientId, foodIds, assignment.team.dietitianId,
+        previousFoods, requestedAcknowledgements)
         .catch(error => {
           if (dayIssues.length && (error instanceof AccountInputError || error instanceof ClientIntakeError)) {
             throw new AccountInputError([...dayIssues, error.message].join("\n"));
@@ -262,7 +261,7 @@ async function writeCatalogueDietPlan(
         })
       : { foods: previousFoods, acknowledged: [] };
     if (dayIssues.length) throw new AccountInputError(dayIssues.join("\n"));
-    const status = transition?.to ?? (restoring || input.draft ? "draft" : "published");
+    const status = transition?.to ?? "draft";
     const snapshot = status === "submitted" || status === "published";
     const version = snapshot || restoring ? priorVersion + 1 : priorVersion;
     const revision = priorRevision + 1;
@@ -403,8 +402,8 @@ async function writeStructuredDietPlan(
   if (input.days !== undefined && input.food_items !== undefined) {
     throw new AccountInputError("Use either day-wise meals or a flat food list, not both.");
   }
-  if ((input.food_items !== undefined || input.days !== undefined) && input.draft !== true) {
-    throw new AccountInputError("Save food portions as a draft before submitting the plan.");
+  if (!transition && input.draft !== true) {
+    throw new AccountInputError("Save the plan as a draft and submit it for admin approval.");
   }
   const selections = input.food_items === undefined ? undefined : parsePlanFoodSelections(input.food_items);
   const daySelections = namedDays ? parsePlanDays(input.days) : undefined;
@@ -443,18 +442,16 @@ async function writeStructuredDietPlan(
         (days !== undefined && previousNamedDays !== undefined)) {
       throw new AccountInputError("This plan already uses a different meal layout. Start a new plan to use this content.");
     }
-    // Plan writes that read intake data require the same current sharing consent.
-    if (actor.role === "admin" || input.draft || transition || previousFoods?.length || previous?.days?.length) {
-      const [accepted, sharing] = await Promise.all([
-        new FirestorePrivacyAcceptanceStore(db).hasCurrentAcceptance(clientId, transaction),
-        new FirestorePrivacyPreferencesRepository(db).getForClient(clientId, transaction),
-      ]);
-      if (!accepted) throw new PermissionDeniedError();
-      if (!sharing.shareNutritionRecords) {
-        throw new PrivateRecordAuthorizationError(
-          "The client has not enabled sharing for this category.", "shareNutritionRecords",
-        );
-      }
+    // Plan writes require the same current consent as opening the plan.
+    const [accepted, sharing] = await Promise.all([
+      new FirestorePrivacyAcceptanceStore(db).hasCurrentAcceptance(clientId, transaction),
+      new FirestorePrivacyPreferencesRepository(db).getForClient(clientId, transaction),
+    ]);
+    if (!accepted) throw new PermissionDeniedError();
+    if (!sharing.shareNutritionRecords) {
+      throw new PrivateRecordAuthorizationError(
+        "The client has not enabled sharing for this category.", "shareNutritionRecords",
+      );
     }
     if (!planId && previous) {
       // The same creation request can be replayed after a lost response.
@@ -469,12 +466,6 @@ async function writeStructuredDietPlan(
     if (!transition && !requestedDays && !savedDays && !description && selections === undefined) {
       throw new AccountInputError("Supply a title and a diet plan description.");
     }
-    if (!transition && (planDays !== undefined || previousNamedDays !== undefined) && input.draft !== true) {
-      throw new AccountInputError("Save the 15-day plan as a draft.");
-    }
-    if (!transition && input.draft !== true && previousFoods?.length) {
-      throw new AccountInputError("Save changes to a diet plan with food portions as a draft for review.");
-    }
     const priorVersion = (previous?.version ?? 1) as number;
     const priorStatus = (previous?.status ?? "published") as string;
     if (input.version !== undefined && input.version !== priorVersion) {
@@ -484,8 +475,7 @@ async function writeStructuredDietPlan(
       throw new AccountInputError("This plan status changed. Refresh before continuing.");
     }
     if (previous && !transition &&
-        (priorStatus === "submitted" || (priorStatus === "approved" && !previousFoods?.length && !previousNamedDays?.length) ||
-         (!input.draft && priorStatus !== "published"))) {
+        (priorStatus === "submitted" || (priorStatus === "approved" && !previousFoods?.length && !previousNamedDays?.length))) {
       throw new AccountInputError("Wait for the current plan decision before editing.");
     }
     // Older editors omit this field. An explicit empty list removes the foods.
@@ -496,7 +486,7 @@ async function writeStructuredDietPlan(
       await customFoodsForPlan(db, transaction, actor.uid, planDaySelections(daySelections), previousNamedFoods),
       previousNamedFoods);
     const allSelectedFoods = selectedFoods ?? (selectedDays === undefined ? undefined : planDayFoodItems(selectedDays));
-    if (allSelectedFoods?.length && action !== "return" && input.draft !== true) {
+    if (allSelectedFoods?.length && transition && action !== "return") {
       const intake = (await transaction.get(db.doc(`client_intakes/${clientId}`))).data();
       if (intake && intake.status !== "draft" && (intake.client_id ?? clientId) === clientId) {
         const conflicts = foodsMatchingReportedAllergies(allSelectedFoods, intake.allergies ?? intake.food_allergies);
@@ -543,7 +533,7 @@ async function writeStructuredDietPlan(
       audit.appendInTransaction(transaction, { actor: scopedActor, action: event, targetType: "plan",
         targetId: ref.id, clientId, dietitianId: assignment.team.dietitianId, version, status,
         outcome: "succeeded", correlationId });
-    const status = transition?.to ?? (input.draft ? "draft" : "published");
+    const status = transition?.to ?? "draft";
     const contentDays = checkedDays ?? selectedDays;
     const content = {
       title: transition ? previous!.title : title,

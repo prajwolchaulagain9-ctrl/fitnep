@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
 import '../../../widgets/fitnep_wordmark.dart';
-import '../../../widgets/wellness_illustration.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 
 class WelcomePage extends StatefulWidget {
@@ -20,17 +19,19 @@ class _WelcomePageState extends State<WelcomePage> {
   int _page = 0;
   static const _slides = [
     (
-      title: 'Small habits.\nA healthier you.',
-      description:
-          'Eat well, move more and build a routine that fits your life.',
+      icon: Icons.assignment_outlined,
+      title: 'FILL OUT A NO-PRESSURE APPLICATION',
+      description: 'Share a bit about your goals, challenges, lifestyle, and what you’re looking for in a coach.',
     ),
     (
-      title: 'Your goals.\nYour kind of plan.',
-      description: 'Choose a package that suits you, with nutrition and fitness guidance to help you make steady progress.',
+      icon: Icons.handshake_outlined,
+      title: 'GET MATCHED WITH THE RIGHT COACH',
+      description: 'Choose a coach — or Kate will help match you based on your needs, communication style, and season of life.',
     ),
     (
-      title: 'Better together.\nSupported every day.',
-      description: 'Connect with your care team for check-ins, messages and encouragement along the way.',
+      icon: Icons.route_outlined,
+      title: 'WE BUILD AN APPROACH THAT FITS YOUR REAL LIFE',
+      description: 'Once we kick things off, your coach gets to know you as an individual, builds your custom nutrition roadmap, and coaching begins.',
     ),
   ];
 
@@ -106,9 +107,9 @@ class _WelcomePageState extends State<WelcomePage> {
                             0.0,
                             constraints.maxWidth - 2 * horizontalPadding,
                           );
-                          final illustrationSize = math.min(
+                          final iconSize = math.min(
                             contentWidth,
-                            (constraints.maxHeight * 0.42).clamp(88.0, 220.0),
+                            (constraints.maxHeight * 0.28).clamp(64.0, 128.0),
                           );
                           return SingleChildScrollView(
                             padding: const EdgeInsets.symmetric(
@@ -126,11 +127,41 @@ class _WelcomePageState extends State<WelcomePage> {
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
+                                  Text(
+                                    '1:1 NUTRITION SUPPORT',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.labelLarge?.copyWith(
+                                      color: colors.primary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'HERE’S HOW IT WORKS',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 20),
                                   ExcludeSemantics(
                                     child: Center(
-                                      child: WellnessIllustration(
-                                        scene: WellnessScene.values[index],
-                                        size: illustrationSize,
+                                      child: SizedBox.square(
+                                        dimension: iconSize,
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: colors.primaryContainer,
+                                            border: Border.all(
+                                              color: colors.outlineVariant,
+                                            ),
+                                          ),
+                                          child: Icon(
+                                            slide.icon,
+                                            size: iconSize * 0.5,
+                                            color: colors.onPrimaryContainer,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -217,7 +248,7 @@ class _WelcomePageState extends State<WelcomePage> {
                         onPressed: () => lastPage
                             ? context.pushNamed(AppRoutes.signup)
                             : _showPage(_page + 1),
-                        label: Text(lastPage ? 'Get started' : 'Next'),
+                        label: Text(lastPage ? 'APPLY FOR COACHING' : 'Next'),
                         icon: const Icon(Icons.arrow_forward_rounded, size: 20),
                         iconAlignment: IconAlignment.end,
                       ),

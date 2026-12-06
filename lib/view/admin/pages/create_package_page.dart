@@ -160,11 +160,11 @@ class _CreatePackagePageState extends ConsumerState<CreatePackagePage> {
                 key: const Key('create_package_submit'),
                 onPressed: _submitting ? null : _submit,
                 icon: _submitting
-                    ? const SizedBox.square(
+                    ? SizedBox.square(
                         dimension: 18,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppColors.textInverse,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       )
                     : const Icon(Icons.save_outlined),

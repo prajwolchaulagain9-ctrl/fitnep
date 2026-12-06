@@ -19,28 +19,28 @@ class AppColors {
         )
       : light;
 
-  static const primary = Color(0xFF66517E);
-  static const darkPrimary = Color(0xFFCBB9E4);
-  static const primaryContainer = Color(0xFFE9E4F2);
+  static const primary = Color(0xFF4D5A37);
+  static const darkPrimary = Color(0xFF9BDFB9);
+  static const primaryContainer = Color(0xFFE7EBD7);
 
   // Reverse the light and dark tones across the complete wordmark.
-  static const logoBackground = Color(0xFFECE6F4);
-  static const logoForeground = Color(0xFF594571);
-  static const darkLogoBackground = Color(0xFF383342);
-  static const darkLogoForeground = Color(0xFFE6DAF3);
+  static const logoBackground = Color(0xFFE7EBD7);
+  static const logoForeground = Color(0xFF3B4C2D);
+  static const darkLogoBackground = Color(0xFF263B31);
+  static const darkLogoForeground = Color(0xFFABE6C2);
 
   // Backgrounds
-  static const background = Color(0xFFF6F5F9);
-  static const surface = Color(0xFFFCFBFD);
-  static const surfaceVariant = Color(0xFFEAE7F0);
-  static const surfaceElevated = Color(0xFFFCFBFD);
-  static const cardBackground = Color(0xFFFCFBFD);
-  static const divider = Color(0xFFDBD7E4);
-  static const fieldBorder = Color(0xFF79748A);
+  static const background = Color(0xFFF7F7F0);
+  static const surface = Color(0xFFFDFCF7);
+  static const surfaceVariant = Color(0xFFECEEE3);
+  static const surfaceElevated = Color(0xFFFDFCF7);
+  static const cardBackground = Color(0xFFFDFCF7);
+  static const divider = Color(0xFFD6DACB);
+  static const fieldBorder = Color(0xFF707668);
 
   // Text
-  static const textPrimary = Color(0xFF172137);
-  static const textSecondary = Color(0xFF4F596D);
+  static const textPrimary = Color(0xFF1F251C);
+  static const textSecondary = Color(0xFF515A4C);
   static const textDisabled = Color(0xFFA8AFB4);
   static const textInverse = Color(0xFFFFFFFF);
 
@@ -55,8 +55,8 @@ class AppColors {
   // Package colors
   static const packageBasic = Color(0xFF3973B7);
   static const packageBasicContainer = Color(0xFFEAF2FB);
-  static const packageStandard = Color(0xFF7959B7);
-  static const packageStandardContainer = Color(0xFFF1ECFA);
+  static const packageStandard = Color(0xFF507447);
+  static const packageStandardContainer = Color(0xFFE6EEDC);
   static const packagePremium = Color(0xFFFA6B09);
   static const packagePremiumContainer = Color(0xFFFFF0E6);
   static const packageElite = Color(0xFFD48700);
@@ -71,7 +71,7 @@ class AppColors {
   // Audit action colors
   static const actionDeactivate = Color(0xFFD94B4B);
   static const actionReactivate = Color(0xFF248A57);
-  static const actionPackageChange = Color(0xFF7959B7);
+  static const actionPackageChange = Color(0xFF507447);
   static const actionGeneral = Color(0xFF3973B7);
 }
 
@@ -89,45 +89,45 @@ abstract final class AppTheme {
           brightness: brightness,
         ).copyWith(
           primary: isLight ? AppColors.primary : AppColors.darkPrimary,
-          onPrimary: isLight ? Colors.white : const Color(0xFF2D2438),
+          onPrimary: isLight ? Colors.white : const Color(0xFF14271D),
           primaryContainer: isLight
               ? AppColors.primaryContainer
-              : const Color(0xFF373440),
+              : const Color(0xFF2D4037),
           onPrimaryContainer: isLight
               ? AppColors.textPrimary
-              : const Color(0xFFF4EDF9),
+              : const Color(0xFFF1F7F1),
           secondary: isLight
-              ? const Color(0xFF45536E)
-              : const Color(0xFFBFCAA9),
-          onSecondary: isLight ? Colors.white : const Color(0xFF283020),
+              ? const Color(0xFF506344)
+              : const Color(0xFFC7D6AF),
+          onSecondary: isLight ? Colors.white : const Color(0xFF24311F),
           secondaryContainer: isLight
-              ? const Color(0xFFE2E7F0)
-              : const Color(0xFF3A4134),
+              ? const Color(0xFFE3EAD9)
+              : const Color(0xFF35412E),
           onSecondaryContainer: isLight
               ? AppColors.textPrimary
-              : const Color(0xFFE2E9D7),
-          surface: isLight ? AppColors.surface : const Color(0xFF24242C),
-          onSurface: isLight ? AppColors.textPrimary : const Color(0xFFF6F4FA),
+              : const Color(0xFFEBF1DF),
+          surface: isLight ? AppColors.surface : const Color(0xFF131E19),
+          onSurface: isLight ? AppColors.textPrimary : const Color(0xFFF1F5EF),
           onSurfaceVariant: isLight
               ? AppColors.textSecondary
-              : const Color(0xFFCBC7D2),
+              : const Color(0xFFC1CEC4),
           surfaceContainerLowest: isLight
               ? Colors.white
-              : const Color(0xFF1D1D24),
+              : const Color(0xFF0E1713),
           surfaceContainerLow: isLight
-              ? const Color(0xFFF1EFF5)
-              : const Color(0xFF32313B),
+              ? const Color(0xFFF4F4EC)
+              : const Color(0xFF1C2A24),
           surfaceContainer: isLight
-              ? const Color(0xFFEFEDF4)
-              : const Color(0xFF373641),
+              ? const Color(0xFFF0F1E8)
+              : const Color(0xFF23342C),
           surfaceContainerHigh: isLight
-              ? const Color(0xFFEDEAF2)
-              : const Color(0xFF3C3A47),
+              ? const Color(0xFFEEF0E5)
+              : const Color(0xFF293B32),
           surfaceContainerHighest: isLight
               ? AppColors.surfaceVariant
-              : const Color(0xFF42404D),
-          outline: isLight ? AppColors.fieldBorder : const Color(0xFF938B9C),
-          outlineVariant: isLight ? AppColors.divider : const Color(0xFF4C4958),
+              : const Color(0xFF32463C),
+          outline: isLight ? AppColors.fieldBorder : const Color(0xFF879D90),
+          outlineVariant: isLight ? AppColors.divider : const Color(0xFF3D5549),
           error: isLight ? const Color(0xFFB3262F) : const Color(0xFFFFB4AB),
         );
     final background = isLight ? AppColors.background : scheme.surface;

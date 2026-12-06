@@ -277,11 +277,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       _invalidateOnboarding();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            submission['action'] == 'publish'
-                ? 'Diet plan published.'
-                : 'Diet plan saved.',
-          ),
+          content: Text(switch (submission['action']) {
+            'approve' => 'Diet plan approved. It’s ready to publish.',
+            'publish' => 'Diet plan published to the client.',
+            _ => 'Diet plan saved.',
+          }),
         ),
       );
     } on AuthorizationFailure catch (failure) {
@@ -625,16 +625,17 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       },
       (
         FitNepRole.dietitian,
-        AssignedClientPlanStatus.returned || AssignedClientPlanStatus.published,
+        AssignedClientPlanStatus.returned ||
+            AssignedClientPlanStatus.approved ||
+            AssignedClientPlanStatus.published,
       ) =>
         const {'edit': 'Revise plan'},
-      (FitNepRole.dietitian, AssignedClientPlanStatus.approved) => const {
-        'edit': 'Revise plan',
-        'publish': 'Publish plan',
-      },
       (FitNepRole.admin, AssignedClientPlanStatus.submitted) => const {
         'return': 'Return for changes',
         'approve': 'Approve plan',
+      },
+      (FitNepRole.admin, AssignedClientPlanStatus.approved) => const {
+        'publish': 'Publish plan',
       },
       _ => const <String, String>{},
     };

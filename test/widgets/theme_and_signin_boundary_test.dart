@@ -7,9 +7,13 @@ import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
 import 'package:fitnep/widgets/app_startup_view.dart';
 import 'package:fitnep/widgets/fitnep_wordmark.dart';
+import 'package:fitnep/viewmodel/theme/theme_mode_controller.dart';
 import 'package:animations/animations.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/offline_hosted_session.dart';
@@ -96,10 +100,15 @@ void main() {
   );
 
   test('FitNEP palettes keep text and controls readable in both modes', () {
-    expect(AppTheme.light.scaffoldBackgroundColor, const Color(0xFFF6F5F9));
-    expect(AppTheme.light.colorScheme.primary, const Color(0xFF66517E));
-    expect(AppTheme.dark.scaffoldBackgroundColor, const Color(0xFF24242C));
-    expect(AppTheme.dark.colorScheme.primary, const Color(0xFFCBB9E4));
+    expect(AppTheme.light.scaffoldBackgroundColor, const Color(0xFFF7F7F0));
+    expect(AppTheme.light.colorScheme.primary, const Color(0xFF4D5A37));
+    expect(AppTheme.dark.scaffoldBackgroundColor, const Color(0xFF131E19));
+    expect(AppTheme.dark.colorScheme.primary, const Color(0xFF9BDFB9));
+    expect(
+      AppTheme.light.colorScheme.primaryContainer,
+      const Color(0xFFE7EBD7),
+    );
+    expect(AppTheme.dark.colorScheme.primaryContainer, const Color(0xFF2D4037));
     double contrast(Color a, Color b) {
       final x = a.computeLuminance(), y = b.computeLuminance();
       return (x > y ? (x + .05) / (y + .05) : (y + .05) / (x + .05));
@@ -113,6 +122,18 @@ void main() {
         greaterThanOrEqualTo(4.5),
       );
       expect(contrast(c.onPrimary, c.primary), greaterThanOrEqualTo(4.5));
+      expect(
+        contrast(c.primary, theme.scaffoldBackgroundColor),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        contrast(c.onSurfaceVariant, c.surfaceContainerHighest),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        contrast(c.outline, c.surfaceContainerHighest),
+        greaterThanOrEqualTo(3),
+      );
       expect(
         contrast(c.onPrimaryContainer, c.primaryContainer),
         greaterThanOrEqualTo(4.5),
@@ -135,6 +156,48 @@ void main() {
       greaterThanOrEqualTo(4.5),
     );
   });
+
+  test(
+    'launcher appearance follows restored and selected theme modes',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      FlutterSecureStorage.setMockInitialValues({'fitnep_theme_mode': 'dark'});
+      addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+      const channel = MethodChannel('fitnep/launcher_icon');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final modes = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'setMode');
+        modes.add(call.arguments as String);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final scope = ProviderContainer();
+      addTearDown(scope.dispose);
+      scope.listen(themeModeProvider, (_, _) {}, fireImmediately: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(scope.read(themeModeProvider), ThemeMode.dark);
+      expect(modes, ['dark']);
+
+      final controller = scope.read(themeModeProvider.notifier);
+      controller.select(ThemeMode.light);
+      await Future<void>.delayed(Duration.zero);
+      controller.select(ThemeMode.dark);
+      controller.select(ThemeMode.system);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(scope.read(themeModeProvider), ThemeMode.system);
+      expect(modes, ['dark', 'light', 'system']);
+      expect(
+        await const FlutterSecureStorage().read(key: 'fitnep_theme_mode'),
+        'system',
+      );
+    },
+  );
 
   testWidgets('the FitNEP logo follows changes to the active theme', (
     tester,

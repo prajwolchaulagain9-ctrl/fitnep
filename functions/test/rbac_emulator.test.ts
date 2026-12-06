@@ -428,12 +428,24 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const second = { title: "Second plan", description: "Rice and beans",
       meal_days: scheduled("rice", "beans").map(day => ({ meals: [...day.meals, { food_ids: ["beans"] }] })) };
     const path = "/clients/client/diet-plans";
-    const created = (await request(api).post(path).set(bearer("dietitian")).send(original).expect(201)).body.data.plan;
-    const updated = (await request(api).patch(`${path}/${created.id}`).set(bearer("dietitian"))
-      .send({ ...second, revision: created.revision }).expect(200)).body.data.plan;
-    const published = (await request(api).patch(`${path}/${created.id}`).set(bearer("dietitian"))
-      .send({ title: "Updated plan", description: "Updated schedule", meal_days: [], revision: updated.revision })
-      .expect(200)).body.data.plan;
+    const created = { id: "legacy-published-history", revision: 1 };
+    const initialFoods = [{ id: "rice", name: "Rice" }];
+    const updated = { foods: [...initialFoods, { id: "beans", name: "Beans" }] };
+    const published = { title: "Updated plan", description: "Updated schedule", meal_days: [],
+      foods: [], version: 3, revision: 3, status: "published", dietitian_name: "Dietitian" };
+    const plan = db.doc(`diet_plans/${created.id}`);
+    const timestamp = Timestamp.now();
+    const attribution = { plan_id: created.id, client_id: "client", dietitian_id: "dietitian",
+      saved_by_id: "dietitian", saved_by_name: "Dietitian", created_at: timestamp };
+    const batch = db.batch();
+    // Previously published versions remain restorable through today's API.
+    batch.create(plan, { ...attribution, ...published, assigned_by_id: "dietitian", published });
+    batch.create(plan.collection("versions").doc("1"),
+      { ...attribution, ...original, foods: initialFoods, status: "published", version: 1 });
+    batch.create(plan.collection("versions").doc("2"),
+      { ...attribution, ...second, ...updated, status: "published", version: 2 });
+    batch.create(plan.collection("versions").doc("3"), { ...attribution, ...published });
+    await batch.commit();
     const detailPath = `/diet-plans/${created.id}`;
     const historyPath = `${detailPath}/versions`;
     const readPlan = async (uid: string) => (await request(api).get(detailPath).set(bearer(uid)).expect(200)).body.data.diet_plan;
@@ -497,17 +509,42 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await request(api).get("/clients/client/profile").set(bearer("staff")).expect(200);
     const path = "/clients/client/diet-plans";
     const fields = { title: "Week one", description: "Daily nutrition plan." };
-    for (const uid of ["client", "staff", "ceo"]) denied(await request(api).post(path).set(bearer(uid)).send(fields));
-    denied(await request(api).post("/clients/other/diet-plans").set(bearer("dietitian")).send(fields));
-    const created = await request(api).post(path).set(bearer("dietitian")).send(fields).expect(201);
-    const id = created.body.data.plan.id as string;
+    const draftFields = { ...fields, draft: true, meal_days: scheduled("rice") };
+    for (const uid of ["client", "staff", "ceo"]) denied(await request(api).post(path).set(bearer(uid)).send(draftFields));
+    denied(await request(api).post("/clients/other/diet-plans").set(bearer("dietitian")).send(draftFields));
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_nutrition_records: true }).expect(200);
+    await Promise.all([
+      db.doc("client_intakes/client").set({ client_id: "client", status: "submitted", allergies: [], dietary_restrictions: [] }),
+      db.doc("food_catalog/rice").set({ name: "Rice", allergens: [], restriction_conflicts: [] }),
+    ]);
+    await request(api).post(path).set(bearer("dietitian")).send(fields).expect(400);
+    await request(api).post(path).set(bearer("dietitian")).send({ ...fields, draft: false }).expect(400);
+    const created = (await request(api).post(path).set(bearer("dietitian")).send(draftFields).expect(201)).body.data.plan;
+    const id = created.id as string;
     const edit = (input: object) => request(api).patch(`${path}/${id}`).set(bearer("dietitian")).send(input);
-    const updated = { ...fields, title: "Updated plan" };
-    await edit(updated).expect(400);
-    const published = await edit({ ...updated, revision: created.body.data.plan.revision }).expect(200);
-    await edit({ ...updated, revision: created.body.data.plan.revision }).expect(400);
-    await request(api).get("/diet-plans/" + id).set(bearer("client")).expect(200);
-    denied(await request(api).get("/diet-plans/" + id).set(bearer("dietitian")));
+    const act = (uid: string, action: string, revision: number) =>
+      request(api).patch(`${path}/${id}`).set(bearer(uid)).send({ action, revision });
+    const detail = (uid: string) => request(api).get("/diet-plans/" + id).set(bearer(uid));
+    const assignTeam = (staffIds: string[]) => request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: staffIds }).expect(200);
+    await assignTeam(["staff", "ceo"]);
+    await act("ceo", "publish", created.revision).expect(400);
+    await edit({ ...fields, revision: created.revision }).expect(400);
+    await edit(draftFields).expect(400);
+    const submitted = (await act("dietitian", "submit", created.revision).expect(200)).body.data.plan;
+    await act("ceo", "publish", submitted.revision).expect(400);
+    const approved = (await act("ceo", "approve", submitted.revision).expect(200)).body.data.plan;
+    denied(await detail("client"));
+    for (const uid of ["dietitian", "staff", "client"]) denied(await act(uid, "publish", approved.revision));
+    const published = await act("ceo", "publish", approved.revision).expect(200);
+    await act("ceo", "publish", approved.revision).expect(400);
+    await edit({ ...draftFields, revision: created.revision }).expect(400);
+    await detail("client").expect(200);
+    await assignTeam(["staff"]);
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_nutrition_records: false }).expect(200);
+    denied(await detail("dietitian"));
     await request(api).patch("/privacy/preferences").set(bearer("client"))
       .send({ share_nutrition_records: true }).expect(200);
     await request(api).get("/DIET-PLANS/" + id + "/").set(bearer("dietitian")).expect(200);
@@ -520,7 +557,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(snapshotsBeforeDraft.length, 2);
     await request(api).head(versionPath).set(bearer("dietitian")).expect(200);
     const directVersion = `http://${dbHost}/v1/projects/${project}/databases/(default)/documents/diet_plans/${id}/versions/1`;
-    await request(api).patch(versionPath).set(bearer("dietitian")).send(updated).expect("Allow", "GET, HEAD").expect(405);
+    await request(api).patch(versionPath).set(bearer("dietitian")).send(draftFields).expect("Allow", "GET, HEAD").expect(405);
     await request(api).delete(versionPath).set(bearer("dietitian")).expect(405);
     assert.equal((await fetch(`${directVersion}?updateMask.fieldPaths=title`, {
       method: "PATCH", headers: { ...bearer("dietitian"), "Content-Type": "application/json" },
@@ -532,7 +569,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual((await storedVersions.get()).docs.map(doc => doc.data()), snapshotsBeforeDraft);
     assert.deepEqual((await openVersion()).body.data.diet_plan, firstVersion);
     const customerPlan = await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200);
-    assert.equal(customerPlan.body.data.diet_plan.title, updated.title);
+    assert.equal(customerPlan.body.data.diet_plan.title, fields.title);
     const legacy = db.doc("diet_plans/legacy");
     await legacy.create({ ...fields, client_id: "client", created_at: Timestamp.now() });
     const legacyHistory = "/diet-plans/legacy/versions";
@@ -684,7 +721,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await assignment("dietitian", ["staff", "ceo"]);
     assert.deepEqual((await detail("ceo").expect(200)).body.data.diet_plan.submission, expected);
     const approved = (await change("ceo", "approve", saved.revision).expect(200)).body.data.plan;
-    await change("dietitian", "publish", approved.revision).expect(200);
+    denied(await change("dietitian", "publish", approved.revision));
+    await change("ceo", "publish", approved.revision).expect(200);
     assert.deepEqual((await detail("staff").expect(200)).body.data.diet_plan.submission, expected);
     assert.equal((await detail("client").expect(200)).body.data.diet_plan.submission, undefined);
 
@@ -988,7 +1026,20 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const newRestriction = await submitKept().expect(400);
     assert.match(newRestriction.body.error, /Dietary restriction conflict: Peanut bar conflicts with Dairy-free/);
     await intake.update({ "restrictions.dietary_restrictions": "None" });
-    await submitKept().expect(200);
+    const submittedKept = (await submitKept().expect(200)).body.data.plan;
+    assert.equal((await audit.get()).size, 1);
+    await db.doc("client_assignments/client").update({
+      team_member_ids: ["staff", "ceo"], team_member_role_revisions: { staff: 0, ceo: 0 },
+    });
+    const reviewKept = (action: string, revision: number) => request(api)
+      .patch(`${path}/${keptPlan.id}`).set(bearer("ceo")).send({ action, revision });
+    const approvedKept = (await reviewKept("approve", submittedKept.revision).expect(200)).body.data.plan;
+    await intake.update({ allergies: ["Peanuts"] });
+    await reviewKept("publish", approvedKept.revision).expect(400);
+    await intake.update({ allergies: ["Peanuts", "Milk"] });
+    const publishedKept = (await reviewKept("publish", approvedKept.revision).expect(200)).body.data.plan;
+    assert.equal(publishedKept.status, "published");
+    assert.equal(publishedKept.foods[0].acknowledgement.dietitian_id, "dietitian");
     assert.equal((await audit.get()).size, 1);
 
     const created = await request(api).post(path).set(bearer("dietitian"))

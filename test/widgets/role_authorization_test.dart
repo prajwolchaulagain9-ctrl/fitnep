@@ -1354,8 +1354,8 @@ void main() {
     await _open(tester, repository, '/care/clients/client/records');
     expect(find.text('Draft'), findsOneWidget);
     final edit = find.text('Edit plan');
-      await tester.drag(find.byType(ListView).last, const Offset(0, -300));
-      await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(edit);
     await tester.pumpAndSettle();
     await tester.tap(edit);

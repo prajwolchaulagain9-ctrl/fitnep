@@ -9,6 +9,8 @@ import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/view/client/pages/client_home_page.dart';
+import 'package:fitnep/view/client/widgets/client_bottom_navigation.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
 import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
 import 'package:fitnep/model/health_assessment/client_intake.dart';
@@ -173,6 +175,24 @@ void main() {
     expect(find.text('2'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
+    final scrollController = tester
+        .widget<ListView>(find.byType(ListView))
+        .controller!;
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    final scrolledOffset = scrollController.offset;
+    expect(scrolledOffset, greaterThan(0));
+    await tester.tap(find.widgetWithText(TextButton, 'Store'));
+    await tester.pumpAndSettle();
+    expect(scrollController.offset, scrolledOffset);
+    await tester.tap(find.widgetWithText(TextButton, 'Home'));
+    await tester.pumpAndSettle();
+    expect(scrollController.offset, 0);
+    expect(
+      router.routeInformationProvider.value.uri.path,
+      AppRoutes.clientHome,
+    );
+
     await tester.tap(find.byKey(ClientHomePage.notificationButtonKey));
     await tester.pumpAndSettle();
 
@@ -200,6 +220,61 @@ void main() {
 
     expect(find.byType(ClientHomePage), findsOneWidget);
     expect(find.byKey(ClientHomePage.notificationBadgeKey), findsNothing);
+  });
+
+  testWidgets('bottom navigation adapts to light and dark appearance', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: 24);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+          themeMode: mode,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(
+            bottomNavigationBar: ClientBottomNavigation(onHomePressed: () {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final colors = mode == ThemeMode.dark
+          ? AppTheme.dark.colorScheme
+          : AppTheme.light.colorScheme;
+      final bar = find.byType(ClientBottomNavigation);
+      final surface = tester.widget<DecoratedBox>(
+        find.descendant(of: bar, matching: find.byType(DecoratedBox)).first,
+      );
+      expect((surface.decoration as BoxDecoration).color, colors.surface);
+      final home = find.widgetWithText(TextButton, 'Home');
+      final style = tester.widget<TextButton>(home).style!;
+      expect(style.foregroundColor!.resolve({}), colors.primary);
+      expect(style.backgroundColor!.resolve({}), colors.primaryContainer);
+      for (final label in ['Pro', 'Explore', 'Store', 'Tools']) {
+        final button = tester.widget<TextButton>(
+          find.widgetWithText(TextButton, label),
+        );
+        expect(button.onPressed, isNull);
+        expect(
+          button.style!.foregroundColor!.resolve({WidgetState.disabled}),
+          colors.onSurfaceVariant,
+        );
+      }
+      expect(tester.getBottomLeft(home).dy, lessThanOrEqualTo(640 - 24));
+      expect(tester.takeException(), isNull);
+    }
   });
 }
 

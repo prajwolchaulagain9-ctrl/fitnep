@@ -129,7 +129,9 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
     await act(id, "dietitian", "submit", 2).expect(200);
     await act(id, "admin", "approve", 2).expect(200);
-    await act(id, "dietitian", "publish", 2).expect(200);
+    await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(403);
+    await act(id, "dietitian", "publish", 2).expect(403);
+    await act(id, "admin", "publish", 2).expect(200);
 
     const secondVersion = (await db.doc(`diet_plans/${id}/versions/2`).get()).data()!;
     assert.equal(secondVersion.status, "published");
@@ -171,7 +173,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
     await act(id, "dietitian", "submit", 2).expect(200);
     await act(id, "admin", "approve", 2).expect(200);
-    await act(id, "dietitian", "publish", 2).expect(200);
+    await act(id, "admin", "publish", 2).expect(200);
 
     const published = (await db.doc(`diet_plans/${id}`).get()).data()!;
     assert.equal(published.days, undefined);
@@ -225,7 +227,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await db.doc("client_intakes/client").update({ allergies: [] });
     await act(id, "dietitian", "submit", 1).expect(200);
     await act(id, "admin", "approve", 1).expect(200);
-    await act(id, "dietitian", "publish", 1).expect(200);
+    await act(id, "admin", "publish", 1).expect(200);
     const published = await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200);
     assert.deepEqual(published.body.data.diet_plan.days[7].meals[1].items[2],
       { food_id: "dudh-cow", amount_text: "1 glass", ...catalogueDetails("dudh-cow") });
@@ -301,7 +303,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
     await act(id, "dietitian", "submit", 1).expect(200);
     await act(id, "admin", "approve", 1).expect(200);
-    await act(id, "dietitian", "publish", 1).expect(200);
+    await act(id, "admin", "publish", 1).expect(200);
     const retrieved = await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200);
     assert.deepEqual(retrieved.body.data.diet_plan.days, created.body.data.plan.days);
     assert.equal(retrieved.body.data.diet_plan.days[0].meals[0].items[0].amount, 175);

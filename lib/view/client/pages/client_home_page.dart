@@ -19,9 +19,10 @@ import '../../../model/onboarding/client_onboarding_status.dart';
 import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
+import '../widgets/client_bottom_navigation.dart';
 import '../widgets/today_focus_card.dart';
 
-class ClientHomePage extends ConsumerWidget {
+class ClientHomePage extends ConsumerStatefulWidget {
   static const notificationButtonKey = Key('client_notification_button');
   static const notificationBadgeKey = Key('client_notification_badge');
 
@@ -30,7 +31,34 @@ class ClientHomePage extends ConsumerWidget {
   final String clientId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ClientHomePage> createState() => _ClientHomePageState();
+}
+
+class _ClientHomePageState extends ConsumerState<ClientHomePage> {
+  final _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scrollToTop() {
+    if (!_scrollController.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scrollController.jumpTo(0);
+    } else {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final clientId = widget.clientId;
     final theme = Theme.of(context);
     final unreadCount = ref.watch(unreadNotificationCountProvider);
     final purchase = ref.watch(membershipControllerProvider).purchase;
@@ -88,12 +116,12 @@ class ClientHomePage extends ConsumerWidget {
                   ? 'Notifications, $unreadCount unread'
                   : 'Notifications',
               child: IconButton(
-                key: notificationButtonKey,
+                key: ClientHomePage.notificationButtonKey,
                 tooltip: 'Notifications',
                 onPressed: () => context.push(AppRoutes.clientNotifications),
                 icon: unreadCount > 0
                     ? Badge.count(
-                        key: notificationBadgeKey,
+                        key: ClientHomePage.notificationBadgeKey,
                         count: unreadCount,
                         maxCount: 99,
                         backgroundColor: Theme.of(context).colorScheme.primary,
@@ -106,6 +134,7 @@ class ClientHomePage extends ConsumerWidget {
           ),
         ],
       ),
+      bottomNavigationBar: ClientBottomNavigation(onHomePressed: _scrollToTop),
       body: SafeArea(
         top: false,
         child: RefreshIndicator(
@@ -120,12 +149,8 @@ class ClientHomePage extends ConsumerWidget {
             }
           },
           child: ListView(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              12,
-              16,
-              24 + MediaQuery.paddingOf(context).bottom,
-            ),
+            controller: _scrollController,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
               const _WelcomeCard(),
               const SizedBox(height: 16),
@@ -285,21 +310,10 @@ class _WelcomeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: colors.primaryContainer,
-        gradient: dark
-            ? LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  colors.surfaceContainerHighest,
-                  colors.primaryContainer,
-                ],
-              )
-            : null,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(

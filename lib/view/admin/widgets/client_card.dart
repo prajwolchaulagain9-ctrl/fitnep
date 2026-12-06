@@ -160,7 +160,7 @@ class _ClientAvatar extends StatelessWidget {
       child: Text(
         client.initials,
         style: TextStyle(
-          color: _avatarColor,
+          color: AppColors.statusTone(context, _avatarColor),
           fontWeight: FontWeight.w700,
           fontSize: 16,
           letterSpacing: 0.5,
