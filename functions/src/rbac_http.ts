@@ -11,6 +11,7 @@ import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./onboarding";
 import { readClientOnboardingProgress } from "./client_onboarding_progress";
+import { readDailyMeals, saveDailyMealStatus } from "./client_daily_meals";
 import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
   updateConsultation } from "./consultation_scheduling";
 import { NotificationWorkflowService } from "./notification_service";
@@ -236,6 +237,18 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
         recordIds: plans.map(plan => plan.id) };
     });
     response.json({ data });
+  }));
+  router.get("/clients/:id/daily-meals", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const data = await readHealth(response, { clientId, category: "diet-plans", ownerOnly: true }, async transaction => {
+      const daily = await readDailyMeals(store().firestore, transaction, clientId);
+      return { data: daily, recordIds: daily.plan ? [daily.plan.id] : [] };
+    });
+    response.json({ data });
+  }));
+  router.put("/clients/:id/daily-meals", wrap(async (request, response) => {
+    const status = await saveDailyMealStatus(store().firestore, actor(response), identifier(request.params.id), body(request));
+    response.json({ data: { status } });
   }));
   router.get("/clients/:id/diet-plans/food-options", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);

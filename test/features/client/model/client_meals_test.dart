@@ -3,42 +3,25 @@ import 'package:fitnep/model/client/client_meals.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('selects the latest published plan and advances at Nepal midnight', () {
-    final plans = [
-      {
-        'status': 'published',
-        'created_at': '2026-11-20T00:00:00Z',
-        'published_at': '2026-12-01T19:00:00Z',
+  test(
+    'uses the server-selected day and keeps the saved status by meal key',
+    () {
+      final plan = {
         'days': [
           DietPlanDay(1, [_breakfast('Oats')]).toJson(),
           DietPlanDay(2, [_breakfast('Chiura')]).toJson(),
           const DietPlanDay(3).toJson(),
         ],
-      },
-      {
-        'status': 'published',
-        'created_at': '2026-11-25T00:00:00Z',
-        'published_at': '2026-12-01T00:00:00Z',
-        'days': [
-          DietPlanDay(3, [_breakfast('Old plan')]).toJson(),
-        ],
-      },
-      {'status': 'draft', 'created_at': '2026-12-02T00:00:00Z'},
-    ];
-
-    final beforeMidnight = clientMealsForDate(
-      plans,
-      DateTime.utc(2026, 12, 2, 18, 14),
-    );
-    final afterMidnight = clientMealsForDate(
-      plans,
-      DateTime.utc(2026, 12, 2, 18, 15),
-    );
-    expect(beforeMidnight.single.foods.single.name, 'Oats');
-    expect(afterMidnight.single.foods.single.name, 'Chiura');
-    expect(clientMealsForDate(plans, DateTime.utc(2026, 12, 4)), isEmpty);
-    expect(clientMealsForDate(plans, DateTime.utc(2026, 12, 20)), isEmpty);
-  });
+      };
+      final today = _readPlan(plan, 2, statuses: {'meal-0': 'logged'});
+      final meal = today.meals.single;
+      expect(meal.foods.single.name, 'Chiura');
+      expect(today.statuses[meal.key], ClientMealStatus.logged);
+      expect(_readPlan(plan, 3).meals, isEmpty);
+      expect(_readPlan(plan, 20).meals, isEmpty);
+      expect(clientMealDayFromJson({'plan': null}), isNull);
+    },
+  );
 
   test('keeps catalogue quantities without inventing a scheduled time', () {
     final plan = {
@@ -64,7 +47,7 @@ void main() {
       ],
     };
 
-    final meal = clientMealsForDate([plan], DateTime.utc(2026, 12, 1)).single;
+    final meal = _readPlan(plan, 1).meals.single;
     expect(meal.name, 'Lunch');
     expect(meal.time, isNull);
     expect(meal.foods, [
@@ -101,13 +84,26 @@ void main() {
       ],
     };
 
-    final firstDay = clientMealsForDate([plan], DateTime.utc(2026, 12, 1));
-    expect(firstDay.single.foods.single, (name: 'Rice', portion: null));
-    final secondDay = clientMealsForDate([plan], DateTime.utc(2026, 12, 2));
-    expect(secondDay.single.name, 'Snack');
-    expect(secondDay.single.foods.single, (name: 'Milk', portion: '200 ml'));
+    final firstDay = _readPlan(plan, 1).meals.single;
+    expect(firstDay.key, 'meal-0');
+    expect(firstDay.foods.single, (name: 'Rice', portion: null));
+    final secondDay = _readPlan(plan, 2).meals.single;
+    expect(secondDay.key, 'slot-snack');
+    expect(secondDay.name, 'Snack');
+    expect(secondDay.foods.single, (name: 'Milk', portion: '200 ml'));
   });
 }
+
+ClientMealDay _readPlan(
+  Map<String, dynamic> plan,
+  int day, {
+  Map<String, dynamic> statuses = const {},
+}) => clientMealDayFromJson({
+  'plan': {'id': 'plan-1', 'version': 1, ...plan},
+  'day': day,
+  'scheduled_date': '2026-12-07',
+  'statuses': statuses,
+})!;
 
 DietPlanMeal _breakfast(String name) => DietPlanMeal(
   type: DietMealType.breakfast,

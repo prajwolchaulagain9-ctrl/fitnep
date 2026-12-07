@@ -66,30 +66,7 @@ class ClientActivityCard extends ConsumerWidget {
           _ActivityPreview(
             icon: Icons.schedule_outlined,
             title: 'Today’s meals',
-            content: ref.watch(clientDailyMealsProvider(clientId)).when(
-              skipLoadingOnRefresh: false,
-              loading: () => const LoadingMessage(message: 'Loading meals…'),
-              error: (_, _) => Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Could not load today’s meals.'),
-                  TextButton(
-                    onPressed: () =>
-                        ref.invalidate(clientDailyMealsProvider(clientId)),
-                    child: const Text('Try again'),
-                  ),
-                ],
-              ),
-              data: (meals) => meals.isEmpty
-                  ? const Text('No meals scheduled for today.')
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 12,
-                      children: [
-                        for (final meal in meals) _MealDetails(meal: meal),
-                      ],
-                    ),
-            ),
+            content: _mealsContent(ref),
           ),
           const _ActivityPreview(
             icon: Icons.directions_walk_outlined,
@@ -100,30 +77,180 @@ class ClientActivityCard extends ConsumerWidget {
       ),
     ),
   );
+
+  Widget _mealsContent(WidgetRef ref) {
+    final provider = clientDailyMealsProvider(clientId);
+    final schedule = ref.watch(provider);
+    return schedule.when(
+      skipLoadingOnRefresh: schedule.hasValue,
+      loading: () => const LoadingMessage(message: 'Loading meals…'),
+      error: (_, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Could not load today’s meals.'),
+          TextButton(
+            onPressed: () => ref.invalidate(provider),
+            child: const Text('Try again'),
+          ),
+        ],
+      ),
+      data: (day) => day == null || day.meals.isEmpty
+          ? const Text('No meals scheduled for today.')
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 12,
+              children: [
+                for (final meal in day.meals)
+                  _MealDetails(
+                    key: ValueKey((
+                      clientId,
+                      day.planId,
+                      day.version,
+                      day.date,
+                      meal.key,
+                    )),
+                    meal: meal,
+                    status: day.statuses[meal.key] ?? ClientMealStatus.pending,
+                    onSave: (status) => ref.read(saveClientMealStatusProvider)(
+                      clientId,
+                      day,
+                      meal.key,
+                      status,
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
 }
 
-class _MealDetails extends StatelessWidget {
-  const _MealDetails({required this.meal});
+class _MealDetails extends StatefulWidget {
+  const _MealDetails({
+    required this.meal,
+    required this.status,
+    required this.onSave,
+    super.key,
+  });
 
   final ClientMeal meal;
+  final ClientMealStatus status;
+  final Future<ClientMealStatus> Function(ClientMealStatus) onSave;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: 2,
-    children: [
-      Semantics(
-        header: true,
-        child: Text(meal.name, style: Theme.of(context).textTheme.titleSmall),
+  State<_MealDetails> createState() => _MealDetailsState();
+}
+
+class _MealDetailsState extends State<_MealDetails> {
+  ClientMealStatus? _updatedStatus;
+  bool _saving = false;
+  bool _saveFailed = false;
+
+  ClientMealStatus get _status => widget.status == ClientMealStatus.pending
+      ? _updatedStatus ?? widget.status
+      : widget.status;
+
+  Future<void> _save(ClientMealStatus status) async {
+    if (_status != ClientMealStatus.pending || _saving) return;
+    setState(() {
+      _updatedStatus = status;
+      _saving = true;
+      _saveFailed = false;
+    });
+    try {
+      final saved = await widget.onSave(status);
+      if (!mounted) return;
+      setState(() {
+        _updatedStatus = saved;
+        _saving = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _updatedStatus = null;
+        _saving = false;
+        _saveFailed = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final meal = widget.meal;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final status = _status;
+    final (icon, background, foreground) = switch (status) {
+      ClientMealStatus.pending => (
+        Icons.schedule_outlined,
+        colors.surfaceContainerHighest,
+        colors.onSurfaceVariant,
       ),
-      Text(switch (meal.time) {
-        final time? => dietMealTime(time).format(context),
-        null => 'Time not scheduled',
-      }),
-      for (final food in meal.foods)
-        Text('${food.name} · ${food.portion ?? 'portion not specified'}'),
-    ],
-  );
+      ClientMealStatus.logged => (
+        Icons.check_circle_outline,
+        colors.primaryContainer,
+        colors.onPrimaryContainer,
+      ),
+      ClientMealStatus.skipped => (
+        Icons.skip_next_outlined,
+        colors.tertiaryContainer,
+        colors.onTertiaryContainer,
+      ),
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 2,
+      children: [
+        Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(meal.name, style: theme.textTheme.titleSmall),
+            ),
+            Semantics(
+              liveRegion: true,
+              child: Chip(
+                avatar: Icon(icon, size: 16, color: foreground),
+                label: Text(status.label),
+                backgroundColor: background,
+                labelStyle: TextStyle(color: foreground),
+                side: BorderSide.none,
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+          ],
+        ),
+        Text(switch (meal.time) {
+          final time? => dietMealTime(time).format(context),
+          null => 'Time not scheduled',
+        }),
+        for (final food in meal.foods)
+          Text('${food.name} · ${food.portion ?? 'portion not specified'}'),
+        if (_saving) const Text('Saving…'),
+        if (status == ClientMealStatus.pending) ...[
+          if (_saveFailed)
+            Text(
+              'Could not save this meal. Refresh and try again.',
+              style: TextStyle(color: colors.error),
+            ),
+          Wrap(
+            spacing: 8,
+            children: [
+              FilledButton.tonal(
+                onPressed: () => _save(ClientMealStatus.logged),
+                child: const Text('Log Meal'),
+              ),
+              OutlinedButton(
+                onPressed: () => _save(ClientMealStatus.skipped),
+                child: const Text('Skip Meal'),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 class _ActivityTile extends StatelessWidget {

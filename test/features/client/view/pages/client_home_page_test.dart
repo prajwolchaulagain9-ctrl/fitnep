@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:fitnep/model/authorization/diet_plan.dart';
 import 'package:fitnep/model/onboarding/onboarding_journey.dart';
 import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
-import 'package:fitnep/model/shared/nepal_time.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/viewmodel/client/client_daily_meals.dart';
 import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
@@ -43,7 +42,7 @@ void main() {
         retry: (_, _) => null,
         overrides: [
           offlineHostedSessionOverride,
-          clientDailyMealsProvider.overrideWith((ref, uid) async => []),
+          clientDailyMealsProvider.overrideWith((ref, uid) async => null),
           clientOnboardingProgressProvider.overrideWith(
             (ref, uid) async => const ClientOnboardingProgress(
               status: ClientOnboardingStatus.completed,
@@ -134,7 +133,7 @@ void main() {
       retry: (_, _) => null,
       overrides: [
         offlineHostedSessionOverride,
-        clientDailyMealsProvider.overrideWith((ref, uid) async => []),
+        clientDailyMealsProvider.overrideWith((ref, uid) async => null),
         clientOnboardingProgressProvider.overrideWith(
           (ref, uid) async => const ClientOnboardingProgress(
             status: ClientOnboardingStatus.completed,
@@ -268,25 +267,8 @@ void main() {
   testWidgets('daily meals retry failed loads and show times and portions', (
     tester,
   ) async {
-    final repository = _MealPlanRepository();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [authorizationRepositoryProvider.overrideWithValue(repository)],
-        child: MaterialApp(
-          theme: AppTheme.light,
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: ClientActivityCard(
-                clientId: 'authenticated-client',
-                weight: null,
-                onOpenWeightHistory: () {},
-                onOpenNutrition: () {},
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    final repository = _MealPlanRepository(deferLoads: true);
+    await _openDailyMeals(tester, repository);
     expect(find.text('Loading meals…'), findsOneWidget);
     repository.requests.single.completeError(StateError('Network unavailable'));
     await tester.pumpAndSettle();
@@ -296,39 +278,7 @@ void main() {
     await tester.pump();
     expect(find.text('Loading meals…'), findsOneWidget);
     expect(repository.requests, hasLength(2));
-    final now = nepalWallClock(DateTime.now());
-    final start = nepalWallClockToUtc(DateTime.utc(now.year, now.month, now.day));
-    repository.requests.last.complete([
-      {
-        'status': 'published',
-        'published_at': start.toIso8601String(),
-        'days': [
-          const DietPlanDay(1, [
-            DietPlanMeal(
-              type: DietMealType.dinner,
-              time: '19:15',
-              foods: [DietPlanFood(name: 'Rice', portion: '150g')],
-              notes: '',
-            ),
-            DietPlanMeal(
-              type: DietMealType.breakfast,
-              time: '07:30',
-              foods: [
-                DietPlanFood(name: 'Oats', portion: '1 bowl'),
-                DietPlanFood(name: 'Milk', portion: '200ml'),
-              ],
-              notes: '',
-            ),
-            DietPlanMeal(
-              type: DietMealType.snack,
-              time: '16:15',
-              foods: [DietPlanFood(name: 'Banana', portion: '1 piece')],
-              notes: '',
-            ),
-          ]).toJson(),
-        ],
-      },
-    ]);
+    repository.requests.last.complete(_dailyMealsResponse({}));
     await tester.pumpAndSettle();
 
     final breakfast = tester.getTopLeft(find.text('Breakfast')).dy;
@@ -341,6 +291,67 @@ void main() {
     expect(find.text('Oats · 1 bowl'), findsOneWidget);
     expect(find.text('Milk · 200ml'), findsOneWidget);
     expect(find.text('Rice · 150g'), findsOneWidget);
+  });
+
+  testWidgets('meal actions update only their row and reload saved statuses', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = _MealPlanRepository();
+    await _openDailyMeals(tester, repository);
+    await tester.pumpAndSettle();
+    expect(find.text('Pending'), findsNWidgets(3));
+
+    final logMeal = find.widgetWithText(FilledButton, 'Log Meal').first;
+    final gate = Completer<void>();
+    repository.writeGate = gate;
+    await tester.ensureVisible(logMeal);
+    await tester.tap(logMeal);
+    await tester.tap(logMeal, warnIfMissed: false);
+    await tester.pump();
+    expect(find.text('Logged'), findsOneWidget);
+    expect(find.text('Saving…'), findsOneWidget);
+    expect(find.text('Pending'), findsNWidgets(2));
+    expect(repository.writes.single, {
+      'plan_id': 'tracking-plan',
+      'plan_version': 2,
+      'scheduled_date': '2026-12-07',
+      'meal_key': 'meal-1',
+      'status': 'logged',
+    });
+
+    repository.writeGate = null;
+    gate.completeError(StateError('Network unavailable'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pending'), findsNWidgets(3));
+    expect(
+      find.text('Could not save this meal. Refresh and try again.'),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(logMeal);
+    await tester.tap(logMeal);
+    await tester.pumpAndSettle();
+    final skipMeal = find.widgetWithText(OutlinedButton, 'Skip Meal').first;
+    await tester.ensureVisible(skipMeal);
+    await tester.tap(skipMeal);
+    await tester.pumpAndSettle();
+    expect(repository.statuses, {'meal-1': 'logged', 'meal-2': 'skipped'});
+    expect(find.text('Logged'), findsOneWidget);
+    expect(find.text('Skipped'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+
+    final loadsBeforeReopen = repository.loads;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _openDailyMeals(tester, repository);
+    await tester.pumpAndSettle();
+    expect(repository.loads, loadsBeforeReopen + 1);
+    expect(find.text('Logged'), findsOneWidget);
+    expect(find.text('Skipped'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('bottom navigation adapts to light and dark appearance', (
@@ -399,18 +410,95 @@ void main() {
   });
 }
 
+Future<void> _openDailyMeals(
+  WidgetTester tester,
+  _MealPlanRepository repository,
+) => tester.pumpWidget(
+  ProviderScope(
+    overrides: [authorizationRepositoryProvider.overrideWithValue(repository)],
+    child: MaterialApp(
+      theme: AppTheme.light,
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ClientActivityCard(
+            clientId: 'authenticated-client',
+            weight: null,
+            onOpenWeightHistory: () {},
+            onOpenNutrition: () {},
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
+Map<String, dynamic> _dailyMealsResponse(Map<String, String> statuses) => {
+  'plan': {
+    'id': 'tracking-plan',
+    'version': 2,
+    'days': [
+      const DietPlanDay(1, [
+        DietPlanMeal(
+          type: DietMealType.dinner,
+          time: '19:15',
+          foods: [DietPlanFood(name: 'Rice', portion: '150g')],
+          notes: '',
+        ),
+        DietPlanMeal(
+          type: DietMealType.breakfast,
+          time: '07:30',
+          foods: [
+            DietPlanFood(name: 'Oats', portion: '1 bowl'),
+            DietPlanFood(name: 'Milk', portion: '200ml'),
+          ],
+          notes: '',
+        ),
+        DietPlanMeal(
+          type: DietMealType.snack,
+          time: '16:15',
+          foods: [DietPlanFood(name: 'Banana', portion: '1 piece')],
+          notes: '',
+        ),
+      ]).toJson(),
+    ],
+  },
+  'day': 1,
+  'scheduled_date': '2026-12-07',
+  'statuses': Map<String, dynamic>.of(statuses),
+};
+
 class _MealPlanRepository extends Fake implements AuthorizationRepository {
-  final requests = <Completer<List<Map<String, dynamic>>>>[];
+  _MealPlanRepository({this.deferLoads = false});
+
+  final bool deferLoads;
+  final requests = <Completer<Map<String, dynamic>>>[];
+  final writes = <Map<String, dynamic>>[];
+  final statuses = <String, String>{};
+  int loads = 0;
+  Completer<void>? writeGate;
 
   @override
-  Future<List<Map<String, dynamic>>> all(
-    String path,
-    String key, {
+  Future<Map<String, dynamic>> request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
     Map<String, dynamic>? query,
-  }) {
-    expect(path, 'clients/authenticated-client/diet-plans');
-    expect(key, 'plans');
-    final result = Completer<List<Map<String, dynamic>>>();
+  }) async {
+    expect(path, 'clients/authenticated-client/daily-meals');
+    if (method == 'PUT') {
+      final write = Map<String, dynamic>.of(data!);
+      writes.add(write);
+      if (writeGate case final gate?) await gate.future;
+      final status = statuses.putIfAbsent(
+        write['meal_key'] as String,
+        () => write['status'] as String,
+      );
+      return {'status': status};
+    }
+    expect(method, 'GET');
+    loads++;
+    if (!deferLoads) return _dailyMealsResponse(statuses);
+    final result = Completer<Map<String, dynamic>>();
     requests.add(result);
     return result.future;
   }
