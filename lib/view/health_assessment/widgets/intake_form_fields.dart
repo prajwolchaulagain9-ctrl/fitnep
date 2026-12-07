@@ -4,6 +4,7 @@ import '../../../model/health_assessment/client_intake_form.dart';
 import '../../onboarding/widgets/journey_step_heading.dart';
 import 'training_preferences_fields.dart';
 import 'intake_selection_fields.dart';
+import 'country_field.dart';
 
 class IntakeFormFields extends StatelessWidget {
   const IntakeFormFields({
@@ -15,6 +16,8 @@ class IntakeFormFields extends StatelessWidget {
     required this.validator,
     this.heightInput,
     this.fieldKeys,
+    this.age,
+    this.packageName,
   });
 
   final Map<IntakeField, TextEditingController> controllers;
@@ -24,33 +27,77 @@ class IntakeFormFields extends StatelessWidget {
   final String? Function(IntakeField) validator;
   final IntakeHeightInput? heightInput;
   final Map<IntakeField, GlobalKey>? fieldKeys;
+  final int? age;
+
+  /// The client's selected program name, when it is known. The intake answer
+  /// still carries the text; only the presentation is read-only.
+  final String? packageName;
 
   @override
   Widget build(BuildContext context) {
+    final fields = visibleIntakeStepFields(step, controllers);
+    final children = <Widget>[];
+    if (step == IntakeStep.measurements) {
+      const groups = [
+        (
+          'Personal details',
+          [
+            IntakeField.fullName,
+            IntakeField.contactPhone,
+            IntakeField.contactEmail,
+            IntakeField.gender,
+          ],
+        ),
+        (
+          'Measurements',
+          [IntakeField.height, IntakeField.weight, IntakeField.targetWeight],
+        ),
+        (
+          'Location and program',
+          [
+            IntakeField.currentCountry,
+            IntakeField.emergencyContactPhone,
+            IntakeField.packageChoice,
+          ],
+        ),
+      ];
+      for (final (title, groupFields) in groups) {
+        final visible = groupFields.where(fields.contains).toList();
+        if (visible.isEmpty) continue;
+        children.add(_GroupHeading(title));
+        for (final field in visible) {
+          if (field == IntakeField.targetWeight &&
+              visible.contains(IntakeField.weight) &&
+              fields.contains(IntakeField.weight)) {
+            continue;
+          }
+          if (field == IntakeField.weight &&
+              visible.contains(IntakeField.targetWeight) &&
+              fields.contains(IntakeField.targetWeight)) {
+            children.add(
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _paddedField(field)),
+                  const SizedBox(width: 12),
+                  Expanded(child: _paddedField(IntakeField.targetWeight)),
+                ],
+              ),
+            );
+            continue;
+          }
+          children.add(_paddedField(field));
+        }
+      }
+    } else {
+      for (final field in fields) {
+        children.add(_paddedField(field));
+      }
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final field in visibleIntakeStepFields(step, controllers))
-          Padding(
-            key: fieldKeys?[field],
-            padding: const EdgeInsets.only(bottom: 18),
-            child: field == IntakeField.height && heightInput != null
-                ? heightInput!
-                : isIntakeSelectionField(field)
-                ? IntakeSelectionField(
-                    field: field,
-                    controller: controllers[field]!,
-                    enabled: enabled,
-                    onChanged: onChanged,
-                  )
-                : _IntakeInput(
-                    field: field,
-                    controller: controllers[field]!,
-                    enabled: enabled,
-                    onChanged: () => onChanged(field),
-                    validator: () => validator(field),
-                  ),
-          ),
+        ...children,
         if (step == IntakeStep.training)
           TrainingPreferencesFields(
             controllers: controllers,
@@ -63,10 +110,74 @@ class IntakeFormFields extends StatelessWidget {
               controllers[IntakeField.height]!.text.trim(),
               controllers[IntakeField.weight]!.text.trim(),
             ),
+            age: age,
           ),
       ],
     );
   }
+
+  Widget _paddedField(IntakeField field) => Padding(
+    key: fieldKeys?[field],
+    padding: const EdgeInsets.only(bottom: 12),
+    child: _fieldBody(field),
+  );
+
+  Widget _fieldBody(IntakeField field) {
+    if (field == IntakeField.height && heightInput != null) return heightInput!;
+    if (field == IntakeField.currentCountry) {
+      return IntakeCountryField(
+        controller: controllers[field]!,
+        enabled: enabled,
+        onChanged: () => onChanged(field),
+        validator: () => validator(field),
+      );
+    }
+    if (field == IntakeField.packageChoice &&
+        packageName == controllers[field]!.text.trim()) {
+      return _IntakeInput(
+        field: field,
+        controller: controllers[field]!,
+        enabled: enabled,
+        readOnly: true,
+        helperText: 'Your selected program',
+        onChanged: () => onChanged(field),
+        validator: () => validator(field),
+      );
+    }
+    if (isIntakeSelectionField(field)) {
+      return IntakeSelectionField(
+        field: field,
+        controller: controllers[field]!,
+        enabled: enabled,
+        onChanged: onChanged,
+      );
+    }
+    return _IntakeInput(
+      field: field,
+      controller: controllers[field]!,
+      enabled: enabled,
+      onChanged: () => onChanged(field),
+      validator: () => validator(field),
+    );
+  }
+}
+
+class _GroupHeading extends StatelessWidget {
+  const _GroupHeading(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 4, bottom: 10),
+    child: Text(
+      title,
+      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+        color: Theme.of(context).colorScheme.primary,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
 }
 
 const List<IntakeField> _diabetesSubFields = [
@@ -170,61 +281,120 @@ class IntakeSectionHeading extends StatelessWidget {
 }
 
 class BmiPreviewCard extends StatelessWidget {
-  const BmiPreviewCard({super.key, required this.bmi});
+  const BmiPreviewCard({super.key, required this.bmi, this.age});
 
   final double? bmi;
+
+  /// Adult BMI categories are used from age 20.
+  final int? age;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final assessment = bmi == null ? null : bmiAssessmentFor(bmi!, age: age);
+    final categoryColor = switch (assessment?.category) {
+      BmiCategory.underweight => colors.tertiary,
+      BmiCategory.overweight || BmiCategory.obesity => colors.error,
+      BmiCategory.normalWeight => colors.primary,
+      null => colors.onSurfaceVariant,
+    };
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(top: 2, bottom: 12),
       color: colors.secondaryContainer,
       child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
+        padding: const EdgeInsets.all(16),
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _IntakeIcon(
-              icon: Icons.speed_rounded,
-              background: colors.surface,
-              foreground: colors.primary,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'BMI estimate',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: colors.onSecondaryContainer,
-                    ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _IntakeIcon(
+                  icon: Icons.speed_rounded,
+                  background: colors.surface,
+                  foreground: colors.primary,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'BMI estimate',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: colors.onSecondaryContainer,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      AnimatedSize(
+                        alignment: AlignmentDirectional.topStart,
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 160),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            assessment == null
+                                ? 'Enter your height and weight to see your estimate.'
+                                : assessment.valueLabel,
+                            style:
+                                (assessment == null
+                                        ? theme.textTheme.bodySmall
+                                        : theme.textTheme.headlineSmall)
+                                    ?.copyWith(
+                                      color: colors.onSecondaryContainer,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 4),
-                  AnimatedSize(
-                    alignment: AlignmentDirectional.topStart,
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 160),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        bmi == null
-                            ? 'Enter your height and weight to see your estimate.'
-                            : '${bmi!.toStringAsFixed(1)} kg/m²',
-                        style:
-                            (bmi == null
-                                    ? theme.textTheme.bodySmall
-                                    : theme.textTheme.titleLarge)
-                                ?.copyWith(color: colors.onSecondaryContainer),
+                ),
+                if (assessment?.category != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: categoryColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: categoryColor.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Text(
+                      assessment!.headline,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: categoryColor,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                ],
-              ),
+              ],
             ),
+            if (assessment != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                assessment.explanation,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSecondaryContainer,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                assessment.adultCategories
+                    ? 'Adult BMI categories are a general screening guide, not a medical diagnosis.'
+                    : 'BMI is a general screening guide, not a medical diagnosis.',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.onSecondaryContainer.withValues(alpha: 0.8),
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -363,11 +533,15 @@ class _IntakeInput extends StatefulWidget {
     required this.enabled,
     required this.onChanged,
     required this.validator,
+    this.readOnly = false,
+    this.helperText,
   });
 
   final IntakeField field;
   final TextEditingController controller;
   final bool enabled;
+  final bool readOnly;
+  final String? helperText;
   final VoidCallback onChanged;
   final String? Function() validator;
 
@@ -415,6 +589,7 @@ class _IntakeInputState extends State<_IntakeInput> {
             controller: widget.controller,
             focusNode: _focus,
             enabled: widget.enabled,
+            readOnly: widget.readOnly,
             keyboardType: keyboard,
             textInputAction: multiline
                 ? TextInputAction.newline
@@ -424,7 +599,11 @@ class _IntakeInputState extends State<_IntakeInput> {
             maxLength: field.maxLength,
             decoration: InputDecoration(
               labelText: field.label,
+              errorMaxLines: 3,
               prefixIcon: Icon(switch (field) {
+                IntakeField.fullName => Icons.person_outline,
+                IntakeField.contactPhone => Icons.phone_outlined,
+                IntakeField.contactEmail => Icons.mail_outline,
                 IntakeField.height => Icons.height_rounded,
                 IntakeField.weight => Icons.monitor_weight_outlined,
                 IntakeField.waist ||
@@ -436,8 +615,12 @@ class _IntakeInputState extends State<_IntakeInput> {
                 IntakeField.allergies => Icons.warning_amber_rounded,
                 IntakeField.restrictions => Icons.no_food_outlined,
                 IntakeField.foodPreferences => Icons.restaurant_menu_rounded,
+                IntakeField.currentCountry => Icons.public_rounded,
+                IntakeField.packageChoice => Icons.inventory_2_outlined,
+                IntakeField.emergencyContactPhone => Icons.emergency_outlined,
                 _ => null,
               }),
+              helperText: widget.helperText,
               hintText: switch (field) {
                 IntakeField.height => 'e.g. 170',
                 IntakeField.weight => 'e.g. 65.5',

@@ -112,14 +112,23 @@ class AuthenticationActionState {
   const AuthenticationActionState({
     this.isLoading = false,
     this.errorMessage,
+    this.errorCode,
     this.isGoogleSignIn = false,
     this.noticeMessage,
   });
 
   final bool isLoading;
   final String? errorMessage;
+
+  /// The Firebase Auth code for a failed action, when known. Network failures
+  /// can be retried without retyping the password.
+  final String? errorCode;
   final bool isGoogleSignIn;
   final String? noticeMessage;
+
+  bool get isNetworkFailure =>
+      errorCode == 'network-request-failed' ||
+      errorCode == 'auth-service-unavailable';
 }
 
 class AuthenticationController extends Notifier<AuthenticationActionState> {
@@ -152,7 +161,10 @@ class AuthenticationController extends Notifier<AuthenticationActionState> {
       state = const AuthenticationActionState();
       return true;
     } on AuthenticationFailure catch (error) {
-      state = AuthenticationActionState(errorMessage: error.message);
+      state = AuthenticationActionState(
+        errorMessage: error.message,
+        errorCode: error.code,
+      );
       return false;
     } catch (_) {
       state = const AuthenticationActionState(
@@ -242,7 +254,10 @@ class AuthenticationController extends Notifier<AuthenticationActionState> {
       return succeeded;
     } on AuthenticationFailure catch (error) {
       if (ref.mounted) {
-        state = AuthenticationActionState(errorMessage: error.message);
+        state = AuthenticationActionState(
+          errorMessage: error.message,
+          errorCode: error.code,
+        );
       }
     } catch (_) {
       if (ref.mounted) {

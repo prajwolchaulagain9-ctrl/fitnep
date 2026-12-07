@@ -114,6 +114,8 @@ void main() {
           tester.getTopLeft(height).dx;
       await tester.enterText(height, '175');
       await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
+      // The BMI interpretation expands the card once both values are valid.
+      await tester.pumpAndSettle();
 
       final goals = find.byKey(const ValueKey('fitness_goals'));
       final medicalHistory = find.byKey(const ValueKey('medical_history'));

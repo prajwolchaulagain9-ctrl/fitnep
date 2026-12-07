@@ -8,6 +8,7 @@ import '../../../model/nutrition/food_catalogue_item.dart';
 import '../../../repo/nutrition/food_catalogue_repository.dart';
 import 'custom_food_dialog.dart';
 import 'nutrition_form_dialog.dart';
+import '../../../repo/shared/friendly_error.dart';
 
 class FoodCataloguePicker extends ConsumerStatefulWidget {
   const FoodCataloguePicker({
@@ -215,7 +216,10 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
             Semantics(
               liveRegion: true,
               child: Text(
-                snapshot.error.toString(),
+                friendlyErrorMessage(
+                  snapshot.error,
+                  action: 'load the food catalogue',
+                ),
                 textAlign: TextAlign.center,
               ),
             ),

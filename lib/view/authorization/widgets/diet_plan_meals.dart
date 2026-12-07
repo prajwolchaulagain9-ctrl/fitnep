@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import '../../../model/authorization/diet_plan.dart';
 import '../../../model/authorization/diet_plan_conflicts.dart';
 
-TimeOfDay dietMealTime(String value) => TimeOfDay(
-  hour: int.parse(value.substring(0, 2)),
-  minute: int.parse(value.substring(3)),
-);
+/// Older plans store a clock time. New plans leave it empty.
+TimeOfDay? dietMealTime(String value) {
+  final match = RegExp(r'^([01][0-9]|2[0-3]):([0-5][0-9])$').firstMatch(value);
+  if (match == null) return null;
+  return TimeOfDay(hour: int.parse(match[1]!), minute: int.parse(match[2]!));
+}
 
 class DietPlanSchedule extends StatelessWidget {
   const DietPlanSchedule({
@@ -59,9 +61,9 @@ class DietPlanMealDetails extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final time = dietMealTime(meal.time).format(context);
+    final time = dietMealTime(meal.time)?.format(context);
     final details = [
-      time,
+      ?time,
       for (final food in meal.foods) ...[
         '${food.name} · ${food.portion}',
         if (showAcknowledgements)

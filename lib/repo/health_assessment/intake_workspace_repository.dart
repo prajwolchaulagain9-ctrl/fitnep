@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../shared/api_client_provider.dart';
+import '../shared/connection_failure.dart';
 import '../../model/health_assessment/client_intake_form.dart';
 import 'client_intake_remote_datasource.dart';
 import '../../model/health_assessment/client_intake_model.dart';
@@ -65,8 +66,12 @@ class IntakeWorkspaceRepository {
       final version = _revision(data['version']);
       final rawAnswers = data['answers'];
       final latest = data['latest'];
+      final verified = data['payment_verified'] ?? data['membership_active'];
+      final age = data['client_age'];
       if (data['client_id'] != uid ||
           rawAnswers is! Map ||
+          (verified != null && verified is! bool) ||
+          (age != null && (age is! int || age < 0)) ||
           (data['profile_ready'] != null && data['profile_ready'] is! bool) ||
           (version == 0 ? latest != null : latest is! Map)) {
         throw const FormatException('Invalid intake workspace.');
@@ -94,6 +99,8 @@ class IntakeWorkspaceRepository {
         version: version,
         draftRevision: _revision(data['draft_revision']),
         profileReady: data['profile_ready'] as bool?,
+        paymentVerified: verified as bool? ?? true,
+        clientAge: age as int?,
         latest: submitted,
       );
     } on DioException catch (error) {
@@ -117,7 +124,17 @@ ClientIntakeException intakeWorkspaceError(DioException error) {
   final detail = response is Map && response['error'] is String
       ? response['error'] as String
       : null;
-  return switch (error.response?.statusCode) {
+  final status = error.response?.statusCode;
+  if (status == null) {
+    final kind = connectionFailureKind(error);
+    return ClientIntakeException(
+      kind == ConnectionFailureKind.serverUnavailable
+          ? ClientIntakeFailure.server
+          : ClientIntakeFailure.network,
+      connectionFailureMessage(error, action: 'load or save your intake'),
+    );
+  }
+  return switch (status) {
     400 => ClientIntakeException(
       ClientIntakeFailure.invalidRequest,
       detail ?? 'Check your intake answers.',
@@ -138,9 +155,9 @@ ClientIntakeException intakeWorkspaceError(DioException error) {
       ClientIntakeFailure.conflict,
       detail ?? 'Your saved intake has changed.',
     ),
-    null => const ClientIntakeException(
-      ClientIntakeFailure.network,
-      'Could not reach FitNEP. Check your connection and try again.',
+    502 || 503 || 504 => const ClientIntakeException(
+      ClientIntakeFailure.server,
+      'The intake service is temporarily unavailable. Please try again in a moment.',
     ),
     _ => const ClientIntakeException(
       ClientIntakeFailure.server,

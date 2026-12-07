@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+
+import '../../../widgets/ui/fitnep_ui.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../theme/app_theme.dart';
 import '../../../model/admin/package_entity.dart';
 import '../../../viewmodel/admin/package_management_controller.dart';
+import '../../../repo/shared/friendly_error.dart';
 
 class EditPackagePage extends ConsumerStatefulWidget {
   /// The package to edit, passed as route extra.
@@ -186,12 +189,20 @@ class _EditPackagePageState extends ConsumerState<EditPackagePage> {
                     child: Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: AppColors.statusInactiveContainer,
-                        borderRadius: BorderRadius.circular(10),
+                        color: fitToneColors(
+                          context,
+                          FitTone.danger,
+                        ).background,
+                        borderRadius: BorderRadius.circular(16),
                       ),
                       child: Text(
                         _submitError!,
-                        style: const TextStyle(color: AppColors.error),
+                        style: TextStyle(
+                          color: fitToneColors(
+                            context,
+                            FitTone.danger,
+                          ).foreground,
+                        ),
                       ),
                     ),
                   ),
@@ -246,7 +257,7 @@ class _EditPackagePageState extends ConsumerState<EditPackagePage> {
       if (!mounted) return;
       setState(() {
         _submitting = false;
-        _submitError = error.toString();
+        _submitError = friendlyErrorMessage(error, action: 'save the package');
       });
     }
   }
@@ -264,9 +275,9 @@ class _EditPackagePageState extends ConsumerState<EditPackagePage> {
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text(
+            child: Text(
               'Discard',
-              style: TextStyle(color: AppColors.error),
+              style: TextStyle(color: Theme.of(ctx).colorScheme.error),
             ),
           ),
         ],

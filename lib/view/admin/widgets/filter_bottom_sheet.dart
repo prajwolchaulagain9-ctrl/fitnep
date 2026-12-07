@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../model/admin/client_entity.dart';
-import '../../theme/app_theme.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 enum FilterDimension { package, status, dietitian }
 
@@ -164,23 +164,14 @@ class _StatusOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isActive = status == ClientStatus.active;
-    final color = isActive ? AppColors.statusActive : AppColors.statusInactive;
     final label = isActive ? 'Active' : 'Inactive';
 
     return ListTile(
       onTap: () => onToggle(!selected),
-      leading: Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Icon(
-          isActive ? Icons.check_circle_outline : Icons.block_outlined,
-          color: color,
-          size: 20,
-        ),
+      leading: IconBadge(
+        icon: isActive ? Icons.check_circle_outline : Icons.block_outlined,
+        tone: isActive ? FitTone.success : FitTone.danger,
+        size: 36,
       ),
       title: Text(
         label,

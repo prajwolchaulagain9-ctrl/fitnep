@@ -7,9 +7,10 @@ import '../widgets/client_card.dart';
 import '../../../widgets/empty_state_widget.dart';
 import '../../../widgets/loading_message.dart';
 import '../../../model/admin/client_entity.dart';
-import '../../theme/app_theme.dart';
 import '../../routes/app_routes.dart';
-import '../../authentication/sign_out_to_welcome.dart';
+import '../../authentication/confirm_sign_out.dart';
+import '../../shared/status_badges.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 class ClientListPage extends ConsumerStatefulWidget {
   const ClientListPage({super.key});
@@ -121,7 +122,7 @@ class _ClientListPageState extends ConsumerState<ClientListPage> {
                 IconButton(
                   icon: const Icon(Icons.logout_rounded),
                   tooltip: 'Sign out',
-                  onPressed: () => signOutToWelcome(context, ref),
+                  onPressed: () => confirmAndSignOut(context, ref),
                 ),
               ],
               const SizedBox(width: 4),
@@ -155,12 +156,11 @@ class _ClientListPageState extends ConsumerState<ClientListPage> {
     }
 
     if (state.errorMessage != null) {
-      return EmptyStateWidget(
+      return FitErrorState(
         icon: Icons.wifi_off_rounded,
         title: 'Failed to load clients',
-        subtitle: state.errorMessage!,
-        actionLabel: 'Retry',
-        onAction: controller.refresh,
+        message: state.errorMessage!,
+        onRetry: controller.refresh,
       );
     }
 
@@ -259,11 +259,8 @@ class _AppBarTitle extends StatelessWidget {
         ),
         Text(
           '$clientCount of $totalCount clients',
-          style: TextStyle(
-            fontSize: 11,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w400,
-          ),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       ],
     );
@@ -292,6 +289,7 @@ class _SearchField extends StatelessWidget {
         hintText: 'Search by name...',
         prefixIcon: const Icon(Icons.search_rounded, size: 20),
         suffixIcon: IconButton(
+          tooltip: 'Close search',
           icon: const Icon(Icons.close_rounded, size: 20),
           onPressed: onClose,
         ),
@@ -380,7 +378,7 @@ class _ClientAppBarOverflow extends ConsumerWidget {
         } else if (action == _ClientAppBarAction.auditLog) {
           onAuditLog();
         } else if (action == _ClientAppBarAction.signOut) {
-          signOutToWelcome(context, ref);
+          confirmAndSignOut(context, ref);
         }
       },
       itemBuilder: (context) => const [
@@ -471,9 +469,7 @@ class _ActiveFiltersBar extends StatelessWidget {
                     (s) => _FilterTag(
                       label: s == ClientStatus.active ? 'Active' : 'Inactive',
                       icon: Icons.circle,
-                      color: s == ClientStatus.active
-                          ? AppColors.statusActive
-                          : AppColors.statusInactive,
+                      tone: accountStatusTone(active: s == ClientStatus.active),
                     ),
                   ),
                   ...state.filters.dietitians.map(
@@ -489,9 +485,8 @@ class _ActiveFiltersBar extends StatelessWidget {
           TextButton.icon(
             onPressed: onClear,
             icon: const Icon(Icons.close_rounded, size: 14),
-            label: const Text('Clear all', style: TextStyle(fontSize: 12)),
+            label: const Text('Clear all'),
             style: TextButton.styleFrom(
-              foregroundColor: AppColors.statusInactive,
               padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
           ),
@@ -504,43 +499,19 @@ class _ActiveFiltersBar extends StatelessWidget {
 class _FilterTag extends StatelessWidget {
   final String label;
   final IconData icon;
-  final Color? color;
+  final FitTone tone;
 
-  const _FilterTag({required this.label, required this.icon, this.color});
+  const _FilterTag({
+    required this.label,
+    required this.icon,
+    this.tone = FitTone.brand,
+  });
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(right: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primaryContainer,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(
-          color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            icon,
-            size: 12,
-            color: color ?? Theme.of(context).colorScheme.primary,
-          ),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              color: color ?? Theme.of(context).colorScheme.primary,
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(right: 6),
+    child: StatusChip(label: label, icon: icon, tone: tone),
+  );
 }
 
 // ── Filter Menu Sheet ───────────────────────────────────────────────────────

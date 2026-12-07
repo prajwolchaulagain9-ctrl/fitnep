@@ -85,6 +85,15 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   async function seedSubmittedIntake(clientId: string) {
     await db.doc("client_intakes/" + clientId).set({
       client_id: clientId, version: 1, status: "submitted",
+      submitted_at: Timestamp.fromMillis(Date.now() - 3_600_000),
+    }, { merge: true });
+  }
+  async function seedPublicationHistory() {
+    await seedSubmittedIntake("client");
+    await db.doc("consultations/attended").set({
+      client_id: "client", status: "completed", completed_by: "dietitian",
+      scheduled_at: Timestamp.fromMillis(Date.now() - 2_700_000),
+      completed_at: Timestamp.fromMillis(Date.now() - 1_800_000),
     });
   }
   it("registers a default client role from Firebase identity without accepting client role input", async () => {
@@ -425,6 +434,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       db.doc("food_catalog/beans").set({ name: "Beans", allergens: [], restriction_conflicts: [] }),
     ]);
     const original = { title: "Original plan", description: "Rice for lunch", meal_days: scheduled("rice") };
+    await seedPublicationHistory();
     const second = { title: "Second plan", description: "Rice and beans",
       meal_days: scheduled("rice", "beans").map(day => ({ meals: [...day.meals, { food_ids: ["beans"] }] })) };
     const path = "/clients/client/diet-plans";
@@ -537,6 +547,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const approved = (await act("ceo", "approve", submitted.revision).expect(200)).body.data.plan;
     denied(await detail("client"));
     for (const uid of ["dietitian", "staff", "client"]) denied(await act(uid, "publish", approved.revision));
+    await seedPublicationHistory();
     const published = await act("ceo", "publish", approved.revision).expect(200);
     await act("ceo", "publish", approved.revision).expect(400);
     await edit({ ...draftFields, revision: created.revision }).expect(400);
@@ -722,6 +733,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual((await detail("ceo").expect(200)).body.data.diet_plan.submission, expected);
     const approved = (await change("ceo", "approve", saved.revision).expect(200)).body.data.plan;
     denied(await change("dietitian", "publish", approved.revision));
+    await seedPublicationHistory();
     await change("ceo", "publish", approved.revision).expect(200);
     assert.deepEqual((await detail("staff").expect(200)).body.data.diet_plan.submission, expected);
     assert.equal((await detail("client").expect(200)).body.data.diet_plan.submission, undefined);
@@ -1037,6 +1049,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await intake.update({ allergies: ["Peanuts"] });
     await reviewKept("publish", approvedKept.revision).expect(400);
     await intake.update({ allergies: ["Peanuts", "Milk"] });
+    await seedPublicationHistory();
     const publishedKept = (await reviewKept("publish", approvedKept.revision).expect(200)).body.data.plan;
     assert.equal(publishedKept.status, "published");
     assert.equal(publishedKept.foods[0].acknowledgement.dietitian_id, "dietitian");
@@ -1300,7 +1313,10 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     });
     await request(api).patch("/privacy/preferences").set(bearer("client"))
       .send({ share_nutrition_records: true }).expect(200);
-    await db.doc("diet_plans/plan").set({ client_id: "client", title: "Clinical plan", description: "Sensitive plan details" });
+    await seedPublicationHistory();
+    await db.doc("diet_plans/plan").set({
+      client_id: "client", title: "Clinical plan", description: "Sensitive plan details", created_at: Timestamp.now(),
+    });
     await db.doc("conversations/thread").set({ client_id: "client",
       participant_ids: ["client", "dietitian", "staff", "ceo"], body: "Sensitive conversation" });
     const paths = ["/clients/client/diet-plans", "/diet-plans/plan", "/conversations/thread"];
@@ -1365,7 +1381,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual(progress.steps.map((step: { key: string }) => step.key),
       ["registration", "package", "payment", "intake", "consultation", "plan"]);
     assert.deepEqual(progress.steps.map((step: { state: string }) => step.state),
-      ["completed", "completed", "completed", "not_started", "not_started", "not_started"]);
+      ["completed", "completed", "completed", "not_started", "not_started", "locked"]);
     assert.equal(progress.current_step, "intake");
     assert.equal(progress.completed_count, 3);
     assert.equal(progress.total, 6);
@@ -1435,7 +1451,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await request(api).get("/consultations/missing-consultation").set(bearer("client")).expect(404);
 
     const progress = await request(api).get("/onboarding/me").set(bearer("client")).expect(200);
-    assert.equal(progress.body.data.onboarding.steps[4].state, "completed");
+    assert.equal(progress.body.data.onboarding.steps[4].state, "in_progress");
 
     const rescheduledAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
     const rescheduled = await request(api).patch("/consultations/" + consultation.id)
@@ -1478,7 +1494,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(draftOnly.body.error, "The client has not submitted their intake.");
 
     // Once the intake is submitted, the care team can schedule.
-    await db.doc("client_intakes/client").update({ status: "submitted" });
+    await seedSubmittedIntake("client");
     const created = await request(api).post("/clients/client/consultations")
       .set(bearer("dietitian")).send(body).expect(201);
     assert.equal(created.body.data.consultation.status, "scheduled");

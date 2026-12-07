@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../model/admin/audit_log_entity.dart';
-import '../../theme/app_theme.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 class AuditLogTile extends StatelessWidget {
   final AuditLogEntity log;
@@ -10,16 +10,16 @@ class AuditLogTile extends StatelessWidget {
 
   const AuditLogTile({super.key, required this.log, this.isLast = false});
 
-  Color get _actionColor {
+  FitTone get _tone {
     switch (log.actionType) {
       case AuditActionType.clientDeactivated:
-        return AppColors.actionDeactivate;
+        return FitTone.danger;
       case AuditActionType.clientReactivated:
-        return AppColors.actionReactivate;
+        return FitTone.success;
       case AuditActionType.packageChanged:
-        return AppColors.actionPackageChange;
+        return FitTone.info;
       default:
-        return AppColors.actionGeneral;
+        return FitTone.brand;
     }
   }
 
@@ -48,23 +48,13 @@ class AuditLogTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _actionColor;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Icon
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: color.withValues(alpha: 0.3)),
-            ),
-            child: Icon(_actionIcon, color: color, size: 20),
-          ),
+          IconBadge(icon: _actionIcon, tone: _tone),
           const SizedBox(width: 14),
 
           // Content
@@ -72,24 +62,18 @@ class AuditLogTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        log.actionType.displayName,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          color: color,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      _formatTimestamp(log.timestamp),
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+                Text(
+                  log.actionType.displayName,
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  _formatTimestamp(log.timestamp),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
                 const SizedBox(height: 4),
                 RichText(

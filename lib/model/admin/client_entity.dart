@@ -143,12 +143,18 @@ class PaymentHistoryEntry {
   final PaymentStatus status;
   final String description;
 
+  /// True only for real payment records (`source: "payment"` from the
+  /// server), which have a payment details page. Older client-profile
+  /// entries stay display-only.
+  final bool isPaymentRecord;
+
   const PaymentHistoryEntry({
     required this.id,
     required this.date,
     required this.amount,
     required this.status,
     required this.description,
+    this.isPaymentRecord = false,
   });
 }
 

@@ -419,7 +419,7 @@ export class FirestoreAccountService {
       }
       const client = await this.get(row.id);
       if (client.role === "client" && client.account_status === "active") {
-        const progress = await readClientOnboardingProgress(this.firestore, client.id, { assignedStaff: true });
+        const progress = await readClientOnboardingProgress(this.firestore, client.id, { respectSharing: true });
         result.push({ id: client.id, full_name: client.full_name, email: client.email,
           onboarding: onboardingProgressSummary(progress) });
       }

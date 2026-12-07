@@ -18,6 +18,8 @@ import '../../../model/packages/package_models.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
 import '../widgets/package_card_header.dart';
 import '../widgets/payment_widgets.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/status_badges.dart';
 
 class PaymentDetailsPage extends ConsumerWidget {
   const PaymentDetailsPage({required this.paymentId, super.key});
@@ -225,38 +227,53 @@ class _PaymentRecordState extends ConsumerState<_PaymentRecord> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PackageCardHeader(
-          packageName: payment.package.name,
-          subtitle: Text(payment.package.durationLabel),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                packagePrice(payment.amountNpr),
-                style: theme.textTheme.headlineMedium,
+        FitCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PackageCardHeader(
+                packageName: payment.package.name,
+                subtitle: Text(payment.package.durationLabel),
               ),
-            ),
-            Chip(label: Text(payment.status.label)),
-            IconButton(
-              tooltip: 'Refresh payment',
-              onPressed: _busy
-                  ? null
-                  : () {
-                      ref.invalidate(proofProvider);
-                      ref.invalidate(paymentDetailsProvider(payment.id));
-                    },
-              icon: const Icon(Icons.refresh),
-            ),
-          ],
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      packagePrice(payment.amountNpr),
+                      style: theme.textTheme.headlineMedium,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh payment',
+                    onPressed: _busy
+                        ? null
+                        : () {
+                            ref.invalidate(proofProvider);
+                            ref.invalidate(paymentDetailsProvider(payment.id));
+                          },
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ],
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: StatusChip(
+                  label: payment.status.label,
+                  tone: paymentStatusTone(payment.status),
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (widget.canReview)
+                Text(payment.clientName, style: theme.textTheme.titleMedium),
+              Text('Submitted ${paymentDate(payment.createdAt)} (Nepal time)'),
+              if (payment.reviewedAt case final date?)
+                Text('Reviewed ${paymentDate(date)} (Nepal time)'),
+              if (payment.reviewedByName case final name?)
+                Text('Reviewed by $name'),
+            ],
+          ),
         ),
-        if (widget.canReview)
-          Text(payment.clientName, style: theme.textTheme.titleMedium),
-        Text('Submitted ${paymentDate(payment.createdAt)} (Nepal time)'),
-        if (payment.reviewedAt case final date?)
-          Text('Reviewed ${paymentDate(date)} (Nepal time)'),
-        if (payment.reviewedByName case final name?) Text('Reviewed by $name'),
         if (payment.status == PaymentStatus.pending && !widget.canReview) ...[
           const SizedBox(height: 8),
           Text(
@@ -323,27 +340,35 @@ class _PaymentRecordState extends ConsumerState<_PaymentRecord> {
         ),
         if (canApprove) ...[
           const SizedBox(height: 16),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: _proofChecked && proofDisplayed,
-            onChanged: _busy || !proofDisplayed
-                ? null
-                : (checked) => setState(() => _proofChecked = checked == true),
-            title: const Text(
-              'I checked the QR, submitted proof and selected package.',
+          FitCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _proofChecked && proofDisplayed,
+                  onChanged: _busy || !proofDisplayed
+                      ? null
+                      : (checked) =>
+                            setState(() => _proofChecked = checked == true),
+                  title: const Text(
+                    'I checked the QR, submitted proof and selected package.',
+                  ),
+                ),
+                FilledButton(
+                  onPressed: _busy || !_proofChecked || !proofDisplayed
+                      ? null
+                      : () => _decide(reject: false),
+                  child: const Text('Verify payment'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: _busy ? null : () => _decide(reject: true),
+                  child: const Text('Reject payment'),
+                ),
+              ],
             ),
-          ),
-          FilledButton(
-            onPressed: _busy || !_proofChecked || !proofDisplayed
-                ? null
-                : () => _decide(reject: false),
-            child: const Text('Verify payment'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton(
-            onPressed: _busy ? null : () => _decide(reject: true),
-            child: const Text('Reject payment'),
           ),
         ],
         if (payment.goalMembershipStatus case final goalStatus?) ...[

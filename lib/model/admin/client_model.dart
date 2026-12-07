@@ -120,6 +120,7 @@ class ClientModel extends ClientEntity {
         orElse: () => PaymentStatus.pending,
       ),
       description: json['description'] as String,
+      isPaymentRecord: json['source'] == 'payment',
     );
   }
 
@@ -129,6 +130,7 @@ class ClientModel extends ClientEntity {
     'amount': e.amount,
     'status': e.status.name,
     'description': e.description,
+    if (e.isPaymentRecord) 'source': 'payment',
   };
 
   static PackageHistoryEntry _packageHistoryFromJson(

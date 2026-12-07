@@ -8,7 +8,7 @@ it("starts a new client at package selection", () => {
     membershipStatus: "none",
   });
   assert.deepEqual(progress.steps.map(step => step.state), [
-    "completed", "not_started", "not_started", "not_started", "not_started", "not_started",
+    "completed", "not_started", "not_started", "not_started", "not_started", "locked",
   ]);
   assert.equal(progress.current_step, "package");
   assert.equal(progress.completed_count, 1);
@@ -35,9 +35,10 @@ it("treats an active membership as package and payment completed", () => {
   assert.equal(progress.steps[1]!.state, "completed");
   assert.equal(progress.steps[2]!.state, "completed");
   assert.equal(progress.steps[3]!.state, "completed");
-  assert.equal(progress.steps[5]!.state, "in_progress");
-  // Consultation scheduling comes before plan publication in the journey.
+  // A plan cannot progress before the consultation is completed.
+  assert.equal(progress.steps[5]!.state, "locked");
   assert.equal(progress.current_step, "consultation");
+  assert.equal(progress.completed_count, 4);
 });
 
 it("marks a saved draft as intake in progress and a resubmission request too", () => {
@@ -51,14 +52,44 @@ it("marks a saved draft as intake in progress and a resubmission request too", (
   assert.equal(requested.steps[3]!.state, "in_progress");
 });
 
-it("completes the plan step only for a published plan", () => {
-  const draft = deriveClientOnboardingProgress({
+it("completes the plan step only for a published plan after intake and consultation", () => {
+  const published = deriveClientOnboardingProgress({
     registered: true, membershipStatus: "active", intakeStatus: "reviewed",
+    consultationStatus: "completed",
     planStatuses: ["published", "draft"],
   });
-  assert.equal(draft.steps[5]!.state, "completed");
-  assert.equal(draft.current_step, "consultation");
+  assert.equal(published.steps[5]!.state, "completed");
+  assert.equal(published.current_step, "plan");
+  assert.equal(published.completed_count, 6);
+
+  // A draft still in review never completes the plan stage.
+  const draft = deriveClientOnboardingProgress({
+    registered: true, membershipStatus: "active", intakeStatus: "reviewed",
+    consultationStatus: "completed", planStatuses: ["draft"],
+  });
+  assert.equal(draft.steps[5]!.state, "in_progress");
   assert.equal(draft.completed_count, 5);
+});
+
+it("locks the plan when the intake was never submitted", () => {
+  const progress = deriveClientOnboardingProgress({
+    registered: true, membershipStatus: "active", intakeStatus: null,
+    consultationStatus: "completed", planStatuses: ["published"],
+  });
+  assert.equal(progress.steps[3]!.state, "not_started");
+  assert.equal(progress.steps[5]!.state, "locked");
+  assert.equal(progress.current_step, "intake");
+  assert.notEqual(progress.completed_count, progress.total);
+});
+
+it("locks the plan when the consultation was never completed", () => {
+  const progress = deriveClientOnboardingProgress({
+    registered: true, membershipStatus: "active", intakeStatus: "submitted",
+    consultationStatus: null, planStatuses: ["published"],
+  });
+  assert.equal(progress.steps[4]!.state, "not_started");
+  assert.equal(progress.steps[5]!.state, "locked");
+  assert.equal(progress.current_step, "consultation");
 });
 
 it("redacts intake and plan for assigned staff without sharing consent", () => {
@@ -76,33 +107,30 @@ it("redacts intake and plan for assigned staff without sharing consent", () => {
   assert.equal(progress.current_step, "intake");
 });
 
-it("makes consultation the current step until it is scheduled", () => {
-  const progress = deriveClientOnboardingProgress({
+it("keeps consultation in progress until it is actually completed", () => {
+  const scheduled = deriveClientOnboardingProgress({
     registered: true,
     membershipStatus: "active",
     intakeStatus: "submitted",
     planStatuses: ["published"],
+    consultationStatus: "scheduled",
   });
-  const consultation = progress.steps[4]!;
-  assert.equal(consultation.key, "consultation");
-  assert.equal(consultation.state, "not_started");
-  assert.equal(progress.current_step, "consultation");
-  assert.equal(progress.completed_count, 5);
-});
+  assert.equal(scheduled.steps[4]!.state, "in_progress");
+  assert.equal(scheduled.steps[5]!.state, "locked");
+  assert.equal(scheduled.current_step, "consultation");
+  assert.equal(scheduled.completed_count, 4);
 
-it("completes the consultation step once it is scheduled or completed", () => {
-  for (const status of ["scheduled", "completed"] as const) {
-    const progress = deriveClientOnboardingProgress({
-      registered: true,
-      membershipStatus: "active",
-      intakeStatus: "submitted",
-      planStatuses: ["published"],
-      consultationStatus: status,
-    });
-    assert.equal(progress.steps[4]!.state, "completed");
-    assert.equal(progress.completed_count, 6);
-    assert.equal(progress.current_step, "plan");
-  }
+  const completed = deriveClientOnboardingProgress({
+    registered: true,
+    membershipStatus: "active",
+    intakeStatus: "submitted",
+    planStatuses: ["published"],
+    consultationStatus: "completed",
+  });
+  assert.equal(completed.steps[4]!.state, "completed");
+  assert.equal(completed.steps[5]!.state, "completed");
+  assert.equal(completed.completed_count, 6);
+
   const cancelled = deriveClientOnboardingProgress({
     registered: true, membershipStatus: "active", consultationStatus: null,
   });

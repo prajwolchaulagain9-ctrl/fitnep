@@ -1,8 +1,10 @@
 import { FieldValue, Firestore, Timestamp, Transaction } from "firebase-admin/firestore";
-import { AccountInputError, accountFrom, getCurrentAssignment } from "./account_service";
+import { AccountInputError, accountFrom, accountMatchesActor, getCurrentAssignment } from "./account_service";
 import { PermissionDeniedError } from "./authorization_policy";
+import { intakeIsComplete, recordedIntakeStatus } from "./client_intake_service";
 import { AuthenticatedUser } from "./domain";
-import { hasExplicitUtcOffset } from "./nepal_time";
+import { hasExplicitUtcOffset, storedTimeMillis } from "./nepal_time";
+import { FirestorePackageService, hasVerifiedPackage } from "./package_membership_service";
 
 export const consultationModes = ["video", "phone", "in_person"] as const;
 export type ConsultationMode = typeof consultationModes[number];
@@ -222,19 +224,27 @@ export async function getConsultation(
   });
 }
 
-/** The most relevant consultation for onboarding: a scheduled one, else a completed one. */
-export async function consultationState(
-  db: Firestore, clientId: string, transaction?: Transaction,
-): Promise<ConsultationStatus | null> {
-  const exists = async (status: ConsultationStatus) => {
-    // Equality filters use Firestore's automatic single-field indexes.
-    const query = db.collection("consultations")
-      .where("client_id", "==", clientId).where("status", "==", status).limit(1);
-    const snapshot = transaction ? await transaction.get(query) : await query.get();
-    return !snapshot.empty;
-  };
-  if (await exists("scheduled")) return "scheduled";
-  return (await exists("completed")) ? "completed" : null;
+export async function consultationProgress(
+  db: Firestore, clientId: string, firstSubmittedAt: number, transaction: Transaction,
+): Promise<{ status: ConsultationStatus | null; completedAt: number | null }> {
+  const records = db.collection("consultations").where("client_id", "==", clientId);
+  const completed = records.where("status", "==", "completed")
+    .select("completed_at", "completed_by", "scheduled_at");
+  const snapshot = await transaction.get(completed);
+  let completedAt = Infinity;
+  const now = Date.now();
+  for (const doc of snapshot.docs) {
+    const at = storedTimeMillis(doc.get("completed_at"));
+    const by = doc.get("completed_by");
+    if (typeof by === "string" && by.trim() && firstSubmittedAt <= at && at <= now &&
+        storedTimeMillis(doc.get("scheduled_at")) <= at) {
+      completedAt = Math.min(completedAt, at);
+    }
+  }
+  if (Number.isFinite(completedAt)) return { status: "completed", completedAt };
+  const scheduled = records.where("status", "==", "scheduled").select().limit(1);
+  const pending = await transaction.get(scheduled);
+  return { status: pending.empty ? null : "scheduled", completedAt: null };
 }
 
 export async function scheduleConsultation(
@@ -246,10 +256,16 @@ export async function scheduleConsultation(
     throw new PermissionDeniedError("Only the care team can schedule a consultation.");
   }
   return db.runTransaction(async transaction => {
-    const clientSnapshot = await transaction.get(db.collection("users").doc(clientId));
+    const [clientSnapshot, actorSnapshot] = await Promise.all([
+      transaction.get(db.collection("users").doc(clientId)),
+      transaction.get(db.collection("users").doc(actor.uid)),
+    ]);
+    if (!accountMatchesActor(accountFrom(actor.uid, actorSnapshot.data()), actor)) throw new PermissionDeniedError();
     if (!clientSnapshot.exists) throw new ConsultationError(404, "Client account not found.");
     const client = accountFrom(clientId, clientSnapshot.data());
-    if (client.role !== "client") throw new ConsultationError(404, "Client account not found.");
+    if (client.role !== "client" || client.account_status !== "active") {
+      throw new ConsultationError(404, "Active client account not found.");
+    }
     const assignment = await getCurrentAssignment(db, clientId, transaction);
     if (actor.role === "dietitian" && assignment?.team.dietitianId !== actor.uid) {
       throw new PermissionDeniedError("The client is outside the current assignment.");
@@ -305,8 +321,11 @@ async function requireSubmittedIntake(
   db: Firestore, clientId: string, transaction: Transaction,
 ): Promise<void> {
   const snapshot = await transaction.get(db.doc(`client_intakes/${clientId}`));
-  if (!snapshot.exists || snapshot.get("status") === "draft") {
+  if (!intakeIsComplete(recordedIntakeStatus(clientId, snapshot.data()))) {
     throw new ConsultationError(409, "The client has not submitted their intake.");
+  }
+  if (!hasVerifiedPackage(await new FirestorePackageService(db).membershipStatusForDisplay(clientId, transaction, true))) {
+    throw new ConsultationError(409, "The client's package payment must be verified first.");
   }
 }
 
@@ -342,20 +361,26 @@ export async function updateConsultation(
   const parsed = cancelling || completing ? null : parseConsultationInput(input);
   return db.runTransaction(async transaction => {
     const reference = db.collection("consultations").doc(consultationId);
-    const snapshot = await transaction.get(reference);
+    const [snapshot, actorSnapshot] = await Promise.all([
+      transaction.get(reference),
+      transaction.get(db.collection("users").doc(actor.uid)),
+    ]);
+    if (!accountMatchesActor(accountFrom(actor.uid, actorSnapshot.data()), actor)) throw new PermissionDeniedError();
     if (!snapshot.exists) throw new ConsultationError(404, "Consultation not found.");
-    const current = consultationFrom(snapshot.id, snapshot.data()!);
-    if (current.status !== "scheduled") {
-      throw new ConsultationError(409, "Only a scheduled consultation can be changed.");
-    }
-    const assignment = await getCurrentAssignment(db, current.client_id, transaction);
+    const clientId = requiredId(snapshot.get("client_id"), "client_id");
+    const assignment = await getCurrentAssignment(db, clientId, transaction);
     if (actor.role === "dietitian" && assignment?.team.dietitianId !== actor.uid) {
       throw new PermissionDeniedError("The client is outside the current assignment.");
     }
+    if (snapshot.get("status") !== "scheduled") {
+      throw new ConsultationError(409, "Only a scheduled consultation can be changed.");
+    }
+    const current = consultationFrom(snapshot.id, snapshot.data()!);
     if (completing) {
       if (!consultationHasStarted(current)) {
         throw new ConsultationError(409, "A future consultation cannot be completed.");
       }
+      await requireSubmittedIntake(db, current.client_id, transaction);
       const recordedAt = new Date().toISOString();
       transaction.update(reference, {
         status: "completed",
@@ -376,6 +401,7 @@ export async function updateConsultation(
       });
       return { ...current, status: "cancelled", cancelled_at: new Date().toISOString() };
     }
+    await requireSubmittedIntake(db, current.client_id, transaction);
     const clash = (await listConsultations(db, current.client_id, transaction)).find(item =>
       item.id !== current.id && item.status === "scheduled" &&
       Math.abs(Date.parse(item.scheduled_at) - parsed!.scheduledAt.getTime()) < 60_000);

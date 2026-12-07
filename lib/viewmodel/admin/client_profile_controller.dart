@@ -11,6 +11,7 @@ import '../../model/admin/staff_account_entity.dart';
 import '../authentication/authentication_controller.dart';
 import 'client_list_controller.dart';
 import '../../view/routes/route_access_gate.dart';
+import '../../repo/shared/friendly_error.dart';
 
 class DietitianAssignmentOption {
   const DietitianAssignmentOption({
@@ -159,8 +160,17 @@ class ClientProfileController extends Notifier<ClientProfileState> {
       );
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: friendlyErrorMessage(e, action: 'load this client'),
+      );
     }
+  }
+
+  Future<void> refresh() async {
+    if (state.isLoading || state.isAssigning || state.isDeactivating) return;
+    state = state.copyWith(isLoading: true);
+    await _load();
   }
 
   Future<bool> assignDietitian(StaffAccount dietitian) async {
@@ -216,7 +226,7 @@ class ClientProfileController extends Notifier<ClientProfileState> {
     } catch (e) {
       state = state.copyWith(
         isDeactivating: false,
-        errorMessage: 'Failed to deactivate: ${e.toString()}',
+        errorMessage: friendlyErrorMessage(e, action: 'deactivate this client'),
       );
       return false;
     }
@@ -247,7 +257,7 @@ class ClientProfileController extends Notifier<ClientProfileState> {
     } catch (e) {
       state = state.copyWith(
         isDeactivating: false,
-        errorMessage: 'Failed to reactivate: ${e.toString()}',
+        errorMessage: friendlyErrorMessage(e, action: 'reactivate this client'),
       );
       return false;
     }

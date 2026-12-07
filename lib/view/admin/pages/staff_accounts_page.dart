@@ -12,6 +12,8 @@ import '../../routes/route_access_gate.dart';
 import '../../../repo/admin/staff_account_repository.dart';
 import '../../../model/admin/staff_account_entity.dart';
 import '../widgets/staff_records_list.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/status_badges.dart';
 
 class StaffAccountsPage extends ConsumerStatefulWidget {
   const StaffAccountsPage({super.key});
@@ -137,41 +139,62 @@ class _StaffAccountsPageState extends ConsumerState<StaffAccountsPage> {
                 key: ValueKey(_revision),
                 load: repository.list,
                 emptyMessage: 'No staff accounts found.',
-                buildItem: (account) => Card(
-                  child: ListTile(
-                    title: Text(account.displayName),
-                    subtitle: Text(
-                      [
-                        if (account.email case final email?
-                            when email != account.displayName)
-                          email,
-                        account.role.label,
-                        account.isActive ? 'Active' : 'Inactive',
-                      ].join(' • '),
-                    ),
-                    trailing: PopupMenuButton<bool>(
-                      enabled: !_changingStatus,
-                      tooltip: 'Manage ${account.displayName}',
-                      onSelected: (edit) {
-                        if (edit) {
-                          _edit(repository, adminUid, account);
-                        } else {
-                          _changeStatus(repository, account);
-                        }
-                      },
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(
-                          value: true,
-                          child: Text('Edit account'),
-                        ),
-                        if (account.uid != adminUid)
-                          PopupMenuItem(
-                            value: false,
-                            child: Text(
-                              account.isActive ? 'Deactivate' : 'Reactivate',
-                            ),
+                buildItem: (account) => Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: FitCard(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: ListTile(
+                      leading: IconBadge(
+                        icon: Icons.badge_outlined,
+                        tone: account.isActive
+                            ? FitTone.brand
+                            : FitTone.neutral,
+                      ),
+                      title: Text(account.displayName),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (account.email case final email?
+                              when email != account.displayName)
+                            Text(email),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              StatusChip(
+                                label: account.role.label,
+                                tone: roleTone,
+                              ),
+                              AccountStatusChip(active: account.isActive),
+                            ],
                           ),
-                      ],
+                        ],
+                      ),
+                      trailing: PopupMenuButton<bool>(
+                        enabled: !_changingStatus,
+                        tooltip: 'Manage ${account.displayName}',
+                        onSelected: (edit) {
+                          if (edit) {
+                            _edit(repository, adminUid, account);
+                          } else {
+                            _changeStatus(repository, account);
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                            value: true,
+                            child: Text('Edit account'),
+                          ),
+                          if (account.uid != adminUid)
+                            PopupMenuItem(
+                              value: false,
+                              child: Text(
+                                account.isActive ? 'Deactivate' : 'Reactivate',
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

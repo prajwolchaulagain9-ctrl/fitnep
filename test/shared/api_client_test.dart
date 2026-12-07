@@ -8,8 +8,10 @@ import 'package:fitnep/repo/shared/token_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _User extends Fake implements User {
-  _User(this.token);
+  _User(this.token, {this.uid = 'client-1'});
   final String token;
+  @override
+  final String uid;
   FirebaseAuthException? failure;
   @override
   Future<String?> getIdToken([bool forceRefresh = false]) async {
@@ -96,7 +98,7 @@ void main() {
   });
 
   test(
-    'a pending read stops if the user logs out before backend failover',
+    'a pending read stops if the signed-in account changes before failover',
     () async {
       final auth = _Auth()..user = _User('first-token');
       var backend = 'http://local.test/';
@@ -108,7 +110,7 @@ void main() {
         dio: dio,
         resolveBackend: () async => backend,
         backendUnavailable: (_) {
-          auth.user = null;
+          auth.user = _User('replacement-token', uid: 'client-2');
           backend = 'https://render.test/';
         },
       );

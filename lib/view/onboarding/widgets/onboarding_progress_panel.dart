@@ -15,6 +15,8 @@ class ClientOnboardingProgressCard extends ConsumerStatefulWidget {
     this.compact = false,
     this.assigned = false,
     this.onOpenIntake,
+    this.onRefresh,
+    this.autoRefresh = true,
     super.key,
   });
 
@@ -24,6 +26,8 @@ class ClientOnboardingProgressCard extends ConsumerStatefulWidget {
   /// Opens the intake form this tracker reports on. Omitted when the viewer
   /// cannot open it, such as a client without permission or a redacted row.
   final VoidCallback? onOpenIntake;
+  final VoidCallback? onRefresh;
+  final bool autoRefresh;
 
   /// True when a staff member is viewing an assigned client, which reads the
   /// assignment-scoped endpoint so intake and plan redaction still applies.
@@ -43,7 +47,17 @@ class _ClientOnboardingProgressCardState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _timer = Timer.periodic(const Duration(seconds: 30), (_) => _refresh());
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        _refreshIfVisible();
+      }
+    });
+  }
+
+  void _refreshIfVisible() {
+    if (widget.autoRefresh && (ModalRoute.isCurrentOf(context) ?? true)) {
+      _refresh();
+    }
   }
 
   void _refresh() {
@@ -52,6 +66,7 @@ class _ClientOnboardingProgressCardState
     } else {
       ref.invalidate(clientOnboardingJourneyProvider(widget.clientId));
     }
+    widget.onRefresh?.call();
   }
 
   @override
@@ -63,7 +78,7 @@ class _ClientOnboardingProgressCardState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
+    if (state == AppLifecycleState.resumed) _refreshIfVisible();
   }
 
   @override
@@ -209,6 +224,10 @@ class _StepRow extends StatelessWidget {
         Icons.radio_button_unchecked_rounded,
         colors.outline,
       ),
+      OnboardingStepState.locked => (
+        Icons.lock_outline_rounded,
+        colors.outline,
+      ),
     };
     final statusLabel = step.redacted ? 'Not shared' : step.state.label;
     // A redacted step is not readable for this viewer, so it cannot be opened.
@@ -222,8 +241,13 @@ class _StepRow extends StatelessWidget {
         ),
         const SizedBox(width: 10),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          // The status chip moves under the label when both do not fit, e.g.
+          // at 320 px with large text.
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
             children: [
               Text(
                 step.label,
@@ -231,28 +255,8 @@ class _StepRow extends StatelessWidget {
                   fontWeight: current ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
+              _statusChip(theme, colors, statusLabel),
             ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: step.state == OnboardingStepState.completed
-                ? colors.primaryContainer
-                : colors.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            child: Text(
-              statusLabel,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: step.state == OnboardingStepState.completed
-                    ? colors.onPrimaryContainer
-                    : colors.onSurfaceVariant,
-                letterSpacing: 0,
-              ),
-            ),
           ),
         ),
         if (open != null) ...[
@@ -272,4 +276,26 @@ class _StepRow extends StatelessWidget {
       ),
     );
   }
+
+  Widget _statusChip(ThemeData theme, ColorScheme colors, String statusLabel) =>
+      DecoratedBox(
+        decoration: BoxDecoration(
+          color: step.state == OnboardingStepState.completed
+              ? colors.primaryContainer
+              : colors.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          child: Text(
+            statusLabel,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: step.state == OnboardingStepState.completed
+                  ? colors.onPrimaryContainer
+                  : colors.onSurfaceVariant,
+              letterSpacing: 0,
+            ),
+          ),
+        ),
+      );
 }

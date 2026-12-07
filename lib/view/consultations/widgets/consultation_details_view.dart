@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../model/consultations/consultation.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/status_badges.dart';
 
 /// The shared consultation summary used by the client/staff card and by the
 /// consultation details page reached from a notification.
@@ -131,28 +133,8 @@ class ConsultationStatusChip extends StatelessWidget {
   final bool upcoming;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final label = upcoming ? 'Upcoming' : status.label;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: status == ConsultationStatus.cancelled
-            ? colors.surfaceContainerHighest
-            : colors.primaryContainer,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: status == ConsultationStatus.cancelled
-                ? colors.onSurfaceVariant
-                : colors.onPrimaryContainer,
-            letterSpacing: 0,
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => StatusChip(
+    label: upcoming ? 'Upcoming' : status.label,
+    tone: consultationStatusTone(status),
+  );
 }

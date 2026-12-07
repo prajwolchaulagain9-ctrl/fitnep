@@ -41,6 +41,10 @@ export type EffectiveMembershipStatus =
   | "inactive"
   | "none";
 
+export function hasVerifiedPackage(status: EffectiveMembershipStatus | "unavailable"): boolean {
+  return status === "active" || status === "scheduled" || status === "expired";
+}
+
 // Every selection/activation touches the same client guard. Firestore retries
 // conflicting transactions, including concurrent activations of different IDs.
 export class FirestorePackageService {
@@ -51,10 +55,14 @@ export class FirestorePackageService {
     return snapshot.docs.map(doc => parsePackage(doc.id, doc.data())).sort((a, b) => a.price_npr - b.price_npr);
   }
 
-  async memberships(uid: string, transaction?: Transaction) {
+  private async membershipRecords(uid: string, transaction?: Transaction) {
     const query = this.db.collection("package_memberships").where("client_id", "==", uid);
     const snapshot = transaction ? await transaction.get(query) : await query.get();
-    return snapshot.docs.map(doc => this.toApi(doc.data() as MembershipRecord))
+    return snapshot.docs.map(doc => doc.data() as MembershipRecord);
+  }
+
+  async memberships(uid: string, transaction?: Transaction) {
+    return (await this.membershipRecords(uid, transaction)).map(member => this.toApi(member))
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
 
@@ -86,8 +94,17 @@ export class FirestorePackageService {
   }
 
   /** Effective status including retained legacy purchases. */
-  async assignmentStatus(uid: string, transaction?: Transaction): Promise<EffectiveMembershipStatus> {
-    const memberships = await this.memberships(uid, transaction);
+  async assignmentStatus(uid: string, transaction?: Transaction, includePastPayment = false): Promise<EffectiveMembershipStatus> {
+    let malformed = false;
+    const memberships = (await this.membershipRecords(uid, transaction)).flatMap(member => {
+      try {
+        return [this.toApi(member)];
+      } catch (error) {
+        if (!includePastPayment || !(error instanceof PackageError) || error.statusCode !== 503) throw error;
+        malformed = true;
+        return [];
+      }
+    });
     if (memberships.some(member => member.status === "active")) return "active";
 
     const query = this.db.collection("customer_purchases").doc(uid).collection("purchases");
@@ -102,25 +119,34 @@ export class FirestorePackageService {
       const endsAt = document.get("expires_at");
       if (!(startsAt instanceof Timestamp) || !(endsAt instanceof Timestamp) ||
           endsAt.toMillis() <= startsAt.toMillis()) {
+        if (includePastPayment) {
+          malformed = true;
+          continue;
+        }
         throw new PackageError(503, "An existing membership needs attention.");
       }
       const now = this.now().getTime();
       if (startsAt.toMillis() <= now && now < endsAt.toMillis()) return "active";
       if (now < startsAt.toMillis()) historicalStatus = "scheduled";
-      else if (historicalStatus === "none") historicalStatus = "expired";
+      else if (historicalStatus === "none" || historicalStatus === "inactive") historicalStatus = "expired";
     }
 
     if (memberships.some(member => member.status === "scheduled")) return "scheduled";
+    if (includePastPayment) {
+      if (historicalStatus === "scheduled") return "scheduled";
+      if (historicalStatus === "expired" || memberships.some(member => member.status === "expired")) return "expired";
+    }
     if (memberships.some(member => member.status === "pending")) return "pending";
-    if (memberships.length > 0) return "expired";
+    if (memberships.some(member => member.status === "expired")) return "expired";
+    if (malformed) throw new PackageError(503, "An existing membership needs attention.");
     return historicalStatus;
   }
 
   async membershipStatusForDisplay(
-    uid: string, transaction?: Transaction,
+    uid: string, transaction?: Transaction, includePastPayment = false,
   ): Promise<EffectiveMembershipStatus | "unavailable"> {
     try {
-      return await this.assignmentStatus(uid, transaction);
+      return await this.assignmentStatus(uid, transaction, includePastPayment);
     } catch (error) {
       if (error instanceof PackageError && error.statusCode === 503) return "unavailable";
       throw error;

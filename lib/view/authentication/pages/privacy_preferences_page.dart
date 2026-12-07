@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../model/shared/privacy_policy.dart';
 import '../../../model/authentication/privacy_preferences.dart';
 import '../../../viewmodel/authentication/privacy_preferences_controller.dart';
@@ -54,16 +55,20 @@ class _PrivacyPreferencesPageState
       appBar: AppBar(
         title: const Text('Privacy preferences'),
         actions: [
-          TextButton(
+          // An icon keeps the title readable at 320 px with large text; the
+          // tooltip names it for screen readers.
+          IconButton(
+            tooltip: 'Privacy Policy',
             onPressed: () => context.pushNamed(AppRoutes.privacyPolicy),
-            child: const Text('Privacy Policy'),
+            icon: const Icon(Icons.policy_outlined),
           ),
         ],
       ),
       body: SafeArea(
         child: preferences.when(
           skipLoadingOnRefresh: false,
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () =>
+              const FitLoadingState(label: 'Loading your privacy choices'),
           error: (error, stackTrace) => _LoadError(
             onRetry: () => ref.invalidate(privacyPreferencesControllerProvider),
           ),
@@ -157,21 +162,12 @@ class _LoadError extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Could not load your privacy choices.'),
-            const SizedBox(height: 12),
-            FilledButton(onPressed: onRetry, child: const Text('Try again')),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => FitErrorState(
+    icon: Icons.privacy_tip_outlined,
+    title: 'Privacy choices unavailable',
+    message: 'Could not load your privacy choices.',
+    onRetry: onRetry,
+  );
 }
 
 class _PrivacyOption extends StatelessWidget {

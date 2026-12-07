@@ -19,28 +19,41 @@ class AppColors {
         )
       : light;
 
-  static const primary = Color(0xFF4D5A37);
-  static const darkPrimary = Color(0xFF9BDFB9);
-  static const primaryContainer = Color(0xFFE7EBD7);
+  // Fresh FitNEP green. Every pairing keeps WCAG AA contrast (4.5:1 for text).
+  static const primary = Color(0xFF18763F);
+  static const darkPrimary = Color(0xFF86DCA6);
+  static const primaryContainer = Color(0xFFDDF2E4);
+  static const darkPrimaryContainer = Color(0xFF1F3B2A);
+
+  /// A brighter accent for large graphics (rings, charts, illustrations).
+  /// Not for body text: it does not meet text contrast on white.
+  static const accent = Color(0xFF2FAF62);
+  static const darkAccent = Color(0xFF5FCB8A);
 
   // Reverse the light and dark tones across the complete wordmark.
-  static const logoBackground = Color(0xFFE7EBD7);
-  static const logoForeground = Color(0xFF3B4C2D);
-  static const darkLogoBackground = Color(0xFF263B31);
-  static const darkLogoForeground = Color(0xFFABE6C2);
+  static const logoBackground = Color(0xFFDDF2E4);
+  static const logoForeground = Color(0xFF14632F);
+  static const darkLogoBackground = Color(0xFF183526);
+  static const darkLogoForeground = Color(0xFFA6E8BE);
 
   // Backgrounds
-  static const background = Color(0xFFF7F7F0);
-  static const surface = Color(0xFFFDFCF7);
-  static const surfaceVariant = Color(0xFFECEEE3);
-  static const surfaceElevated = Color(0xFFFDFCF7);
-  static const cardBackground = Color(0xFFFDFCF7);
-  static const divider = Color(0xFFD6DACB);
-  static const fieldBorder = Color(0xFF707668);
+  static const background = Color(0xFFF5F9F6);
+  static const surface = Color(0xFFFFFFFF);
+  static const surfaceVariant = Color(0xFFEEF4EF);
+  static const surfaceElevated = Color(0xFFFFFFFF);
+  static const cardBackground = Color(0xFFFFFFFF);
+  static const divider = Color(0xFFD5E3D9);
+  static const fieldBorder = Color(0xFF6E7D73);
+
+  /// Soft top-to-bottom wash used behind headers and hero sections.
+  static const heroGradientStart = Color(0xFFE6F6EC);
+  static const heroGradientEnd = Color(0xFFF5F9F6);
+  static const darkHeroGradientStart = Color(0xFF1A3324);
+  static const darkHeroGradientEnd = Color(0xFF131E19);
 
   // Text
-  static const textPrimary = Color(0xFF1F251C);
-  static const textSecondary = Color(0xFF515A4C);
+  static const textPrimary = Color(0xFF16211A);
+  static const textSecondary = Color(0xFF4A5A50);
   static const textDisabled = Color(0xFFA8AFB4);
   static const textInverse = Color(0xFFFFFFFF);
 
@@ -89,23 +102,23 @@ abstract final class AppTheme {
           brightness: brightness,
         ).copyWith(
           primary: isLight ? AppColors.primary : AppColors.darkPrimary,
-          onPrimary: isLight ? Colors.white : const Color(0xFF14271D),
+          onPrimary: isLight ? Colors.white : const Color(0xFF00391C),
           primaryContainer: isLight
               ? AppColors.primaryContainer
-              : const Color(0xFF2D4037),
+              : AppColors.darkPrimaryContainer,
           onPrimaryContainer: isLight
               ? AppColors.textPrimary
-              : const Color(0xFFF1F7F1),
+              : const Color(0xFFD6F5E0),
           secondary: isLight
-              ? const Color(0xFF506344)
-              : const Color(0xFFC7D6AF),
-          onSecondary: isLight ? Colors.white : const Color(0xFF24311F),
+              ? const Color(0xFF3E6B4F)
+              : const Color(0xFFB4D8C0),
+          onSecondary: isLight ? Colors.white : const Color(0xFF14301F),
           secondaryContainer: isLight
-              ? const Color(0xFFE3EAD9)
-              : const Color(0xFF35412E),
+              ? const Color(0xFFE3F0E6)
+              : const Color(0xFF2B4335),
           onSecondaryContainer: isLight
               ? AppColors.textPrimary
-              : const Color(0xFFEBF1DF),
+              : const Color(0xFFE1F2E6),
           surface: isLight ? AppColors.surface : const Color(0xFF131E19),
           onSurface: isLight ? AppColors.textPrimary : const Color(0xFFF1F5EF),
           onSurfaceVariant: isLight
@@ -115,13 +128,13 @@ abstract final class AppTheme {
               ? Colors.white
               : const Color(0xFF0E1713),
           surfaceContainerLow: isLight
-              ? const Color(0xFFF4F4EC)
+              ? const Color(0xFFF3F8F4)
               : const Color(0xFF1C2A24),
           surfaceContainer: isLight
-              ? const Color(0xFFF0F1E8)
+              ? const Color(0xFFEFF5F1)
               : const Color(0xFF23342C),
           surfaceContainerHigh: isLight
-              ? const Color(0xFFEEF0E5)
+              ? const Color(0xFFEAF2EC)
               : const Color(0xFF293B32),
           surfaceContainerHighest: isLight
               ? AppColors.surfaceVariant
@@ -146,9 +159,8 @@ abstract final class AppTheme {
       padding: const WidgetStatePropertyAll(
         EdgeInsets.symmetric(horizontal: 24, vertical: 14),
       ),
-      shape: WidgetStatePropertyAll(
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      ),
+      // Pill-shaped actions, as in the FitNEP reference screens.
+      shape: const WidgetStatePropertyAll(StadiumBorder()),
       animationDuration: const Duration(milliseconds: 160),
       textStyle: const WidgetStatePropertyAll(
         TextStyle(
@@ -160,7 +172,7 @@ abstract final class AppTheme {
     );
     OutlineInputBorder border(Color color, [double width = 1]) =>
         OutlineInputBorder(
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: color, width: width),
         );
     return base.copyWith(
@@ -229,9 +241,40 @@ abstract final class AppTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(20),
           side: BorderSide(color: scheme.outlineVariant),
         ),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: scheme.surface,
+        indicatorColor: scheme.primaryContainer,
+        elevation: 0,
+        height: 68,
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (states) => TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12,
+            fontWeight: states.contains(WidgetState.selected)
+                ? FontWeight.w700
+                : FontWeight.w500,
+            color: states.contains(WidgetState.selected)
+                ? scheme.primary
+                : scheme.onSurfaceVariant,
+          ),
+        ),
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            color: states.contains(WidgetState.selected)
+                ? scheme.primary
+                : scheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+      navigationRailTheme: NavigationRailThemeData(
+        backgroundColor: scheme.surface,
+        indicatorColor: scheme.primaryContainer,
+        selectedIconTheme: IconThemeData(color: scheme.primary),
+        unselectedIconTheme: IconThemeData(color: scheme.onSurfaceVariant),
       ),
       drawerTheme: DrawerThemeData(backgroundColor: scheme.surfaceContainerLow),
       inputDecorationTheme: InputDecorationTheme(
@@ -288,7 +331,7 @@ abstract final class AppTheme {
         backgroundColor: scheme.surfaceContainerHighest,
         selectedColor: scheme.primaryContainer,
         side: BorderSide(color: scheme.outlineVariant),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        shape: const StadiumBorder(),
       ),
       dividerTheme: DividerThemeData(
         color: scheme.outlineVariant,

@@ -6,6 +6,7 @@ import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../model/consultations/consultation.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import 'consultation_details_view.dart';
+import '../../../repo/shared/friendly_error.dart';
 
 /// Shows the next consultation for a client and, for the care team, lets the
 /// assigned dietitian or an admin schedule, reschedule or cancel it.
@@ -80,7 +81,7 @@ class _ErrorCard extends StatelessWidget {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
-            Text(error.toString()),
+            Text(friendlyErrorMessage(error, action: 'load consultations')),
             const SizedBox(height: 8),
             TextButton(onPressed: onRetry, child: const Text('Try again')),
           ],
@@ -127,8 +128,13 @@ class _Content extends ConsumerWidget {
       }
     } catch (failure) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(failure.toString())));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(failure, action: 'save the consultation'),
+            ),
+          ),
+        );
       }
     }
   }

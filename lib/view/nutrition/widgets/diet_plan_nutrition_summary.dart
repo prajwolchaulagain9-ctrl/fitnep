@@ -31,7 +31,7 @@ class DietPlanNutritionSummary extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: isDaily ? colors.primaryContainer : colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

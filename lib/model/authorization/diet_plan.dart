@@ -1,12 +1,18 @@
 enum DietMealType {
+  earlyMorning('Early Morning'),
   breakfast('Breakfast'),
   lunch('Lunch'),
-  dinner('Dinner'),
-  snack('Snack');
+  snack('Snack'),
+  dinner('Dinner');
 
   const DietMealType(this.label);
 
   final String label;
+
+  String get apiValue => this == earlyMorning ? 'early_morning' : name;
+
+  static DietMealType fromApi(String value) =>
+      value == 'early_morning' ? earlyMorning : values.byName(value);
 }
 
 enum DietFoodCompatibility {
@@ -64,7 +70,7 @@ class DietPlanFood {
 class DietPlanMeal {
   const DietPlanMeal({
     required this.type,
-    required this.time,
+    this.time = '',
     required this.foods,
     required this.notes,
   });
@@ -72,8 +78,9 @@ class DietPlanMeal {
   static const maxFoods = 12;
 
   factory DietPlanMeal.fromJson(Map<String, dynamic> json) => DietPlanMeal(
-    type: DietMealType.values.byName(json['type'] as String),
-    time: json['time'] as String,
+    type: DietMealType.fromApi(json['type'] as String),
+    // Meal times are optional; older plans may still carry one.
+    time: json['time'] as String? ?? '',
     foods: [
       for (final food in json['foods'] as List)
         DietPlanFood.fromJson(Map<String, dynamic>.from(food as Map)),
@@ -82,13 +89,16 @@ class DietPlanMeal {
   );
 
   final DietMealType type;
+
+  /// Kept for compatibility with plans saved before meal times were removed.
+  /// New meals leave it empty and the UI never requires it.
   final String time;
   final List<DietPlanFood> foods;
   final String notes;
 
   Map<String, Object> toJson() => {
-    'type': type.name,
-    'time': time,
+    'type': type.apiValue,
+    if (time.isNotEmpty) 'time': time,
     'foods': foods.map((food) => food.toJson()).toList(),
     'notes': notes,
   };

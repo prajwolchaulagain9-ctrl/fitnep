@@ -157,43 +157,47 @@ void main() {
         }
       }
 
-      expect(find.text('1:1 NUTRITION SUPPORT'), findsOneWidget);
-      expect(find.text('HERE’S HOW IT WORKS'), findsOneWidget);
+      expect(find.text('Personal nutrition support'), findsOneWidget);
+      expect(find.text('Here’s how it works'), findsOneWidget);
       expectSlide(
-        Icons.assignment_outlined,
-        'FILL OUT A NO-PRESSURE APPLICATION',
-        'Share a bit about your goals, challenges, lifestyle, and what you’re looking for in a coach.',
+        Icons.inventory_2_outlined,
+        'Choose a nutrition package',
+        'Pick the package that suits your goals and pay in NPR. Our team '
+            'verifies your payment before your programme begins.',
       );
       await tester.tap(find.byTooltip('Use dark theme'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Use light theme'), findsOneWidget);
       expectSlide(
-        Icons.assignment_outlined,
-        'FILL OUT A NO-PRESSURE APPLICATION',
-        'Share a bit about your goals, challenges, lifestyle, and what you’re looking for in a coach.',
+        Icons.inventory_2_outlined,
+        'Choose a nutrition package',
+        'Pick the package that suits your goals and pay in NPR. Our team '
+            'verifies your payment before your programme begins.',
       );
       await tester.drag(carousel, const Offset(-280, 0));
       await tester.pumpAndSettle();
       expectSlide(
-        Icons.handshake_outlined,
-        'GET MATCHED WITH THE RIGHT COACH',
-        'Choose a coach — or Kate will help match you based on your needs, communication style, and season of life.',
+        Icons.assignment_outlined,
+        'Share your health details',
+        'Complete a health intake about your goals, routine, medical history '
+            'and food preferences, then meet your dietitian for a consultation.',
       );
       await tester.tap(find.byKey(const Key('welcome_next_button')));
       await tester.pumpAndSettle();
       expectSlide(
-        Icons.route_outlined,
-        'WE BUILD AN APPROACH THAT FITS YOUR REAL LIFE',
-        'Once we kick things off, your coach gets to know you as an individual, builds your custom nutrition roadmap, and coaching begins.',
+        Icons.restaurant_menu_rounded,
+        'Get a plan made for you',
+        'Your FitNEP dietitian prepares a day-by-day meal plan that fits your '
+            'life and can revise it as you progress.',
       );
-      expect(find.text('APPLY FOR COACHING'), findsOneWidget);
+      expect(find.text('Get started'), findsOneWidget);
       await tester.tap(find.byKey(const Key('welcome_next_button')));
       await tester.pumpAndSettle();
       expect(find.text('Create your account'), findsOneWidget);
       await tester.ensureVisible(find.text('Back'));
       await tester.tap(find.text('Back'));
       await tester.pumpAndSettle();
-      expect(find.text('APPLY FOR COACHING'), findsOneWidget);
+      expect(find.text('Get started'), findsOneWidget);
       await tester.drag(carousel, const Offset(280, 0));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('welcome_skip_button')));

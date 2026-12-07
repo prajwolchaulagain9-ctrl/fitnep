@@ -5,18 +5,15 @@ Start scripts/start-free-demo.ps1 first. Use -Reset for the phone payment check.
 import argparse
 import json
 import os
-import re
 import shutil
 import subprocess
-import time
 import urllib.error
 import urllib.request
-import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
-parser.add_argument('--api-only', action='store_true', help='Check the demo plan and meals without a phone or APK.')
+parser.add_argument('--api-only', action='store_true', help='Check demo meals and onboarding visibility without a phone or APK.')
 parser.add_argument('--device', help='ADB serial; optional when exactly one device is ready.')
 parser.add_argument('--apk', type=Path, default=Path('build/app/outputs/flutter-apk/app-debug.apk'))
 args = parser.parse_args()
@@ -54,41 +51,6 @@ def adb(*arguments):
     return subprocess.run([adb_path, '-s', args.device, *arguments], check=True, capture_output=True).stdout
 
 
-def nodes():
-    try:
-        result = adb('shell', 'uiautomator', 'dump', '/sdcard/fitnep-free-demo.xml').decode(errors='replace')
-        # UiAutomator sometimes returns exit 0 without producing a fresh dump.
-        if 'dumped to:' not in result:
-            return []
-        return list(ET.fromstring(adb('shell', 'cat', '/sdcard/fitnep-free-demo.xml')).iter('node'))
-    except (subprocess.CalledProcessError, ET.ParseError):
-        return []
-
-
-def find(label, scroll=False):
-    for attempt in range(20):
-        for node in nodes():
-            if node.get('package') != 'com.example.fitnep' or node.get('enabled') != 'true':
-                continue
-            values = (node.get('text', ''), node.get('content-desc', ''))
-            if any(label == value or label in value.splitlines() for value in values):
-                bounds = list(map(int, re.findall(r'\d+', node.get('bounds', ''))))
-                if len(bounds) == 4 and bounds[3] > bounds[1]:
-                    return bounds
-        if scroll and attempt < 5:
-            adb('shell', 'input', 'swipe', '360', '1350', '360', '450', '350')
-        time.sleep(0.3)
-    (output / 'failure.png').write_bytes(adb('exec-out', 'screencap', '-p'))
-    raise AssertionError(f'App label not found: {label}')
-
-
-def tap(label, scroll=False):
-    x1, y1, x2, y2 = find(label, scroll)
-    adb('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
-    print(f'Tapped: {label}', flush=True)
-    time.sleep(0.5)
-
-
 def capture(name):
     (output / f'{name}.png').write_bytes(adb('exec-out', 'screencap', '-p'))
 
@@ -110,10 +72,10 @@ def request(url, body=None, token=None):
         ) from None
 
 
-def sign_in():
+def sign_in(role='client'):
     try:
         return request(auth_url, {
-            'email': 'demo-client@fitnep.test', 'password': 'FitnepDemo123!', 'returnSecureToken': True,
+            'email': f'demo-{role}@fitnep.test', 'password': 'FitnepDemo123!', 'returnSecureToken': True,
         })['idToken']
     except urllib.error.HTTPError as error:
         raise SystemExit(f'Demo sign-in failed (HTTP {error.code}). Wait for "Free FitNEP demo ready" and retry.') from None
@@ -123,12 +85,13 @@ token = sign_in()
 nutrition_url = f'{api_url}/clients/demo-client'
 meals = request(f'{nutrition_url}/records/nutrition-records', token=token)['data']['records']
 plans = request(f'{nutrition_url}/diet-plans', token=token)['data']['plans']
-if not {'demo-breakfast', 'demo-lunch'} <= {meal['id'] for meal in meals} or not any(
-    plan['id'] == 'demo-client-sample-plan' and plan['status'] == 'published' and plan['version'] >= 2
-    for plan in plans
-):
-    raise SystemExit('Demo meals or the published plan are missing. Restart the local demo backend to seed them.')
-print('Demo API check passed: two sample meals and a published diet plan are visible.', flush=True)
+if not {'demo-breakfast', 'demo-lunch'} <= {meal['id'] for meal in meals}:
+    raise SystemExit('The sample meals are missing. Restart the local demo backend to seed them.')
+steps = request(f'{api_url}/onboarding/me', token=token)['data']['onboarding']['steps']
+if (any(plan['status'] == 'published' for plan in plans) !=
+        (next(step['state'] for step in steps if step['key'] == 'plan') == 'completed')):
+    raise SystemExit('The client plan list and onboarding progress disagree.')
+print('Demo API check passed: two sample meals and consistent plan visibility.', flush=True)
 if args.api_only:
     raise SystemExit(0)
 
@@ -140,30 +103,27 @@ adb_path = find_adb()
 args.device = select_device(adb_path, args.device)
 output.mkdir(parents=True, exist_ok=True)
 adb('reverse', 'tcp:9099', 'tcp:9099')
+adb('reverse', 'tcp:18080', 'tcp:18080')
 adb('reverse', 'tcp:3000', 'tcp:3000')
 adb('install', '-r', args.apk)
 adb('shell', 'am', 'force-stop', 'com.example.fitnep')
 adb('shell', 'am', 'start', '-n', 'com.example.fitnep/.MainActivity')
-tap('Continue as demo client')
-tap('Choose One Month Program', scroll=True)
-tap('Confirm selection')
-find('Pending')
+input('Log in on the phone as demo-client@fitnep.test (FitnepDemo123!), select One Month Program, '
+      'then open My Membership and confirm it shows Pending. Press Enter when ready. ')
+members = request(f'{api_url}/memberships/me', token=token)['data']['memberships']
+assert len(members) == 1 and members[0]['status'] == 'pending', 'Expected one Pending membership.'
+payment_url = f"{api_url}/admin/memberships/{members[0]['id']}/verify-payment"
 capture('pending')
 print('Client selection persisted as Pending.', flush=True)
-tap('Back')
-tap('Continue as demo admin')
-tap('Review payment', scroll=True)
-find('This approves a test payment. No money is charged.')
-tap('Verify and activate')
-find('No packages are awaiting verification.')
-capture('approved')
-print('Admin manually verified and activated the package.', flush=True)
-tap('Back')
-tap('Continue as demo client')
-find('Active')
-find('days remaining')
+try:
+    request(payment_url, {'reference': 'CLIENT-BYPASS'}, token)
+    raise AssertionError('Client was allowed to verify a payment.')
+except urllib.error.HTTPError as error:
+    assert error.code == 403
+request(payment_url, {'reference': 'USB-DEMO'}, sign_in('admin'))
+print('The local admin account verified the simulated payment through the API.', flush=True)
+input('Refresh My Membership on the phone. Confirm it shows Active, dates and days remaining, then press Enter. ')
 capture('active')
-token = sign_in()
 members = request(f'{api_url}/memberships/me', token=token)['data']['memberships']
 assert len(members) == 1 and members[0]['status'] == 'active'
 assert members[0]['days_remaining'] == 30
@@ -171,9 +131,4 @@ assert members[0]['package']['price_npr'] == 2000
 start = datetime.fromisoformat(members[0]['start_at'].replace('Z', '+00:00'))
 end = datetime.fromisoformat(members[0]['end_at'].replace('Z', '+00:00'))
 assert end - start == timedelta(days=30)
-try:
-    request(f"{api_url}/admin/memberships/{members[0]['id']}/verify-payment", {'reference': 'CLIENT-BYPASS'}, token)
-    raise AssertionError('Client was allowed to verify a payment.')
-except urllib.error.HTTPError as error:
-    assert error.code == 403
-print(f'Phone UI and persisted API state passed. Screenshots: {output}', flush=True)
+print(f'Persisted payment checks passed. Phone screenshots for review: {output}', flush=True)

@@ -1,0 +1,230 @@
+# FitNEP development log
+
+Newest entries first.
+
+## 2026-12-08 — Phase 5C: remaining screens and status badges
+
+- Owner approved 5B after Android testing, then the 5C plan with decisions
+  D1–D6.
+- New: `lib/view/shared/status_badges.dart`,
+  `test/features/phase5c/phase5c_test.dart`.
+- Shared: `FitTabBar` badge (`badgeCount`, `fitTabBadgeKey`); client,
+  dietitian and admin bars show unread counts; client bar now uses
+  `FitTabBar`; `EmptyStateWidget`/`LoadingMessage` delegate to `Fit*`
+  states; `IntakePriorityCard` takes a `FitTone`; `ConsultationStatusChip`
+  uses `StatusChip`.
+- Status colours unified (plan, membership, package, intake, consultation,
+  payment, account, catalogue, role). Labels "Submitted for review" and
+  "Pending information" now sentence case.
+- Restyled notifications (list, tile, destination, version history,
+  comparison), My Plan, intake history, privacy preferences, consultation
+  details, admin client list and profile, package pages.
+- Admin: Clients-tab sign-out uses `confirmAndSignOut`; filter tags and
+  snack bars use tone colours; payment-history rows open payment details
+  only for real payment records.
+- Backend (approved): `mergePaymentHistory` in `rbac_http.ts` marks
+  receipts with `source: "payment"`; new unit test in
+  `rbac_policy.test.ts`.
+- Fixed overflows at 320 px / 2× text: notifications mark-all bar, privacy
+  page app-bar action (now an icon button with a tooltip).
+- Tests: 22 new (status mappings, AA contrast for every tone and the
+  intake cards, consultation chips, tab badge count/99+/semantics, bars
+  at 320 px 2×, badge updates without extra requests, notifications and
+  intake/privacy states at 320 px 2×, payment-history parsing and
+  navigation, admin sign-out icon and menu, My Plan friendly errors).
+  Updated wording and harness in five existing test files.
+- Results: CI format check passes; analyze clean; Flutter 440/440;
+  backend 164/164. Not yet tested by the owner on a device.
+
+## 2026-12-07 — Phase 5B: profile and account hub
+
+- Owner approved 5A after Android testing, then the 5B plan with decisions
+  P1–P5 (login page after sign-out; no password row; existing About,
+  Policy and Terms only; `ownProfileProvider` for greetings; inline
+  personal details).
+- New: `lib/widgets/ui/settings_group.dart` (`FitSettingsGroup`,
+  `FitSettingsTile`), `lib/view/account/widgets/account_header.dart`,
+  `lib/view/authentication/confirm_sign_out.dart`,
+  `lib/viewmodel/account/own_profile.dart`.
+- `profile_page.dart` rebuilt as the hub for all four roles. Save payload,
+  guardian consent and date-of-birth validation unchanged; added instant
+  contact email and phone checks (server rules), a date picker, Save only
+  when changed, `FitLoadingState`/`FitErrorState`, and links to
+  membership, privacy preferences, appearance, About, Policy and Terms.
+- Home drawer "Logout" is now "Sign out" with the shared confirmation; both
+  paths open the login page. Dietitian and admin Home greetings read
+  `ownDisplayName`.
+- Tests: new `test/features/account/account_hub_test.dart` (23 tests: every
+  role's groups, staff in all four permission combinations, client and
+  non-client saves, invalid input, guardian prompt, server rejection,
+  failed load and retry, greeting refresh with request counts, sign-out
+  cancel/confirm/failure, signed-out redirect, hub links, appearance,
+  320 px / 2× text in light and dark). Updated `authentication_flow_test`
+  (confirmation step, cancel check) and `role_authorization_test` (scroll
+  to Health information).
+- Results: CI format check passes; analyze clean; Flutter 418/418; backend
+  163/163. No backend, Firebase, API, auth, permission or route changes.
+  Not yet tested by the owner on a device.
+
+## 2026-12-07 — Phase 5A: reliability and error handling
+
+- Owner approved Phase 4 after Android testing, then approved sub-phases
+  5A–5D (one at a time) with exclusions B1–B7 and N1–N7.
+- Read retries: `ApiClient` retries `GET`/`HEAD` at most twice (0.4 s,
+  1.6 s) on connection failures or 502/503/504; never retries writes. The
+  final failure keeps the original request options.
+- `friendlyErrorMessage` (`lib/repo/shared/friendly_error.dart`) replaces 32
+  raw `toString()` error displays in 20 files (admin pages and controllers,
+  profile, users and roles, consultations, dietitian client, intake,
+  notifications, food catalogue, plan editor error text only).
+- Shared `FitLoadingState` / `FitEmptyState` / `FitErrorState`
+  (`lib/widgets/ui/fit_states.dart`), used on the audit log and users and
+  roles pages (both gained a Try again button).
+- Connection banner: `connectionStatusProvider` and
+  `ConnectionStatusInterceptor` (`lib/viewmodel/shared/connection_status.dart`),
+  `lib/view/shared/connection_banner.dart`, wired in `app.dart` and
+  `api_client_provider.dart`. Intermediate retry attempts are ignored so
+  the banner does not flash while a read recovers.
+- Startup screen hint after 8 s that the server may be waking up.
+- Tooltip added to the client-list search close button (now every icon
+  button has one).
+- Formatting: formatted `user_management_page.dart` and
+  `dietitian_fakes.dart` and all files touched in 5A (changes only on 5A
+  lines). Five owner files are left unformatted pending approval; previews
+  were prepared outside the repository.
+- Tests: new `test/shared/reliability_test.dart` (18 tests: error mapping,
+  bounded read retries, writes never retried, status reporting through a
+  real Dio pipeline, banner Try again / auto-clear / Dismiss, startup hint,
+  shared states at 320 px / 2× text in light and dark). Updated
+  `notifications_page_test` to expect the friendly message and no raw
+  exception text.
+- Owner reviewed full diffs and approved formatting the five remaining
+  files (`authorization_repository.dart`, `client_records_page.dart`,
+  `intake_editor_page.dart`, `country_field.dart`,
+  `client_intake_form_test.dart`). Each was confirmed identical to its saved
+  original first; changes are whitespace, line breaks and trailing commas
+  only (`client_records_page.dart`: one block re-indented, lines 686–814).
+- Results: CI format check passes (327 files, 0 changed); analyze clean;
+  Flutter 395/395; backend 163/163. No backend, Firebase,
+  API, auth, permission or payment changes. Not yet tested by the owner on
+  a device.
+
+## 2026-12-07 — Phase 4: admin interface
+
+- Owner approved Phase 3 after testing on an Android phone, then approved
+  the Phase 4 plan with decisions D1–D4 (complete dashboard counts only,
+  five admin tabs, no cross-client plan-review endpoint, section-by-section
+  restyle of the client profile).
+- Five-tab admin bar (Home, Clients, Payments, Notifications, Profile) on
+  `FitTabBar`, added by the router for the admin role only.
+- New admin home: greeting, pending payments (unpaged queue) and packages
+  on sale, the five newest pending payments, and permission-filtered
+  shortcuts. It never loads the client list or `clients/assigned`.
+- Restyled (layout and colour only): client list cards, client profile
+  sections (the owner's uncommitted refresh button and locked-step icon
+  kept), users and roles, staff accounts and history, audit log, payment
+  review and details, package management, history and forms, and the
+  shared admin widgets. Hard-coded light-only status colours replaced
+  with `FitTone` so dark mode reads correctly.
+- Layout fixes found by the new tests at 320 px with 2× text: the client
+  profile payment-history row and the users-and-roles role dropdown.
+- Tests: `test/features/admin/admin_phase4_test.dart` (summary unit tests,
+  admin tabs, dashboard never loads client lists, staff with and without
+  payment access, 320 px / 2× text light and dark layouts for seven admin
+  screens). Updated `staff_accounts_page_test` for the status pills and
+  `role_authorization_test` to fake the dashboard's payment and package
+  data. Results: analyze clean; Flutter 377/377; backend 163/163. No
+  backend, Firebase, API, auth or permission changes. Not yet tested by
+  the owner on a device.
+
+## 2026-12-07 — Phase 3: dietitian interface
+
+- Owner approved Phase 2 after testing on an Android phone, then approved
+  the Phase 3 plan with three decisions: (A) the dietitian home must not
+  load assigned clients; (B) a dedicated client overview page on the
+  assignment route; (C) visual-only changes to the plan editors.
+- Five-tab dietitian bar (Home, Clients, Agenda, Notifications, Profile) on
+  the shared new `FitTabBar`; added by the router for the dietitian role
+  only.
+- New dietitian home: greeting, consultations today and this week
+  (Sunday–Saturday, Nepal time), today's agenda and shortcuts. It calls
+  only `dietitian/consultations`, never `clients/assigned`.
+- New client overview page on `/dietitian/assigned-clients/:id`: header
+  with initials and email, Records and diet plans, full intake form,
+  onboarding progress, consultation card, assignment details.
+- Restyled (layout and colour only): assigned client cards, intake review,
+  consultation agenda, records plan cards, diet plan editor and the
+  15-day editor/view/nutrition summary. No change to labels tests rely
+  on, keys, editing, validation, nutrition calculations, warnings, saving,
+  submission or approval.
+- Tests: `test/features/dietitian/` (agenda summary unit tests, tab
+  navigation with a check that home never reads client records,
+  staff/admin without the dietitian bar, client overview, 320 px / 2× text
+  layouts in light and dark). Results: analyze clean; Flutter 369/369;
+  backend 163/163. No backend, Firebase, API, auth or permission changes.
+  Not yet tested by the owner on a device.
+
+## 2026-12-07 — Phase 2: client interface
+
+- Bottom navigation: five working tabs (Home, My Plan, Consultations,
+  Notifications, Profile) replacing the disabled Pro/Explore/Store/Tools
+  placeholders. New client consultations page (upcoming and past, a
+  "Payment verified" banner, no booking). Route permissions reuse existing
+  ones (`view_own_consultations`, `view_own_client_records`).
+- Dashboard: greeting with the client's first name, BMI and weight tiles,
+  restyled membership, intake and updates cards, "Our dietitians" link.
+- New BMI and weight-history page (`/client/wellness`, read-only). No
+  "Update weight" button — no safe existing workflow (see
+  `docs/PROJECT_CONTEXT.md`).
+- Welcome slides rewritten with FitNEP's real flow (package → intake and
+  consultation → plan); removed the borrowed "Kate/coach" copy. Login,
+  sign-up and password recovery share a restyled header and card.
+- Public "Our dietitians" page with the three approved names, initials and
+  placeholder text only.
+- Packages: NPR intro banner, toned duration and membership chips; the
+  manual payment-proof flow is unchanged. Intake: step header card; fields
+  and validation unchanged.
+- Clients see published plans with Overview / Meals / Tips pill tabs and a
+  "Your meal plan is ready" banner; other roles keep the full card.
+- Fixed an existing overflow in the onboarding progress step row at 320 px
+  with 2× text.
+- Tests: new navigation, wellness, dietitians and 320 px / 2× layout tests
+  (light and dark); updated welcome, home, records and role tests for the
+  new copy and tabs. Results: analyze clean; Flutter 361/361; backend
+  163/163. No backend, Firebase, API, auth or permission changes.
+
+## 2026-12-07 — Phase 2 planning; project docs created
+
+- Created `CLAUDE.md`, `docs/PROJECT_CONTEXT.md` and this log.
+- Owner decision: no Git commits until all development phases are complete;
+  one UI phase at a time with approval between phases.
+- Prepared the Phase 2 (client UI) implementation plan for approval.
+
+## 2026-12-07 — Commit plan verified (reference only)
+
+- Grouped all uncommitted work into nine commits; rebuilt each commit in a
+  scratch copy outside the repository and ran analysis and tests for every
+  intermediate state (all passed). Kept as a reference; to be regenerated.
+
+## 2026-12-07 — Phase 1: design system
+
+- `lib/view/theme/app_theme.dart`: fresh green palette (primary `#18763F`,
+  dark `#86DCA6`), white cards, pill buttons and chips, rounder cards and
+  inputs, navigation bar and rail themes, accent and gradient tokens.
+- New `lib/widgets/ui/` components (see `CLAUDE.md`) and
+  `test/widgets/fitnep_ui_test.dart`.
+- Fixed issues found by the new tests: chart labels overflowing at 2× text,
+  amber status text below 4.5:1 contrast, a `const` constructor assert.
+- Results: analyze clean; 343/343 Flutter tests passed.
+
+## 2026-12-07 — Emulator verification
+
+- All seven emulator-dependent suites passed, including the six-stage
+  onboarding test proving plans cannot be published before the consultation
+  is completed. One RBAC test skips by design with triggers enabled; it
+  passed in a separate trigger-free run (39/39).
+
+## 2026-12-07 — Read-only audit
+
+- Audited branch `barsha`, 63 uncommitted items, architecture and role UIs.
+- Baseline: backend 163/163, `flutter analyze` clean, Flutter 338/338.

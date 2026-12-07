@@ -230,6 +230,8 @@ class IntakeFormWorkspace {
     required this.version,
     required this.draftRevision,
     required this.profileReady,
+    this.paymentVerified = true,
+    this.clientAge,
     this.latest,
   });
 
@@ -237,6 +239,8 @@ class IntakeFormWorkspace {
   final int version;
   final int draftRevision;
   final bool? profileReady;
+  final bool paymentVerified;
+  final int? clientAge;
   final ClientIntake? latest;
 }
 
@@ -283,6 +287,84 @@ double? intakeBmi(String height, String weight) {
   if (cm == null || kg == null) return null;
   final metres = cm / 100;
   return (10 * (kg / (metres * metres))).round() / 10;
+}
+
+enum BmiCategory { underweight, normalWeight, overweight, obesity }
+
+/// A read-only screening interpretation. It is deliberately not a diagnosis.
+class BmiAssessment {
+  const BmiAssessment({
+    required this.bmi,
+    required this.category,
+    required this.headline,
+    required this.explanation,
+    required this.adultCategories,
+  });
+
+  final double bmi;
+
+  /// Null when adult categories would be misleading (children and teens).
+  final BmiCategory? category;
+  final String headline;
+  final String explanation;
+  final bool adultCategories;
+
+  String get valueLabel => '${bmi.toStringAsFixed(1)} kg/m²';
+}
+
+BmiAssessment? assessBmi(String height, String weight, {int? age}) {
+  final bmi = intakeBmi(height, weight);
+  if (bmi == null) return null;
+  return bmiAssessmentFor(bmi, age: age);
+}
+
+BmiAssessment bmiAssessmentFor(double bmi, {int? age}) {
+  if (age == null || age < 20) {
+    return BmiAssessment(
+      bmi: bmi,
+      category: null,
+      headline: age == null
+          ? 'Age needed for BMI category'
+          : 'Age-specific assessment needed',
+      explanation: age == null
+          ? 'Add your date of birth to see the interpretation for your age.'
+          : 'Your dietitian can interpret this value using growth charts for your age and sex.',
+      adultCategories: false,
+    );
+  }
+  final (category, headline, explanation) = switch (bmi) {
+    < 18.5 => (
+      BmiCategory.underweight,
+      'Underweight',
+      'This is below the typical adult BMI range. Your dietitian can review '
+          'nutrition, recent illness and other factors.',
+    ),
+    < 25 => (
+      BmiCategory.normalWeight,
+      'Normal weight',
+      'This is within the typical adult BMI range. Keep focusing on balanced '
+          'meals and regular activity.',
+    ),
+    < 30 => (
+      BmiCategory.overweight,
+      'Overweight',
+      'This is above the typical adult BMI range. Your dietitian can help with '
+          'realistic nutrition and activity goals.',
+    ),
+    _ => (
+      BmiCategory.obesity,
+      'Obesity',
+      'This is well above the typical adult BMI range. A dietitian can review '
+          'it together with your health history and goals.',
+    ),
+  };
+  return BmiAssessment(
+    bmi: bmi,
+    category: category,
+    headline: headline,
+    explanation: explanation,
+    adultCategories: true,
+  );
 }
 
 bool _isPhoneNumber(String value) {

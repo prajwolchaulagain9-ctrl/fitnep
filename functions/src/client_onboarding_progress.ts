@@ -1,14 +1,16 @@
-import { FieldPath, Firestore } from "firebase-admin/firestore";
-import { consultationState, ConsultationStatus } from "./consultation_scheduling";
+import { DocumentData, FieldPath, Firestore, Transaction } from "firebase-admin/firestore";
+import { ClientIntakeStatus, intakeIsComplete, recordedIntakeStatus } from "./client_intake_service";
+import { consultationProgress, ConsultationStatus } from "./consultation_scheduling";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
-import { FirestorePackageService, EffectiveMembershipStatus } from "./package_membership_service";
+import { storedTimeMillis } from "./nepal_time";
+import { FirestorePackageService, EffectiveMembershipStatus, hasVerifiedPackage } from "./package_membership_service";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
 
 export const onboardingStepKeys = [
   "registration", "package", "payment", "intake", "consultation", "plan",
 ] as const;
 export type OnboardingStepKey = typeof onboardingStepKeys[number];
-export type OnboardingStepState = "not_started" | "in_progress" | "completed";
+export type OnboardingStepState = "not_started" | "in_progress" | "completed" | "locked";
 
 export interface OnboardingStep {
   key: OnboardingStepKey;
@@ -34,41 +36,46 @@ export interface OnboardingProgressSummary {
 
 const labels: Record<OnboardingStepKey, string> = {
   registration: "Registration",
-  package: "Package Selected",
-  payment: "Payment Verified",
-  intake: "Intake Submitted",
-  consultation: "Consultation Scheduled",
-  plan: "Plan Published",
+  package: "Package Selection",
+  payment: "Payment",
+  intake: "Intake Submission",
+  consultation: "Consultation",
+  plan: "Diet Plan",
 };
 
-type PlanStatus = "draft" | "submitted" | "returned" | "approved" | "published";
+export type PlanStatus = "draft" | "submitted" | "returned" | "approved" | "published" | "locked" | "unavailable";
 
 export interface OnboardingFacts {
   /** The client account exists, is active and has the client role. */
   registered: boolean;
   membershipStatus: EffectiveMembershipStatus | "unavailable";
-  intakeStatus?: "submitted" | "reviewed" | "information_requested" | null;
+  intakeStatus?: ClientIntakeStatus | null;
   intakeDraft?: boolean;
-  planStatuses?: readonly (PlanStatus | "unavailable")[];
+  planStatuses?: readonly PlanStatus[];
   /** False when assigned staff cannot see intake and plan records. */
   shared?: boolean;
-  /** The latest scheduled or completed consultation, if one exists. */
+  /** A completed consultation, or a scheduled one if none has been completed. */
   consultationStatus?: ConsultationStatus | null;
 }
 
 export function deriveClientOnboardingProgress(facts: OnboardingFacts): ClientOnboardingProgress {
   const shared = facts.shared !== false;
+  const paid = facts.registered && hasVerifiedPackage(facts.membershipStatus);
+  const intakeDone = paid && intakeIsComplete(facts.intakeStatus);
+  const intakeStep = shared && paid ? intakeState(facts.intakeStatus, facts.intakeDraft) : "not_started";
+  const consultationStep = paid && (!shared || intakeDone)
+    ? consultationStateFor(facts.consultationStatus) : "not_started";
+  const planUnlocked = intakeDone && consultationStep === "completed";
+  const planStep: OnboardingStepState = !shared ? "not_started"
+    : !planUnlocked ? "locked"
+    : planState(facts.planStatuses ?? []);
   const steps: OnboardingStep[] = [
     step("registration", facts.registered ? "completed" : "not_started"),
-    step("package", membershipState(facts.membershipStatus, "package")),
-    step("payment", membershipState(facts.membershipStatus, "payment")),
-    step("intake", shared ? intakeState(facts.intakeStatus, facts.intakeDraft) : "not_started", !shared),
-    step("consultation", consultationStateFor(facts.consultationStatus)),
-    step(
-      "plan",
-      shared ? planState(facts.planStatuses ?? []) : "not_started",
-      !shared,
-    ),
+    step("package", membershipState(facts.registered ? facts.membershipStatus : "none", "package")),
+    step("payment", membershipState(facts.registered ? facts.membershipStatus : "none", "payment")),
+    step("intake", intakeStep, !shared),
+    step("consultation", consultationStep),
+    step("plan", planStep, !shared),
   ];
   const current = steps.find(entry => entry.state !== "completed") ?? steps[steps.length - 1];
   return {
@@ -98,7 +105,9 @@ function step(
 }
 
 function consultationStateFor(status: ConsultationStatus | null | undefined): OnboardingStepState {
-  if (status === "scheduled" || status === "completed") return "completed";
+  // A scheduled consultation is not an attended one.
+  if (status === "completed") return "completed";
+  if (status === "scheduled") return "in_progress";
   return "not_started";
 }
 
@@ -125,9 +134,9 @@ function intakeState(
   return "not_started";
 }
 
-function planState(statuses: readonly (PlanStatus | "unavailable")[]): OnboardingStepState {
+function planState(statuses: readonly PlanStatus[]): OnboardingStepState {
   if (statuses.includes("published")) return "completed";
-  return statuses.some(status => status !== "unavailable") ? "in_progress" : "not_started";
+  return statuses.some(status => status !== "unavailable" && status !== "locked") ? "in_progress" : "not_started";
 }
 
 /**
@@ -136,80 +145,107 @@ function planState(statuses: readonly (PlanStatus | "unavailable")[]): Onboardin
  * enabled nutrition-record sharing, matching the existing assigned-client list.
  */
 export async function readClientOnboardingProgress(
-  db: Firestore, clientId: string, { assignedStaff = false } = {},
+  db: Firestore, clientId: string, { respectSharing = false, transaction }: {
+    respectSharing?: boolean; transaction?: Transaction;
+  } = {},
 ): Promise<ClientOnboardingProgress> {
-  const [account, membershipStatus, intake, planStatuses, shared, consultation] = await Promise.all([
-    db.collection("users").doc(clientId).get(),
-    new FirestorePackageService(db).membershipStatusForDisplay(clientId),
-    readIntakeState(db, clientId),
-    readPlanStatuses(db, clientId),
-    assignedStaff ? sharingEnabled(db, clientId) : Promise.resolve(true),
-    consultationState(db, clientId),
+  if (!transaction) {
+    return db.runTransaction(tx => readClientOnboardingProgress(db, clientId, {
+      respectSharing, transaction: tx,
+    }), { readOnly: true });
+  }
+  const [account, shared] = await Promise.all([
+    transaction.get(db.collection("users").doc(clientId)),
+    respectSharing ? onboardingSharingEnabled(db, clientId, transaction) : true,
   ]);
-  const registered = account.exists && account.get("role") === "client" &&
-    account.get("account_status") === "active";
+  const [records, plans] = await Promise.all([
+    readOnboardingRecords(db, clientId, transaction, shared),
+    shared ? readOnboardingPlans(db, clientId, transaction) : [],
+  ]);
   return deriveClientOnboardingProgress({
-    registered,
-    membershipStatus,
-    intakeStatus: intake.status,
-    intakeDraft: intake.draft,
-    planStatuses,
+    ...records.facts,
+    registered: account.exists && account.get("role") === "client" && account.get("account_status") === "active",
+    planStatuses: plans.map(plan => onboardingPlanStatus(plan, records.publicationAfter)),
     shared,
-    consultationStatus: consultation,
   });
 }
 
-async function readIntakeState(db: Firestore, clientId: string) {
-  const [head, draft] = await Promise.all([
-    db.collection("client_intakes").doc(clientId).get(),
-    db.collection("client_intakes").doc(clientId).collection("private").doc("draft").get(),
+export async function readOnboardingRecords(
+  db: Firestore, clientId: string, transaction: Transaction, shared = true, includeDraft = true,
+) {
+  const intake = db.doc(`client_intakes/${clientId}`);
+  const [[head], [draft], membershipStatus] = await Promise.all([
+    transaction.getAll(intake, {
+      fieldMask: ["client_id", "status", "version", "submitted_at", "updated_at", "review_action", "review_updated_at"],
+    }),
+    shared && includeDraft ? transaction.getAll(intake.collection("private").doc("draft"), {
+      fieldMask: ["client_id"],
+    }) : [],
+    new FirestorePackageService(db).membershipStatusForDisplay(clientId, transaction, true),
   ]);
-  const status = head.exists && head.get("client_id") !== undefined && head.get("client_id") !== clientId
-    ? null : head.get("status");
-  return {
-    status: status === "submitted" || status === "reviewed" || status === "information_requested"
-      ? status as "submitted" | "reviewed" | "information_requested" : null,
-    draft: draft.exists && (draft.get("client_id") === undefined || draft.get("client_id") === clientId),
-  };
-}
-
-async function readPlanStatuses(db: Firestore, clientId: string): Promise<PlanStatus[]> {
-  const snapshot = await db.collection("diet_plans").where("client_id", "==", clientId)
-    .orderBy(FieldPath.documentId(), "desc").get();
-  const statuses: PlanStatus[] = [];
-  for (const doc of snapshot.docs) {
-    const status = doc.get("status");
-    if (status === "draft" || status === "submitted" || status === "returned" ||
-        status === "approved" || status === "published") {
-      statuses.push(status);
+  const submission = recordedIntakeStatus(clientId, head?.data());
+  const intakeStatus = shared ? submission : null;
+  let firstSubmittedAt = submission ? storedTimeMillis(head?.get("submitted_at")) : Infinity;
+  const version = head?.get("version");
+  if (submission && typeof version === "number" && version > 1) {
+    // A later intake revision does not invalidate a consultation after the original submission.
+    const prior = await transaction.get(intake.collection("versions").where("version", "<", version)
+      .select("client_id", "status", "version", "submitted_at"));
+    for (const entry of prior.docs) {
+      if (entry.get("client_id") === clientId && entry.id === String(entry.get("version")) &&
+          recordedIntakeStatus(clientId, entry.data())) {
+        firstSubmittedAt = Math.min(firstSubmittedAt, storedTimeMillis(entry.get("submitted_at")));
+      }
     }
   }
-  return statuses;
+  const consultation = await consultationProgress(db, clientId, firstSubmittedAt, transaction);
+  const intakeDraft = (draft?.exists === true && draft.get("client_id") === clientId) ||
+    (shared && head?.get("status") === "draft" && (head.get("client_id") ?? clientId) === clientId);
+  const intakeUpdatedAt = intakeStatus ? Math.max(...["updated_at", "submitted_at", "review_updated_at"]
+    .map(field => storedTimeMillis(head?.get(field))).filter(Number.isFinite)) : -Infinity;
+  return {
+    facts: { membershipStatus, intakeStatus, intakeDraft, consultationStatus: consultation.status },
+    intakeUpdatedAt,
+    publicationAfter: hasVerifiedPackage(membershipStatus) && intakeIsComplete(intakeStatus)
+      ? consultation.completedAt : null,
+  };
 }
 
-async function sharingEnabled(db: Firestore, clientId: string): Promise<boolean> {
+export async function readOnboardingPlans(db: Firestore, clientId: string, transaction: Transaction) {
+  const query = db.collection("diet_plans").where("client_id", "==", clientId)
+    .select("status", "revision", "published.status", "published.created_at", "published.title",
+      "published_at", "created_at", "updated_at").orderBy(FieldPath.documentId(), "desc");
+  return (await transaction.get(query)).docs;
+}
+
+export function publishedDietPlanFields(data: DocumentData, consultationCompletedAt: number | null): DocumentData | null {
+  if (consultationCompletedAt === null) return null;
+  const publishedHead = data.status === "published" || (data.status === undefined && data.revision === undefined);
+  const fields = publishedHead ? data : data.published;
+  if (!fields || (!publishedHead && fields.status !== "published")) return null;
+  // Old plans without a publication timestamp used the saved snapshot's date.
+  const publishedAt = storedTimeMillis(data.published_at ?? fields.created_at ?? data.created_at);
+  return publishedAt >= consultationCompletedAt && publishedAt <= Date.now() ? fields : null;
+}
+
+export function onboardingPlanStatus(
+  plan: { data(): DocumentData }, consultationCompletedAt: number | null,
+): PlanStatus {
+  const data = plan.data();
+  if (publishedDietPlanFields(data, consultationCompletedAt)) return "published";
+  return latestPlanStatus(data);
+}
+
+export function latestPlanStatus(data: DocumentData): PlanStatus {
+  const status = data.status;
+  if (status === "draft" || status === "submitted" || status === "returned" || status === "approved") return status;
+  return status === "published" || (status === undefined && data.revision === undefined) ? "locked" : "unavailable";
+}
+
+export async function onboardingSharingEnabled(db: Firestore, clientId: string, transaction: Transaction): Promise<boolean> {
   const [accepted, preferences] = await Promise.all([
-    new FirestorePrivacyAcceptanceStore(db).hasCurrentAcceptance(clientId),
-    new FirestorePrivacyPreferencesRepository(db).getForClient(clientId),
+    new FirestorePrivacyAcceptanceStore(db).hasCurrentAcceptance(clientId, transaction),
+    new FirestorePrivacyPreferencesRepository(db).getForClient(clientId, transaction),
   ]);
   return accepted && preferences.shareNutritionRecords;
-}
-
-/** Shared by the assigned-client list rows. */
-export function onboardingFactsFromSummary(input: {
-  membershipStatus: EffectiveMembershipStatus | "unavailable";
-  intakeStatus?: "submitted" | "reviewed" | "information_requested" | null;
-  planStatus?: PlanStatus | "unavailable" | null;
-  consultationStatus?: ConsultationStatus | null;
-  shared: boolean;
-}): OnboardingFacts {
-  return {
-    registered: true,
-    membershipStatus: input.membershipStatus,
-    intakeStatus: input.intakeStatus ?? null,
-    intakeDraft: false,
-    planStatuses: input.planStatus ? [input.planStatus] : [],
-    shared: input.shared,
-    consultationStatus: input.consultationStatus ?? null,
-  };
 }

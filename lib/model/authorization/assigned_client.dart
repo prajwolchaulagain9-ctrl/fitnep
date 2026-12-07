@@ -3,10 +3,11 @@ import '../onboarding/onboarding_journey.dart';
 enum AssignedClientPlanStatus {
   noPlan('no_plan', 'No plan yet'),
   draft('draft', 'Draft'),
-  submitted('submitted', 'Submitted for Review'),
+  submitted('submitted', 'Submitted for review'),
   returned('returned', 'Returned'),
   approved('approved', 'Approved'),
   published('published', 'Published'),
+  locked('locked', 'Publication locked'),
   unavailable('unavailable', 'Status unavailable');
 
   const AssignedClientPlanStatus(this.apiValue, this.label);

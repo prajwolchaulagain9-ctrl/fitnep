@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/shared/app_config.dart';
 import '../shared/api_client_provider.dart';
+import '../shared/connection_failure.dart';
 import '../shared/firebase_providers.dart';
 import '../../model/authorization/account.dart';
 import '../../model/authorization/assigned_client.dart';
@@ -92,7 +93,12 @@ class AuthorizationRepository {
           payload is Map && payload['error'] is String
               ? payload['error'] as String
               : 'Check the information and try again.',
-        _ => 'FitNEP could not verify access. Check your connection and try again.',
+        _ => connectionFailureMessage(
+          error,
+          action: path == 'session'
+              ? 'verify your session'
+              : 'load your account data',
+        ),
       });
     }
   }
