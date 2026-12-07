@@ -329,12 +329,12 @@ void main() {
     }
 
     expect(repository.dates.single, isNull);
-    expect(find.text('Tuesday, December 1, 2026'), findsOneWidget);
+    expect(find.text('Friday, January 1, 2027'), findsOneWidget);
     expect(find.text('Plan Day 2'), findsOneWidget);
     expect(find.text('Rice · 150g'), findsOneWidget);
     expect(find.text('Skipped'), findsOneWidget);
 
-    await navigate(previous, _mealYesterday, 'Monday, November 30, 2026');
+    await navigate(previous, _mealYesterday, 'Thursday, December 31, 2026');
     expect(find.text('Plan Day 1'), findsOneWidget);
     expect(tester.widget<IconButton>(previous).onPressed, isNull);
     expect(find.text('Chiura · 1 bowl'), findsOneWidget);
@@ -342,24 +342,24 @@ void main() {
     expect(find.text('Logged'), findsOneWidget);
     expect(find.text('Skipped'), findsNothing);
 
-    await navigate(next, _mealToday, 'Tuesday, December 1, 2026');
+    await navigate(next, _mealToday, 'Friday, January 1, 2027');
     expect(find.text('Plan Day 2'), findsOneWidget);
     expect(find.text('Skipped'), findsOneWidget);
     expect(find.text('Logged'), findsNothing);
     expect(find.text('Log Meal'), findsNWidgets(2));
 
-    await navigate(next, _mealTomorrow, 'Wednesday, December 2, 2026');
+    await navigate(next, _mealTomorrow, 'Saturday, January 2, 2027');
     expect(find.text('Plan Day 3'), findsOneWidget);
     expect(find.text('Dal · 1 cup'), findsOneWidget);
     expect(find.text('Pending'), findsOneWidget);
     expect(find.text('Log Meal'), findsNothing);
     expect(find.text('Skip Meal'), findsNothing);
 
-    await navigate(next, _mealEmptyDate, 'Thursday, December 3, 2026');
+    await navigate(next, _mealEmptyDate, 'Sunday, January 3, 2027');
     expect(find.text('Plan Day 4'), findsOneWidget);
     expect(find.text('No meals scheduled for this date.'), findsOneWidget);
     expect(tester.widget<IconButton>(next).onPressed, isNull);
-    await navigate(previous, _mealTomorrow, 'Wednesday, December 2, 2026');
+    await navigate(previous, _mealTomorrow, 'Saturday, January 2, 2027');
     expect(find.text('Plan Day 3'), findsOneWidget);
     expect(find.text('Pending'), findsOneWidget);
     expect(repository.writes, isEmpty);
@@ -537,10 +537,10 @@ Future<void> _openDailyMeals(
   ),
 );
 
-const _mealYesterday = '2026-11-30';
-const _mealToday = '2026-12-01';
-const _mealTomorrow = '2026-12-02';
-const _mealEmptyDate = '2026-12-03';
+const _mealYesterday = '2026-12-31';
+const _mealToday = '2027-01-01';
+const _mealTomorrow = '2027-01-02';
+const _mealEmptyDate = '2027-01-03';
 const _noMealSchedule = (
   date: _mealToday,
   today: _mealToday,

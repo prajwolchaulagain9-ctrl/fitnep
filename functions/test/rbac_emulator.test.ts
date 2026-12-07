@@ -187,8 +187,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     }
   });
 
-  it("bounds catalogue and legacy schedules by their stored days and slots", async () => {
-    const startMillis = Date.now() - 86_400_000;
+  it("bounds catalogue and legacy schedules across the Nepal calendar year boundary", async () => {
+    const startMillis = Date.UTC(new Date().getUTCFullYear(), 0, 1) - nepalOffsetMinutes * 60_000 - 1;
     const created_at = Timestamp.fromMillis(startMillis);
     const dateAt = (day: number) => new Date(startMillis + nepalOffsetMinutes * 60_000 + (day - 1) * 86_400_000)
       .toISOString().slice(0, 10);
@@ -204,6 +204,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
         .query({ date: dateAt(length) }).expect(200);
       assert.deepEqual(response.body.data.plan_period, { start: dateAt(1), end: dateAt(length) });
       assert.equal(response.body.data.scheduled_date, dateAt(length));
+      assert.equal(response.body.data.day, length);
     }
   });
   async function extraDietitian(uid: string): Promise<string> {
