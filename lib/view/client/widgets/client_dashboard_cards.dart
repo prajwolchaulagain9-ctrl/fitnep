@@ -85,6 +85,9 @@ class ClientActivityCard extends ConsumerWidget {
     final selectedDate = ref.watch(selection);
     final date = selectedDate ?? schedule.value?.date;
     final period = schedule.value?.period;
+    final planDay = schedule.value?.date == date
+        ? schedule.value?.planDay
+        : null;
     final calendarDate = date == null
         ? null
         : DateTime.parse('${date}T00:00:00Z');
@@ -118,11 +121,21 @@ class ClientActivityCard extends ConsumerWidget {
               Expanded(
                 child: Semantics(
                   liveRegion: true,
-                  child: Text(
-                    MaterialLocalizations.of(context)
-                        .formatFullDate(calendarDate),
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.labelLarge,
+                  child: Column(
+                    children: [
+                      Text(
+                        MaterialLocalizations.of(context)
+                            .formatFullDate(calendarDate),
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                      if (planDay != null)
+                        Text(
+                          'Plan Day $planDay',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.labelMedium,
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -148,6 +161,19 @@ class ClientActivityCard extends ConsumerWidget {
             ],
           ),
           data: (schedule) {
+            if (schedule.startUnavailable) {
+              return const Text('Your diet plan start date is unavailable.');
+            }
+            final date = schedule.date;
+            final period = schedule.period;
+            if (date != null && period != null) {
+              if (date.compareTo(period.start) < 0) {
+                return const Text('Your diet plan has not started yet.');
+              }
+              if (date.compareTo(period.end) > 0) {
+                return const Text('Your diet plan has ended.');
+              }
+            }
             final day = schedule.day;
             final isToday = schedule.date == schedule.today;
             if (day == null || day.meals.isEmpty) {

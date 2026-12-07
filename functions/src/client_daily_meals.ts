@@ -1,4 +1,4 @@
-import { FieldValue, Firestore, Transaction } from "firebase-admin/firestore";
+import { FieldValue, Firestore, Timestamp, Transaction } from "firebase-admin/firestore";
 import { accountFrom, AccountInputError, accountMatchesActor, identifier } from "./account_service";
 import { PermissionDeniedError } from "./authorization_policy";
 import { isCataloguePlanDays } from "./diet_plan_days";
@@ -18,24 +18,28 @@ const nepalDate = (instant: number) =>
 async function planForDate(db: Firestore, transaction: Transaction, clientId: string,
   now: number, scheduled_date: string) {
   const plans = await transaction.get(db.collection("diet_plans").where("client_id", "==", clientId));
-  let latest: VisiblePlan | null = null;
-  let latestStart = -Infinity;
+  let latest: { plan: VisiblePlan; start: Timestamp | null; rank: number } | null = null;
   for (const document of plans.docs) {
-    const plan = publicDietPlan(document.id, document.data(), true);
+    const data = document.data();
+    const plan = publicDietPlan(document.id, data, true);
     if (!plan || plan.status !== "published") continue;
-    const startsAt = Date.parse(("published_at" in plan ? plan.published_at : null) ?? plan.created_at ?? "");
-    if (startsAt <= now && startsAt > latestStart) {
-      latest = plan;
-      latestStart = startsAt;
+    const storedStart = data.published_at ?? data.created_at;
+    const start = storedStart instanceof Timestamp ? storedStart : null;
+    const rank = start?.toMillis() ?? (data.created_at instanceof Timestamp ? data.created_at.toMillis() : -Infinity);
+    if (rank <= now && (!latest || rank > latest.rank)) {
+      latest = { plan, start, rank };
     }
   }
-  const length = latest ? planLength(latest) : 0;
-  if (!latest || !length) return { daily: null, plan_period: null };
-  const start = nepalDate(latestStart);
-  const startMillis = Date.parse(start);
-  const end = new Date(startMillis + (length - 1) * dayMillis).toISOString().slice(0, 10);
-  const day = (Date.parse(scheduled_date) - startMillis) / dayMillis + 1;
-  return { daily: day >= 1 && day <= length ? { plan: latest, day, scheduled_date } : null,
+  if (!latest) return { daily: null, plan_period: null };
+  if (!latest.start) return { daily: null, plan_period: null, plan_start_unavailable: true };
+  const length = planLength(latest.plan);
+  if (!length) return { daily: null, plan_period: null };
+  const start = nepalDate(latest.start.toMillis());
+  const startDay = Date.parse(start) / dayMillis;
+  const selectedDay = Date.parse(scheduled_date) / dayMillis;
+  const day = selectedDay - startDay + 1;
+  const end = new Date((startDay + length - 1) * dayMillis).toISOString().slice(0, 10);
+  return { daily: day >= 1 && day <= length ? { plan: latest.plan, day, scheduled_date } : null,
     plan_period: { start, end } };
 }
 
@@ -74,11 +78,11 @@ export async function readDailyMeals(db: Firestore, transaction: Transaction, cl
   const now = Date.now();
   const today = nepalDate(now);
   const scheduled_date = date ?? today;
-  const { daily, plan_period } = await planForDate(db, transaction, clientId, now, scheduled_date);
-  const dates = { scheduled_date, today, plan_period };
+  const { daily, ...period } = await planForDate(db, transaction, clientId, now, scheduled_date);
+  const dates = { scheduled_date, today, ...period, ...(daily ? { day: daily.day } : {}) };
   if (!daily || mealKeys(daily).length === 0) return { ...dates, plan: null };
   const log = await transaction.get(logRef(db, clientId, daily));
-  return { ...dates, plan: daily.plan, day: daily.day, statuses: log.get("statuses") ?? {} };
+  return { ...dates, plan: daily.plan, statuses: log.get("statuses") ?? {} };
 }
 
 export async function saveDailyMealStatus(db: Firestore, actor: AuthenticatedUser, clientId: string,

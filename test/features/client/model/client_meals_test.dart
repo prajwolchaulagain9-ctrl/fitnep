@@ -40,6 +40,7 @@ void main() {
     expect(schedule.date, date);
     expect(schedule.today, date);
     expect(schedule.period, isNull);
+    expect(schedule.planDay, 1);
     expect(schedule.day?.statuses['meal-0'], ClientMealStatus.logged);
     expect(clientMealScheduleFromJson({'plan': null}).day, isNull);
   });

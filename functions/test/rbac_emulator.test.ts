@@ -110,9 +110,11 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     for (const query of [{ date: "2026-02-30" }, { date: "2026-12-01T00:00:00Z" }, { date: [date, date] }]) {
       await request(api).get(path).query(query).set(bearer("client")).expect(400);
     }
-    for (const noMealsDate of [dateAt(-2), dateAt(2), dateAt(3)]) {
+    for (const offset of [-2, 2, 3]) {
+      const noMealsDate = dateAt(offset);
       assert.deepEqual((await read(noMealsDate)).body.data, {
         plan: null, scheduled_date: noMealsDate, today: date, plan_period: period,
+        ...(offset === 2 ? { day: 4 } : {}),
       });
     }
     const historicalStatuses = { "meal-0": "logged" };
@@ -169,6 +171,20 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await plan.update({ version: 3 });
     await write({ meal_key: "meal-0", status: "logged" }).expect(400);
     assert.deepEqual((await read()).body.data.statuses, {});
+  });
+
+  it("does not schedule meals when the assigned plan's stored start is missing or invalid", async () => {
+    const plan = db.doc("diet_plans/missing-start");
+    for (const dates of [{}, { published_at: "invalid", created_at: Timestamp.now() }]) {
+      await plan.set({ client_id: "client", status: "published", version: 1,
+        days: [{ day: 1, meals: [{ type: "breakfast", time: "07:00", foods: [{ name: "Oats", portion: "1 bowl" }] }] }],
+        ...dates });
+      const response = await request(api).get("/clients/client/daily-meals").set(bearer("client")).expect(200);
+      assert.equal(response.body.data.plan_start_unavailable, true);
+      assert.equal(response.body.data.day, undefined);
+      assert.equal(response.body.data.plan_period, null);
+      assert.equal(response.body.data.plan, null);
+    }
   });
 
   it("bounds catalogue and legacy schedules by their stored days and slots", async () => {

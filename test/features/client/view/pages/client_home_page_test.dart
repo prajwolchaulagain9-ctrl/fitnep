@@ -303,7 +303,7 @@ void main() {
     expect(find.text('Rice · 150g'), findsOneWidget);
   });
 
-  testWidgets('meal date controls load the selected day and its own statuses', (
+  testWidgets('meal date controls update the plan day, meals, and statuses', (
     tester,
   ) async {
     final repository = _MealPlanRepository(deferLoads: true);
@@ -322,6 +322,7 @@ void main() {
       expect(repository.dates.last, date);
       expect(find.text(label), findsOneWidget);
       expect(find.text('Loading meals…'), findsOneWidget);
+      expect(find.textContaining('Plan Day'), findsNothing);
       expect(find.byType(Chip), findsNothing);
       repository.finishLoad();
       await tester.pumpAndSettle();
@@ -329,10 +330,12 @@ void main() {
 
     expect(repository.dates.single, isNull);
     expect(find.text('Tuesday, December 1, 2026'), findsOneWidget);
+    expect(find.text('Plan Day 2'), findsOneWidget);
     expect(find.text('Rice · 150g'), findsOneWidget);
     expect(find.text('Skipped'), findsOneWidget);
 
     await navigate(previous, _mealYesterday, 'Monday, November 30, 2026');
+    expect(find.text('Plan Day 1'), findsOneWidget);
     expect(tester.widget<IconButton>(previous).onPressed, isNull);
     expect(find.text('Chiura · 1 bowl'), findsOneWidget);
     expect(find.text('Rice · 150g'), findsNothing);
@@ -340,23 +343,56 @@ void main() {
     expect(find.text('Skipped'), findsNothing);
 
     await navigate(next, _mealToday, 'Tuesday, December 1, 2026');
+    expect(find.text('Plan Day 2'), findsOneWidget);
     expect(find.text('Skipped'), findsOneWidget);
     expect(find.text('Logged'), findsNothing);
     expect(find.text('Log Meal'), findsNWidgets(2));
 
     await navigate(next, _mealTomorrow, 'Wednesday, December 2, 2026');
+    expect(find.text('Plan Day 3'), findsOneWidget);
     expect(find.text('Dal · 1 cup'), findsOneWidget);
     expect(find.text('Pending'), findsOneWidget);
     expect(find.text('Log Meal'), findsNothing);
     expect(find.text('Skip Meal'), findsNothing);
 
     await navigate(next, _mealEmptyDate, 'Thursday, December 3, 2026');
+    expect(find.text('Plan Day 4'), findsOneWidget);
     expect(find.text('No meals scheduled for this date.'), findsOneWidget);
     expect(tester.widget<IconButton>(next).onPressed, isNull);
     await navigate(previous, _mealTomorrow, 'Wednesday, December 2, 2026');
+    expect(find.text('Plan Day 3'), findsOneWidget);
     expect(find.text('Pending'), findsOneWidget);
     expect(repository.writes, isEmpty);
   });
+
+  for (final (period, message) in const [
+    (
+      {'start': _mealTomorrow, 'end': _mealEmptyDate},
+      'Your diet plan has not started yet.',
+    ),
+    (
+      {'start': _mealYesterday, 'end': _mealYesterday},
+      'Your diet plan has ended.',
+    ),
+    (null, 'Your diet plan start date is unavailable.'),
+  ]) {
+    testWidgets('days without a valid plan day: $message', (tester) async {
+      final repository = _MealPlanRepository(deferLoads: true);
+      await _openDailyMeals(tester, repository);
+      repository.requests.single.complete({
+        'scheduled_date': _mealToday,
+        'today': _mealToday,
+        'plan_period': period,
+        if (period == null) 'plan_start_unavailable': true,
+        'plan': null,
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.text(message), findsOneWidget);
+      expect(find.textContaining('Plan Day'), findsNothing);
+      expect(find.byType(Chip), findsNothing);
+    });
+  }
 
   testWidgets('meal actions update only their row and reload saved statuses', (
     tester,
@@ -509,6 +545,8 @@ const _noMealSchedule = (
   date: _mealToday,
   today: _mealToday,
   period: null,
+  planDay: null,
+  startUnavailable: false,
   day: null,
 );
 
