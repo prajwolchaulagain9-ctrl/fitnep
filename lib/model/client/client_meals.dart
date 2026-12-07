@@ -33,6 +33,26 @@ typedef ClientMealDay = ({
   Map<String, ClientMealStatus> statuses,
 });
 
+typedef ClientMealSchedule = ({
+  String? date,
+  String? today,
+  ({String start, String end})? period,
+  ClientMealDay? day,
+});
+
+ClientMealSchedule clientMealScheduleFromJson(Map<String, dynamic> json) {
+  final date = json['scheduled_date'] as String?;
+  final period = json['plan_period'] as Map<String, dynamic>?;
+  return (
+    date: date,
+    today: json['today'] as String? ?? date,
+    period: period == null
+        ? null
+        : (start: period['start'] as String, end: period['end'] as String),
+    day: clientMealDayFromJson(json),
+  );
+}
+
 ClientMealDay? clientMealDayFromJson(Map<String, dynamic> json) {
   final plan = json['plan'] as Map<String, dynamic>?;
   if (plan == null) return null;

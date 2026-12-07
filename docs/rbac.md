@@ -91,8 +91,9 @@ verified email. OTP/session/profile provisioning remain reachable during signup.
 * Assigned-client lists query only assignments for the current actor. Staff get
   contact details, not financial or health data.
 * Diet plan reads/writes validate the client and the current assignment.
-* `GET` and `PUT /clients/:id/daily-meals` are owner-only. The API uses today's Nepal date and the latest published plan version. Firestore stores `statuses` by meal key in `client_meal_logs/{client}/days/{date}/plans/{plan}:{version}` with `client_id`, `scheduled_date`, `plan_id`, `plan_version`, and `updated_at`. Missing keys are Pending; the first Logged or Skipped action is final, and repeated requests return the saved status.
   Creating/updating a plan derives the actor UID/role on the server.
+* `GET` and `PUT /clients/:id/daily-meals` are owner-only. GET defaults to today's Nepal date and accepts `?date=YYYY-MM-DD` for the latest published plan. It returns `scheduled_date`, `today`, and the inclusive `plan_period` (`start` and `end`, or `null` when no plan is scheduled). Day 1 starts on the Nepal publication date, falling back to the creation date. Dates without meals, including those outside the period, return `plan: null`; dates with meals return the selected plan day and its `statuses`.
+* PUT still accepts only today's Nepal date. Firestore stores `statuses` by meal key in `client_meal_logs/{client}/days/{date}/plans/{plan}:{version}` with `client_id`, `scheduled_date`, `plan_id`, `plan_version`, and `updated_at`. Missing keys are Pending; the first Logged or Skipped action is final, and repeated requests return the saved status.
 * Message/conversation/task/payment destinations validate ownership/participants.
   Business-authorized administrators may read payment records.
 * Admin client profiles return an explicit whitelist of business fields.

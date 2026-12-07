@@ -23,6 +23,27 @@ void main() {
     },
   );
 
+  test('keeps today’s meals when the older API omits the plan period', () {
+    const date = '2026-12-07';
+    final schedule = clientMealScheduleFromJson({
+      'plan': {
+        'id': 'plan-1',
+        'version': 1,
+        'days': [
+          DietPlanDay(1, [_breakfast('Oats')]).toJson(),
+        ],
+      },
+      'scheduled_date': date,
+      'day': 1,
+      'statuses': {'meal-0': 'logged'},
+    });
+    expect(schedule.date, date);
+    expect(schedule.today, date);
+    expect(schedule.period, isNull);
+    expect(schedule.day?.statuses['meal-0'], ClientMealStatus.logged);
+    expect(clientMealScheduleFromJson({'plan': null}).day, isNull);
+  });
+
   test('keeps catalogue quantities without inventing a scheduled time', () {
     final plan = {
       'status': 'published',

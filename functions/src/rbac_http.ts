@@ -240,8 +240,13 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }));
   router.get("/clients/:id/daily-meals", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
+    const date = request.query.date;
+    if (date !== undefined && (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date)) {
+      throw new AccountInputError("Choose a valid meal date (YYYY-MM-DD).");
+    }
     const data = await readHealth(response, { clientId, category: "diet-plans", ownerOnly: true }, async transaction => {
-      const daily = await readDailyMeals(store().firestore, transaction, clientId);
+      const daily = await readDailyMeals(store().firestore, transaction, clientId, date);
       return { data: daily, recordIds: daily.plan ? [daily.plan.id] : [] };
     });
     response.json({ data });

@@ -72,22 +72,28 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   it("daily-meals saves independent terminal statuses, scoped to the client, plan version and Nepal date", async () => {
     const offset = nepalOffsetMinutes * 60_000;
     const date = new Date(Date.now() + offset).toISOString().slice(0, 10);
+    const dateAt = (days: number) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
     const midnight = Date.parse(date) - offset;
     const start = Timestamp.fromMillis(midnight - 1);
     const plan = db.doc("diet_plans/tracking-plan");
     await plan.set({
       client_id: "client", status: "published", version: 2, title: "Current plan",
       created_at: Timestamp.fromMillis(midnight - 86_400_000 * 5), published_at: start,
-      days: [{ day: 1, meals: [] }, { day: 2, meals: [
+      days: [{ day: 1, meals: [
+        { type: "dinner", time: "18:00", foods: [{ name: "Chiura", portion: "1 bowl" }] },
+      ] }, { day: 2, meals: [
         { type: "dinner", time: "19:00", foods: [{ name: "Rice", portion: "150 g" }] },
         { type: "breakfast", time: "07:30", foods: [{ name: "Oats", portion: "1 bowl" }] },
-      ] }],
+      ] }, { day: 3, meals: [
+        { type: "dinner", time: "19:30", foods: [{ name: "Dal", portion: "1 cup" }] },
+      ] }, { day: 4, meals: [] }],
     });
     await db.doc("diet_plans/older-plan").set({ client_id: "client", status: "published", version: 1,
       title: "Older plan", created_at: Timestamp.fromMillis(midnight - 86_400_000) });
 
     const path = "/clients/client/daily-meals";
-    const read = () => request(api).get(path).set(bearer("client")).expect(200);
+    const read = (selectedDate?: string) => request(api).get(path).set(bearer("client"))
+      .query(selectedDate ? { date: selectedDate } : {}).expect(200);
     const update = { plan_id: plan.id, plan_version: 2, scheduled_date: date };
     const write = (fields: Record<string, unknown>, uid = "client") =>
       request(api).put(path).set(bearer(uid)).send({ ...update, ...fields });
@@ -95,15 +101,29 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(pending.plan.id, plan.id);
     assert.equal(pending.day, 2);
     assert.equal(pending.scheduled_date, date);
+    assert.equal(pending.today, date);
+    const period = { start: dateAt(-1), end: dateAt(2) };
+    assert.deepEqual(pending.plan_period, period);
     assert.deepEqual(pending.statuses, {});
 
-    denied(await request(api).get(path).set(bearer("other")));
+    denied(await request(api).get(path).query({ date: dateAt(-1) }).set(bearer("other")));
+    for (const query of [{ date: "2026-02-30" }, { date: "2026-12-01T00:00:00Z" }, { date: [date, date] }]) {
+      await request(api).get(path).query(query).set(bearer("client")).expect(400);
+    }
+    for (const noMealsDate of [dateAt(-2), dateAt(2), dateAt(3)]) {
+      assert.deepEqual((await read(noMealsDate)).body.data, {
+        plan: null, scheduled_date: noMealsDate, today: date, plan_period: period,
+      });
+    }
+    const historicalStatuses = { "meal-0": "logged" };
+    await db.doc(`client_meal_logs/client/days/${dateAt(-1)}/plans/${plan.id}:2`).set({ statuses: historicalStatuses });
     denied(await write({ meal_key: "meal-0", status: "skipped" }, "other"));
     denied(await write({ meal_key: "meal-0", status: "skipped" }, "dietitian"));
     await write({ meal_key: "meal-0", status: "pending" }).expect(400);
     await write({ meal_key: "meal-2", status: "logged" }).expect(400);
     await write({ meal_key: "meal-0", status: "logged", plan_version: 1 }).expect(400);
-    await write({ meal_key: "meal-0", status: "logged", scheduled_date: "2000-01-01" }).expect(400);
+    await write({ meal_key: "meal-0", status: "skipped", scheduled_date: dateAt(-1) }).expect(400);
+    await write({ meal_key: "meal-0", status: "logged", scheduled_date: dateAt(1) }).expect(400);
     await write({ meal_key: "meal-0", status: "logged", plan_id: "older-plan" }).expect(400);
 
     const [logged, skipped] = await Promise.all([
@@ -124,6 +144,17 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(record.get("scheduled_date"), date);
     assert(record.get("updated_at") instanceof Timestamp);
     assert.deepEqual(record.get("statuses"), { "meal-0": "skipped", "meal-1": "logged" });
+    const previous = (await read(dateAt(-1))).body.data;
+    assert.equal(previous.scheduled_date, dateAt(-1));
+    assert.equal(previous.day, 1);
+    assert.equal(previous.plan.days[previous.day - 1].meals[0].foods[0].name, "Chiura");
+    assert.deepEqual(previous.statuses, historicalStatuses);
+    const next = (await read(dateAt(1))).body.data;
+    assert.equal(next.scheduled_date, dateAt(1));
+    assert.equal(next.day, 3);
+    assert.equal(next.plan.days[next.day - 1].meals[0].foods[0].name, "Dal");
+    assert.deepEqual(next.statuses, {});
+    assert.deepEqual((await read(date)).body.data.statuses, record.get("statuses"));
 
     const restartedApp = initializeApp({ projectId: project }, "daily-meals-restart");
     try {
@@ -131,13 +162,33 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       const reloaded = await request(restartedApi).get(path).set(bearer("client")).expect(200);
       assert.deepEqual(reloaded.body.data.statuses, record.get("statuses"));
       const other = await request(restartedApi).get("/clients/other/daily-meals").set(bearer("other")).expect(200);
-      assert.deepEqual(other.body.data, { plan: null });
+      assert.deepEqual(other.body.data, { plan: null, scheduled_date: date, today: date, plan_period: null });
     } finally {
       await deleteApp(restartedApp);
     }
     await plan.update({ version: 3 });
     await write({ meal_key: "meal-0", status: "logged" }).expect(400);
     assert.deepEqual((await read()).body.data.statuses, {});
+  });
+
+  it("bounds catalogue and legacy schedules by their stored days and slots", async () => {
+    const startMillis = Date.now() - 86_400_000;
+    const created_at = Timestamp.fromMillis(startMillis);
+    const dateAt = (day: number) => new Date(startMillis + nepalOffsetMinutes * 60_000 + (day - 1) * 86_400_000)
+      .toISOString().slice(0, 10);
+    const plan = db.doc("diet_plans/formats");
+    const food = { food_id: "rice", name: "Rice", amount: 150, unit: "g" };
+    for (const [schedule, length] of [
+      [{ days: [{ meals: [{ title: "Breakfast", items: [food] }] }] }, 1],
+      [{ meal_days: [{ meals: [{ food_ids: ["rice"] }] }, { meals: [] }, { meals: [] }] }, 3],
+      [{ food_items: [{ ...food, slot: { day: 5, meal: "dinner" } }] }, 5],
+    ] as const) {
+      await plan.set({ client_id: "client", status: "published", version: 1, created_at, ...schedule });
+      const response = await request(api).get("/clients/client/daily-meals").set(bearer("client"))
+        .query({ date: dateAt(length) }).expect(200);
+      assert.deepEqual(response.body.data.plan_period, { start: dateAt(1), end: dateAt(length) });
+      assert.equal(response.body.data.scheduled_date, dateAt(length));
+    }
   });
   async function extraDietitian(uid: string): Promise<string> {
     await auth.createUser({ uid, email: uid + "@fitnep.test", password: "Password!123", emailVerified: true });

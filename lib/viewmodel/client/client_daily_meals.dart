@@ -3,12 +3,32 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../model/client/client_meals.dart';
 import '../../repo/authorization/authorization_repository.dart';
 
+final clientMealDateProvider = NotifierProvider.autoDispose
+    .family<ClientMealDate, String?, String>(ClientMealDate.new);
+
+class ClientMealDate extends Notifier<String?> {
+  ClientMealDate(String _);
+
+  @override
+  String? build() => null;
+
+  void select(String date) => state = date;
+}
+
 final clientDailyMealsProvider = FutureProvider.autoDispose
-    .family<ClientMealDay?, String>((ref, clientId) async {
+    .family<ClientMealSchedule, String>((ref, clientId) async {
+      final date = ref.watch(clientMealDateProvider(clientId));
       final response = await ref
           .watch(authorizationRepositoryProvider)
-          .request(_dailyMealsPath(clientId));
-      return clientMealDayFromJson(response);
+          .request(
+            _dailyMealsPath(clientId),
+            query: date == null ? null : {'date': date},
+          );
+      final schedule = clientMealScheduleFromJson(response);
+      if (date != null && schedule.date != date) {
+        throw const FormatException('Unexpected meal date.');
+      }
+      return schedule;
     }, retry: (_, _) => null);
 
 final saveClientMealStatusProvider = Provider((ref) {
@@ -32,7 +52,12 @@ final saveClientMealStatusProvider = Provider((ref) {
           },
         );
     final saved = ClientMealStatus.readSaved(response['status']);
-    if (ref.mounted) ref.invalidate(clientDailyMealsProvider(clientId));
+    if (ref.mounted) {
+      final selected = ref.read(clientMealDateProvider(clientId));
+      if (selected == null || selected == day.date) {
+        ref.invalidate(clientDailyMealsProvider(clientId));
+      }
+    }
     return saved;
   };
 });

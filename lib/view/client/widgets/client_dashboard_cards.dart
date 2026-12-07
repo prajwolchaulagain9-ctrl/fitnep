@@ -65,8 +65,8 @@ class ClientActivityCard extends ConsumerWidget {
           ),
           _ActivityPreview(
             icon: Icons.schedule_outlined,
-            title: 'Today’s meals',
-            content: _mealsContent(ref),
+            title: 'Meals',
+            content: _mealsContent(context, ref),
           ),
           const _ActivityPreview(
             icon: Icons.directions_walk_outlined,
@@ -78,25 +78,86 @@ class ClientActivityCard extends ConsumerWidget {
     ),
   );
 
-  Widget _mealsContent(WidgetRef ref) {
+  Widget _mealsContent(BuildContext context, WidgetRef ref) {
     final provider = clientDailyMealsProvider(clientId);
     final schedule = ref.watch(provider);
-    return schedule.when(
-      skipLoadingOnRefresh: schedule.hasValue,
-      loading: () => const LoadingMessage(message: 'Loading meals…'),
-      error: (_, _) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Could not load today’s meals.'),
-          TextButton(
-            onPressed: () => ref.invalidate(provider),
-            child: const Text('Try again'),
+    final selection = clientMealDateProvider(clientId);
+    final selectedDate = ref.watch(selection);
+    final date = selectedDate ?? schedule.value?.date;
+    final period = schedule.value?.period;
+    final calendarDate = date == null
+        ? null
+        : DateTime.parse('${date}T00:00:00Z');
+
+    VoidCallback? step(int days) {
+      if (calendarDate == null || period == null) return null;
+      final target = calendarDate
+          .add(Duration(days: days))
+          .toIso8601String()
+          .split('T')
+          .first;
+      if (target.compareTo(period.start) < 0 ||
+          target.compareTo(period.end) > 0) {
+        return null;
+      }
+      return () => ref.read(selection.notifier).select(target);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        if (calendarDate != null)
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Previous day',
+                onPressed: step(-1),
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    MaterialLocalizations.of(context)
+                        .formatFullDate(calendarDate),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Next day',
+                onPressed: step(1),
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
           ),
-        ],
-      ),
-      data: (day) => day == null || day.meals.isEmpty
-          ? const Text('No meals scheduled for today.')
-          : Column(
+        schedule.when(
+          skipLoadingOnRefresh:
+              schedule.hasValue && schedule.value?.date == date,
+          loading: () => const LoadingMessage(message: 'Loading meals…'),
+          error: (_, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Could not load meals.'),
+              TextButton(
+                onPressed: () => ref.invalidate(provider),
+                child: const Text('Try again'),
+              ),
+            ],
+          ),
+          data: (schedule) {
+            final day = schedule.day;
+            final isToday = schedule.date == schedule.today;
+            if (day == null || day.meals.isEmpty) {
+              return Text(
+                isToday
+                    ? 'No meals scheduled for today.'
+                    : 'No meals scheduled for this date.',
+              );
+            }
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 12,
               children: [
@@ -111,15 +172,20 @@ class ClientActivityCard extends ConsumerWidget {
                     )),
                     meal: meal,
                     status: day.statuses[meal.key] ?? ClientMealStatus.pending,
-                    onSave: (status) => ref.read(saveClientMealStatusProvider)(
-                      clientId,
-                      day,
-                      meal.key,
-                      status,
-                    ),
+                    onSave: isToday
+                        ? (status) => ref.read(saveClientMealStatusProvider)(
+                            clientId,
+                            day,
+                            meal.key,
+                            status,
+                          )
+                        : null,
                   ),
               ],
-            ),
+            );
+          },
+        ),
+      ],
     );
   }
 }
@@ -134,7 +200,7 @@ class _MealDetails extends StatefulWidget {
 
   final ClientMeal meal;
   final ClientMealStatus status;
-  final Future<ClientMealStatus> Function(ClientMealStatus) onSave;
+  final Future<ClientMealStatus> Function(ClientMealStatus)? onSave;
 
   @override
   State<_MealDetails> createState() => _MealDetailsState();
@@ -150,14 +216,15 @@ class _MealDetailsState extends State<_MealDetails> {
       : widget.status;
 
   Future<void> _save(ClientMealStatus status) async {
-    if (_status != ClientMealStatus.pending || _saving) return;
+    final save = widget.onSave;
+    if (save == null || _status != ClientMealStatus.pending || _saving) return;
     setState(() {
       _updatedStatus = status;
       _saving = true;
       _saveFailed = false;
     });
     try {
-      final saved = await widget.onSave(status);
+      final saved = await save(status);
       if (!mounted) return;
       setState(() {
         _updatedStatus = saved;
@@ -228,7 +295,7 @@ class _MealDetailsState extends State<_MealDetails> {
         for (final food in meal.foods)
           Text('${food.name} · ${food.portion ?? 'portion not specified'}'),
         if (_saving) const Text('Saving…'),
-        if (status == ClientMealStatus.pending) ...[
+        if (status == ClientMealStatus.pending && widget.onSave != null) ...[
           if (_saveFailed)
             Text(
               'Could not save this meal. Refresh and try again.',
