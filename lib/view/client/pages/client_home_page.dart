@@ -11,6 +11,7 @@ import '../../../model/packages/package_purchase_entity.dart';
 import '../../../repo/health_assessment/client_intake_remote_datasource.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
 import '../../../viewmodel/authorization/account_session.dart';
+import '../../../viewmodel/client/client_daily_meals.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';
 import '../../../viewmodel/notifications/notification_controller.dart';
@@ -64,6 +65,7 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
     await Future.wait<void>([
       _refreshData(clientOnboardingJourneyProvider(clientId)),
       _refreshData(ownConsultationsProvider(clientId)),
+      _refreshData(clientDailyMealsProvider(clientId)),
     ]);
   }
 
@@ -249,6 +251,7 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: ClientActivityCard(
+                        clientId: clientId,
                         weight: formattedWeight,
                         onOpenWeightHistory: () =>
                             context.push(AppRoutes.clientWeightHistory),

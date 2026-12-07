@@ -1,19 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class ClientActivityCard extends StatelessWidget {
+import '../../../model/client/client_meals.dart';
+import '../../../viewmodel/client/client_daily_meals.dart';
+import '../../../widgets/loading_message.dart';
+import '../../authorization/widgets/diet_plan_meals.dart';
+
+class ClientActivityCard extends ConsumerWidget {
   const ClientActivityCard({
     super.key,
+    required this.clientId,
     required this.weight,
     required this.onOpenWeightHistory,
     required this.onOpenNutrition,
   });
 
+  final String clientId;
   final String? weight;
   final VoidCallback onOpenWeightHistory;
   final VoidCallback onOpenNutrition;
 
   @override
-  Widget build(BuildContext context) => Card(
+  Widget build(BuildContext context, WidgetRef ref) => Card(
     child: Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -55,19 +63,66 @@ class ClientActivityCard extends StatelessWidget {
               );
             },
           ),
-          const _ActivityPreview(
+          _ActivityPreview(
             icon: Icons.schedule_outlined,
             title: 'Today’s meals',
-            description: 'Meal times and daily tracking coming soon.',
+            content: ref.watch(clientDailyMealsProvider(clientId)).when(
+              skipLoadingOnRefresh: false,
+              loading: () => const LoadingMessage(message: 'Loading meals…'),
+              error: (_, _) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Could not load today’s meals.'),
+                  TextButton(
+                    onPressed: () =>
+                        ref.invalidate(clientDailyMealsProvider(clientId)),
+                    child: const Text('Try again'),
+                  ),
+                ],
+              ),
+              data: (meals) => meals.isEmpty
+                  ? const Text('No meals scheduled for today.')
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 12,
+                      children: [
+                        for (final meal in meals) _MealDetails(meal: meal),
+                      ],
+                    ),
+            ),
           ),
           const _ActivityPreview(
             icon: Icons.directions_walk_outlined,
             title: 'Device activity',
-            description: 'Steps, distance and active minutes coming soon.',
+            content: Text('Steps, distance and active minutes coming soon.'),
           ),
         ],
       ),
     ),
+  );
+}
+
+class _MealDetails extends StatelessWidget {
+  const _MealDetails({required this.meal});
+
+  final ClientMeal meal;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 2,
+    children: [
+      Semantics(
+        header: true,
+        child: Text(meal.name, style: Theme.of(context).textTheme.titleSmall),
+      ),
+      Text(switch (meal.time) {
+        final time? => dietMealTime(time).format(context),
+        null => 'Time not scheduled',
+      }),
+      for (final food in meal.foods)
+        Text('${food.name} · ${food.portion ?? 'portion not specified'}'),
+    ],
   );
 }
 
@@ -147,12 +202,12 @@ class _ActivityPreview extends StatelessWidget {
   const _ActivityPreview({
     required this.icon,
     required this.title,
-    required this.description,
+    required this.content,
   });
 
   final IconData icon;
   final String title;
-  final String description;
+  final Widget content;
 
   @override
   Widget build(BuildContext context) {
@@ -178,7 +233,10 @@ class _ActivityPreview extends StatelessWidget {
                 spacing: 2,
                 children: [
                   Text(title, style: theme.textTheme.titleMedium),
-                  Text(description, style: theme.textTheme.bodySmall),
+                  DefaultTextStyle.merge(
+                    style: theme.textTheme.bodySmall,
+                    child: content,
+                  ),
                 ],
               ),
             ),

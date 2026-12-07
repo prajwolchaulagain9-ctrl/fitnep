@@ -1,5 +1,11 @@
+import 'dart:async';
+
+import 'package:fitnep/model/authorization/diet_plan.dart';
 import 'package:fitnep/model/onboarding/onboarding_journey.dart';
 import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
+import 'package:fitnep/model/shared/nepal_time.dart';
+import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/viewmodel/client/client_daily_meals.dart';
 import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 
 import '../../../../support/offline_hosted_session.dart';
@@ -10,6 +16,7 @@ import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/view/client/pages/client_home_page.dart';
 import 'package:fitnep/view/client/widgets/client_bottom_navigation.dart';
+import 'package:fitnep/view/client/widgets/client_dashboard_cards.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
 import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
@@ -36,6 +43,7 @@ void main() {
         retry: (_, _) => null,
         overrides: [
           offlineHostedSessionOverride,
+          clientDailyMealsProvider.overrideWith((ref, uid) async => []),
           clientOnboardingProgressProvider.overrideWith(
             (ref, uid) async => const ClientOnboardingProgress(
               status: ClientOnboardingStatus.completed,
@@ -126,6 +134,7 @@ void main() {
       retry: (_, _) => null,
       overrides: [
         offlineHostedSessionOverride,
+        clientDailyMealsProvider.overrideWith((ref, uid) async => []),
         clientOnboardingProgressProvider.overrideWith(
           (ref, uid) async => const ClientOnboardingProgress(
             status: ClientOnboardingStatus.completed,
@@ -176,6 +185,7 @@ void main() {
 
     expect(find.text('FitNEP'), findsOneWidget);
     expect(find.text('68.4 kg'), findsOneWidget);
+    expect(find.text('No meals scheduled for today.'), findsOneWidget);
     expect(find.text('Health intake'), findsNothing);
     expect(find.byKey(ClientHomePage.notificationButtonKey), findsOneWidget);
     expect(find.byKey(ClientHomePage.notificationBadgeKey), findsOneWidget);
@@ -255,6 +265,84 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('daily meals retry failed loads and show times and portions', (
+    tester,
+  ) async {
+    final repository = _MealPlanRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [authorizationRepositoryProvider.overrideWithValue(repository)],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ClientActivityCard(
+                clientId: 'authenticated-client',
+                weight: null,
+                onOpenWeightHistory: () {},
+                onOpenNutrition: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Loading meals…'), findsOneWidget);
+    repository.requests.single.completeError(StateError('Network unavailable'));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not load today’s meals.'), findsOneWidget);
+
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(find.text('Loading meals…'), findsOneWidget);
+    expect(repository.requests, hasLength(2));
+    final now = nepalWallClock(DateTime.now());
+    final start = nepalWallClockToUtc(DateTime.utc(now.year, now.month, now.day));
+    repository.requests.last.complete([
+      {
+        'status': 'published',
+        'published_at': start.toIso8601String(),
+        'days': [
+          const DietPlanDay(1, [
+            DietPlanMeal(
+              type: DietMealType.dinner,
+              time: '19:15',
+              foods: [DietPlanFood(name: 'Rice', portion: '150g')],
+              notes: '',
+            ),
+            DietPlanMeal(
+              type: DietMealType.breakfast,
+              time: '07:30',
+              foods: [
+                DietPlanFood(name: 'Oats', portion: '1 bowl'),
+                DietPlanFood(name: 'Milk', portion: '200ml'),
+              ],
+              notes: '',
+            ),
+            DietPlanMeal(
+              type: DietMealType.snack,
+              time: '16:15',
+              foods: [DietPlanFood(name: 'Banana', portion: '1 piece')],
+              notes: '',
+            ),
+          ]).toJson(),
+        ],
+      },
+    ]);
+    await tester.pumpAndSettle();
+
+    final breakfast = tester.getTopLeft(find.text('Breakfast')).dy;
+    final snack = tester.getTopLeft(find.text('Snack')).dy;
+    final dinner = tester.getTopLeft(find.text('Dinner')).dy;
+    expect(breakfast, lessThan(snack));
+    expect(snack, lessThan(dinner));
+    expect(find.text('7:30 AM'), findsOneWidget);
+    expect(find.text('7:15 PM'), findsOneWidget);
+    expect(find.text('Oats · 1 bowl'), findsOneWidget);
+    expect(find.text('Milk · 200ml'), findsOneWidget);
+    expect(find.text('Rice · 150g'), findsOneWidget);
+  });
+
   testWidgets('bottom navigation adapts to light and dark appearance', (
     tester,
   ) async {
@@ -309,6 +397,23 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+}
+
+class _MealPlanRepository extends Fake implements AuthorizationRepository {
+  final requests = <Completer<List<Map<String, dynamic>>>>[];
+
+  @override
+  Future<List<Map<String, dynamic>>> all(
+    String path,
+    String key, {
+    Map<String, dynamic>? query,
+  }) {
+    expect(path, 'clients/authenticated-client/diet-plans');
+    expect(key, 'plans');
+    final result = Completer<List<Map<String, dynamic>>>();
+    requests.add(result);
+    return result.future;
+  }
 }
 
 class _DraftIntake extends Fake implements IntakeWorkspaceRepository {
