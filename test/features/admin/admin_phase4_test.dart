@@ -12,7 +12,6 @@ import 'package:fitnep/view/admin/pages/client_list_page.dart';
 import 'package:fitnep/view/admin/pages/client_profile_page.dart';
 import 'package:fitnep/view/admin/widgets/admin_bottom_navigation.dart';
 import 'package:fitnep/view/authorization/pages/profile_page.dart';
-import 'package:fitnep/view/authorization/pages/role_home_page.dart';
 import 'package:fitnep/view/authorization/pages/user_management_page.dart';
 import 'package:fitnep/view/notifications/pages/notifications_page.dart';
 import 'package:fitnep/view/packages/pages/package_approvals_page.dart';
@@ -25,6 +24,8 @@ import 'package:fitnep/model/admin/client_entity.dart' show ClientEntity;
 import 'package:fitnep/viewmodel/admin/client_list_controller.dart';
 import 'package:fitnep/viewmodel/admin/package_management_controller.dart';
 import 'package:fitnep/viewmodel/authorization/account_session.dart';
+import 'package:fitnep/view/staff/pages/staff_home_page.dart';
+import 'package:fitnep/view/staff/widgets/staff_bottom_navigation.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -131,29 +132,34 @@ void main() {
     expect(find.byType(AdminBottomNavigation), findsNothing);
   });
 
-  testWidgets('staff who verify payments keep their pages without admin tabs', (
-    tester,
-  ) async {
-    final api = AdminApi(role: 'staff', paymentsVerify: true);
-    await _pumpRouter(
-      tester,
-      api,
-      AppRoutes.staffHome,
-      role: FitNepRole.staff,
-      paymentsVerify: true,
-    );
-    expect(find.byType(RoleHomePage), findsOneWidget);
-    expect(find.text('Staff dashboard'), findsOneWidget);
-    expect(find.byType(AdminHomePage), findsNothing);
-    expect(find.byType(AdminBottomNavigation), findsNothing);
-    expect(find.text('Payment approvals'), findsOneWidget);
+  testWidgets(
+    'staff who verify payments use the staff workspace, not admin tabs',
+    (tester) async {
+      final api = AdminApi(role: 'staff', paymentsVerify: true);
+      await _pumpRouter(
+        tester,
+        api,
+        AppRoutes.staffHome,
+        role: FitNepRole.staff,
+        paymentsVerify: true,
+      );
+      expect(find.byType(StaffHomePage), findsOneWidget);
+      expect(find.text('Staff dashboard'), findsOneWidget);
+      expect(find.byType(AdminHomePage), findsNothing);
+      expect(find.byType(AdminBottomNavigation), findsNothing);
+      expect(find.byType(StaffBottomNavigation), findsOneWidget);
+      expect(find.text('Payment approvals'), findsOneWidget);
 
-    await tester.tap(find.text('Payment approvals'));
-    await tester.pumpAndSettle();
-    expect(find.byType(PackageApprovalsPage), findsOneWidget);
-    expect(find.byType(AdminBottomNavigation), findsNothing);
-    expect(find.text('Users and roles'), findsNothing);
-  });
+      await tester.ensureVisible(find.text('Payment approvals'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Payment approvals'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PackageApprovalsPage), findsOneWidget);
+      expect(find.byType(AdminBottomNavigation), findsNothing);
+      expect(find.byType(StaffBottomNavigation), findsOneWidget);
+      expect(find.text('Users and roles'), findsNothing);
+    },
+  );
 
   testWidgets('staff without payment access cannot open payment review', (
     tester,

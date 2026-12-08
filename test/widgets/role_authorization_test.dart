@@ -500,6 +500,9 @@ void main() {
 
       repository.changeAuditRead(true);
       await tester.pumpAndSettle();
+      // The staff Home lists the shortcut below its summary tiles.
+      await tester.ensureVisible(find.text('Audit logs'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Audit logs'));
       await tester.pumpAndSettle();
       expect(find.text('Audit log'), findsOneWidget);
