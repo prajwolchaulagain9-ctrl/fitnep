@@ -93,6 +93,82 @@ void main() {
   });
 
   testWidgets(
+    'dietary restrictions is shown, required and can be answered with None',
+    (tester) async {
+      // A saved draft from before the question was shown has no answer.
+      final api = _IntakeApi()
+        ..prepareRequestedRevision()
+        .._draftRevision = 1;
+      api._answers.remove('dietary_restrictions');
+      await _open(tester, api);
+      await _advanceTo(tester, find.text('No restrictions'));
+      final restrictions = find.byKey(const ValueKey('dietary_restrictions'));
+      expect(restrictions, findsOneWidget);
+      expect(
+        find.widgetWithText(TextFormField, 'Dietary restrictions'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.widgetWithText(FilterChip, 'No restrictions'),
+            )
+            .selected,
+        isFalse,
+      );
+
+      await _tap(tester, 'Submit updated intake');
+      expect(find.text('Dietary restrictions is required.'), findsOneWidget);
+      expect(api.submissions, isEmpty);
+
+      await _tap(tester, 'No restrictions');
+      expect(restrictions, findsNothing);
+      await _tap(tester, 'Submit updated intake');
+      expect(api.submissions, isNotEmpty);
+      expect(api.submissions.first['answers']['dietary_restrictions'], 'None');
+    },
+  );
+
+  testWidgets('a saved draft shows its dietary restrictions answer', (
+    tester,
+  ) async {
+    final api = _IntakeApi()..prepareRequestedRevision();
+    api._answers['dietary_restrictions'] = 'Gluten-free';
+    await _open(tester, api);
+    await _advanceTo(tester, find.text('No restrictions'));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('dietary_restrictions')),
+        matching: find.text('Gluten-free'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilterChip>(
+            find.widgetWithText(FilterChip, 'No restrictions'),
+          )
+          .selected,
+      isFalse,
+    );
+
+    // A saved "None" answer shows as the selected chip.
+    await tester.pumpWidget(const SizedBox.shrink());
+    api._answers['dietary_restrictions'] = 'None';
+    await _open(tester, api);
+    await _advanceTo(tester, find.text('No restrictions'));
+    expect(find.byKey(const ValueKey('dietary_restrictions')), findsNothing);
+    expect(
+      tester
+          .widget<FilterChip>(
+            find.widgetWithText(FilterChip, 'No restrictions'),
+          )
+          .selected,
+      isTrue,
+    );
+  });
+
+  testWidgets(
     'retries resubmission with the same request ID after a lost response',
     (tester) async {
       final api = _IntakeApi()..prepareRequestedRevision();
