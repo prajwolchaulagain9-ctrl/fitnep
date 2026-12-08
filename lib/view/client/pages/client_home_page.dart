@@ -38,23 +38,9 @@ class ClientHomePage extends ConsumerStatefulWidget {
 
 class _ClientHomePageState extends ConsumerState<ClientHomePage> {
   final _scrollController = ScrollController();
-  late final AppLifecycleListener _mealLifecycle;
-
-  @override
-  void initState() {
-    super.initState();
-    _mealLifecycle = AppLifecycleListener(
-      onResume: () {
-        if (ModalRoute.isCurrentOf(context) ?? true) {
-          ref.invalidate(clientDailyMealsProvider(widget.clientId));
-        }
-      },
-    );
-  }
 
   @override
   void dispose() {
-    _mealLifecycle.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -190,7 +176,10 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
                 ),
               ),
               const SizedBox(height: 12),
-              ClientDailyMealsCard(clientId: clientId),
+              ClientDailyMealsCard(
+                clientId: clientId,
+                onOpenMeals: () => context.push(AppRoutes.clientMeals),
+              ),
               const SizedBox(height: 16),
               const SectionHeader(title: 'Membership'),
               const SizedBox(height: 12),
