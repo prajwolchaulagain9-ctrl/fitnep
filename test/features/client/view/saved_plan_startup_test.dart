@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -26,10 +27,30 @@ import '../../../support/memory_session_preference_store.dart';
 
 void main() {
   testWidgets(
-    'reopens the saved plan at startup and refreshes after reconnecting',
+    'loads the published plan, reopens offline, refreshes, and clears on account switch',
     (tester) async {
-      final fixture = await _open(tester);
+      final setup = await _prepare(tester, seedSaved: false);
+      setup.api
+        ..online = true
+        ..plans = [_plan(1, 'Original plan')];
+      final online = await _open(tester, setup: setup, openMyPlan: true);
+      expect(find.text('Original plan'), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'My Plan'), findsOneWidget);
+      expect(find.text('Saved copy'), findsNothing);
+      final initial = await online.container
+          .read(publishedDietPlanCacheProvider)
+          .read('client');
+      expect(initial?.plan.version, 1);
+      expect(initial?.sessionId, _sessionId);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      online.container.dispose();
+      setup.api
+        ..online = false
+        ..plans = [_plan(2, 'Updated plan')];
+      final fixture = await _open(tester, setup: setup);
       expect(find.text('Saved copy'), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'My Plan'), findsOneWidget);
       expect(find.textContaining('Last saved'), findsOneWidget);
       expect(find.text('Original plan'), findsOneWidget);
       expect(find.text('Records'), findsNothing);
@@ -62,40 +83,72 @@ void main() {
           .read('client');
       expect(saved?.plan.version, 2);
       expect(saved?.sessionId, _sessionId);
+
+      fixture.api.online = false;
+      fixture.container.invalidate(staffPasswordChangeRequiredProvider);
+      await tester.pumpAndSettle();
+      expect(find.text('Saved copy'), findsOneWidget);
+      expect(find.text('Updated plan'), findsOneWidget);
+
+      final switchAccount = find.widgetWithText(
+        TextButton,
+        'Use another account',
+      );
+      await tester.scrollUntilVisible(switchAccount, 160);
+      await tester.tap(switchAccount);
+      await tester.pumpAndSettle();
+      expect(setup.auth.currentUser, isNull);
+      expect(await PublishedDietPlanCache().read('client'), isNull);
+
+      final now = DateTime.now().toUtc();
+      setup.auth.use(
+        _Client(
+          uid: 'someone-else',
+          authTime: now,
+          expiration: now.add(const Duration(minutes: 30)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('We couldn’t connect.'), findsOneWidget);
+      expect(find.text('Saved copy'), findsNothing);
+      expect(find.text('Updated plan'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 
-  testWidgets('My Plan uses the saved copy when its refresh loses connection', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
-    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    final fixture = await _open(tester, openMyPlan: true);
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'My Plan fits when showing the saved copy at large text ($brightness)',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final fixture = await _open(tester, openMyPlan: true);
 
-    expect(find.text('Saved copy'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Original plan'), 120);
-    expect(find.text('Original plan'), findsOneWidget);
-    expect(find.text('Records'), findsNothing);
-    expect(tester.takeException(), isNull);
+        expect(find.text('Saved copy'), findsOneWidget);
+        await tester.scrollUntilVisible(find.text('Original plan'), 120);
+        expect(find.text('Original plan'), findsOneWidget);
+        expect(find.text('Records'), findsNothing);
+        expect(tester.takeException(), isNull);
 
-    fixture.api.planUnavailable = false;
-    final retry = find.widgetWithText(TextButton, 'Try again');
-    await tester.scrollUntilVisible(retry, -120);
-    await tester.tap(retry);
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Updated plan'), 120);
-    expect(find.text('Updated plan'), findsOneWidget);
-    expect(find.text('Saved copy'), findsNothing);
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+        fixture.api.planUnavailable = false;
+        final retry = find.widgetWithText(OutlinedButton, 'Try again');
+        await tester.scrollUntilVisible(retry, -120);
+        await tester.tap(retry);
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(find.text('Updated plan'), 120);
+        expect(find.text('Updated plan'), findsOneWidget);
+        expect(find.text('Saved copy'), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
 
   for (final variant in [
     'different login',
@@ -116,21 +169,25 @@ void main() {
 
 final _sessionId = 'a' * 43;
 
-Future<({ProviderContainer container, _PlansApi api})> _open(
+typedef _Setup = ({_Auth auth, _PlansApi api, _Store store});
+
+Future<_Setup> _prepare(
   WidgetTester tester, {
   String? variant,
-  bool openMyPlan = false,
+  bool seedSaved = true,
 }) async {
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   FlutterSecureStorage.setMockInitialValues({});
   addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
-  final cache = PublishedDietPlanCache();
-  await cache.finishLoad(
-    'client',
-    cache.beginLoad(),
-    _plan(1, 'Original plan'),
-    sessionId: _sessionId,
-  );
+  if (seedSaved) {
+    final cache = PublishedDietPlanCache();
+    await cache.finishLoad(
+      'client',
+      cache.beginLoad(),
+      _plan(1, 'Original plan'),
+      sessionId: _sessionId,
+    );
+  }
   final now = DateTime.now().toUtc();
   final authTime = now.subtract(const Duration(minutes: 3));
   final auth = _Auth(
@@ -140,8 +197,11 @@ Future<({ProviderContainer container, _PlansApi api})> _open(
       expiration: now.add(const Duration(minutes: 30)),
     ),
   );
-  final hosted = _Hosted(
-    _Store({
+  addTearDown(auth.close);
+  return (
+    auth: auth,
+    api: _PlansApi(),
+    store: _Store({
       HostedSessionService.sessionKey: jsonEncode({
         'uid': 'client',
         'auth_time': authTime.millisecondsSinceEpoch ~/ 1000,
@@ -152,10 +212,21 @@ Future<({ProviderContainer container, _PlansApi api})> _open(
       }),
     }),
   );
-  addTearDown(hosted.close);
-  final api = _PlansApi()
-    ..online = openMyPlan
-    ..planUnavailable = openMyPlan;
+}
+
+Future<({ProviderContainer container, _PlansApi api})> _open(
+  WidgetTester tester, {
+  String? variant,
+  bool openMyPlan = false,
+  _Setup? setup,
+}) async {
+  final fixture = setup ?? await _prepare(tester, variant: variant);
+  final (auth: auth, api: api, store: store) = fixture;
+  if (setup == null && openMyPlan) {
+    api
+      ..online = true
+      ..planUnavailable = true;
+  }
   final container = ProviderContainer(
     overrides: [
       firebaseInitializationProvider.overrideWith((_) async {}),
@@ -163,7 +234,11 @@ Future<({ProviderContainer container, _PlansApi api})> _open(
       sessionPreferenceStoreProvider.overrideWithValue(
         MemorySessionPreferenceStore(),
       ),
-      hostedSessionServiceProvider.overrideWithValue(hosted),
+      hostedSessionServiceProvider.overrideWith((ref) {
+        final hosted = _Hosted(store);
+        ref.onDispose(hosted.close);
+        return hosted;
+      }),
       hostedSessionReadyProvider.overrideWith((_, _) async => _sessionId),
       authorizationRepositoryProvider.overrideWithValue(api),
       registrationAcceptedProvider.overrideWith((_, _) async => true),
@@ -218,6 +293,7 @@ Map<String, dynamic> _plan(int version, String title) => {
 class _PlansApi extends Fake implements AuthorizationRepository {
   bool online = false;
   bool planUnavailable = false;
+  List<Map<String, dynamic>> plans = [_plan(2, 'Updated plan')];
 
   @override
   Future<FitNepAccount> current() async {
@@ -256,16 +332,31 @@ class _PlansApi extends Fake implements AuthorizationRepository {
         type: DioExceptionType.connectionError,
       );
     }
-    return [_plan(2, 'Updated plan')];
+    return plans;
   }
 }
 
 class _Auth extends Fake implements FirebaseAuth {
   _Auth(this.currentUser);
   @override
-  final User currentUser;
+  User? currentUser;
+  final _changes = StreamController<User?>.broadcast();
+
+  void use(User? user) {
+    currentUser = user;
+    _changes.add(user);
+  }
+
   @override
-  Stream<User?> authStateChanges() => Stream.value(currentUser);
+  Future<void> signOut() async => use(null);
+
+  @override
+  Stream<User?> authStateChanges() async* {
+    yield currentUser;
+    yield* _changes.stream;
+  }
+
+  Future<void> close() => _changes.close();
 }
 
 class _Client extends Fake implements User {

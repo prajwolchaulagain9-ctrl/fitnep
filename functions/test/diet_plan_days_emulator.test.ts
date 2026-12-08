@@ -191,6 +191,25 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(revised.body.data.plan.days[0].meals[0].note, "Unpublished breakfast note");
     assert.deepEqual(await clientPlans(), [published]);
     assert.deepEqual(await clientView(), published);
+
+    await act(id, "dietitian", "submit", 3).expect(200);
+    await act(id, "admin", "approve", 3).expect(200);
+    assert.deepEqual(await clientPlans(), [published]);
+    assert.deepEqual(await clientView(), published);
+    await act(id, "admin", "publish", 3).expect(200);
+
+    const updated = await clientView();
+    assert.equal(updated.id, id);
+    assert.equal(updated.version, 3);
+    assert.equal(updated.status, "published");
+    assert(Date.parse(updated.published_at) >= Date.parse(published.published_at));
+    assert.equal(updated.days.length, 15);
+    assert.equal(updated.days[0].meals[0].note, "Unpublished breakfast note");
+    assert.deepEqual(updated.days, revised.body.data.plan.days);
+    assert.deepEqual(await clientPlans(), [updated]);
+    const unrelated = await request(api).get("/clients/other-client/diet-plans").set(bearer("other-client")).expect(200);
+    assert.deepEqual(unrelated.body.data.plans, []);
+    await request(api).get(detailPath).set(bearer("other-client")).expect(403);
   });
 
   it("keeps legacy flat plans unchanged and refuses to convert their layout", async () => {

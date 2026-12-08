@@ -1303,7 +1303,7 @@ void main() {
       await tester.tap(nutrition);
       await tester.pumpAndSettle();
 
-      expect(find.text('Records and diet plans'), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'My Plan'), findsOneWidget);
       expect(find.text('Published diet plans'), findsOneWidget);
       expect(
         find.textContaining('No published diet plans yet.'),

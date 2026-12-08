@@ -10,6 +10,8 @@ import '../../../viewmodel/client/offline_published_plan.dart';
 import '../../../viewmodel/shared/connection_status.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../authorization/widgets/client_plan_card.dart';
+import 'client_bottom_navigation.dart';
+import 'client_plan_content.dart';
 
 class SavedPlanFallback extends ConsumerWidget {
   const SavedPlanFallback({
@@ -41,7 +43,7 @@ class SavedPlanFallback extends ConsumerWidget {
     return embedded
         ? content
         : Scaffold(
-            appBar: AppBar(title: const Text('My Plan')),
+            appBar: AppBar(title: Text(ClientTab.plan.label)),
             body: content,
           );
   }
@@ -102,35 +104,52 @@ class _SavedPlanViewState extends ConsumerState<_SavedPlanView> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final secondary = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     final savedTime = DateFormat.yMMMd().add_jm().format(
       widget.saved.savedAt.toLocal(),
     );
-    return SafeArea(
-      top: false,
+    return ClientPlanContent(
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: ClientPlanContent.padding,
         children: [
           FitCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 8,
+              spacing: 12,
               children: [
-                const Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: StatusChip(
-                    icon: Icons.cloud_off_outlined,
-                    label: 'Saved copy',
-                    tone: FitTone.info,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 12,
+                  children: [
+                    const IconBadge(
+                      icon: Icons.cloud_off_outlined,
+                      tone: FitTone.warning,
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 4,
+                        children: [
+                          Text(
+                            'Saved copy',
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          Text('Last saved $savedTime', style: secondary),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
                 Text(
-                  'Last saved $savedTime',
-                  style: Theme.of(context).textTheme.bodySmall,
+                  'Your plan refreshes when FitNEP reconnects.',
+                  style: secondary,
                 ),
-                const Text('FitNEP will refresh your plan when it reconnects.'),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
+                  child: OutlinedButton.icon(
                     onPressed: widget.onReconnect,
                     icon: const Icon(Icons.refresh_rounded),
                     label: const Text('Try again'),
@@ -141,7 +160,10 @@ class _SavedPlanViewState extends ConsumerState<_SavedPlanView> {
           ),
           const SizedBox(height: 12),
           ClientPlanCard(plan: widget.saved.plan),
-          ?widget.accountAction,
+          if (widget.accountAction case final action?) ...[
+            const SizedBox(height: 12),
+            action,
+          ],
         ],
       ),
     );

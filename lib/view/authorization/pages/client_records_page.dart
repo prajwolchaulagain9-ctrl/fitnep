@@ -36,6 +36,8 @@ import 'diet_plan_editor_page.dart';
 import 'new_fifteen_day_plan_page.dart';
 import '../../shared/status_badges.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../client/widgets/client_bottom_navigation.dart';
+import '../../client/widgets/client_plan_content.dart';
 import '../../client/widgets/saved_plan_fallback.dart';
 
 class ClientRecordsPage extends ConsumerStatefulWidget {
@@ -471,6 +473,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final role = ref.watch(routeSessionProvider).value?.role;
     final isClient = role == FitNepRole.client;
     final mayManage = AuthorizationService(role)
@@ -480,7 +483,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.plansOnly ? 'Review diet plans' : 'Records and diet plans',
+          isClient
+              ? ClientTab.plan.label
+              : widget.plansOnly
+              ? 'Review diet plans'
+              : 'Records and diet plans',
         ),
         actions: [
           IconButton(
@@ -534,12 +541,14 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                   onRefresh: _refresh,
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      16,
-                      16,
-                      16 + MediaQuery.paddingOf(context).bottom,
-                    ),
+                    padding: isClient
+                        ? ClientPlanContent.padding
+                        : EdgeInsets.fromLTRB(
+                            16,
+                            16,
+                            16,
+                            16 + MediaQuery.paddingOf(context).bottom,
+                          ),
                     children: [
                       Wrap(
                         alignment: WrapAlignment.spaceBetween,
@@ -573,7 +582,16 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                       if (plansError != null)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: Text(plansError),
+                          child: isClient
+                              ? FitCard(
+                                  padding: EdgeInsets.zero,
+                                  child: FitErrorState(
+                                    title: 'Could not load diet plans',
+                                    message: plansError,
+                                    onRetry: _refresh,
+                                  ),
+                                )
+                              : Text(plansError),
                         ),
                       if (!widget.plansOnly && mayManageConsultations)
                         Padding(
@@ -614,6 +632,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                           padding: const EdgeInsets.symmetric(vertical: 16),
                           child: FitCard(
                             child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const IconBadge(
                                   icon: Icons.restaurant_menu_rounded,
@@ -621,11 +640,31 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
-                                  child: Text(
-                                    isClient
-                                        ? 'No published diet plans yet. Your plan will appear here after your consultation, once the FitNEP team publishes it.'
-                                        : 'No diet plans have been assigned.',
-                                  ),
+                                  child: isClient
+                                      ? Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          spacing: 4,
+                                          children: [
+                                            Text(
+                                              'No published diet plans yet.',
+                                              style:
+                                                  theme.textTheme.titleMedium,
+                                            ),
+                                            Text(
+                                              'Your plan will appear here after your consultation, once the FitNEP team publishes it.',
+                                              style: theme.textTheme.bodyMedium
+                                                  ?.copyWith(
+                                                    color: theme
+                                                        .colorScheme
+                                                        .onSurfaceVariant,
+                                                  ),
+                                            ),
+                                          ],
+                                        )
+                                      : const Text(
+                                          'No diet plans have been assigned.',
+                                        ),
                                 ),
                               ],
                             ),
@@ -722,14 +761,15 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                     ],
                   ),
                 );
-                return isClient &&
-                        canShowSavedPlan(sections.publishedPlans.failure)
+                if (!isClient) return workspace;
+                final planContent = ClientPlanContent(child: workspace);
+                return canShowSavedPlan(sections.publishedPlans.failure)
                     ? SavedPlanFallback(
                         embedded: true,
                         onReconnect: _refresh,
-                        child: workspace,
+                        child: planContent,
                       )
-                    : workspace;
+                    : planContent;
               },
             ),
           ),
