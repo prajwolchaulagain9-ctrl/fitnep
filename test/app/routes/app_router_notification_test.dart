@@ -37,6 +37,10 @@ class _DietPlanApi extends Fake implements AuthorizationRepository {
   final requestedVersions = <int>[];
 
   @override
+  Future<PublishedPlanRows> publishedPlans(String clientId) async =>
+      (rows: const <Map<String, dynamic>>[], sessionId: null);
+
+  @override
   Future<List<Map<String, dynamic>>> all(
     String path,
     String key, {

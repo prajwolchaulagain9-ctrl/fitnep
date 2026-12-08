@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/model/authorization/account.dart';
@@ -52,6 +53,44 @@ void main() {
     final storage = await const FlutterSecureStorage().readAll();
     expect(storage.values.single, isNot(contains('private_revision')));
   });
+
+  test(
+    'saves the session which fetched the plan after a session rotation',
+    () async {
+      final previousSession = 'a' * 43;
+      final currentSession = 'b' * 43;
+      final dio = Dio(BaseOptions(baseUrl: 'https://fitnep.test/'));
+      addTearDown(dio.close);
+      var session = previousSession;
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            request.extra['account_uid'] = 'client';
+            request.headers['X-FitNEP-Session'] = session;
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                data: {
+                  'data': {
+                    'plans': [_plan(session == previousSession ? 1 : 2)],
+                  },
+                },
+              ),
+            );
+          },
+        ),
+      );
+      final repository = AuthorizationRepository(dio, _Firestore());
+      await loadPublishedDietPlans(repository, 'client', cache: cache);
+      expect((await cache.read('client'))?.sessionId, previousSession);
+
+      session = currentSession;
+      await loadPublishedDietPlans(repository, 'client', cache: cache);
+      final saved = await cache.read('client');
+      expect(saved?.plan.version, 2);
+      expect(saved?.sessionId, currentSession);
+    },
+  );
 
   test(
     'keeps the saved version through failed or malformed refreshes',
@@ -208,18 +247,15 @@ class _PlanApi extends Fake implements AuthorizationRepository {
   Stream<FitNepAccount?> watchAccount(String uid) => accountUpdates;
 
   @override
-  Future<List<Map<String, dynamic>>> all(
-    String path,
-    String key, {
-    Map<String, dynamic>? query,
-  }) async {
-    expect(path, 'clients/client/diet-plans');
-    expect(key, 'plans');
+  Future<PublishedPlanRows> publishedPlans(String clientId) async {
+    expect(clientId, 'client');
     if (failure case final error?) throw error;
-    if (pending case final response?) return response;
-    return rows;
+    final response = pending;
+    return (rows: response == null ? rows : await response, sessionId: null);
   }
 }
+
+class _Firestore extends Fake implements FirebaseFirestore {}
 
 FitNepAccount _account({bool isActive = true}) => FitNepAccount(
   id: 'client',

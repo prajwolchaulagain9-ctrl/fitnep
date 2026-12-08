@@ -13,6 +13,12 @@ class _PlansApi extends Fake implements AuthorizationRepository {
   final actions = <String>[];
 
   @override
+  Future<PublishedPlanRows> publishedPlans(String clientId) async {
+    expect(clientId, 'client');
+    return (rows: plans, sessionId: null);
+  }
+
+  @override
   Future<Map<String, dynamic>> request(
     String path, {
     String method = 'GET',

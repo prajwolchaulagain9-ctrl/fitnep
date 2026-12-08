@@ -323,8 +323,11 @@ class _PlansApi extends Fake implements AuthorizationRepository {
     String path,
     String key, {
     Map<String, dynamic>? query,
-  }) async {
-    if (key != 'plans') return [];
+  }) async => [];
+
+  @override
+  Future<PublishedPlanRows> publishedPlans(String clientId) async {
+    expect(clientId, 'client');
     if (planUnavailable) {
       throw const AuthorizationRequestFailure(
         'Offline',
@@ -332,7 +335,7 @@ class _PlansApi extends Fake implements AuthorizationRepository {
         type: DioExceptionType.connectionError,
       );
     }
-    return plans;
+    return (rows: plans, sessionId: _sessionId);
   }
 }
 

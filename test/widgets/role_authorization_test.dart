@@ -152,6 +152,12 @@ class _Repository extends AuthorizationRepository {
   Future<FitNepAccount> current() async => account;
   @override
   Stream<FitNepAccount?> watchAccount(String uid) => changes.stream;
+  @override
+  Future<PublishedPlanRows> publishedPlans(String clientId) async => (
+    rows: await all('clients/$clientId/diet-plans', 'plans'),
+    sessionId: null,
+  );
+
   void changeRole(FitNepRole role) {
     account = FitNepAccount.fromJson(_data(role));
     changes.add(account);

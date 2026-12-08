@@ -42,9 +42,6 @@ class ClientPlanAccess extends ConsumerWidget {
           child: ClientRecordsPage(
             clientId: id,
             initialCategory: initialCategory,
-            hostedSessionId: AppConfig.hostedSessionsEnabled
-                ? ref.read(hostedSessionReadyProvider(id)).value
-                : null,
           ),
         );
       },

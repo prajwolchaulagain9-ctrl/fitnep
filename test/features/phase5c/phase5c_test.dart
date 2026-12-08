@@ -747,11 +747,8 @@ class _BrokenPrivacy extends Fake implements PrivacyPreferencesRepository {
 
 class _BrokenPlans extends Fake implements AuthorizationRepository {
   @override
-  Future<List<Map<String, dynamic>>> all(
-    String path,
-    String key, {
-    Map<String, dynamic>? query,
-  }) async => throw const FormatException('Unexpected character at 1');
+  Future<PublishedPlanRows> publishedPlans(String clientId) async =>
+      throw const FormatException('Unexpected character at 1');
 }
 
 const _clientJson = <String, dynamic>{

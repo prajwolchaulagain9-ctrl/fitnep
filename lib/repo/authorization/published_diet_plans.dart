@@ -8,15 +8,11 @@ Future<List<PublishedDietPlan>> loadPublishedDietPlans(
   AuthorizationRepository repository,
   String clientId, {
   required PublishedDietPlanCache cache,
-  String? sessionId,
 }) async {
   final load = cache.beginLoad();
-  final List<Map<String, dynamic>> rows;
+  final PublishedPlanRows response;
   try {
-    rows = await repository.all(
-      'clients/${Uri.encodeComponent(clientId)}/diet-plans',
-      'plans',
-    );
+    response = await repository.publishedPlans(clientId);
   } on AuthorizationRequestFailure catch (error) {
     if (error.isAccessDenied) {
       unawaited(cache.finishLoad(clientId, load, null));
@@ -24,7 +20,7 @@ Future<List<PublishedDietPlan>> loadPublishedDietPlans(
     rethrow;
   }
   final plans = [
-    for (final row in rows)
+    for (final row in response.rows)
       if (PublishedDietPlan.fromJson(row) case final plan?) (plan, row),
   ];
   plans.sort((first, second) {
@@ -45,7 +41,7 @@ Future<List<PublishedDietPlan>> loadPublishedDietPlans(
       clientId,
       load,
       plans.firstOrNull?.$2,
-      sessionId: sessionId,
+      sessionId: response.sessionId,
     ),
   );
   return List.unmodifiable(plans.map((entry) => entry.$1));

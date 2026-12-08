@@ -165,12 +165,15 @@ class HostedSessionService {
     return null;
   }
 
-  Future<String?> _ensure() async {
+  Future<String?> _ensure({bool reportActivity = false}) async {
+    final generation = _generation;
     final actor = await identity();
     if (actor == null) throw StateError('Sign in to continue.');
-    final generation = _generation;
     await reconcileLogout();
     final saved = _decode(await store.read(sessionKey));
+    if (generation != _generation) {
+      throw StateError('The signed-in account changed.');
+    }
     final matches =
         saved?['uid'] == actor.uid && saved?['auth_time'] == actor.authTime;
     final id = matches ? (saved?['session_id'] as String?) : null;
@@ -179,7 +182,12 @@ class HostedSessionService {
       String? currentId = id;
       if (id != null) {
         try {
-          view = await _request('sessions/me', actor, sessionId: id);
+          view = await _request(
+            reportActivity ? 'sessions/activity' : 'sessions/me',
+            actor,
+            method: reportActivity ? 'POST' : 'GET',
+            sessionId: id,
+          );
         } on DioException catch (error) {
           if (error.response?.statusCode != 401 ||
               (error.response?.data as Map?)?['code'] !=
@@ -286,12 +294,15 @@ class HostedSessionService {
       return;
     }
     _reportingActivity = true;
+    final generation = _generation;
     try {
       if (await store.read(sessionKey) == null) return;
-      final id = await ensure();
-      final actor = await identity();
-      if (id == null || actor == null) return;
-      await _request('sessions/activity', actor, method: 'POST', sessionId: id);
+      await _checking;
+      if (generation != _generation || _checking != null) return;
+      // Verify and save the renewed expiry through the same handshake as /me.
+      await (_checking = _ensure(reportActivity: true)
+          .whenComplete(() => _checking = null));
+      if (generation != _generation) return;
       _lastHumanActivity = now();
     } finally {
       _reportingActivity = false;

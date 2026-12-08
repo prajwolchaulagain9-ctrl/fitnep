@@ -45,13 +45,11 @@ class ClientRecordsPage extends ConsumerStatefulWidget {
     required this.clientId,
     this.initialCategory,
     this.plansOnly = false,
-    this.hostedSessionId,
     super.key,
   });
   final String clientId;
   final String? initialCategory;
   final bool plansOnly;
-  final String? hostedSessionId;
   @override
   ConsumerState<ClientRecordsPage> createState() => _ClientRecordsPageState();
 }
@@ -110,7 +108,6 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final repo = ref.read(authorizationRepositoryProvider);
     final cache = ref.read(publishedDietPlanCacheProvider);
     final clientId = widget.clientId;
-    final sessionId = widget.hostedSessionId;
     final plansOnly = widget.plansOnly;
     final plansPath = '$clientPath/diet-plans';
     final recordsPath = category == 'weight-history'
@@ -131,12 +128,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           : _WorkspaceSection.load(repo.all(plansPath, 'plans')),
       isClient
           ? _WorkspaceSection.load(
-              loadPublishedDietPlans(
-                repo,
-                clientId,
-                cache: cache,
-                sessionId: sessionId,
-              ),
+              loadPublishedDietPlans(repo, clientId, cache: cache),
             )
           : Future.value(const _WorkspaceSection<PublishedDietPlan>([], null)),
     ).wait;
