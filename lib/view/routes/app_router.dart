@@ -378,6 +378,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             current: ClientTab.plan,
             child: ClientRecordsPage(
               clientId: ref.read(routeSessionProvider).requireValue!.uid,
+              initialCategory: state.uri.queryParameters['category'],
             ),
           ),
         ),
@@ -389,7 +390,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           requiredPermission: permissionForRoute(state.uri.path)!,
           builder: (_) => ClientWellnessPage(
             clientId: ref.read(routeSessionProvider).requireValue!.uid,
-            initialCategory: state.uri.queryParameters['category'],
           ),
         ),
       ),

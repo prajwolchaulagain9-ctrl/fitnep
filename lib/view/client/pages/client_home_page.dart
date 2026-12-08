@@ -17,9 +17,11 @@ import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
 import '../widgets/client_bottom_navigation.dart';
+import '../widgets/client_dashboard_cards.dart';
 import '../widgets/today_focus_card.dart';
 import '../../../model/health_assessment/client_intake_form.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
+import '../../../viewmodel/client/client_daily_meals.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 
 class ClientHomePage extends ConsumerStatefulWidget {
@@ -36,9 +38,23 @@ class ClientHomePage extends ConsumerStatefulWidget {
 
 class _ClientHomePageState extends ConsumerState<ClientHomePage> {
   final _scrollController = ScrollController();
+  late final AppLifecycleListener _mealLifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _mealLifecycle = AppLifecycleListener(
+      onResume: () {
+        if (ModalRoute.isCurrentOf(context) ?? true) {
+          ref.invalidate(clientDailyMealsProvider(widget.clientId));
+        }
+      },
+    );
+  }
 
   @override
   void dispose() {
+    _mealLifecycle.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -127,10 +143,12 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
         child: RefreshIndicator(
           onRefresh: () async {
             ref.invalidate(clientOnboardingJourneyProvider(clientId));
+            ref.invalidate(clientDailyMealsProvider(clientId));
             _refreshDashboardRecords();
             await Future.wait<Object?>([
               ref.read(clientOnboardingJourneyProvider(clientId).future),
               ref.read(ownConsultationsProvider(clientId).future),
+              ref.read(clientDailyMealsProvider(clientId).future),
             ]).then<void>((_) {}, onError: (Object _) {});
           },
           child: ListView(
@@ -171,6 +189,8 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
                   iconAlignment: IconAlignment.end,
                 ),
               ),
+              const SizedBox(height: 12),
+              ClientDailyMealsCard(clientId: clientId),
               const SizedBox(height: 16),
               const SectionHeader(title: 'Membership'),
               const SizedBox(height: 12),
