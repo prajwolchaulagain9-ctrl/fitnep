@@ -11,7 +11,6 @@ import '../../../model/packages/package_purchase_entity.dart';
 import '../../../repo/health_assessment/client_intake_remote_datasource.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
 import '../../../viewmodel/authorization/account_session.dart';
-import '../../../viewmodel/client/client_daily_meals.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';
 import '../../../viewmodel/notifications/notification_controller.dart';
@@ -39,23 +38,9 @@ class ClientHomePage extends ConsumerStatefulWidget {
 
 class _ClientHomePageState extends ConsumerState<ClientHomePage> {
   final _scrollController = ScrollController();
-  late final AppLifecycleListener _lifecycle;
-
-  @override
-  void initState() {
-    super.initState();
-    _lifecycle = AppLifecycleListener(
-      onResume: () {
-        if (ModalRoute.isCurrentOf(context) ?? true) {
-          ref.invalidate(clientDailyMealsProvider(widget.clientId));
-        }
-      },
-    );
-  }
 
   @override
   void dispose() {
-    _lifecycle.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -79,7 +64,6 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
     await Future.wait<void>([
       _refreshData(clientOnboardingJourneyProvider(clientId)),
       _refreshData(ownConsultationsProvider(clientId)),
-      _refreshData(clientDailyMealsProvider(clientId)),
     ]);
   }
 
@@ -265,7 +249,6 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: ClientActivityCard(
-                        clientId: clientId,
                         weight: formattedWeight,
                         onOpenWeightHistory: () =>
                             context.push(AppRoutes.clientWeightHistory),
