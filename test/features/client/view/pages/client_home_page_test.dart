@@ -19,6 +19,7 @@ import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/view/client/pages/client_home_page.dart';
+import 'package:fitnep/view/client/pages/client_meals_page.dart';
 import 'package:fitnep/view/client/widgets/client_bottom_navigation.dart';
 import 'package:fitnep/view/client/widgets/client_dashboard_cards.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
@@ -205,7 +206,7 @@ void main() {
     expect(find.text('2'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    for (final label in ['Meals', 'Device activity', 'Water intake']) {
+    for (final label in ['Device activity', 'Water intake']) {
       final preview = find.text(label);
       await tester.ensureVisible(preview);
       await tester.pumpAndSettle();
@@ -416,21 +417,18 @@ void main() {
     });
   }
 
-  testWidgets('long meal days expand inline and count every scheduled meal', (
+  testWidgets('Meals opens the full schedule from the dashboard', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final repository = _MealPlanRepository(deferLoads: true);
-    await _openDailyMeals(tester, repository);
-    repository.requests.single.complete({
+    final schedule = {
       'scheduled_date': _mealToday,
       'today': _mealToday,
       'day': 1,
       'plan_period': {'start': _mealToday, 'end': _mealToday},
-      'statuses': {'meal-5': 'logged'},
       'plan': {
         'id': 'tracking-plan',
         'version': 2,
@@ -453,7 +451,59 @@ void main() {
           },
         ],
       },
-    });
+    };
+    final repository = _MealPlanRepository(todaySchedule: schedule);
+    repository.statuses['meal-4'] = 'logged';
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        offlineHostedSessionOverride,
+        authorizationRepositoryProvider.overrideWithValue(repository),
+        clientOnboardingProgressProvider.overrideWith(
+          (ref, uid) async => const ClientOnboardingProgress(
+            status: ClientOnboardingStatus.completed,
+          ),
+        ),
+        clientOnboardingJourneyProvider.overrideWith(
+          (ref, uid) async => _journey(),
+        ),
+        registrationAcceptedProvider.overrideWith((ref, uid) async => true),
+        routeSessionProvider.overrideWith(
+          (ref) async => (
+            uid: 'authenticated-client',
+            role: FitNepRole.client,
+            auditRead: false,
+            paymentsVerify: false,
+          ),
+        ),
+        notificationRepositoryProvider.overrideWithValue(
+          _FakeNotificationRepository([]),
+        ),
+        packagePurchaseRepositoryProvider.overrideWithValue(_EmptyPurchases()),
+        ownClientIntakeProvider('authenticated-client').overrideWith(
+          (ref) async => const ClientIntake(
+            clientId: 'authenticated-client',
+            allergies: [],
+            medicalConditions: [],
+            sections: [],
+            status: ClientIntakeStatus.submitted,
+            submittedAt: null,
+            updatedAt: null,
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final router = container.read(appRouterProvider)..go(AppRoutes.clientHome);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router, theme: AppTheme.light),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final mealsHeader = find.widgetWithText(ListTile, 'Meals');
+    await tester.scrollUntilVisible(mealsHeader, 160);
     await tester.pumpAndSettle();
 
     expect(find.text('Meal 4'), findsOneWidget);
@@ -462,25 +512,56 @@ void main() {
     expect(find.text('Logged meals: 1'), findsOneWidget);
     expect(find.text('Completion: 17%'), findsOneWidget);
 
-    await tester.tap(find.text('Show all 6 meals'));
+    await tester.tap(mealsHeader);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ClientMealsPage), findsOneWidget);
+    expect(find.text('Show all 6 meals'), findsNothing);
+    expect(find.text('Meal 5'), findsOneWidget);
+    expect(find.text('Logged'), findsOneWidget);
+    expect(find.text('Completion: 17%'), findsOneWidget);
+    expect(repository.loads, 1);
+
+    final logLastMeal = find.widgetWithText(FilledButton, 'Log Meal').last;
+    await tester.ensureVisible(logLastMeal);
+    expect(find.text('Meal 6').hitTestable(), findsOneWidget);
+    expect(find.text('Oats \u00b7 60 g'), findsOneWidget);
+    await tester.tap(logLastMeal);
+    await tester.pumpAndSettle();
+    expect(repository.writes.single['meal_key'], 'meal-5');
+    expect(repository.loads, 2);
+    expect(find.text('Completion: 33%'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(ClientHomePage), findsOneWidget);
+    expect(find.text('Meal 5'), findsNothing);
+    expect(find.text('Completion: 33%'), findsOneWidget);
+
+    final expand = find.text('Show all 6 meals');
+    await tester.ensureVisible(expand);
+    final homeScroll = tester
+        .widget<ListView>(find.byType(ListView))
+        .controller!;
+    final previewOffset = homeScroll.offset;
+    await tester.tap(expand);
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Meal 6'));
     await tester.pumpAndSettle();
 
     expect(find.text('Meal 6').hitTestable(), findsOneWidget);
     expect(find.text('Oats \u00b7 60 g'), findsOneWidget);
-    expect(find.text('Logged'), findsOneWidget);
-    expect(find.widgetWithText(FilledButton, 'Log Meal'), findsNWidgets(5));
+    expect(find.text('Logged'), findsNWidgets(2));
+    expect(find.widgetWithText(FilledButton, 'Log Meal'), findsNWidgets(4));
 
-    final collapse = find.text('Show fewer meals');
-    await tester.ensureVisible(collapse);
-    await tester.tap(collapse);
+    homeScroll.jumpTo(previewOffset);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show fewer meals'));
     await tester.pumpAndSettle();
 
     expect(find.text('Meal 5'), findsNothing);
-    expect(find.text('Completion: 17%'), findsOneWidget);
-    expect(repository.loads, 1);
-    expect(repository.writes, isEmpty);
+    expect(find.text('Completion: 33%'), findsOneWidget);
+    expect(repository.loads, 2);
     expect(tester.takeException(), isNull);
   });
 
@@ -972,6 +1053,7 @@ Future<void> _openDailyMeals(
             weight: null,
             onOpenWeightHistory: () {},
             onOpenNutrition: () {},
+            onOpenMeals: () {},
           ),
         ),
       ),
@@ -1083,9 +1165,10 @@ class _MealTokenStorage extends Fake implements TokenStorage {
 }
 
 class _MealPlanRepository extends Fake implements AuthorizationRepository {
-  _MealPlanRepository({this.deferLoads = false});
+  _MealPlanRepository({this.deferLoads = false, this.todaySchedule});
 
   final bool deferLoads;
+  final Map<String, dynamic>? todaySchedule;
   final requests = <Completer<Map<String, dynamic>>>[];
   final writes = <Map<String, dynamic>>[];
   final statusesByDate = <String, Map<String, String>>{_mealToday: {}};
@@ -1097,8 +1180,13 @@ class _MealPlanRepository extends Fake implements AuthorizationRepository {
   void finishLoad() =>
       requests.last.complete(_response(dates.last ?? _mealToday));
 
-  Map<String, dynamic> _response(String date) =>
-      _dailyMealsResponse(date, statusesByDate[date] ?? {});
+  Map<String, dynamic> _response(String date) => switch (todaySchedule) {
+    final schedule? when date == _mealToday => {
+      ...schedule,
+      'statuses': statuses,
+    },
+    _ => _dailyMealsResponse(date, statusesByDate[date] ?? {}),
+  };
 
   @override
   Future<Map<String, dynamic>> request(

@@ -7,22 +7,24 @@ import '../../../widgets/empty_state_widget.dart';
 import '../../../widgets/loading_message.dart';
 import '../../authorization/widgets/diet_plan_meals.dart';
 
-class ClientActivityCard extends ConsumerWidget {
+class ClientActivityCard extends StatelessWidget {
   const ClientActivityCard({
     super.key,
     required this.clientId,
     required this.weight,
     required this.onOpenWeightHistory,
     required this.onOpenNutrition,
+    required this.onOpenMeals,
   });
 
   final String clientId;
   final String? weight;
   final VoidCallback onOpenWeightHistory;
   final VoidCallback onOpenNutrition;
+  final VoidCallback onOpenMeals;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Card(
+  Widget build(BuildContext context) => Card(
     child: Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -67,7 +69,8 @@ class ClientActivityCard extends ConsumerWidget {
           _ActivityPreview(
             icon: Icons.schedule_outlined,
             title: 'Meals',
-            content: _mealsContent(context, ref),
+            onTap: onOpenMeals,
+            content: ClientDailyMeals(clientId: clientId, isPreview: true),
           ),
           const _ActivityPreview(
             icon: Icons.directions_walk_outlined,
@@ -78,8 +81,20 @@ class ClientActivityCard extends ConsumerWidget {
       ),
     ),
   );
+}
 
-  Widget _mealsContent(BuildContext context, WidgetRef ref) {
+class ClientDailyMeals extends ConsumerWidget {
+  const ClientDailyMeals({
+    required this.clientId,
+    this.isPreview = false,
+    super.key,
+  });
+
+  final String clientId;
+  final bool isPreview;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final provider = clientDailyMealsProvider(clientId);
     final schedule = ref.watch(provider);
     final selection = clientMealDateProvider(clientId);
@@ -181,6 +196,7 @@ class ClientActivityCard extends ConsumerWidget {
             return _DailyMealContent(
               key: ValueKey((clientId, day.planId, day.version, day.date)),
               day: day,
+              isPreview: isPreview,
               onSave: isToday
                   ? (mealKey, status) => ref.read(saveClientMealStatusProvider)(
                       clientId,
@@ -198,9 +214,15 @@ class ClientActivityCard extends ConsumerWidget {
 }
 
 class _DailyMealContent extends StatefulWidget {
-  const _DailyMealContent({required this.day, required this.onSave, super.key});
+  const _DailyMealContent({
+    required this.day,
+    required this.isPreview,
+    required this.onSave,
+    super.key,
+  });
 
   final ClientMealDay day;
+  final bool isPreview;
   final Future<ClientMealSaveResult> Function(String, ClientMealStatus)? onSave;
 
   @override
@@ -230,7 +252,10 @@ class _DailyMealContentState extends State<_DailyMealContent> {
       if (status == ClientMealStatus.skipped) skipped++;
     }
     final total = meals.length;
-    final visibleMeals = _showAllMeals ? meals : meals.take(_previewMealCount);
+    final canExpand = widget.isPreview && total > _previewMealCount;
+    final visibleMeals = canExpand && !_showAllMeals
+        ? meals.take(_previewMealCount)
+        : meals;
     final completion = logged / total;
     final textTheme = Theme.of(context).textTheme;
 
@@ -271,7 +296,7 @@ class _DailyMealContentState extends State<_DailyMealContent> {
             ),
           ],
         ),
-        if (total > _previewMealCount)
+        if (canExpand)
           TextButton(
             onPressed: () => setState(() => _showAllMeals = !_showAllMeals),
             child: Text(
@@ -547,45 +572,60 @@ class _ActivityPreview extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.content,
+    this.onTap,
   });
 
   final IconData icon;
   final String title;
   final Widget content;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.brightness == Brightness.dark
-            ? colors.surfaceContainer
-            : colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-      ),
+    final leading = Icon(icon, color: colors.primary, size: 21);
+    final heading = Text(title, style: theme.textTheme.titleMedium);
+    final body = DefaultTextStyle.merge(
+      style: theme.textTheme.bodySmall,
+      child: content,
+    );
+    return Material(
+      color: theme.brightness == Brightness.dark
+          ? colors.surfaceContainer
+          : colors.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(14),
       child: Padding(
         padding: const EdgeInsets.all(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 10,
-          children: [
-            Icon(icon, color: colors.primary, size: 21),
-            Expanded(
-              child: Column(
+        child: onTap == null
+            ? Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 2,
+                spacing: 10,
                 children: [
-                  Text(title, style: theme.textTheme.titleMedium),
-                  DefaultTextStyle.merge(
-                    style: theme.textTheme.bodySmall,
-                    child: content,
+                  leading,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 2,
+                      children: [heading, body],
+                    ),
                   ),
                 ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    minTileHeight: 48,
+                    leading: leading,
+                    title: heading,
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: onTap,
+                  ),
+                  body,
+                ],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }

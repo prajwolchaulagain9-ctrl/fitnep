@@ -1,5 +1,6 @@
 import 'package:fitnep/model/authorization/account.dart';
 import 'package:fitnep/model/authorization/role_permissions.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, dynamic> account(Object? role) => {
@@ -42,6 +43,16 @@ void main() {
       final authorization = AuthorizationService(role);
       expect(authorization.hasPermission('manage_staff_accounts'), isFalse);
       expect(authorization.hasPermission('manage_user_roles'), isFalse);
+    }
+  });
+  test('only clients have permission to open the Meals screen', () {
+    final permission = permissionForRoute(AppRoutes.clientMeals);
+    expect(permission, permissionForRoute(AppRoutes.clientHome));
+    for (final role in FitNepRole.values) {
+      expect(
+        AuthorizationService(role).hasPermission(permission!),
+        role == FitNepRole.client,
+      );
     }
   });
 }

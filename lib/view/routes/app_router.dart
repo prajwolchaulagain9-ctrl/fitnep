@@ -40,6 +40,7 @@ import '../../model/admin/package_entity.dart';
 import '../consultations/pages/consultation_details_page.dart';
 import '../consultations/pages/dietitian_consultation_agenda_page.dart';
 import '../client/pages/client_home_page.dart';
+import '../client/pages/client_meals_page.dart';
 import '../notifications/pages/notifications_page.dart';
 import '../../model/notifications/notification_entity.dart';
 import '../notifications/pages/notification_destination_page.dart';
@@ -437,6 +438,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           requiredPermission: permissionForRoute(state.uri.path)!,
           requiresClientOnboarding: true,
           builder: (_) => ClientHomePage(
+            clientId: ref.read(routeSessionProvider).requireValue!.uid,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientMeals,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          requiresClientOnboarding: true,
+          builder: (_) => ClientMealsPage(
             clientId: ref.read(routeSessionProvider).requireValue!.uid,
           ),
         ),

@@ -104,7 +104,9 @@ String dashboardForRole(FitNepRole role) => switch (role) {
 };
 String? permissionForRoute(String path) {
   if (path == '/dashboard') return 'view_dashboard';
-  if (path == '/client/home') return 'view_client_dashboard';
+  if (path == '/client/home' || path == '/client/meals') {
+    return 'view_client_dashboard';
+  }
   if (path == '/staff/home') return 'view_staff_dashboard';
   if (path == '/dietitian/home') return 'view_dietitian_dashboard';
   if (path == '/admin/home') return 'view_admin_dashboard';

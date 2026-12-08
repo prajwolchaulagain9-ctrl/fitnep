@@ -271,6 +271,7 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
                             context.push(AppRoutes.clientWeightHistory),
                         onOpenNutrition: () =>
                             context.push(AppRoutes.clientRecords),
+                        onOpenMeals: () => context.push(AppRoutes.clientMeals),
                       ),
                     ),
                   ),
