@@ -2,6 +2,48 @@
 
 Newest entries first.
 
+## 2026-12-08 — Merge of `origin/development` (`ce34710`) into `barsha`
+
+- The owner started `git pull origin development` on `barsha` (HEAD
+  `c897706`); three conflicts were resolved in the working tree with the
+  owner's approval. Nothing was staged or committed by Claude; the owner
+  stages the files and creates the merge commit.
+- Change record, by category:
+  - **M1 — merge resolution** (belongs in the merge commit):
+    - `diet_plan_days_editor.dart`: development's version in full (one
+      day and meal at a time, meal-name validation, nutrition totals).
+    - `client_records_page.dart`: both sides' imports; barsha's refresh
+      fields kept; development's removed `_newPlanRequestId` dropped.
+    - `client_home_page.dart`: barsha design kept (Phases 2, 5B, 5C:
+      payment-gated intake, BMI/weight tiles, dietitians link, FitNEP
+      components, `onReselect`, no extra sign-out path). Taken from
+      development: 720 px maximum content width, app-bar title that
+      scales down, always-scrollable pull-to-refresh, unread count in the
+      bell tooltip. Not taken: coming-soon cards, nutrition tip, activity
+      card, Logout and My profile app-bar icons.
+    - `app_router.dart`: the automatic merge put
+      `initialCategory: state.uri.queryParameters['category']` on the
+      Wellness route; moved to the My Plan (`/client/records`) route
+      where development placed it.
+    - Tests: `client_home_page_test.dart` checks the chosen home (weight
+      tile, bell tooltip, no preview cards or extra icons, scroll physics,
+      720 px width); `role_authorization_test.dart` greeting back to
+      "Welcome back", "View nutrition" scroll restored, development's
+      shortcut test now opens Profile from the tab and records via
+      `clientWeightHistory`, development's 15-day test no longer sets a
+      meal time (barsha has no meal times).
+    - Kept as merged: `new_fifteen_day_plan_page.dart`,
+      `diet_plan_creation.dart`, `client_dashboard_cards.dart` (unused by
+      the chosen home), `app_routes.dart`, `diet_plan_editor.dart`,
+      `diet_plan_editor_test.dart`.
+  - **M2 — sentence case** (separate change): "Create New Plan" →
+    "Create new plan" in `client_records_page.dart`,
+    `diet_plan_editor.dart` and six assertions in
+    `role_authorization_test.dart`.
+  - **M3 — docs**: this entry.
+- Verification: `dart format` 336 files, 0 changed; `flutter analyze` no
+  issues; Flutter 442/442; backend 164/164.
+
 ## 2026-12-08 — Phase 5C: remaining screens and status badges
 
 - Owner approved 5B after Android testing, then the 5C plan with decisions
