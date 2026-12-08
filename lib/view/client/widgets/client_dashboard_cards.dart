@@ -184,31 +184,17 @@ class ClientActivityCard extends ConsumerWidget {
               );
             }
             final isToday = schedule.date == schedule.today;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 12,
-              children: [
-                for (final meal in day.meals)
-                  _MealDetails(
-                    key: ValueKey((
+            return _DailyMealContent(
+              key: ValueKey((clientId, day.planId, day.version, day.date)),
+              day: day,
+              onSave: isToday
+                  ? (mealKey, status) => ref.read(saveClientMealStatusProvider)(
                       clientId,
-                      day.planId,
-                      day.version,
-                      day.date,
-                      meal.key,
-                    )),
-                    meal: meal,
-                    status: day.statuses[meal.key] ?? ClientMealStatus.pending,
-                    onSave: isToday
-                        ? (status) => ref.read(saveClientMealStatusProvider)(
-                            clientId,
-                            day,
-                            meal.key,
-                            status,
-                          )
-                        : null,
-                  ),
-              ],
+                      day,
+                      mealKey,
+                      status,
+                    )
+                  : null,
             );
           },
         ),
@@ -217,16 +203,108 @@ class ClientActivityCard extends ConsumerWidget {
   }
 }
 
+class _DailyMealContent extends StatefulWidget {
+  const _DailyMealContent({required this.day, required this.onSave, super.key});
+
+  final ClientMealDay day;
+  final Future<ClientMealSaveResult> Function(String, ClientMealStatus)? onSave;
+
+  @override
+  State<_DailyMealContent> createState() => _DailyMealContentState();
+}
+
+class _DailyMealContentState extends State<_DailyMealContent> {
+  final _confirmedStatuses = <String, ClientMealStatus>{};
+
+  ClientMealStatus _statusFor(String mealKey) =>
+      widget.day.statuses[mealKey] ??
+      _confirmedStatuses[mealKey] ??
+      ClientMealStatus.pending;
+
+  @override
+  Widget build(BuildContext context) {
+    final meals = widget.day.meals;
+    final save = widget.onSave;
+    var logged = 0;
+    var skipped = 0;
+    for (final meal in meals) {
+      final status = _statusFor(meal.key);
+      if (status == ClientMealStatus.logged) logged++;
+      if (status == ClientMealStatus.skipped) skipped++;
+    }
+    final total = meals.length;
+    final completion = logged / total;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 12,
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 6,
+          children: [
+            Semantics(
+              header: true,
+              child: Text('Daily Meal Progress', style: textTheme.titleSmall),
+            ),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                'Completion: ${(completion * 100).round()}%',
+                style: textTheme.labelLarge,
+              ),
+            ),
+            LinearProgressIndicator(
+              value: completion,
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(6),
+              semanticsLabel: 'Daily meal completion',
+            ),
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                Text('Total meals: $total'),
+                Text('Logged meals: $logged'),
+                Text('Skipped meals: $skipped'),
+                Text('Pending meals: ${total - logged - skipped}'),
+              ],
+            ),
+          ],
+        ),
+        for (final meal in meals)
+          _MealDetails(
+            key: ValueKey(meal.key),
+            meal: meal,
+            readStatus: () => _statusFor(meal.key),
+            onSave: save == null
+                ? null
+                : (status) async {
+                    final saved = await save(meal.key, status);
+                    if (mounted) {
+                      setState(
+                        () => _confirmedStatuses[meal.key] = saved.status,
+                      );
+                    }
+                    return saved;
+                  },
+          ),
+      ],
+    );
+  }
+}
+
 class _MealDetails extends StatefulWidget {
   const _MealDetails({
     required this.meal,
-    required this.status,
+    required this.readStatus,
     required this.onSave,
     super.key,
   });
 
   final ClientMeal meal;
-  final ClientMealStatus status;
+  final ClientMealStatus Function() readStatus;
   final Future<ClientMealSaveResult> Function(ClientMealStatus)? onSave;
 
   @override
@@ -234,15 +312,12 @@ class _MealDetails extends StatefulWidget {
 }
 
 class _MealDetailsState extends State<_MealDetails> {
-  ClientMealStatus? _confirmedStatus;
   bool _confirmingSkip = false;
   bool _saving = false;
   bool _saveFailed = false;
   bool _alreadyRecorded = false;
 
-  ClientMealStatus get _status => widget.status == ClientMealStatus.pending
-      ? _confirmedStatus ?? widget.status
-      : widget.status;
+  ClientMealStatus get _status => widget.readStatus();
 
   Future<void> _confirmSkip() async {
     if (_confirmingSkip || _saving || _status != ClientMealStatus.pending) {
@@ -291,7 +366,6 @@ class _MealDetailsState extends State<_MealDetails> {
       final saved = await save(status);
       if (!mounted) return;
       setState(() {
-        _confirmedStatus = saved.status;
         _alreadyRecorded = saved.alreadyRecorded || saved.status != status;
         _saving = false;
       });

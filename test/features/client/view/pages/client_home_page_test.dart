@@ -323,7 +323,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final repository = _MealPlanRepository(deferLoads: true);
     repository.statuses['meal-0'] = 'skipped';
+    repository.statuses['meal-99'] = 'logged';
     repository.statusesByDate[_mealYesterday] = {'meal-0': 'logged'};
+    repository.statusesByDate[_mealLastDate] = {'meal-0': 'logged'};
     await _openDailyMeals(tester, repository);
     repository.finishLoad();
     await tester.pumpAndSettle();
@@ -338,10 +340,20 @@ void main() {
       expect(find.text(label), findsOneWidget);
       expect(find.text('Loading meals…'), findsOneWidget);
       expect(find.text('No meals scheduled'), findsNothing);
+      expect(find.text('Daily Meal Progress'), findsNothing);
       expect(find.textContaining('Plan Day'), findsNothing);
       expect(find.byType(Chip), findsNothing);
       repository.finishLoad();
       await tester.pumpAndSettle();
+    }
+
+    void expectCompletion(int percent, double fraction) {
+      expect(find.text('Daily Meal Progress'), findsOneWidget);
+      expect(find.text('Completion: $percent%'), findsOneWidget);
+      final bar = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator),
+      );
+      expect(bar.value, fraction);
     }
 
     expect(repository.dates.single, isNull);
@@ -349,6 +361,11 @@ void main() {
     expect(find.text('Plan Day 2'), findsOneWidget);
     expect(find.text('Rice · 150g'), findsOneWidget);
     expect(find.text('Skipped'), findsOneWidget);
+    expectCompletion(0, 0);
+    expect(find.text('Total meals: 3'), findsOneWidget);
+    expect(find.text('Logged meals: 0'), findsOneWidget);
+    expect(find.text('Skipped meals: 1'), findsOneWidget);
+    expect(find.text('Pending meals: 2'), findsOneWidget);
 
     await navigate(previous, _mealYesterday, 'Thursday, December 31, 2026');
     expect(find.text('Plan Day 1'), findsOneWidget);
@@ -357,12 +374,14 @@ void main() {
     expect(find.text('Rice · 150g'), findsNothing);
     expect(find.text('Logged'), findsOneWidget);
     expect(find.text('Skipped'), findsNothing);
+    expectCompletion(100, 1);
 
     await navigate(next, _mealToday, 'Friday, January 1, 2027');
     expect(find.text('Plan Day 2'), findsOneWidget);
     expect(find.text('Skipped'), findsOneWidget);
     expect(find.text('Logged'), findsNothing);
     expect(find.text('Log Meal'), findsNWidgets(2));
+    expectCompletion(0, 0);
 
     await navigate(next, _mealTomorrow, 'Saturday, January 2, 2027');
     expect(find.text('Plan Day 3'), findsOneWidget);
@@ -375,6 +394,7 @@ void main() {
     expect(find.text('Plan Day 4'), findsOneWidget);
     expect(find.byIcon(Icons.event_busy_outlined), findsOneWidget);
     expect(find.text('No meals scheduled'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(
       find.text('There are no meals assigned to you for this day.'),
       findsOneWidget,
@@ -387,6 +407,10 @@ void main() {
     expect(find.text('Plan Day 5'), findsOneWidget);
     expect(find.text('Roti · 2 pieces'), findsOneWidget);
     expect(find.text('No meals scheduled'), findsNothing);
+    expectCompletion(50, 0.5);
+    expect(find.text('Total meals: 2'), findsOneWidget);
+    expect(find.text('Logged meals: 1'), findsOneWidget);
+    expect(find.text('Pending meals: 1'), findsOneWidget);
     expect(tester.widget<IconButton>(next).onPressed, isNull);
 
     await navigate(previous, _mealEmptyDate, 'Sunday, January 3, 2027');
@@ -435,8 +459,9 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final repository = _MealPlanRepository();
+    final repository = _MealPlanRepository(deferLoads: true);
     await _openDailyMeals(tester, repository);
+    repository.finishLoad();
     await tester.pumpAndSettle();
     expect(find.text('Pending'), findsNWidgets(3));
 
@@ -451,6 +476,7 @@ void main() {
     expect(find.text('Logged'), findsNothing);
     expect(find.text('Saving…'), findsOneWidget);
     expect(find.text('Pending'), findsNWidgets(3));
+    expect(find.text('Completion: 0%'), findsOneWidget);
     expect(repository.writes.single, {
       'plan_id': 'tracking-plan',
       'plan_version': 2,
@@ -475,6 +501,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(repository.loads, loadsBeforeRetry + 1);
     expect(find.text('Logged'), findsOneWidget);
+    expect(find.text('Completion: 33%'), findsOneWidget);
+    expect(find.text('Logged meals: 1'), findsOneWidget);
+    repository.finishLoad();
+    await tester.pumpAndSettle();
     final skipMeal = find.widgetWithText(OutlinedButton, 'Skip Meal').first;
     await tester.ensureVisible(skipMeal);
     await tester.tap(skipMeal);
@@ -495,10 +525,16 @@ void main() {
     expect(find.text('Logged'), findsOneWidget);
     expect(find.text('Skipped'), findsOneWidget);
     expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('Completion: 33%'), findsOneWidget);
+    expect(find.text('Skipped meals: 1'), findsOneWidget);
+    expect(find.text('Pending meals: 1'), findsOneWidget);
+    repository.finishLoad();
+    await tester.pumpAndSettle();
 
     final loadsBeforeReopen = repository.loads;
     await tester.pumpWidget(const SizedBox.shrink());
     await _openDailyMeals(tester, repository);
+    repository.finishLoad();
     await tester.pumpAndSettle();
     expect(repository.loads, loadsBeforeReopen + 1);
     expect(find.text('Logged'), findsOneWidget);
@@ -774,6 +810,12 @@ Map<String, dynamic> _dailyMealsResponse(
                 type: DietMealType.lunch,
                 time: '12:30',
                 foods: [DietPlanFood(name: 'Roti', portion: '2 pieces')],
+                notes: '',
+              ),
+              DietPlanMeal(
+                type: DietMealType.dinner,
+                time: '19:00',
+                foods: [DietPlanFood(name: 'Dal', portion: '1 cup')],
                 notes: '',
               ),
             ]).toJson(),
