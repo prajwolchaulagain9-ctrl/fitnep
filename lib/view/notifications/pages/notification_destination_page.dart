@@ -12,7 +12,7 @@ import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
-import '../../theme/app_theme.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../authorization/widgets/diet_plan_meals.dart';
 import '../../../repo/notifications/notification_destination_remote_datasource.dart';
 import '../../../model/notifications/notification_destination_record.dart';
@@ -20,6 +20,7 @@ import '../../../model/notifications/notification_entity.dart';
 import '../../../viewmodel/notifications/notification_destination_controller.dart';
 import '../../../widgets/loading_message.dart';
 import 'plan_comparison_page.dart';
+import '../../../repo/shared/friendly_error.dart';
 
 final _planHistoryProvider = FutureProvider.autoDispose.family((
   ref,
@@ -537,15 +538,7 @@ class _RecordView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: _accent(context).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: Icon(_icon, color: _accent(context), size: 27),
-                ),
+                IconBadge(icon: _icon, tone: _tone, size: 52),
                 const SizedBox(height: 18),
                 Text(
                   record.title,
@@ -656,16 +649,15 @@ class _RecordView extends StatelessWidget {
     NotificationType.other => Icons.description_outlined,
   };
 
-  Color _accent(BuildContext context) => switch (type) {
-    NotificationType.dietPlan => AppColors.success,
-    NotificationType.message => AppColors.info,
-    NotificationType.task => AppColors.actionPackageChange,
-    NotificationType.payment => AppColors.warning,
-    NotificationType.assignment => Theme.of(context).colorScheme.primary,
-    NotificationType.consultation => AppColors.success,
+  FitTone get _tone => switch (type) {
+    NotificationType.dietPlan => FitTone.success,
+    NotificationType.message || NotificationType.consultation => FitTone.info,
+    NotificationType.payment => FitTone.warning,
+    NotificationType.task ||
+    NotificationType.assignment ||
     NotificationType.intake ||
     NotificationType.membership ||
-    NotificationType.other => Theme.of(context).colorScheme.primary,
+    NotificationType.other => FitTone.brand,
   };
 }
 
@@ -723,53 +715,25 @@ class _DestinationErrorView extends StatelessWidget {
         : null;
     final canRetry = destinationError?.canRetry ?? true;
 
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 82,
-              height: 82,
-              decoration: BoxDecoration(
-                color: AppColors.error.withValues(alpha: 0.09),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                _icon(destinationError?.failure),
-                color: AppColors.error,
-                size: 38,
-              ),
-            ),
-            const SizedBox(height: 22),
-            Text(
-              _title(destinationError?.failure),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 10),
-            Text(
-              error.toString(),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium
-                  ?.copyWith(height: 1.5),
-            ),
-            const SizedBox(height: 24),
-            if (canRetry)
-              ElevatedButton.icon(
-                onPressed: onRetry,
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Try Again'),
-              )
-            else
-              OutlinedButton.icon(
-                onPressed: onBack,
-                icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                label: const Text('Go Back'),
-              ),
-          ],
-        ),
+    final title = _title(destinationError?.failure);
+    final icon = _icon(destinationError?.failure);
+    final message = friendlyErrorMessage(error, action: 'open this item');
+    if (canRetry) {
+      return FitErrorState(
+        icon: icon,
+        title: title,
+        message: message,
+        onRetry: onRetry,
+      );
+    }
+    return FitEmptyState(
+      icon: icon,
+      title: title,
+      message: message,
+      action: OutlinedButton.icon(
+        onPressed: onBack,
+        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+        label: const Text('Go back'),
       ),
     );
   }

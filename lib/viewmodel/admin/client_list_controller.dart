@@ -6,6 +6,7 @@ import '../../repo/authorization/authorization_repository.dart';
 import '../../repo/admin/admin_repository_impl.dart';
 import '../../model/admin/client_entity.dart';
 import 'get_all_clients_usecase.dart';
+import '../../repo/shared/friendly_error.dart';
 
 // ── Dependency providers ───────────────────────────────────────────────────
 
@@ -118,7 +119,10 @@ class ClientListController extends Notifier<ClientListState> {
         errorMessage: null,
       );
     } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: friendlyErrorMessage(e, action: 'load clients'),
+      );
     }
   }
 

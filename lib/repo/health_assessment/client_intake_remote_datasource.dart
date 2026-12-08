@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../../constants/app_constants.dart';
 import '../shared/api_client.dart';
+import '../shared/connection_failure.dart';
 import '../../model/health_assessment/client_intake.dart';
 import '../../model/health_assessment/client_intake_model.dart';
 
@@ -123,9 +124,11 @@ class ClientIntakeRemoteDatasourceImpl implements ClientIntakeRemoteDatasource {
         ClientIntakeFailure.conflict,
         _apiError(error) ?? 'This intake changed. Review the latest version.',
       ),
-      _ when _isNetworkFailure(error) => const ClientIntakeException(
-        ClientIntakeFailure.network,
-        'Could not load the intake form. Check your connection and try again.',
+      _ when _isNetworkFailure(error) => ClientIntakeException(
+        connectionFailureKind(error) == ConnectionFailureKind.serverUnavailable
+            ? ClientIntakeFailure.server
+            : ClientIntakeFailure.network,
+        connectionFailureMessage(error, action: 'load the intake form'),
       ),
       _ => const ClientIntakeException(
         ClientIntakeFailure.server,

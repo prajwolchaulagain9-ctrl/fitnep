@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import '../../theme/app_theme.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+
 import '../../../model/admin/package_history_entity.dart';
 import '../../../viewmodel/admin/package_history_controller.dart';
 import '../../../widgets/empty_state_widget.dart';
@@ -49,15 +50,14 @@ class _PackageHistoryBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (state.isLoading && state.history.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const FitLoadingState(label: 'Loading package history');
     }
     if (state.errorMessage != null && state.history.isEmpty) {
-      return EmptyStateWidget(
+      return FitErrorState(
         icon: Icons.cloud_off_rounded,
         title: 'Failed to load package history',
-        subtitle: state.errorMessage!,
-        actionLabel: 'Retry',
-        onAction: onRefresh,
+        message: state.errorMessage!,
+        onRetry: onRefresh,
       );
     }
     if (state.history.isEmpty) {
@@ -92,86 +92,74 @@ class _PackageHistoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _actionColor(history.action);
+    final tone = _actionTone(history.action);
     final changes = _changes(history);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(_actionIcon(history.action), color: color),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        history.action.label,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(
-                              color: color,
-                              fontWeight: FontWeight.w700,
-                            ),
+    return FitCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              IconBadge(icon: _actionIcon(history.action), tone: tone),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      history.action.label,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: fitToneColors(context, tone).foreground,
+                        fontWeight: FontWeight.w700,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        history.packageName,
-                        style: Theme.of(context).textTheme.titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  DateFormat('dd MMM yyyy\nHH:mm')
-                      .format(history.changedAt.toLocal()),
-                  textAlign: TextAlign.right,
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                const Icon(Icons.admin_panel_settings_outlined, size: 17),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'By ${history.adminName}',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurface,
-                      fontWeight: FontWeight.w600,
                     ),
-                  ),
+                    const SizedBox(height: 2),
+                    Text(
+                      history.packageName,
+                      style: Theme.of(context).textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            if (changes.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              const Divider(),
-              const SizedBox(height: 12),
-              ...changes.map(
-                (change) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _ChangeRow(change: change),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                DateFormat('dd MMM yyyy\nHH:mm')
+                    .format(history.changedAt.toLocal()),
+                textAlign: TextAlign.right,
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              const Icon(Icons.admin_panel_settings_outlined, size: 17),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'By ${history.adminName}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
+          ),
+          if (changes.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Divider(),
+            const SizedBox(height: 12),
+            ...changes.map(
+              (change) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _ChangeRow(change: change),
+              ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -311,16 +299,16 @@ String _formatValue(String field, Object? value) {
   return value?.toString() ?? 'Not set';
 }
 
-Color _actionColor(PackageHistoryAction action) {
+FitTone _actionTone(PackageHistoryAction action) {
   switch (action) {
     case PackageHistoryAction.created:
-      return AppColors.info;
+      return FitTone.info;
     case PackageHistoryAction.updated:
-      return AppColors.actionPackageChange;
+      return FitTone.brand;
     case PackageHistoryAction.activated:
-      return AppColors.statusActive;
+      return FitTone.success;
     case PackageHistoryAction.deactivated:
-      return AppColors.statusInactive;
+      return FitTone.danger;
   }
 }
 

@@ -171,6 +171,8 @@ void main() {
       },
     ]);
 
+    expect(find.text('Your meal plan is ready'), findsOneWidget);
+    await _openMeals(tester);
     expect(find.text('15-day plan'), findsOneWidget);
     expect(find.text('Day 1'), findsOneWidget);
     expect(find.text('Day 2'), findsOneWidget);
@@ -213,6 +215,8 @@ void main() {
       },
     ]);
 
+    expect(find.text('Legacy layout.'), findsOneWidget);
+    await _openMeals(tester);
     expect(find.text('Flat plan'), findsOneWidget);
     expect(find.text('Food portions'), findsOneWidget);
     expect(find.text('Bhat'), findsOneWidget);
@@ -221,4 +225,9 @@ void main() {
     expect(find.text('1 glass'), findsOneWidget);
     expect(find.text('Day 1'), findsNothing);
   });
+}
+
+Future<void> _openMeals(WidgetTester tester) async {
+  await tester.tap(find.widgetWithText(ChoiceChip, 'Meals'));
+  await tester.pumpAndSettle();
 }

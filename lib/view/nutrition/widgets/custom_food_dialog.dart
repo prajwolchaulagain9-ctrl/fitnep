@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../repo/nutrition/food_catalogue_repository.dart';
 import 'nutrition_form_dialog.dart';
+import '../../../repo/shared/friendly_error.dart';
 
 class CustomFoodDialog extends ConsumerStatefulWidget {
   const CustomFoodDialog({required this.initialName, super.key});
@@ -41,7 +42,7 @@ class _CustomFoodDialogState extends ConsumerState<CustomFoodDialog> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _error = error.toString();
+          _error = friendlyErrorMessage(error, action: 'save the food');
         });
       }
     }

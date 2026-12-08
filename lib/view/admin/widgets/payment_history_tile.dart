@@ -2,41 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../model/admin/client_entity.dart';
-import '../../theme/app_theme.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/status_badges.dart';
 
 class PaymentHistoryTile extends StatelessWidget {
   final PaymentHistoryEntry payment;
   final bool isLast;
 
+  /// Opens the payment's details. Only real payment records get one; older
+  /// client-profile entries have no details page and stay display-only.
+  final VoidCallback? onTap;
+
   const PaymentHistoryTile({
     super.key,
     required this.payment,
     this.isLast = false,
+    this.onTap,
   });
 
-  Color get _statusColor {
-    switch (payment.status) {
-      case PaymentStatus.paid:
-        return AppColors.statusActive;
-      case PaymentStatus.pending:
-        return AppColors.statusPending;
-      case PaymentStatus.overdue:
-      case PaymentStatus.rejected:
-        return AppColors.statusInactive;
-    }
-  }
-
-  Color get _statusBg {
-    switch (payment.status) {
-      case PaymentStatus.paid:
-        return AppColors.statusActiveContainer;
-      case PaymentStatus.pending:
-        return AppColors.statusPendingContainer;
-      case PaymentStatus.overdue:
-      case PaymentStatus.rejected:
-        return AppColors.statusInactiveContainer;
-    }
-  }
+  FitTone get _tone => paymentHistoryTone(payment.status);
 
   String get _statusLabel {
     switch (payment.status) {
@@ -65,7 +49,7 @@ class PaymentHistoryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
         children: [
@@ -76,7 +60,7 @@ class PaymentHistoryTile extends StatelessWidget {
                 width: 10,
                 height: 10,
                 decoration: BoxDecoration(
-                  color: _statusColor,
+                  color: fitToneColors(context, _tone).foreground,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -90,34 +74,31 @@ class PaymentHistoryTile extends StatelessWidget {
           ),
           const SizedBox(width: 14),
 
-          // Content
+          // Content: amount and status wrap under the description so they
+          // never squeeze it at narrow widths or with large text.
           Expanded(
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        payment.description,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurface,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        DateFormat('dd MMM yyyy').format(payment.date),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                Text(
+                  payment.description,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurface,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                const SizedBox(height: 3),
+                Text(
+                  DateFormat('dd MMM yyyy').format(payment.date),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       'Rs. ${payment.amount.toStringAsFixed(0)}',
@@ -126,42 +107,34 @@ class PaymentHistoryTile extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.statusSurface(
-                          context,
-                          _statusColor,
-                          _statusBg,
-                        ),
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(_statusIcon, size: 10, color: _statusColor),
-                          const SizedBox(width: 3),
-                          Text(
-                            _statusLabel,
-                            style: TextStyle(
-                              color: _statusColor,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
+                    StatusChip(
+                      label: _statusLabel,
+                      tone: _tone,
+                      icon: _statusIcon,
                     ),
                   ],
                 ),
               ],
             ),
           ),
+          if (onTap != null) ...[
+            const SizedBox(width: 8),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ],
         ],
+      ),
+    );
+    if (onTap == null) return row;
+    return Semantics(
+      button: true,
+      hint: 'Opens payment details',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: row,
       ),
     );
   }

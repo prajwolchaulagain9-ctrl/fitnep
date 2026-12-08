@@ -4,12 +4,14 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../routes/app_routes.dart';
-import '../../theme/app_theme.dart';
 import '../../packages/widgets/package_card_header.dart';
 import '../../../model/admin/package_entity.dart';
 import '../../../viewmodel/admin/package_management_controller.dart';
 import '../../../widgets/empty_state_widget.dart';
 import '../../../widgets/loading_message.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../../repo/shared/friendly_error.dart';
+import '../../shared/status_badges.dart';
 
 class PackageManagementPage extends ConsumerWidget {
   const PackageManagementPage({super.key});
@@ -78,12 +80,11 @@ class _PackageListBody extends StatelessWidget {
       );
     }
     if (state.errorMessage != null && state.packages.isEmpty) {
-      return EmptyStateWidget(
+      return FitErrorState(
         icon: Icons.cloud_off_rounded,
         title: 'Failed to load packages',
-        subtitle: state.errorMessage!,
-        actionLabel: 'Retry',
-        onAction: onRefresh,
+        message: state.errorMessage!,
+        onRetry: onRefresh,
       );
     }
     if (state.packages.isEmpty) {
@@ -130,135 +131,106 @@ class _PackageCard extends ConsumerWidget {
       decimalDigits: package.price % 1 == 0 ? 0 : 2,
     );
 
-    return Opacity(
-      opacity: package.isActive ? 1.0 : 0.65,
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    // Inactive packages are marked by their status pill rather than faded,
+    // so their text keeps full contrast.
+    final toggleTone = fitToneColors(
+      context,
+      package.isActive ? FitTone.danger : FitTone.success,
+    ).foreground;
+    return FitCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          PackageCardHeader(
+            packageName: package.name,
+            active: package.isActive,
+            titleStyle: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w700),
+            subtitle: Text(
+              package.durationMonths == null
+                  ? 'Goal-based'
+                  : '${package.durationMonths} ${package.durationMonths == 1 ? 'month' : 'months'}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            trailing: Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                StatusChip(
+                  label: package.isActive ? 'Active' : 'Inactive',
+                  tone: catalogueStatusTone(active: package.isActive),
+                ),
+                Text(
+                  currency.format(package.price),
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.primary,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          const Divider(),
+          const SizedBox(height: 12),
+          Text(
+            package.featureDescription,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              PackageCardHeader(
-                packageName: package.name,
-                active: package.isActive,
-                titleStyle: Theme.of(context).textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w700),
-                subtitle: Text(
-                  package.durationMonths == null
-                      ? 'Goal-based'
-                      : '${package.durationMonths} ${package.durationMonths == 1 ? 'month' : 'months'}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                trailing: Wrap(
-                  spacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: package.isActive
-                            ? AppColors.statusActiveContainer
-                            : AppColors.statusInactiveContainer,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        package.isActive ? 'Active' : 'Inactive',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: package.isActive
-                              ? AppColors.statusActive
-                              : AppColors.statusInactive,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      currency.format(package.price),
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.primary,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
+              // Edit button
+              OutlinedButton.icon(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        final updated = await context.push<PackageEntity>(
+                          AppRoutes.adminEditPackage(package.id),
+                          extra: package,
+                        );
+                        if (updated != null && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('${updated.name} was updated.'),
+                            ),
+                          );
+                        }
+                      },
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('Edit'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
                 ),
               ),
-              const SizedBox(height: 14),
-              const Divider(),
-              const SizedBox(height: 12),
-              Text(
-                package.featureDescription,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+              // Deactivate / Activate button
+              TextButton.icon(
+                onPressed: isSaving
+                    ? null
+                    : () => _confirmToggleActive(context, controller, package),
+                icon: Icon(
+                  package.isActive
+                      ? Icons.block_rounded
+                      : Icons.check_circle_outline_rounded,
+                  size: 16,
+                  color: toggleTone,
                 ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  // Edit button
-                  OutlinedButton.icon(
-                    onPressed: isSaving
-                        ? null
-                        : () async {
-                            final updated = await context.push<PackageEntity>(
-                              AppRoutes.adminEditPackage(package.id),
-                              extra: package,
-                            );
-                            if (updated != null && context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('${updated.name} was updated.'),
-                                ),
-                              );
-                            }
-                          },
-                    icon: const Icon(Icons.edit_outlined, size: 16),
-                    label: const Text('Edit'),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      textStyle: const TextStyle(fontSize: 13),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  // Deactivate / Activate button
-                  TextButton.icon(
-                    onPressed: isSaving
-                        ? null
-                        : () => _confirmToggleActive(
-                            context,
-                            controller,
-                            package,
-                          ),
-                    icon: Icon(
-                      package.isActive
-                          ? Icons.block_rounded
-                          : Icons.check_circle_outline_rounded,
-                      size: 16,
-                      color: package.isActive
-                          ? AppColors.statusInactive
-                          : AppColors.statusActive,
-                    ),
-                    label: Text(
-                      package.isActive ? 'Deactivate' : 'Reactivate',
-                      style: TextStyle(
-                        color: package.isActive
-                            ? AppColors.statusInactive
-                            : AppColors.statusActive,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                ],
+                label: Text(
+                  package.isActive ? 'Deactivate' : 'Reactivate',
+                  style: TextStyle(color: toggleTone),
+                ),
               ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }
@@ -289,8 +261,11 @@ class _PackageCard extends ConsumerWidget {
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: willDeactivate
-                  ? AppColors.statusInactive
-                  : AppColors.statusActive,
+                  ? Theme.of(ctx).colorScheme.error
+                  : null,
+              foregroundColor: willDeactivate
+                  ? Theme.of(ctx).colorScheme.onError
+                  : null,
               minimumSize: Size.zero,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
             ),
@@ -322,8 +297,9 @@ class _PackageCard extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(error.toString()),
-            backgroundColor: AppColors.error,
+            content: Text(
+              friendlyErrorMessage(error, action: 'update the package'),
+            ),
           ),
         );
       }

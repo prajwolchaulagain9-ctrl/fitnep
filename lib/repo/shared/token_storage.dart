@@ -12,6 +12,8 @@ class TokenStorage {
     : assert(expectedUid == null || auth != null),
       _storage = const FlutterSecureStorage();
 
+  String? get currentUid => auth?.currentUser?.uid;
+
   Future<String?> readAccessToken() async {
     final currentAuth = auth;
     if (currentAuth != null) {

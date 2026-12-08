@@ -10,6 +10,8 @@ import '../widgets/app_startup_view.dart';
 import 'routes/app_router.dart';
 import 'theme/app_theme.dart';
 import '../viewmodel/theme/theme_mode_controller.dart';
+import '../viewmodel/shared/connection_status.dart';
+import 'shared/connection_banner.dart';
 
 final _messengerKey = GlobalKey<ScaffoldMessengerState>();
 
@@ -29,6 +31,11 @@ class FitNepApp extends ConsumerWidget {
           );
         });
       }
+    });
+    ref.listen(connectionStatusProvider, (previous, next) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => showConnectionBanner(_messengerKey.currentState, previous, next),
+      );
     });
     final authenticationBootstrap = ref.watch(authenticationBootstrapProvider);
     final authenticationState = ref.watch(authenticationStateProvider);

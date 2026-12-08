@@ -100,15 +100,15 @@ void main() {
   );
 
   test('FitNEP palettes keep text and controls readable in both modes', () {
-    expect(AppTheme.light.scaffoldBackgroundColor, const Color(0xFFF7F7F0));
-    expect(AppTheme.light.colorScheme.primary, const Color(0xFF4D5A37));
+    expect(AppTheme.light.scaffoldBackgroundColor, const Color(0xFFF5F9F6));
+    expect(AppTheme.light.colorScheme.primary, const Color(0xFF18763F));
     expect(AppTheme.dark.scaffoldBackgroundColor, const Color(0xFF131E19));
-    expect(AppTheme.dark.colorScheme.primary, const Color(0xFF9BDFB9));
+    expect(AppTheme.dark.colorScheme.primary, const Color(0xFF86DCA6));
     expect(
       AppTheme.light.colorScheme.primaryContainer,
-      const Color(0xFFE7EBD7),
+      const Color(0xFFDDF2E4),
     );
-    expect(AppTheme.dark.colorScheme.primaryContainer, const Color(0xFF2D4037));
+    expect(AppTheme.dark.colorScheme.primaryContainer, const Color(0xFF1F3B2A));
     double contrast(Color a, Color b) {
       final x = a.computeLuminance(), y = b.computeLuminance();
       return (x > y ? (x + .05) / (y + .05) : (y + .05) / (x + .05));

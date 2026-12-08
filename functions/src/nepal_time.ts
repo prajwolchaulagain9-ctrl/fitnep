@@ -1,3 +1,5 @@
+import { Timestamp } from "firebase-admin/firestore";
+
 /** Nepal Standard Time is UTC+05:45 and has no daylight-saving changes. */
 export const nepalOffsetMinutes = 5 * 60 + 45;
 
@@ -20,4 +22,9 @@ export function formatNepalDateTime(value: string | Date): string {
   const date = typeof value === "string" ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) return "";
   return `${nepalFormatter.format(date)} NPT`;
+}
+export function storedTimeMillis(value: unknown): number {
+  if (value instanceof Timestamp) return value.toMillis();
+  if (value instanceof Date) return value.getTime();
+  return typeof value === "string" ? Date.parse(value) : NaN;
 }

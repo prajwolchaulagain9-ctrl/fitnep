@@ -130,7 +130,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Could not load notifications'), findsOneWidget);
-    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
   });
 
   final navigationCases = <(NotificationType, String, String)>[
@@ -237,7 +237,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Mark All as Read'));
+    await tester.tap(find.text('Mark all as read'));
     await tester.pump();
 
     expect(find.text('Marking as read...'), findsOneWidget);
@@ -256,7 +256,7 @@ void main() {
 
     expect(find.text('0 unread'), findsOneWidget);
     expect(find.text('Unread'), findsNothing);
-    expect(find.text('Mark All as Read'), findsNothing);
+    expect(find.text('Mark all as read'), findsNothing);
     expect(find.text('All notifications marked as read.'), findsOneWidget);
   });
 
@@ -282,7 +282,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('0 unread'), findsOneWidget);
-    expect(find.text('Mark All as Read'), findsNothing);
+    expect(find.text('Mark all as read'), findsNothing);
   });
 
   testWidgets('keeps unread UI and allows retry after mark-all fails', (
@@ -306,13 +306,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Mark All as Read'));
+    await tester.tap(find.text('Mark all as read'));
     await tester.pumpAndSettle();
 
     expect(find.text('1 unread'), findsOneWidget);
     expect(find.text('Unread'), findsOneWidget);
-    expect(find.text('Mark All as Read'), findsOneWidget);
-    expect(find.text('Exception: Network unavailable'), findsOneWidget);
+    expect(find.text('Mark all as read'), findsOneWidget);
+    expect(
+      find.text(
+        'FitNEP could not mark notifications as read. Please try again.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Exception'), findsNothing);
     expect(repository.markAllCalls, 1);
   });
 }

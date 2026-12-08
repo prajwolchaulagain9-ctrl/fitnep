@@ -52,6 +52,12 @@ abstract final class AppRoutes {
   // Client
   static const clientHome = '/client/home';
   static const clientNotifications = '/client/notifications';
+  static const clientConsultations = '/client/consultations';
+  static const clientConsultationsName = 'client-consultations';
+  static const clientWellness = '/client/wellness';
+  static const clientWellnessName = 'client-wellness';
+  static const dietitiansPath = '/dietitians';
+  static const dietitians = 'dietitians';
   static const clientPrivacyPreferences = '/client/privacy-preferences';
   static const clientOnboarding = '/client/onboarding';
   static const clientOnboardingName = 'client-onboarding';

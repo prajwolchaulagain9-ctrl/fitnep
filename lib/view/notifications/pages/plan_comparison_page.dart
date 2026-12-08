@@ -7,7 +7,7 @@ import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/authorization/diet_plan_versions.dart';
 import '../../../widgets/loading_message.dart';
 import '../../routes/route_access_gate.dart';
-import '../../theme/app_theme.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 String dietPlanVersionDateLabel(Map<String, dynamic> version) {
   final date = dietPlanVersionSavedAt(version);
@@ -66,22 +66,10 @@ class PlanComparisonPage extends ConsumerWidget {
                     loading: () => const LoadingMessage(
                       message: 'Loading saved plan versions...',
                     ),
-                    error: (_, _) => Center(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          children: [
-                            const Text(
-                              'One or both saved versions are unavailable.',
-                              textAlign: TextAlign.center,
-                            ),
-                            TextButton(
-                              onPressed: () => ref.invalidate(request),
-                              child: const Text('Try Again'),
-                            ),
-                          ],
-                        ),
-                      ),
+                    error: (_, _) => FitErrorState(
+                      title: 'Versions unavailable',
+                      message: 'One or both saved versions are unavailable.',
+                      onRetry: () => ref.invalidate(request),
                     ),
                     data: (comparison) => ListView(
                       padding: const EdgeInsets.all(16),
@@ -132,21 +120,21 @@ class _ChangeSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (title, icon, color) = switch (kind) {
+    final (title, icon, tone) = switch (kind) {
       DietPlanChangeKind.added => (
         'Added items',
         Icons.add_circle_outline,
-        AppColors.success,
+        FitTone.success,
       ),
       DietPlanChangeKind.removed => (
         'Removed items',
         Icons.remove_circle_outline,
-        AppColors.error,
+        FitTone.danger,
       ),
       DietPlanChangeKind.changed => (
         'Changed items',
         Icons.edit_outlined,
-        AppColors.warning,
+        FitTone.warning,
       ),
     };
     return Padding(
@@ -155,7 +143,7 @@ class _ChangeSection extends StatelessWidget {
         child: Column(
           children: [
             ListTile(
-              leading: Icon(icon, color: color),
+              leading: IconBadge(icon: icon, tone: tone, size: 36),
               title: Text(
                 title,
                 style: Theme.of(context).textTheme.titleMedium,

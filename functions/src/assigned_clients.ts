@@ -1,17 +1,15 @@
-import { FieldPath, Firestore, Timestamp, Transaction } from "firebase-admin/firestore";
+import { FieldPath, Firestore } from "firebase-admin/firestore";
 import { AccountInputError, accountFrom, accountMatchesActor, getCurrentAssignment } from "./account_service";
 import { FirestoreAuditWriter } from "./audit";
 import { healthAuditTarget } from "./audited_health_reads";
 import { PermissionDeniedError } from "./authorization_policy";
-import { deriveClientOnboardingProgress, onboardingProgressSummary } from "./client_onboarding_progress";
-import { consultationState } from "./consultation_scheduling";
-import { submittedIntakeStatus } from "./client_intake_service";
+import { deriveClientOnboardingProgress, latestPlanStatus, onboardingPlanStatus, onboardingProgressSummary,
+  onboardingSharingEnabled, readOnboardingPlans, readOnboardingRecords } from "./client_onboarding_progress";
 import { AuthenticatedUser } from "./domain";
-import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
+import { storedTimeMillis } from "./nepal_time";
 import { FirestorePackageService } from "./package_membership_service";
-import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
 
-const planFilters = ["no_plan", "draft", "submitted", "returned", "approved", "published"] as const;
+const planFilters = ["no_plan", "draft", "submitted", "returned", "approved", "published", "locked"] as const;
 type PlanFilter = typeof planFilters[number];
 type PlanStatus = PlanFilter | "unavailable";
 
@@ -24,8 +22,6 @@ export async function listAssignedDietitianClients(
   const assignments = db.collection("client_assignments").where("dietitian_id", "==", actor.uid)
     .orderBy(FieldPath.documentId());
   const packages = new FirestorePackageService(db);
-  const acceptance = new FirestorePrivacyAcceptanceStore(db);
-  const privacy = new FirestorePrivacyPreferencesRepository(db);
   const audit = new FirestoreAuditWriter(db);
 
   return db.runTransaction(async transaction => {
@@ -38,14 +34,21 @@ export async function listAssignedDietitianClients(
       if (!assignment || assignment.team.dietitianId !== actor.uid) return null;
       const { client, data, lastActivityAt } = assignment;
       if (search && !normalizedName(client.full_name).includes(search)) return null;
-      const [accepted, sharing] = await Promise.all([
-        acceptance.hasCurrentAcceptance(id, transaction), privacy.getForClient(id, transaction),
-      ]);
-      const shared = accepted && sharing.shareNutritionRecords;
-      const plan = shared ? await latestPlan(db, transaction, id) : null;
-      const planStatus: PlanStatus = shared ? (plan?.status ?? "no_plan") : "unavailable";
+      const shared = await onboardingSharingEnabled(db, id, transaction);
+      const plans = shared ? await readOnboardingPlans(db, id, transaction) : [];
+      const plan = plans.map(doc => ({
+        doc,
+        updatedAt: latestDate(doc.get("updated_at"), doc.get("created_at"), doc.get("published_at")),
+      })).sort((left, right) => (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""))[0];
+      const rawStatus: PlanStatus = !shared ? "unavailable" : plan ? latestPlanStatus(plan.doc.data()) : "no_plan";
+      if (planFilter && rawStatus !== planFilter && !(planFilter === "published" && rawStatus === "locked")) {
+        return null;
+      }
+      const records = await readOnboardingRecords(db, id, transaction, shared);
+      const planStatus = rawStatus === "locked" && plan
+        ? onboardingPlanStatus(plan.doc, records.publicationAfter) : rawStatus;
       if (planFilter && planStatus !== planFilter) return null;
-      return { client, data, lastActivityAt, plan, planStatus, shared };
+      return { client, data, lastActivityAt, plan, plans, planStatus, shared, records };
     };
 
     const scanSize = 25;
@@ -63,27 +66,21 @@ export async function listAssignedDietitianClients(
     const page = matches.slice(0, limit);
     const summaries = await Promise.all(page.map(async entry => {
       const id = entry.client.id;
-      const [packageStatus, intake, consultation] = await Promise.all([
-        packages.membershipStatusForDisplay(id, transaction),
-        entry.shared ? currentIntake(db, transaction, id) : null,
-        consultationState(db, id, transaction),
-      ]);
+      const packageStatus = await packages.membershipStatusForDisplay(id, transaction);
+      const { facts, intakeUpdatedAt, publicationAfter } = entry.records;
       const onboarding = onboardingProgressSummary(deriveClientOnboardingProgress({
+        ...facts,
         registered: true,
-        membershipStatus: packageStatus,
-        intakeStatus: intake?.status ?? null,
-        planStatuses: entry.planStatus === "no_plan" || entry.planStatus === "unavailable"
-          ? [] : [entry.planStatus],
+        planStatuses: entry.plans.map(plan => onboardingPlanStatus(plan, publicationAfter)),
         shared: entry.shared,
-        consultationStatus: consultation,
       }));
       return { entry, row: {
         id, full_name: entry.client.full_name, email: entry.client.email,
         package_status: packageStatus, plan_status: entry.planStatus,
-        intake_status: intake?.status ?? null, onboarding,
+        intake_status: facts.intakeStatus, onboarding,
         last_activity_at: latestDate(
           entry.lastActivityAt, entry.data.assigned_at, entry.data.updated_at,
-          entry.plan?.updatedAt, intake?.updatedAt,
+          entry.plan?.updatedAt, new Date(intakeUpdatedAt),
         ),
       } };
     }));
@@ -94,7 +91,7 @@ export async function listAssignedDietitianClients(
       const details = { actor, action: "health.read", outcome: "succeeded", correlationId, dietitianId: actor.uid } as const;
       audit.appendInTransaction(transaction, {
         ...details, ...healthAuditTarget({ clientId, category: "diet-plans" }),
-        recordIds: entry.plan ? [entry.plan.id] : [],
+        recordIds: entry.plan ? [entry.plan.doc.id] : [],
       });
       if (row.intake_status !== null) {
         audit.appendInTransaction(transaction, {
@@ -135,36 +132,7 @@ function isPlanFilter(value: unknown): value is PlanFilter {
   return planFilters.some(status => status === value);
 }
 
-async function latestPlan(db: Firestore, transaction: Transaction, clientId: string) {
-  const plans = await transaction.get(db.collection("diet_plans").where("client_id", "==", clientId)
-    .select("status", "updated_at", "created_at", "published_at").orderBy(FieldPath.documentId(), "desc"));
-  let latest: { id: string; status: PlanStatus; updatedAt: string | null } | null = null;
-  for (const plan of plans.docs) {
-    const updatedAt = latestDate(plan.get("updated_at"), plan.get("created_at"), plan.get("published_at"));
-    if (latest && (updatedAt ?? "") <= (latest.updatedAt ?? "")) continue;
-    const status: unknown = plan.get("status");
-    latest = { id: plan.id, status: isPlanFilter(status) && status !== "no_plan" ? status : "unavailable", updatedAt };
-  }
-  return latest;
-}
-
-async function currentIntake(db: Firestore, transaction: Transaction, clientId: string) {
-  const [record] = await transaction.getAll(db.collection("client_intakes").doc(clientId), {
-    fieldMask: ["client_id", "status", "updated_at", "submitted_at", "review_action", "review_updated_at"],
-  });
-  if (!record?.exists || record.get("status") === "draft") return null;
-  const owner = record.get("client_id");
-  if (owner !== undefined && owner !== clientId) return null;
-  return {
-    status: submittedIntakeStatus(record.get("status"), record.get("review_action")),
-    updatedAt: latestDate(record.get("updated_at"), record.get("submitted_at"), record.get("review_updated_at")),
-  };
-}
-
 function latestDate(...values: unknown[]): string | null {
-  const latest = Math.max(...values.map(value => {
-    const millis = value instanceof Timestamp ? value.toMillis() : typeof value === "string" ? Date.parse(value) : NaN;
-    return Number.isFinite(millis) ? millis : -Infinity;
-  }));
+  const latest = Math.max(...values.map(storedTimeMillis).filter(Number.isFinite));
   return Number.isFinite(latest) ? new Date(latest).toISOString() : null;
 }
