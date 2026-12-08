@@ -1,8 +1,27 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { Timestamp } from "firebase-admin/firestore";
 import { AccountInputError } from "../src/account_service";
 import { parsePlanFoodSelections, PlanFoodItem, resolvePlanFoodItems } from "../src/food_catalogue";
 import { parsePlanDays, PlanDaySelection, planDayFoodItems, planDaySelections, resolvePlanDays } from "../src/diet_plan_days";
+import { publicDietPlan } from "../src/diet_plan_workflow";
+
+it("gives clients the publication date of the visible plan, not the draft", () => {
+  const createdAt = Timestamp.fromDate(new Date("2026-12-01T00:00:00Z"));
+  const publishedAt = Timestamp.fromDate(new Date("2026-12-03T19:00:00Z"));
+  const document = {
+    status: "draft", title: "Unpublished revision",
+    created_at: createdAt, published_at: publishedAt,
+    published: { status: "published", title: "Published plan" },
+  };
+  const consultationCompletedAt = createdAt.toMillis();
+  const plan = publicDietPlan("plan", document, true, consultationCompletedAt);
+  assert.equal(plan?.title, "Published plan");
+  assert.equal(plan?.created_at, createdAt.toDate().toISOString());
+  assert.equal(plan && "published_at" in plan && plan.published_at, publishedAt.toDate().toISOString());
+  assert.equal(publicDietPlan("plan", { ...document, published: undefined }, true, consultationCompletedAt), null);
+  assert.equal(publicDietPlan("plan", document, true, null), null);
+});
 
 const planDaySelectionFoodIds = (days: readonly PlanDaySelection[]) => planDaySelections(days).map(food => food.food_id);
 

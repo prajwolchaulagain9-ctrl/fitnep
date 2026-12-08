@@ -85,7 +85,10 @@ export function publicDietPlan(
   const fields = owner ? published : data;
   if (!fields) return null;
   const snapshot = dietPlanSnapshot(id, fields, owner, data.created_at);
-  return owner ? snapshot : { ...snapshot,
+  return owner ? { ...snapshot,
+    ...(data.published_at instanceof Timestamp
+      ? { published_at: data.published_at.toDate().toISOString() } : {}),
+  } : { ...snapshot,
     revision: data.revision ?? data.version ?? 1,
     ...(publicationAfter !== undefined && snapshot.status === "published" && !published
       ? { publication_locked: true } : {}),

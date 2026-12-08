@@ -136,6 +136,7 @@ class _Repository extends AuthorizationRepository {
   final assignedQueries = <Map<String, dynamic>>[];
   bool includeAssignedClients = false;
   bool includeRecordClient = false;
+  bool includeClientMeasurements = false;
   final auditQueries = <Map<String, dynamic>>[];
   bool denyRecords = false;
   bool failPlanSave = false;
@@ -188,7 +189,10 @@ class _Repository extends AuthorizationRepository {
     if (path == 'profile/me') {
       return {
         'account': _data(account.role),
-        'onboarding': {'status': 'completed'},
+        'onboarding': {
+          'status': 'completed',
+          if (includeClientMeasurements) ...{'heightCm': 175, 'weightKg': 68.4},
+        },
       };
     }
     if (path == 'admin/audit-events') {
@@ -1294,11 +1298,8 @@ void main() {
       await _open(tester, repository, AppRoutes.dashboard);
 
       final nutrition = find.text('View nutrition');
-      await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+      await tester.scrollUntilVisible(nutrition.hitTestable(), 180);
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(nutrition, 180);
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(nutrition);
       await tester.tap(nutrition);
       await tester.pumpAndSettle();
 
@@ -1325,25 +1326,36 @@ void main() {
   testWidgets(
     'client opens their profile from the tab and records by category',
     (tester) async {
-      final repository = _Repository(FitNepRole.client);
+      final repository = _Repository(FitNepRole.client)
+        ..includeClientMeasurements = true;
       final container = await _open(tester, repository, AppRoutes.clientHome);
       // Profile is a bottom tab; the Home app bar has no profile shortcut.
       expect(find.byTooltip('My profile'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('client_tab_profile')));
+      await tester.tap(find.widgetWithText(TextButton, 'Profile'));
       await tester.pumpAndSettle();
       expect(find.text('My profile'), findsOneWidget);
-
-      // Records can open on a requested category.
-      container.read(appRouterProvider).go(AppRoutes.clientWeightHistory);
+      await tester.tap(find.widgetWithText(TextButton, 'Home'));
       await tester.pumpAndSettle();
-      expect(find.text('Records and diet plans'), findsOneWidget);
+
+      final weight = find.byKey(const Key('client_home_weight_tile'));
+      await tester.scrollUntilVisible(weight.hitTestable(), 180);
+      await tester.pumpAndSettle();
+      await tester.tap(weight);
+      await tester.pumpAndSettle();
+      expect(find.text('BMI and weight'), findsOneWidget);
       expect(
         repository.requestedPaths,
         contains('clients/account/weight-history'),
       );
-      final weight = find.text('weight kg: 68.4');
-      await tester.scrollUntilVisible(weight, 200);
-      expect(weight, findsOneWidget);
+      expect(find.text('Weight history'), findsOneWidget);
+
+      // Records can also open on a requested category.
+      container.read(appRouterProvider).go(AppRoutes.clientWeightHistory);
+      await tester.pumpAndSettle();
+      expect(find.text('Records and diet plans'), findsOneWidget);
+      final entry = find.text('weight kg: 68.4');
+      await tester.scrollUntilVisible(entry, 200);
+      expect(entry, findsOneWidget);
       // Let any pending read retry (ApiClient, 400 ms) finish.
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpWidget(const SizedBox.shrink());
