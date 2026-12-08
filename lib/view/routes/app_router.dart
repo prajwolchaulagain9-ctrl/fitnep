@@ -49,6 +49,7 @@ import '../dietitian/pages/dietitian_home_page.dart';
 import '../dietitian/widgets/dietitian_bottom_navigation.dart';
 import '../client/pages/client_wellness_page.dart';
 import '../client/widgets/client_bottom_navigation.dart';
+import '../client/widgets/client_plan_access.dart';
 import '../consultations/pages/client_consultations_page.dart';
 import '../notifications/pages/notifications_page.dart';
 import '../../model/notifications/notification_entity.dart';
@@ -373,15 +374,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.clientRecords,
-        builder: (context, state) => RouteAccessGate(
-          requiredPermission: 'view_own_client_records',
-          builder: (_) => ClientTabScaffold(
-            current: ClientTab.plan,
-            child: ClientRecordsPage(
-              clientId: ref.read(routeSessionProvider).requireValue!.uid,
-              initialCategory: state.uri.queryParameters['category'],
-            ),
-          ),
+        builder: (context, state) => ClientPlanAccess(
+          initialCategory: state.uri.queryParameters['category'],
         ),
       ),
       GoRoute(

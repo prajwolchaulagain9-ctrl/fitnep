@@ -8,6 +8,7 @@ Future<List<PublishedDietPlan>> loadPublishedDietPlans(
   AuthorizationRepository repository,
   String clientId, {
   required PublishedDietPlanCache cache,
+  String? sessionId,
 }) async {
   final load = cache.beginLoad();
   final List<Map<String, dynamic>> rows;
@@ -39,6 +40,13 @@ Future<List<PublishedDietPlan>> loadPublishedDietPlans(
     };
     return byDate == 0 ? firstPlan.id.compareTo(secondPlan.id) : byDate;
   });
-  unawaited(cache.finishLoad(clientId, load, plans.firstOrNull?.$2));
+  unawaited(
+    cache.finishLoad(
+      clientId,
+      load,
+      plans.firstOrNull?.$2,
+      sessionId: sessionId,
+    ),
+  );
   return List.unmodifiable(plans.map((entry) => entry.$1));
 }

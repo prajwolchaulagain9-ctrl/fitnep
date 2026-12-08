@@ -8,7 +8,12 @@ import 'authentication/widgets/hosted_session_gate.dart';
 import 'authentication/sign_out_to_welcome.dart';
 import '../widgets/app_startup_view.dart';
 import 'routes/app_router.dart';
+import 'routes/app_routes.dart';
+import 'routes/route_access_gate.dart';
+import 'client/widgets/saved_plan_fallback.dart';
 import 'theme/app_theme.dart';
+import '../viewmodel/authorization/account_session.dart';
+import '../viewmodel/client/offline_published_plan.dart';
 import '../viewmodel/theme/theme_mode_controller.dart';
 import '../viewmodel/shared/connection_status.dart';
 import 'shared/connection_banner.dart';
@@ -98,43 +103,55 @@ class FitNepApp extends ConsumerWidget {
             },
           );
         }
-        return PasswordResetSessionObserver(
-          child: HostedSessionObserver(
-            child:
-                signedIn &&
-                    (passwordChange.isLoading || passwordChange.hasError)
-                ? Scaffold(
-                    body: SafeArea(
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (passwordChange.isLoading)
-                                const CircularProgressIndicator(),
-                              const SizedBox(height: 16),
-                              Text(
-                                passwordChange.hasError
-                                    ? 'We couldn’t connect.'
-                                    : 'Checking your account…',
-                              ),
-                              if (passwordChange.hasError)
-                                TextButton(
-                                  onPressed: () => ref.invalidate(
-                                    staffPasswordChangeRequiredProvider,
-                                  ),
-                                  child: const Text('Try again'),
-                                ),
-                              ?switchAccount,
-                            ],
-                          ),
-                        ),
+        final Widget content;
+        if (signedIn && (passwordChange.isLoading || passwordChange.hasError)) {
+          final connectionCheck = Scaffold(
+            body: SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (passwordChange.isLoading)
+                        const CircularProgressIndicator(),
+                      const SizedBox(height: 16),
+                      Text(
+                        passwordChange.hasError
+                            ? 'We couldn’t connect.'
+                            : 'Checking your account…',
                       ),
-                    ),
-                  )
-                : child ?? const SizedBox.shrink(),
-          ),
+                      if (passwordChange.hasError)
+                        TextButton(
+                          onPressed: () => ref.invalidate(
+                            staffPasswordChangeRequiredProvider,
+                          ),
+                          child: const Text('Try again'),
+                        ),
+                      ?switchAccount,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          content = canShowSavedPlan(passwordChange.asError?.error)
+              ? SavedPlanFallback(
+                  accountAction: switchAccount,
+                  onReconnect: () {
+                    ref.invalidate(staffPasswordChangeRequiredProvider);
+                    ref.invalidate(accountSessionProvider);
+                    ref.invalidate(routeSessionProvider);
+                    router.go(AppRoutes.clientRecords);
+                  },
+                  child: connectionCheck,
+                )
+              : connectionCheck;
+        } else {
+          content = child ?? const SizedBox.shrink();
+        }
+        return PasswordResetSessionObserver(
+          child: HostedSessionObserver(child: content),
         );
       },
     );

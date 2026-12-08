@@ -134,6 +134,37 @@ class HostedSessionService {
     return id;
   }
 
+  /// The expiry last verified by the server. Used only for saved plan access.
+  Future<({String id, DateTime expiresAt})?> savedSessionFor(
+    String uid,
+    int authTime,
+  ) async {
+    if (!enabled) return null;
+    final generation = _generation;
+    final saved = _decode(await store.read(sessionKey));
+    final pending = _decode(await store.read(logoutKey));
+    if (generation != _generation ||
+        pending?['uid'] == uid && pending?['auth_time'] == authTime) {
+      return null;
+    }
+    if (saved
+        case {
+          'uid': final String owner,
+          'auth_time': final int sessionAuthTime,
+          'session_id': final String id,
+          'expires_at': final String expiry,
+        }
+        when owner == uid &&
+            sessionAuthTime == authTime &&
+            RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(id)) {
+      final expiresAt = DateTime.tryParse(expiry);
+      if (expiresAt != null && expiresAt.isAfter(now())) {
+        return (id: id, expiresAt: expiresAt);
+      }
+    }
+    return null;
+  }
+
   Future<String?> _ensure() async {
     final actor = await identity();
     if (actor == null) throw StateError('Sign in to continue.');
@@ -180,17 +211,21 @@ class HostedSessionService {
           'uid': actor.uid,
           'auth_time': actor.authTime,
           'session_id': currentId,
+          'expires_at': view['expires_at'],
         }),
       );
       return currentId;
     } on DioException catch (error) {
-      if (error.response?.statusCode == 401) {
-        await store.write(sessionKey, null);
-        final current = await identity();
-        if (generation == _generation &&
-            current?.uid == actor.uid &&
-            current?.authTime == actor.authTime) {
-          await onEnded?.call();
+      final status = error.response?.statusCode;
+      if ((status == 401 || status == 403) && generation == _generation) {
+        await rejectSession();
+        if (status == 401) {
+          final current = await identity();
+          if (generation + 1 == _generation &&
+              current?.uid == actor.uid &&
+              current?.authTime == actor.authTime) {
+            await onEnded?.call();
+          }
         }
       }
       rethrow;

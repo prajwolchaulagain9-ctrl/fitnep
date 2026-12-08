@@ -20,6 +20,7 @@ import '../../consultations/widgets/consultation_card.dart';
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/authorization/published_diet_plan_cache.dart';
 import '../../../repo/authorization/published_diet_plans.dart';
+import '../../../viewmodel/client/offline_published_plan.dart';
 import '../../../model/onboarding/onboarding_journey.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../../repo/packages/package_repository.dart'
@@ -35,17 +36,20 @@ import 'diet_plan_editor_page.dart';
 import 'new_fifteen_day_plan_page.dart';
 import '../../shared/status_badges.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../client/widgets/saved_plan_fallback.dart';
 
 class ClientRecordsPage extends ConsumerStatefulWidget {
   const ClientRecordsPage({
     required this.clientId,
     this.initialCategory,
     this.plansOnly = false,
+    this.hostedSessionId,
     super.key,
   });
   final String clientId;
   final String? initialCategory;
   final bool plansOnly;
+  final String? hostedSessionId;
   @override
   ConsumerState<ClientRecordsPage> createState() => _ClientRecordsPageState();
 }
@@ -104,6 +108,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final repo = ref.read(authorizationRepositoryProvider);
     final cache = ref.read(publishedDietPlanCacheProvider);
     final clientId = widget.clientId;
+    final sessionId = widget.hostedSessionId;
     final plansOnly = widget.plansOnly;
     final plansPath = '$clientPath/diet-plans';
     final recordsPath = category == 'weight-history'
@@ -124,7 +129,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           : _WorkspaceSection.load(repo.all(plansPath, 'plans')),
       isClient
           ? _WorkspaceSection.load(
-              loadPublishedDietPlans(repo, clientId, cache: cache),
+              loadPublishedDietPlans(
+                repo,
+                clientId,
+                cache: cache,
+                sessionId: sessionId,
+              ),
             )
           : Future.value(const _WorkspaceSection<PublishedDietPlan>([], null)),
     ).wait;
@@ -520,7 +530,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                 final hasPlans = isClient
                     ? publishedPlans.isNotEmpty
                     : managedPlans.isNotEmpty;
-                return RefreshIndicator(
+                final workspace = RefreshIndicator(
                   onRefresh: _refresh,
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
@@ -650,6 +660,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                         const SizedBox(height: 8),
                         DropdownButtonFormField<String>(
                           initialValue: category,
+                          isExpanded: true,
                           decoration: const InputDecoration(
                             labelText: 'Record category',
                           ),
@@ -657,7 +668,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                             for (final entry in categories.entries)
                               DropdownMenuItem(
                                 value: entry.key,
-                                child: Text(entry.value),
+                                child: Text(
+                                  entry.value,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                           ],
                           onChanged: (value) {
@@ -707,6 +722,14 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                     ],
                   ),
                 );
+                return isClient &&
+                        canShowSavedPlan(sections.publishedPlans.failure)
+                    ? SavedPlanFallback(
+                        embedded: true,
+                        onReconnect: _refresh,
+                        child: workspace,
+                      )
+                    : workspace;
               },
             ),
           ),
@@ -1432,9 +1455,10 @@ typedef _WorkspaceContents = ({
 });
 
 class _WorkspaceSection<T> {
-  const _WorkspaceSection(this.items, this.error);
+  const _WorkspaceSection(this.items, this.error, [this.failure]);
   final List<T> items;
   final String? error;
+  final Object? failure;
   static Future<_WorkspaceSection<T>> load<T>(Future<List<T>> request) async {
     try {
       return _WorkspaceSection(await request, null);
@@ -1442,6 +1466,7 @@ class _WorkspaceSection<T> {
       return _WorkspaceSection(
         const [],
         friendlyErrorMessage(error, action: 'load this section'),
+        error,
       );
     }
   }

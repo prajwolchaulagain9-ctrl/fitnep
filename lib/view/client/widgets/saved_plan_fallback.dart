@@ -1,0 +1,149 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+
+import '../../../repo/authorization/published_diet_plan_cache.dart';
+import '../../../viewmodel/authentication/authentication_controller.dart';
+import '../../../viewmodel/client/offline_published_plan.dart';
+import '../../../viewmodel/shared/connection_status.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../authorization/widgets/client_plan_card.dart';
+
+class SavedPlanFallback extends ConsumerWidget {
+  const SavedPlanFallback({
+    super.key,
+    required this.child,
+    required this.onReconnect,
+    this.embedded = false,
+    this.accountAction,
+  });
+
+  final Widget child;
+  final VoidCallback onReconnect;
+  final bool embedded;
+  final Widget? accountAction;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final uid = ref.watch(authenticationStateProvider).asData?.value?.uid;
+    if (uid == null) return child;
+    final saved = ref.watch(offlinePublishedPlanProvider(uid)).asData?.value;
+    if (saved == null) return child;
+
+    final content = _SavedPlanView(
+      key: ValueKey((uid, saved.plan.id, saved.plan.version)),
+      saved: saved,
+      onReconnect: onReconnect,
+      accountAction: accountAction,
+    );
+    return embedded
+        ? content
+        : Scaffold(
+            appBar: AppBar(title: const Text('My Plan')),
+            body: content,
+          );
+  }
+}
+
+class _SavedPlanView extends ConsumerStatefulWidget {
+  const _SavedPlanView({
+    super.key,
+    required this.saved,
+    required this.onReconnect,
+    this.accountAction,
+  });
+
+  final SavedPublishedDietPlan saved;
+  final VoidCallback onReconnect;
+  final Widget? accountAction;
+
+  @override
+  ConsumerState<_SavedPlanView> createState() => _SavedPlanViewState();
+}
+
+class _SavedPlanViewState extends ConsumerState<_SavedPlanView> {
+  late final Timer _reconnectTimer;
+  bool _checking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _reconnectTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _probe(),
+    );
+  }
+
+  Future<void> _probe() async {
+    if (_checking ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    _checking = true;
+    try {
+      final probe = ref.read(connectionProbeProvider);
+      if (await probe().timeout(const Duration(seconds: 12)) && mounted) {
+        widget.onReconnect();
+      }
+    } catch (_) {
+      // The saved copy stays visible while the service is unreachable.
+    } finally {
+      _checking = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _reconnectTimer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final savedTime = DateFormat.yMMMd().add_jm().format(
+      widget.saved.savedAt.toLocal(),
+    );
+    return SafeArea(
+      top: false,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          FitCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                const Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: StatusChip(
+                    icon: Icons.cloud_off_outlined,
+                    label: 'Saved copy',
+                    tone: FitTone.info,
+                  ),
+                ),
+                Text(
+                  'Last saved $savedTime',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const Text('FitNEP will refresh your plan when it reconnects.'),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: widget.onReconnect,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Try again'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          ClientPlanCard(plan: widget.saved.plan),
+          ?widget.accountAction,
+        ],
+      ),
+    );
+  }
+}

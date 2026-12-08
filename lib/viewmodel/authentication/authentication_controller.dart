@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../repo/shared/firebase_providers.dart';
@@ -102,12 +103,27 @@ final staffPasswordChangeRequiredProvider = FutureProvider<bool>((ref) async {
   final user = await ref.watch(authenticationStateProvider.future);
   if (user == null) return false;
   if (AppConfig.hostedSessionsEnabled) {
-    final response = await ref
-        .watch(apiClientProvider)
-        .dio
-        .get<Map<String, dynamic>>('session')
-        .timeout(const Duration(seconds: 65));
-    return (response.data?['data'] as Map?)?['must_change_password'] == true;
+    final cache = ref.read(publishedDietPlanCacheProvider);
+    try {
+      final response = await ref
+          .watch(apiClientProvider)
+          .dio
+          .get<Map<String, dynamic>>('session')
+          .timeout(const Duration(seconds: 65));
+      final required =
+          (response.data?['data'] as Map?)?['must_change_password'] == true;
+      if (required && ref.mounted) unawaited(cache.clear(user.uid));
+      return required;
+    } on DioException catch (error) {
+      final nested = error.error;
+      final status =
+          error.response?.statusCode ??
+          (nested is DioException ? nested.response?.statusCode : null);
+      if (ref.mounted && (status == 401 || status == 403)) {
+        unawaited(cache.clear(user.uid));
+      }
+      rethrow;
+    }
   }
   final token = await user.getIdTokenResult();
   return token.claims?['mustChangePassword'] == true ||

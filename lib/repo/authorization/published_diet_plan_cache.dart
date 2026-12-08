@@ -4,9 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../model/client/published_diet_plan.dart';
+import '../../model/authentication/privacy_policy.dart';
 import '../../model/shared/app_config.dart';
 
-typedef SavedPublishedDietPlan = ({PublishedDietPlan plan, DateTime savedAt});
+typedef SavedPublishedDietPlan = ({
+  PublishedDietPlan plan,
+  DateTime savedAt,
+  String? sessionId,
+});
 
 final publishedDietPlanCacheProvider = Provider<PublishedDietPlanCache>(
   (ref) => PublishedDietPlanCache(),
@@ -41,7 +46,12 @@ class PublishedDietPlanCache {
   int beginLoad() => ++_loadSequence;
 
   /// A newer authoritative result or a clear supersedes an unfinished refresh.
-  Future<void> finishLoad(String uid, int load, Map<String, dynamic>? plan) {
+  Future<void> finishLoad(
+    String uid,
+    int load,
+    Map<String, dynamic>? plan, {
+    String? sessionId,
+  }) {
     if (load <= (_latestResult[uid] ?? 0)) return Future.value();
     if (plan == null) return clear(uid);
     _latestResult[uid] = load;
@@ -52,6 +62,8 @@ class PublishedDietPlanCache {
         value: jsonEncode({
           'uid': uid,
           'saved_at': DateTime.now().toUtc().toIso8601String(),
+          'session_id': ?sessionId,
+          'privacy_version': privacyPolicyVersion,
           'plan': {
             for (final key in _planFields)
               if (plan.containsKey(key)) key: plan[key],
@@ -75,7 +87,8 @@ class PublishedDietPlanCache {
     try {
       final stored = await _storage.read(key: _key(uid));
       if (stored == null || _latestResult[uid] != result) return null;
-      if (jsonDecode(stored)
+      final envelope = jsonDecode(stored);
+      if (envelope
           case {
             'uid': final String owner,
             'saved_at': final String timestamp,
@@ -85,7 +98,15 @@ class PublishedDietPlanCache {
         final savedAt = DateTime.tryParse(timestamp);
         final plan = PublishedDietPlan.fromJson(row);
         if (savedAt != null && plan != null) {
-          return (plan: plan, savedAt: savedAt);
+          return (
+            plan: plan,
+            savedAt: savedAt,
+            sessionId:
+                envelope['privacy_version'] == privacyPolicyVersion &&
+                    envelope['session_id'] is String
+                ? envelope['session_id'] as String
+                : null,
+          );
         }
       }
     } catch (_) {

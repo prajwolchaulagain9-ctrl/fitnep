@@ -151,10 +151,23 @@ void main() {
     expect(saved['uid'], 'client-a');
     expect(saved.containsKey('role'), isFalse);
     expect(saved.containsKey('token'), isFalse);
+    expect(await service.savedSessionFor('client-a', 1234), (
+      id: adapter.id,
+      expiresAt: DateTime.utc(2026, 11, 22, 12),
+    ));
     expect(
       adapter.requests.single.headers['Authorization'],
       'Bearer synthetic-token',
     );
+  });
+  test('a confirmed denial removes the saved-session proof', () async {
+    await service.ensure();
+    adapter.meStatus = 403;
+
+    await expectLater(service.ensure(), throwsA(isA<DioException>()));
+
+    expect(await service.savedSessionFor('client-a', 1234), isNull);
+    expect(ended, 0);
   });
   test(
     'restoration verifies persisted session without starting or renewing it',

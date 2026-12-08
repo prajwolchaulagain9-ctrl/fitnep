@@ -27,20 +27,25 @@ class AuthorizationRequestFailure extends AuthorizationFailure {
     required this.host,
     required this.type,
     this.statusCode,
+    this.failureKind,
   });
 
   final String host;
   final DioExceptionType type;
   final int? statusCode;
+  final ConnectionFailureKind? failureKind;
 
   bool get isAccessDenied => statusCode == 401 || statusCode == 403;
 
-  bool get isConnectionFailure => const {
-    DioExceptionType.connectionError,
-    DioExceptionType.connectionTimeout,
-    DioExceptionType.sendTimeout,
-    DioExceptionType.receiveTimeout,
-  }.contains(type);
+  bool get isConnectionFailure =>
+      failureKind == ConnectionFailureKind.offline ||
+      failureKind == ConnectionFailureKind.timeout ||
+      const {
+        DioExceptionType.connectionError,
+        DioExceptionType.connectionTimeout,
+        DioExceptionType.sendTimeout,
+        DioExceptionType.receiveTimeout,
+      }.contains(type);
 }
 
 class AuthorizationRepository {
@@ -129,6 +134,7 @@ class AuthorizationRepository {
         host: Uri.tryParse(failure.requestOptions.baseUrl)?.host ?? '',
         type: failure.type,
         statusCode: status,
+        failureKind: connectionFailureKind(failure),
       );
     }
   }
