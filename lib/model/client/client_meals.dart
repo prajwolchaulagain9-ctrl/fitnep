@@ -44,19 +44,48 @@ typedef ClientMealSchedule = ({
 });
 
 ClientMealSchedule clientMealScheduleFromJson(Map<String, dynamic> json) {
-  final date = json['scheduled_date'] as String?;
-  final period = json['plan_period'] as Map<String, dynamic>?;
+  if (!json.containsKey('plan')) {
+    throw const FormatException('Missing meal plan field.');
+  }
+  final date = switch (json['scheduled_date']) {
+    null when json['plan'] == null => null,
+    final value => _readMealDate(value),
+  };
+  final today = json['today'];
+  final rawPeriod = json['plan_period'] as Map<String, dynamic>?;
+  final period = rawPeriod == null
+      ? null
+      : (
+          start: _readMealDate(rawPeriod['start']),
+          end: _readMealDate(rawPeriod['end']),
+        );
+  final planDay = json['day'] as int?;
+  if ((period != null && period.start.compareTo(period.end) > 0) ||
+      (planDay != null && planDay < 1)) {
+    throw const FormatException('Invalid meal plan period or day.');
+  }
   return (
     date: date,
-    today: json['today'] as String? ?? date,
-    period: period == null
-        ? null
-        : (start: period['start'] as String, end: period['end'] as String),
-    planDay: json['day'] as int?,
+    today: today == null ? date : _readMealDate(today),
+    period: period,
+    planDay: planDay,
     startUnavailable: json['plan_start_unavailable'] == true,
     planNotStarted: json['plan_not_started'] == true,
     day: clientMealDayFromJson(json),
   );
+}
+
+String _readMealDate(Object? value) {
+  if (value is String &&
+      value.length == 10 &&
+      DateTime.tryParse('${value}T00:00:00Z')
+              ?.toIso8601String()
+              .split('T')
+              .first ==
+          value) {
+    return value;
+  }
+  throw const FormatException('Invalid meal schedule date.');
 }
 
 ClientMealDay? clientMealDayFromJson(Map<String, dynamic> json) {

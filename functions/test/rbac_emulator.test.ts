@@ -210,6 +210,18 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual((await read()).body.data.statuses, {});
   });
 
+  it("distinguishes no assigned plan from invalid daily-meals authentication", async () => {
+    await db.doc("diet_plans/other-client").set({ client_id: "other", status: "published", version: 1,
+      published_at: Timestamp.now(), meal_days: scheduled("rice") });
+    await db.doc("diet_plans/unpublished-client").set({ client_id: "client", status: "draft", version: 1,
+      created_at: Timestamp.now(), meal_days: scheduled("rice") });
+    const path = "/clients/client/daily-meals";
+    await request(api).get(path).expect(401);
+    await request(api).get(path).set("Authorization", "Bearer invalid-test-token").expect(401);
+    const { data } = (await request(api).get(path).set(bearer("client")).expect(200)).body;
+    assert.deepEqual(data, { scheduled_date: data.today, today: data.today, plan_period: null, plan: null });
+  });
+
   it("does not schedule meals when the assigned plan's stored start is missing or invalid", async () => {
     const plan = db.doc("diet_plans/missing-start");
     for (const dates of [{}, { published_at: "invalid", created_at: Timestamp.now() }]) {

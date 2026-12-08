@@ -1,10 +1,14 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:dio/dio.dart';
 import 'package:fitnep/model/authorization/diet_plan.dart';
 import 'package:fitnep/model/client/client_meals.dart';
 import 'package:fitnep/model/onboarding/onboarding_journey.dart';
 import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/repo/shared/api_client.dart';
+import 'package:fitnep/repo/shared/token_storage.dart';
 import 'package:fitnep/viewmodel/client/client_daily_meals.dart';
 import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 
@@ -314,6 +318,172 @@ void main() {
     expect(find.text('Rice · 150g'), findsOneWidget);
   });
 
+  for (final (status, help) in const [
+    (null, 'Check your internet connection and try again.'),
+    (401, 'Your session has ended. Please sign in again.'),
+    (403, 'Your account does not have access to these meals.'),
+    (
+      404,
+      'The connected server does not support daily meals. Contact support.',
+    ),
+    (
+      503,
+      'The meal service is temporarily unavailable. Please try again later.',
+    ),
+    (200, 'The server returned an unexpected meal schedule.'),
+  ]) {
+    testWidgets('daily meals reports API failure ($status) and retries', (
+      tester,
+    ) async {
+      final dio = Dio(BaseOptions(baseUrl: 'https://meals.example.test/'));
+      addTearDown(dio.close);
+      ApiClient(
+        tokenStorage: _MealTokenStorage(),
+        sessionId: () async => 'private-test-session',
+        dio: dio,
+      );
+      var requests = 0;
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            requests++;
+            expect(options.path, 'clients/authenticated-client/daily-meals');
+            expect(options.method, 'GET');
+            expect(options.queryParameters, isEmpty);
+            expect(
+              options.headers['Authorization'],
+              'Bearer private-test-token',
+            );
+            expect(options.headers['X-FitNEP-Session'], 'private-test-session');
+            if (requests > 1 || status == 200) {
+              handler.resolve(
+                Response<Map<String, dynamic>>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: {
+                    'data': requests == 1
+                        ? <String, dynamic>{}
+                        : _dailyMealsResponse(_mealToday, {}),
+                  },
+                ),
+              );
+              return;
+            }
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                type: status == null
+                    ? DioExceptionType.connectionError
+                    : DioExceptionType.badResponse,
+                response: status == null
+                    ? null
+                    : Response<Map<String, dynamic>>(
+                        requestOptions: options,
+                        statusCode: status,
+                        data: {'error': 'private-test-response'},
+                      ),
+              ),
+            );
+          },
+        ),
+      );
+      final log = <String?>[];
+      final originalPrint = debugPrint;
+      debugPrint = (message, {wrapWidth}) => log.add(message);
+      try {
+        await _openDailyMeals(
+          tester,
+          AuthorizationRepository(dio, _MealFirestore()),
+        );
+        await tester.pumpAndSettle();
+      } finally {
+        debugPrint = originalPrint;
+      }
+
+      expect(find.text('Could not load meals.'), findsOneWidget);
+      expect(find.text(help), findsOneWidget);
+      expect(find.text('No meals scheduled'), findsNothing);
+      expect(log.join('\n'), contains('GET /clients/:id/daily-meals failed'));
+      expect(log.join('\n'), isNot(contains('private-test-')));
+      expect(log.join('\n'), isNot(contains('authenticated-client')));
+
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(requests, 2);
+      expect(find.text('Could not load meals.'), findsNothing);
+      expect(find.text('Breakfast'), findsOneWidget);
+      expect(find.text('7:30 AM'), findsOneWidget);
+    });
+  }
+
+  testWidgets('long meal days expand inline and count every scheduled meal', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = _MealPlanRepository(deferLoads: true);
+    await _openDailyMeals(tester, repository);
+    repository.requests.single.complete({
+      'scheduled_date': _mealToday,
+      'today': _mealToday,
+      'day': 1,
+      'plan_period': {'start': _mealToday, 'end': _mealToday},
+      'statuses': {'meal-5': 'logged'},
+      'plan': {
+        'id': 'tracking-plan',
+        'version': 2,
+        'days': [
+          {
+            'meals': [
+              for (var number = 1; number <= 6; number++)
+                {
+                  'title': 'Meal $number',
+                  'items': [
+                    {
+                      'food_id': 'oats',
+                      'name': 'Oats',
+                      'amount': number * 10,
+                      'unit': 'g',
+                    },
+                  ],
+                },
+            ],
+          },
+        ],
+      },
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.text('Meal 4'), findsOneWidget);
+    expect(find.text('Meal 5'), findsNothing);
+    expect(find.text('Total meals: 6'), findsOneWidget);
+    expect(find.text('Logged meals: 1'), findsOneWidget);
+    expect(find.text('Completion: 17%'), findsOneWidget);
+
+    await tester.tap(find.text('Show all 6 meals'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Meal 6'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Meal 6').hitTestable(), findsOneWidget);
+    expect(find.text('Oats \u00b7 60 g'), findsOneWidget);
+    expect(find.text('Logged'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Log Meal'), findsNWidgets(5));
+
+    final collapse = find.text('Show fewer meals');
+    await tester.ensureVisible(collapse);
+    await tester.tap(collapse);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Meal 5'), findsNothing);
+    expect(find.text('Completion: 17%'), findsOneWidget);
+    expect(repository.loads, 1);
+    expect(repository.writes, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('meal date controls update the plan day, meals, and statuses', (
     tester,
   ) async {
@@ -491,7 +661,7 @@ void main() {
         'scheduled_date': _mealToday,
         'today': _mealToday,
         'plan_period': period,
-        if (marker != null) marker: true,
+        ?marker: true,
         'plan': null,
       });
       await tester.pumpAndSettle();
@@ -789,7 +959,7 @@ Future<void> _openSkipMealDialog(WidgetTester tester) async {
 
 Future<void> _openDailyMeals(
   WidgetTester tester,
-  _MealPlanRepository repository,
+  AuthorizationRepository repository,
 ) => tester.pumpWidget(
   ProviderScope(
     overrides: [authorizationRepositoryProvider.overrideWithValue(repository)],
@@ -904,6 +1074,13 @@ Map<String, dynamic> _dailyMealsResponse(
   'plan_period': {'start': _mealYesterday, 'end': _mealLastDate},
   'statuses': Map<String, dynamic>.of(statuses),
 };
+
+class _MealFirestore extends Fake implements FirebaseFirestore {}
+
+class _MealTokenStorage extends Fake implements TokenStorage {
+  @override
+  Future<String?> readAccessToken() async => 'private-test-token';
+}
 
 class _MealPlanRepository extends Fake implements AuthorizationRepository {
   _MealPlanRepository({this.deferLoads = false});

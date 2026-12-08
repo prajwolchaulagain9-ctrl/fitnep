@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/client_meals.dart';
@@ -53,18 +54,52 @@ class ClientMealDate extends Notifier<String?> {
 final clientDailyMealsProvider = FutureProvider.autoDispose
     .family<ClientMealSchedule, String>((ref, clientId) async {
       final date = ref.watch(clientMealDateProvider(clientId));
-      final response = await ref
-          .watch(authorizationRepositoryProvider)
-          .request(
-            _dailyMealsPath(clientId),
-            query: date == null ? null : {'date': date},
-          );
-      final schedule = clientMealScheduleFromJson(response);
-      if (date != null && schedule.date != date) {
-        throw const FormatException('Unexpected meal date.');
+      try {
+        final response = await ref
+            .watch(authorizationRepositoryProvider)
+            .request(
+              _dailyMealsPath(clientId),
+              query: date == null ? null : {'date': date},
+            );
+        final schedule = clientMealScheduleFromJson(response);
+        if (date != null && schedule.date != date) {
+          throw const FormatException('Unexpected meal date.');
+        }
+        return schedule;
+      } catch (error) {
+        if (kDebugMode) {
+          final detail = switch (error) {
+            AuthorizationRequestFailure(
+              :final host,
+              :final statusCode,
+              :final type,
+            ) =>
+              '$host: ${statusCode == null ? type.name : 'HTTP $statusCode'}',
+            _ => error.runtimeType.toString(),
+          };
+          debugPrint('FitNEP GET /clients/:id/daily-meals failed ($detail).');
+        }
+        rethrow;
       }
-      return schedule;
     }, retry: (_, _) => null);
+
+String? clientMealLoadHelp(Object error) => switch (error) {
+  AuthorizationRequestFailure(statusCode: 401) =>
+    'Your session has ended. Please sign in again.',
+  AuthorizationRequestFailure(statusCode: 403) =>
+    'Your account does not have access to these meals.',
+  AuthorizationRequestFailure(statusCode: 404) =>
+    'The connected server does not support daily meals. Contact support.',
+  AuthorizationRequestFailure(statusCode: final int status)
+      when status >= 500 =>
+    'The meal service is temporarily unavailable. Please try again later.',
+  AuthorizationRequestFailure(isConnectionFailure: true) =>
+    'Check your internet connection and try again.',
+  FormatException() ||
+  TypeError() ||
+  ArgumentError() => 'The server returned an unexpected meal schedule.',
+  _ => null,
+};
 
 typedef ClientMealSaveResult = ({
   ClientMealStatus status,

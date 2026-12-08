@@ -45,6 +45,28 @@ void main() {
     expect(clientMealScheduleFromJson({'plan': null}).day, isNull);
   });
 
+  test('rejects incomplete responses and invalid calendar dates', () {
+    for (final response in <Map<String, dynamic>>[
+      {},
+      {'plan': null, 'scheduled_date': '2026-02-29'},
+      {'plan': null, 'today': '2026-12-32'},
+      {
+        'plan': null,
+        'plan_period': {'start': '2026-12-08', 'end': '2026-12-07'},
+      },
+      {'plan': null, 'day': 0},
+    ]) {
+      expect(() => clientMealScheduleFromJson(response), throwsFormatException);
+    }
+    final empty = clientMealScheduleFromJson({
+      'scheduled_date': '2028-02-29',
+      'today': '2028-02-29',
+      'plan': null,
+    });
+    expect(empty.date, '2028-02-29');
+    expect(empty.day, isNull);
+  });
+
   test('keeps catalogue quantities without inventing a scheduled time', () {
     final plan = {
       'status': 'published',

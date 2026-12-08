@@ -20,6 +20,26 @@ class PlanAlreadySubmittedFailure extends AuthorizationFailure {
     : super('This diet plan has already been submitted for review.');
 }
 
+class AuthorizationRequestFailure extends AuthorizationFailure {
+  const AuthorizationRequestFailure(
+    super.message, {
+    required this.host,
+    required this.type,
+    this.statusCode,
+  });
+
+  final String host;
+  final DioExceptionType type;
+  final int? statusCode;
+
+  bool get isConnectionFailure => const {
+    DioExceptionType.connectionError,
+    DioExceptionType.connectionTimeout,
+    DioExceptionType.sendTimeout,
+    DioExceptionType.receiveTimeout,
+  }.contains(type);
+}
+
 class AuthorizationRepository {
   AuthorizationRepository(this.dio, this.firestore);
   final Dio dio;
@@ -56,8 +76,11 @@ class AuthorizationRepository {
       }
       return Map<String, dynamic>.from(result['data'] as Map);
     } on DioException catch (error) {
-      final payload = error.response?.data;
-      final status = error.response?.statusCode;
+      final failure = error.error is DioException
+          ? error.error as DioException
+          : error;
+      final payload = failure.response?.data;
+      final status = failure.response?.statusCode;
       if (status == 409 &&
           payload is Map &&
           payload['code'] == 'plan-already-submitted') {
@@ -65,7 +88,7 @@ class AuthorizationRepository {
       }
       if (submittingPlan &&
           (status == null || status == 408 || status >= 500)) {
-        throw AuthorizationFailure(switch (error.type) {
+        throw AuthorizationFailure(switch (failure.type) {
           DioExceptionType.connectionTimeout ||
           DioExceptionType.sendTimeout ||
           DioExceptionType.receiveTimeout =>
@@ -80,20 +103,25 @@ class AuthorizationRepository {
           _ => 'Unable to submit your diet plan. Please check your internet connection and try again.',
         });
       }
-      throw AuthorizationFailure(switch (status) {
-        401 => 'Your session has ended. Please sign in again.',
-        403
-            when payload is Map &&
-                payload['code'] == 'nutrition-sharing-required' =>
-          'Ask the client to enable Share nutrition records in Privacy preferences.',
-        403 => 'You do not have permission to access this feature.',
-        413 => 'The submitted data is too large.',
-        400 || 404 || 409 =>
-          payload is Map && payload['error'] is String
-              ? payload['error'] as String
-              : 'Check the information and try again.',
-        _ => 'FitNEP could not verify access. Check your connection and try again.',
-      });
+      throw AuthorizationRequestFailure(
+        switch (status) {
+          401 => 'Your session has ended. Please sign in again.',
+          403
+              when payload is Map &&
+                  payload['code'] == 'nutrition-sharing-required' =>
+            'Ask the client to enable Share nutrition records in Privacy preferences.',
+          403 => 'You do not have permission to access this feature.',
+          413 => 'The submitted data is too large.',
+          400 || 404 || 409 =>
+            payload is Map && payload['error'] is String
+                ? payload['error'] as String
+                : 'Check the information and try again.',
+          _ => 'FitNEP could not verify access. Check your connection and try again.',
+        },
+        host: Uri.tryParse(failure.requestOptions.baseUrl)?.host ?? '',
+        type: failure.type,
+        statusCode: status,
+      );
     }
   }
 

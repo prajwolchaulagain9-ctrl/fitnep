@@ -141,10 +141,11 @@ class ClientActivityCard extends ConsumerWidget {
           skipLoadingOnRefresh:
               schedule.hasValue && schedule.value?.date == date,
           loading: () => const LoadingMessage(message: 'Loading meals…'),
-          error: (_, _) => Column(
+          error: (error, _) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text('Could not load meals.'),
+              if (clientMealLoadHelp(error) case final message?) Text(message),
               TextButton(
                 onPressed: () => ref.invalidate(provider),
                 child: const Text('Try again'),
@@ -207,7 +208,10 @@ class _DailyMealContent extends StatefulWidget {
 }
 
 class _DailyMealContentState extends State<_DailyMealContent> {
+  static const _previewMealCount = 4;
+
   final _confirmedStatuses = <String, ClientMealStatus>{};
+  bool _showAllMeals = false;
 
   ClientMealStatus _statusFor(String mealKey) =>
       widget.day.statuses[mealKey] ??
@@ -226,6 +230,7 @@ class _DailyMealContentState extends State<_DailyMealContent> {
       if (status == ClientMealStatus.skipped) skipped++;
     }
     final total = meals.length;
+    final visibleMeals = _showAllMeals ? meals : meals.take(_previewMealCount);
     final completion = logged / total;
     final textTheme = Theme.of(context).textTheme;
 
@@ -266,7 +271,14 @@ class _DailyMealContentState extends State<_DailyMealContent> {
             ),
           ],
         ),
-        for (final meal in meals)
+        if (total > _previewMealCount)
+          TextButton(
+            onPressed: () => setState(() => _showAllMeals = !_showAllMeals),
+            child: Text(
+              _showAllMeals ? 'Show fewer meals' : 'Show all $total meals',
+            ),
+          ),
+        for (final meal in visibleMeals)
           _MealDetails(
             key: ValueKey(meal.key),
             meal: meal,
