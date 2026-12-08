@@ -8,6 +8,7 @@ import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 
 /// Phase 2 client screens must survive 320 px width at 2x text in light and
 /// dark mode.
@@ -34,14 +35,28 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('Your meal plan is ready'), findsOneWidget);
       expect(find.text('Simple plan'), findsOneWidget);
-      expect(find.text('Version 3 • Published'), findsOneWidget);
+      final published = DateTime.parse(_plan['published_at'] as String);
+      final date = DateFormat.yMMMd().format(published.toLocal());
+      expect(find.text('Version 3 • Published $date'), findsOneWidget);
       expect(find.text('Light dinners.'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(ChoiceChip, 'Meals'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('Food portions'), findsOneWidget);
+      expect(find.text('Plan day'), findsOneWidget);
+      expect(find.text('Breakfast'), findsOneWidget);
+      expect(find.text('150 g'), findsOneWidget);
       expect(find.text('Light dinners.'), findsNothing);
+
+      final daySelector = find.byKey(const Key('client_plan_day_selector'));
+      await tester.ensureVisible(daySelector);
+      await tester.tap(daySelector);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Day 2').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Dinner'), findsOneWidget);
+      expect(find.text('Breakfast'), findsNothing);
+      expect(tester.takeException(), isNull);
 
       final tips = find.widgetWithText(ChoiceChip, 'Tips');
       await tester.ensureVisible(tips);
@@ -129,8 +144,28 @@ const _plan = <String, dynamic>{
   'description': 'Light dinners.',
   'status': 'published',
   'version': 3,
-  'food_items': [
-    {'food_id': 'bhat-cooked', 'name': 'Bhat', 'unit': 'g', 'amount': 150},
+  'published_at': '2026-12-08T12:00:00Z',
+  'days': [
+    {
+      'meals': [
+        {
+          'title': 'Breakfast',
+          'items': [
+            {
+              'food_id': 'bhat-cooked',
+              'name': 'Bhat',
+              'unit': 'g',
+              'amount': 150,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      'meals': [
+        {'title': 'Dinner', 'note': 'Serve warm.'},
+      ],
+    },
   ],
 };
 

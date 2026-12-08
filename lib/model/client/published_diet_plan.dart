@@ -16,6 +16,7 @@ class PublishedDietPlan {
     required this.portions,
     required this.foodNames,
     required this.legacyDays,
+    required this.legacyDayCount,
   });
 
   static PublishedDietPlan? fromJson(Map<String, dynamic> json) {
@@ -29,6 +30,7 @@ class PublishedDietPlan {
       throw const FormatException('Invalid published diet plan.');
     }
     final days = json['days'];
+    final legacySchedule = json['meal_days'];
     final hasCatalogueDays = catalogue.DietPlanDay.isCatalogueDays(days);
     return PublishedDietPlan._(
       id: id,
@@ -50,6 +52,9 @@ class PublishedDietPlan {
             if (food case {'name': final String name}) name,
       ]),
       legacyDays: Map.unmodifiable(dietPlanDaySummaries(json)),
+      legacyDayCount: legacySchedule is List
+          ? legacySchedule.length.clamp(0, dietPlanDayCount)
+          : 0,
     );
   }
 
@@ -64,12 +69,15 @@ class PublishedDietPlan {
   final List<DietPlanFood> portions;
   final List<String> foodNames;
   final Map<int, String> legacyDays;
+  final int legacyDayCount;
 
-  int get dayCount {
-    if (catalogueDays.isNotEmpty) return catalogueDays.length;
-    if (structuredDays.isNotEmpty) return structuredDays.length;
-    return legacyDays.length;
-  }
+  List<int> get scheduleDays => {
+    for (var day = 1; day <= catalogueDays.length; day++) day,
+    for (final day in structuredDays) day.number,
+    for (var day = 1; day <= legacyDayCount; day++) day,
+    for (final food in portions)
+      if (food.slot case final slot?) slot.day,
+  }.toList()..sort();
 
   static DateTime? _readDate(Object? value) =>
       value is String ? DateTime.tryParse(value)?.toUtc() : null;

@@ -609,7 +609,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                                 Expanded(
                                   child: Text(
                                     isClient
-                                        ? 'No published diet plans yet. Your plan will appear here once your dietitian publishes it.'
+                                        ? 'No published diet plans yet. Your plan will appear here after your consultation, once the FitNEP team publishes it.'
                                         : 'No diet plans have been assigned.',
                                   ),
                                 ),
