@@ -188,7 +188,7 @@ void main() {
 
     expect(find.text('FitNEP'), findsOneWidget);
     expect(find.text('68.4 kg'), findsOneWidget);
-    expect(find.text('No meals scheduled for today.'), findsOneWidget);
+    expect(find.text('No meals scheduled'), findsOneWidget);
     for (final tooltip in ['Previous day', 'Next day']) {
       expect(
         tester.widget<IconButton>(_mealDateControl(tooltip)).onPressed,
@@ -204,6 +204,7 @@ void main() {
     for (final label in ['Meals', 'Device activity', 'Water intake']) {
       final preview = find.text(label);
       await tester.ensureVisible(preview);
+      await tester.pumpAndSettle();
       await tester.tap(preview);
       await tester.pumpAndSettle();
       expect(
@@ -280,9 +281,11 @@ void main() {
     final repository = _MealPlanRepository(deferLoads: true);
     await _openDailyMeals(tester, repository);
     expect(find.text('Loading meals…'), findsOneWidget);
+    expect(find.text('No meals scheduled'), findsNothing);
     repository.requests.single.completeError(StateError('Network unavailable'));
     await tester.pumpAndSettle();
     expect(find.text('Could not load meals.'), findsOneWidget);
+    expect(find.text('No meals scheduled'), findsNothing);
 
     await tester.tap(find.text('Try again'));
     await tester.pump();
@@ -306,6 +309,10 @@ void main() {
   testWidgets('meal date controls update the plan day, meals, and statuses', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final repository = _MealPlanRepository(deferLoads: true);
     repository.statuses['meal-0'] = 'skipped';
     repository.statusesByDate[_mealYesterday] = {'meal-0': 'logged'};
@@ -322,6 +329,7 @@ void main() {
       expect(repository.dates.last, date);
       expect(find.text(label), findsOneWidget);
       expect(find.text('Loading meals…'), findsOneWidget);
+      expect(find.text('No meals scheduled'), findsNothing);
       expect(find.textContaining('Plan Day'), findsNothing);
       expect(find.byType(Chip), findsNothing);
       repository.finishLoad();
@@ -357,10 +365,27 @@ void main() {
 
     await navigate(next, _mealEmptyDate, 'Sunday, January 3, 2027');
     expect(find.text('Plan Day 4'), findsOneWidget);
-    expect(find.text('No meals scheduled for this date.'), findsOneWidget);
+    expect(find.byIcon(Icons.event_busy_outlined), findsOneWidget);
+    expect(find.text('No meals scheduled'), findsOneWidget);
+    expect(
+      find.text('There are no meals assigned to you for this day.'),
+      findsOneWidget,
+    );
+    expect(find.byType(Chip), findsNothing);
+    expect(tester.widget<IconButton>(previous).onPressed, isNotNull);
+    expect(tester.widget<IconButton>(next).onPressed, isNotNull);
+
+    await navigate(next, _mealLastDate, 'Monday, January 4, 2027');
+    expect(find.text('Plan Day 5'), findsOneWidget);
+    expect(find.text('Roti · 2 pieces'), findsOneWidget);
+    expect(find.text('No meals scheduled'), findsNothing);
     expect(tester.widget<IconButton>(next).onPressed, isNull);
+
+    await navigate(previous, _mealEmptyDate, 'Sunday, January 3, 2027');
     await navigate(previous, _mealTomorrow, 'Saturday, January 2, 2027');
     expect(find.text('Plan Day 3'), findsOneWidget);
+    expect(find.text('Dal · 1 cup'), findsOneWidget);
+    expect(find.text('No meals scheduled'), findsNothing);
     expect(find.text('Pending'), findsOneWidget);
     expect(repository.writes, isEmpty);
   });
@@ -389,6 +414,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(message), findsOneWidget);
+      expect(find.text('No meals scheduled'), findsNothing);
       expect(find.textContaining('Plan Day'), findsNothing);
       expect(find.byType(Chip), findsNothing);
     });
@@ -670,6 +696,7 @@ const _mealYesterday = '2026-12-31';
 const _mealToday = '2027-01-01';
 const _mealTomorrow = '2027-01-02';
 const _mealEmptyDate = '2027-01-03';
+const _mealLastDate = '2027-01-04';
 const _noMealSchedule = (
   date: _mealToday,
   today: _mealToday,
@@ -728,6 +755,15 @@ Map<String, dynamic> _dailyMealsResponse(
                 notes: '',
               ),
             ]).toJson(),
+            const DietPlanDay(4, []).toJson(),
+            const DietPlanDay(5, [
+              DietPlanMeal(
+                type: DietMealType.lunch,
+                time: '12:30',
+                foods: [DietPlanFood(name: 'Roti', portion: '2 pieces')],
+                notes: '',
+              ),
+            ]).toJson(),
           ],
         },
   'day':
@@ -736,11 +772,12 @@ Map<String, dynamic> _dailyMealsResponse(
         _mealToday,
         _mealTomorrow,
         _mealEmptyDate,
+        _mealLastDate,
       ].indexOf(date) +
       1,
   'scheduled_date': date,
   'today': _mealToday,
-  'plan_period': {'start': _mealYesterday, 'end': _mealEmptyDate},
+  'plan_period': {'start': _mealYesterday, 'end': _mealLastDate},
   'statuses': Map<String, dynamic>.of(statuses),
 };
 

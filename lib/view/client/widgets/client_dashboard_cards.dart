@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../model/client/client_meals.dart';
 import '../../../viewmodel/client/client_daily_meals.dart';
+import '../../../widgets/empty_state_widget.dart';
 import '../../../widgets/loading_message.dart';
 import '../../authorization/widgets/diet_plan_meals.dart';
 
@@ -175,14 +176,14 @@ class ClientActivityCard extends ConsumerWidget {
               }
             }
             final day = schedule.day;
-            final isToday = schedule.date == schedule.today;
             if (day == null || day.meals.isEmpty) {
-              return Text(
-                isToday
-                    ? 'No meals scheduled for today.'
-                    : 'No meals scheduled for this date.',
+              return const EmptyStateWidget(
+                icon: Icons.event_busy_outlined,
+                title: 'No meals scheduled',
+                subtitle: 'There are no meals assigned to you for this day.',
               );
             }
+            final isToday = schedule.date == schedule.today;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 12,
