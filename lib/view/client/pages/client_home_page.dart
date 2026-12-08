@@ -39,9 +39,23 @@ class ClientHomePage extends ConsumerStatefulWidget {
 
 class _ClientHomePageState extends ConsumerState<ClientHomePage> {
   final _scrollController = ScrollController();
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (ModalRoute.isCurrentOf(context) ?? true) {
+          ref.invalidate(clientDailyMealsProvider(widget.clientId));
+        }
+      },
+    );
+  }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _scrollController.dispose();
     super.dispose();
   }

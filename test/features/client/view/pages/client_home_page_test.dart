@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fitnep/model/authorization/diet_plan.dart';
+import 'package:fitnep/model/client/client_meals.dart';
 import 'package:fitnep/model/onboarding/onboarding_journey.dart';
 import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
@@ -131,13 +132,12 @@ void main() {
       _notification('read', isRead: true, day: 17),
       _notification('older-unread', isRead: false, day: 16),
     ]);
+    ClientMealSchedule latestMeals = _noMealSchedule;
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
         offlineHostedSessionOverride,
-        clientDailyMealsProvider.overrideWith(
-          (ref, uid) async => _noMealSchedule,
-        ),
+        clientDailyMealsProvider.overrideWith((ref, uid) async => latestMeals),
         clientOnboardingProgressProvider.overrideWith(
           (ref, uid) async => const ClientOnboardingProgress(
             status: ClientOnboardingStatus.completed,
@@ -272,6 +272,14 @@ void main() {
       darkHeader.backgroundColor,
       AppTheme.dark.colorScheme.primaryContainer,
     );
+    latestMeals = clientMealScheduleFromJson(
+      _dailyMealsResponse(_mealToday, {'meal-1': 'logged'}),
+    );
+    expect(find.text('Logged'), findsNothing);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Logged'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -440,9 +448,9 @@ void main() {
     await tester.tap(logMeal, warnIfMissed: false);
     await tester.pump();
     expect(find.byType(AlertDialog), findsNothing);
-    expect(find.text('Logged'), findsOneWidget);
+    expect(find.text('Logged'), findsNothing);
     expect(find.text('Saving…'), findsOneWidget);
-    expect(find.text('Pending'), findsNWidgets(2));
+    expect(find.text('Pending'), findsNWidgets(3));
     expect(repository.writes.single, {
       'plan_id': 'tracking-plan',
       'plan_version': 2,
@@ -454,14 +462,19 @@ void main() {
     repository.writeGate = null;
     gate.completeError(StateError('Network unavailable'));
     await tester.pumpAndSettle();
+    expect(repository.statuses, isEmpty);
+    expect(find.text('Logged'), findsNothing);
     expect(find.text('Pending'), findsNWidgets(3));
     expect(
       find.text('Could not save this meal. Refresh and try again.'),
       findsOneWidget,
     );
+    final loadsBeforeRetry = repository.loads;
     await tester.ensureVisible(logMeal);
     await tester.tap(logMeal);
     await tester.pumpAndSettle();
+    expect(repository.loads, loadsBeforeRetry + 1);
+    expect(find.text('Logged'), findsOneWidget);
     final skipMeal = find.widgetWithText(OutlinedButton, 'Skip Meal').first;
     await tester.ensureVisible(skipMeal);
     await tester.tap(skipMeal);

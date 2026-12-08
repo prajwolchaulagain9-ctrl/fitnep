@@ -76,7 +76,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const midnight = Date.parse(date) - offset;
     const start = Timestamp.fromMillis(midnight - 1);
     const plan = db.doc("diet_plans/tracking-plan");
-    await plan.set({
+    const planData = {
       client_id: "client", status: "published", version: 2, title: "Current plan",
       created_at: Timestamp.fromMillis(midnight - 86_400_000 * 5), published_at: start,
       days: [{ day: 1, meals: [
@@ -87,7 +87,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       ] }, { day: 3, meals: [
         { type: "dinner", time: "19:30", foods: [{ name: "Dal", portion: "1 cup" }] },
       ] }, { day: 4, meals: [] }],
-    });
+    };
+    await plan.set(planData);
     await db.doc("diet_plans/older-plan").set({ client_id: "client", status: "published", version: 1,
       title: "Older plan", created_at: Timestamp.fromMillis(midnight - 86_400_000) });
 
@@ -174,14 +175,31 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(next.plan.days[next.day - 1].meals[0].foods[0].name, "Dal");
     assert.deepEqual(next.statuses, {});
     assert.deepEqual((await read(date)).body.data.statuses, record.get("statuses"));
+    assert.deepEqual((await plan.get()).data(), planData);
+
+    const logUrl = `http://${dbHost}/v1/projects/${project}/databases/(default)/documents/${record.ref.path}`;
+    assert.equal((await fetch(logUrl, { headers: bearer("client") })).status, 403);
+
+    const otherPlan = db.doc("diet_plans/other-tracking-plan");
+    await otherPlan.set({ ...planData, client_id: "other" });
+    const otherPath = "/clients/other/daily-meals";
+    const otherMeal = { ...update, meal_key: "meal-0", status: "skipped" };
+    assert.deepEqual((await request(api).get(otherPath).set(bearer("other")).expect(200)).body.data.statuses, {});
+    await request(api).put(otherPath).set(bearer("other")).send(otherMeal).expect(400);
+    otherMeal.plan_id = otherPlan.id;
+    denied(await request(api).get(otherPath).set(bearer("client")));
+    denied(await request(api).put(otherPath).set(bearer("client")).send(otherMeal));
+    const otherSaved = await request(api).put(otherPath).set(bearer("other")).send(otherMeal).expect(200);
+    assert.deepEqual(otherSaved.body.data, { status: "skipped", already_recorded: false });
 
     const restartedApp = initializeApp({ projectId: project }, "daily-meals-restart");
     try {
       const restartedApi = createNotificationApp(createFitnepDependencies(getAuth(restartedApp), getFirestore(restartedApp)));
       const reloaded = await request(restartedApi).get(path).set(bearer("client")).expect(200);
       assert.deepEqual(reloaded.body.data.statuses, record.get("statuses"));
-      const other = await request(restartedApi).get("/clients/other/daily-meals").set(bearer("other")).expect(200);
-      assert.deepEqual(other.body.data, { plan: null, scheduled_date: date, today: date, plan_period: null });
+      const other = await request(restartedApi).get(otherPath).set(bearer("other")).expect(200);
+      assert.equal(other.body.data.plan.id, otherPlan.id);
+      assert.deepEqual(other.body.data.statuses, { "meal-0": "skipped" });
     } finally {
       await deleteApp(restartedApp);
     }

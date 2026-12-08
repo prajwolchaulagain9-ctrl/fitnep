@@ -234,14 +234,14 @@ class _MealDetails extends StatefulWidget {
 }
 
 class _MealDetailsState extends State<_MealDetails> {
-  ClientMealStatus? _updatedStatus;
+  ClientMealStatus? _confirmedStatus;
   bool _confirmingSkip = false;
   bool _saving = false;
   bool _saveFailed = false;
   bool _alreadyRecorded = false;
 
   ClientMealStatus get _status => widget.status == ClientMealStatus.pending
-      ? _updatedStatus ?? widget.status
+      ? _confirmedStatus ?? widget.status
       : widget.status;
 
   Future<void> _confirmSkip() async {
@@ -284,7 +284,6 @@ class _MealDetailsState extends State<_MealDetails> {
     final save = widget.onSave;
     if (save == null || _status != ClientMealStatus.pending || _saving) return;
     setState(() {
-      if (status == ClientMealStatus.logged) _updatedStatus = status;
       _saving = true;
       _saveFailed = false;
     });
@@ -292,14 +291,13 @@ class _MealDetailsState extends State<_MealDetails> {
       final saved = await save(status);
       if (!mounted) return;
       setState(() {
-        _updatedStatus = saved.status;
+        _confirmedStatus = saved.status;
         _alreadyRecorded = saved.alreadyRecorded || saved.status != status;
         _saving = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _updatedStatus = null;
         _saving = false;
         _saveFailed = true;
       });
