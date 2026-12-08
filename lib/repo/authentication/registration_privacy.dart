@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../model/shared/app_config.dart';
 import '../shared/firebase_providers.dart';
+import '../authorization/published_diet_plan_cache.dart';
 import '../../model/authentication/privacy_policy.dart';
 import 'hosted_auth_client.dart';
 
@@ -51,8 +54,12 @@ final registrationAcceptedProvider = FutureProvider.autoDispose
       final store = ref.watch(pendingRegistrationConsentStoreProvider);
       final pending = await store.read(uid);
       if (pending == null) {
-        return request({'uid': uid, 'action': 'status'})
+        final accepted = await request({'uid': uid, 'action': 'status'})
             .timeout(_privacyRequestTimeout);
+        if (!accepted && ref.mounted) {
+          unawaited(ref.read(publishedDietPlanCacheProvider).clear(uid));
+        }
+        return accepted;
       }
       if (!ref.mounted) return false;
       await acceptRegistrationPrivacy(request, uid, pending);

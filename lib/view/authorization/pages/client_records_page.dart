@@ -18,6 +18,7 @@ import '../../routes/app_routes.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../consultations/widgets/consultation_card.dart';
 import '../../../repo/authorization/authorization_repository.dart';
+import '../../../repo/authorization/published_diet_plan_cache.dart';
 import '../../../repo/authorization/published_diet_plans.dart';
 import '../../../model/onboarding/onboarding_journey.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
@@ -101,6 +102,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
 
   Future<_WorkspaceContents> _loadContents() async {
     final repo = ref.read(authorizationRepositoryProvider);
+    final cache = ref.read(publishedDietPlanCacheProvider);
     final clientId = widget.clientId;
     final plansOnly = widget.plansOnly;
     final plansPath = '$clientPath/diet-plans';
@@ -121,7 +123,9 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             )
           : _WorkspaceSection.load(repo.all(plansPath, 'plans')),
       isClient
-          ? _WorkspaceSection.load(loadPublishedDietPlans(repo, clientId))
+          ? _WorkspaceSection.load(
+              loadPublishedDietPlans(repo, clientId, cache: cache),
+            )
           : Future.value(const _WorkspaceSection<PublishedDietPlan>([], null)),
     ).wait;
     return (

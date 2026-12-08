@@ -8,6 +8,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/repo/authentication/registration_privacy.dart';
+import 'package:fitnep/repo/authorization/published_diet_plan_cache.dart';
 import 'package:fitnep/view/app.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
@@ -19,6 +20,7 @@ import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/memory_session_preference_store.dart';
@@ -158,9 +160,11 @@ void main() {
   testWidgets('Firebase login reaches client home and logs out', (
     tester,
   ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
     final auth = _Auth();
     final preferences = MemorySessionPreferenceStore();
-    await _open(tester, auth, preferences);
+    final container = await _open(tester, auth, preferences);
 
     if (AppConfig.useFirebaseEmulators) {
       await tester.tap(find.text('View welcome screen'));
@@ -186,6 +190,13 @@ void main() {
     expect(auth.password, 'Password!12');
     expect(preferences.rememberSession, isTrue);
     expect(find.byType(ClientHomePage), findsOneWidget);
+    final cache = container.read(publishedDietPlanCacheProvider);
+    final load = cache.beginLoad();
+    await cache.finishLoad('client-1', load, {
+      'id': 'saved-plan',
+      'status': 'published',
+      'version': 1,
+    });
     await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();
 
@@ -208,6 +219,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(auth.signOuts, 0);
     expect(find.text('Sign out?'), findsNothing);
+    expect((await cache.read('client-1'))?.plan.id, 'saved-plan');
 
     await tester.tap(signOut);
     await tester.pumpAndSettle();
@@ -216,6 +228,7 @@ void main() {
 
     expect(auth.signOuts, 1);
     expect(preferences.rememberSession, isNull);
+    expect(await PublishedDietPlanCache().read('client-1'), isNull);
     expect(find.text('Welcome back'), findsOneWidget);
     await _close(tester, auth);
   });

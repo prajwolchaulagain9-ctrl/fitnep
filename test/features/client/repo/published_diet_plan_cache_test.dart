@@ -1,0 +1,237 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:fitnep/model/authorization/account.dart';
+import 'package:fitnep/model/authorization/role_permissions.dart';
+import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/repo/authorization/published_diet_plan_cache.dart';
+import 'package:fitnep/repo/authorization/published_diet_plans.dart';
+import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
+import 'package:fitnep/viewmodel/authorization/account_session.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late PublishedDietPlanCache cache;
+  late _PlanApi api;
+
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    cache = PublishedDietPlanCache();
+    api = _PlanApi();
+  });
+
+  Future<void> load() async {
+    await loadPublishedDietPlans(api, 'client', cache: cache);
+  }
+
+  test('persists only the newest published plan for its account', () async {
+    api.rows = [
+      _plan(1, id: 'older'),
+      _plan(2),
+      {..._plan(3, id: 'draft'), 'status': 'draft'},
+    ];
+    await load();
+
+    expect(await cache.read('client'), isNotNull);
+    final reopened = PublishedDietPlanCache();
+    final saved = (await reopened.read('client'))!;
+    expect(saved.plan.id, 'plan');
+    expect(saved.plan.version, 2);
+    expect(saved.plan.publishedAt, DateTime.utc(2026, 12, 2));
+    expect(saved.savedAt.isUtc, isTrue);
+    final breakfast = saved.plan.catalogueDays.single.meals.single;
+    expect(breakfast.title, 'Breakfast');
+    expect(breakfast.note, 'Serve warm.');
+    expect(breakfast.foods.single.name, 'Oats');
+    expect(breakfast.foods.single.portionLabel, '60 g');
+    expect(await reopened.read('another-client'), isNull);
+    final storage = await const FlutterSecureStorage().readAll();
+    expect(storage.values.single, isNot(contains('private_revision')));
+  });
+
+  test(
+    'keeps the saved version through failed or malformed refreshes',
+    () async {
+      await load();
+
+      api.failure = const AuthorizationRequestFailure(
+        'Unavailable',
+        host: 'test',
+        type: DioExceptionType.badResponse,
+        statusCode: 503,
+      );
+      await expectLater(load(), throwsA(same(api.failure)));
+      expect((await cache.read('client'))?.plan.version, 1);
+
+      api.failure = null;
+      api.rows = [
+        {..._plan(2), 'version': 'invalid'},
+      ];
+      await expectLater(load(), throwsFormatException);
+      expect((await cache.read('client'))?.plan.version, 1);
+
+      api.rows = [_plan(2)];
+      await load();
+      expect((await cache.read('client'))?.plan.version, 2);
+    },
+  );
+
+  for (final status in [401, 403]) {
+    test('discards a saved copy after access is denied ($status)', () async {
+      await load();
+      expect(await cache.read('client'), isNotNull);
+      api.failure = AuthorizationRequestFailure(
+        'Denied',
+        host: 'test',
+        type: DioExceptionType.badResponse,
+        statusCode: status,
+      );
+
+      await expectLater(load(), throwsA(same(api.failure)));
+      expect(await cache.read('client'), isNull);
+      expect(await PublishedDietPlanCache().read('client'), isNull);
+    });
+  }
+
+  test(
+    'clears the saved copy when the server returns no published plans',
+    () async {
+      await load();
+      expect(await cache.read('client'), isNotNull);
+      api.rows = [];
+
+      await load();
+
+      expect(await cache.read('client'), isNull);
+      expect(await PublishedDietPlanCache().read('client'), isNull);
+    },
+  );
+
+  test(
+    'an account becoming inactive clears its plan outside My Plan',
+    () async {
+      await load();
+      expect(await cache.read('client'), isNotNull);
+      final accounts = StreamController<FitNepAccount?>();
+      api.accountUpdates = accounts.stream;
+      final container = ProviderContainer(
+        overrides: [
+          authenticationStateProvider.overrideWith(
+            (ref) => Stream.value(_Client()),
+          ),
+          authorizationRepositoryProvider.overrideWithValue(api),
+          publishedDietPlanCacheProvider.overrideWithValue(cache),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await accounts.close();
+      });
+      final inactive = Completer<void>();
+      container.listen(accountSessionProvider, (_, next) {
+        if (next.value?.isActive == false && !inactive.isCompleted) {
+          inactive.complete();
+        }
+      });
+      expect(
+        (await container.read(accountSessionProvider.future))?.isActive,
+        isTrue,
+      );
+
+      accounts.add(_account(isActive: false));
+      await inactive.future;
+
+      expect(await cache.read('client'), isNull);
+      expect(await PublishedDietPlanCache().read('client'), isNull);
+    },
+  );
+
+  test('a late response cannot restore a cleared or newer copy', () async {
+    await load();
+    final stale = Completer<List<Map<String, dynamic>>>();
+    api.pending = stale.future;
+    final inFlight = load();
+
+    await cache.clear('client');
+    stale.complete([_plan(2)]);
+    await inFlight;
+    expect(await PublishedDietPlanCache().read('client'), isNull);
+
+    final olderResponse = Completer<List<Map<String, dynamic>>>();
+    api.pending = olderResponse.future;
+    final olderLoad = load();
+    api.pending = null;
+    api.rows = [_plan(3)];
+    await load();
+    olderResponse.complete([_plan(2)]);
+    await olderLoad;
+    expect((await cache.read('client'))?.plan.version, 3);
+  });
+}
+
+Map<String, dynamic> _plan(int version, {String id = 'plan'}) => {
+  'id': id,
+  'status': 'published',
+  'title': 'Meal plan',
+  'version': version,
+  'published_at': DateTime.utc(2026, 12, version).toIso8601String(),
+  'private_revision': 'ignored',
+  'days': [
+    {
+      'meals': [
+        {
+          'title': 'Breakfast',
+          'note': 'Serve warm.',
+          'items': [
+            {'food_id': 'oats', 'name': 'Oats', 'unit': 'g', 'amount': 60},
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+class _PlanApi extends Fake implements AuthorizationRepository {
+  List<Map<String, dynamic>> rows = [_plan(1)];
+  AuthorizationRequestFailure? failure;
+  Future<List<Map<String, dynamic>>>? pending;
+  Stream<FitNepAccount?> accountUpdates = const Stream.empty();
+
+  @override
+  Future<FitNepAccount> current() async => _account();
+
+  @override
+  Stream<FitNepAccount?> watchAccount(String uid) => accountUpdates;
+
+  @override
+  Future<List<Map<String, dynamic>>> all(
+    String path,
+    String key, {
+    Map<String, dynamic>? query,
+  }) async {
+    expect(path, 'clients/client/diet-plans');
+    expect(key, 'plans');
+    if (failure case final error?) throw error;
+    if (pending case final response?) return response;
+    return rows;
+  }
+}
+
+FitNepAccount _account({bool isActive = true}) => FitNepAccount(
+  id: 'client',
+  fullName: 'Client',
+  email: 'client@example.test',
+  role: FitNepRole.client,
+  isActive: isActive,
+  createdAt: DateTime.utc(2026),
+  updatedAt: DateTime.utc(2026),
+);
+
+class _Client extends Fake implements User {
+  @override
+  String get uid => 'client';
+}

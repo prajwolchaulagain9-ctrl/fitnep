@@ -12,6 +12,7 @@ import '../../repo/authentication/session_preference_store.dart';
 import '../../repo/authentication/hosted_session_service.dart';
 import '../../repo/authentication/registration_privacy.dart';
 import '../../repo/authentication/hosted_auth_client.dart';
+import '../../repo/authorization/published_diet_plan_cache.dart';
 import '../../model/authentication/privacy_policy.dart';
 import '../../repo/shared/api_client_provider.dart';
 
@@ -56,11 +57,21 @@ final authenticationBootstrapProvider = FutureProvider<AuthenticationService>((
   ref,
 ) async {
   await ref.watch(firebaseInitializationProvider.future);
+  final auth = ref.read(firebaseAuthProvider);
+  final hostedSession = ref.read(hostedSessionServiceProvider);
+  final planCache = ref.read(publishedDietPlanCacheProvider);
   final service = AuthenticationService(
-    auth: ref.read(firebaseAuthProvider),
+    auth: auth,
     sessionPreferences: ref.read(sessionPreferenceStoreProvider),
     googleCredentials: ref.read(googleCredentialProvider),
-    beforeSignOut: ref.read(hostedSessionServiceProvider).end,
+    beforeSignOut: () async {
+      final uid = auth.currentUser?.uid;
+      try {
+        await hostedSession.end();
+      } finally {
+        if (uid != null) await planCache.clear(uid);
+      }
+    },
     afterGoogleSignIn: ref.read(googlePasswordSetupProvider),
   );
   // The named emulator app has its own session; live Remember Me preferences
@@ -69,7 +80,7 @@ final authenticationBootstrapProvider = FutureProvider<AuthenticationService>((
   if (AppConfig.hostedSessionsEnabled) {
     // Network failure keeps pending logout encrypted for a later retry.
     try {
-      await ref.read(hostedSessionServiceProvider).reconcileLogout();
+      await hostedSession.reconcileLogout();
     } catch (_) {}
   }
   return service;
@@ -105,7 +116,15 @@ final staffPasswordChangeRequiredProvider = FutureProvider<bool>((ref) async {
 
 final authenticationStateProvider = StreamProvider<User?>((ref) async* {
   final service = await ref.watch(authenticationBootstrapProvider.future);
-  yield* service.authStateChanges();
+  final planCache = ref.read(publishedDietPlanCacheProvider);
+  var previousUid = service.auth.currentUser?.uid;
+  yield* service.authStateChanges().map((user) {
+    if (previousUid case final uid? when uid != user?.uid) {
+      unawaited(planCache.clear(uid));
+    }
+    previousUid = user?.uid;
+    return user;
+  });
 }, retry: (retryCount, error) => null);
 
 class AuthenticationActionState {

@@ -33,6 +33,8 @@ class AuthorizationRequestFailure extends AuthorizationFailure {
   final DioExceptionType type;
   final int? statusCode;
 
+  bool get isAccessDenied => statusCode == 401 || statusCode == 403;
+
   bool get isConnectionFailure => const {
     DioExceptionType.connectionError,
     DioExceptionType.connectionTimeout,
