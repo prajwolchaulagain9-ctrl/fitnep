@@ -1,10 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../model/authorization/assigned_client.dart';
-import '../../../model/authorization/diet_plan.dart';
-import '../../../model/authorization/diet_plan_meals.dart';
-import '../../../model/nutrition/diet_plan_day.dart' as named;
-import '../../../model/nutrition/diet_plan_food.dart' as nutrition;
+import '../../../model/client/published_diet_plan.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
@@ -40,7 +36,7 @@ enum _PlanTab {
 class ClientPlanCard extends StatefulWidget {
   const ClientPlanCard({required this.plan, super.key});
 
-  final Map<String, dynamic> plan;
+  final PublishedDietPlan plan;
 
   @override
   State<ClientPlanCard> createState() => _ClientPlanCardState();
@@ -53,12 +49,6 @@ class _ClientPlanCardState extends State<ClientPlanCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final plan = widget.plan;
-    final status = AssignedClientPlanStatus.fromApi(
-      plan['status'] ?? 'published',
-    );
-    final statusLabel = plan['publication_locked'] == true
-        ? AssignedClientPlanStatus.locked.label
-        : status.label;
     final tab = _tab;
     return FitCard(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -73,15 +63,9 @@ class _ClientPlanCardState extends State<ClientPlanCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Text(plan.title, style: theme.textTheme.titleMedium),
                     Text(
-                      plan['title'] as String? ?? 'Diet plan',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    Text(
-                      status == AssignedClientPlanStatus.draft ||
-                              status == AssignedClientPlanStatus.unavailable
-                          ? statusLabel
-                          : 'Version ${plan['version'] ?? 1} • $statusLabel',
+                      'Version ${plan.version} • Published',
                       style: theme.textTheme.bodySmall,
                     ),
                   ],
@@ -122,13 +106,13 @@ class _ClientPlanCardState extends State<ClientPlanCard> {
 class _Overview extends StatelessWidget {
   const _Overview({required this.plan});
 
-  final Map<String, dynamic> plan;
+  final PublishedDietPlan plan;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final description = plan['description'] as String? ?? '';
-    final dayCount = _dayCount(plan);
+    final description = plan.description;
+    final dayCount = plan.dayCount;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
@@ -143,8 +127,8 @@ class _Overview extends StatelessWidget {
               label: dayCount == 1 ? '1 day planned' : '$dayCount days planned',
             ),
           ),
-        if (plan['foods'] case final List foods when foods.isNotEmpty)
-          Text('Foods: ${foods.map((food) => food['name']).join(', ')}'),
+        if (plan.foodNames.isNotEmpty)
+          Text('Foods: ${plan.foodNames.join(', ')}'),
         if (description.isEmpty && dayCount == 0)
           Text(
             'Open the Meals tab to see your plan.',
@@ -155,64 +139,43 @@ class _Overview extends StatelessWidget {
       ],
     );
   }
-
-  static int _dayCount(Map<String, dynamic> plan) {
-    if (named.DietPlanDay.isCatalogueDays(plan['days'])) {
-      return named.DietPlanDay.readList(plan['days']).length;
-    }
-    if (plan['days'] != null) {
-      final structured = DietPlanDay.fromJson(plan['days']);
-      if (structured.isNotEmpty) return structured.length;
-    }
-    return dietPlanDaySummaries(plan).length;
-  }
 }
 
 class _Meals extends StatelessWidget {
   const _Meals({required this.plan});
 
-  final Map<String, dynamic> plan;
+  final PublishedDietPlan plan;
 
   @override
   Widget build(BuildContext context) {
-    final portions = nutrition.DietPlanFood.readList(plan['food_items']);
-    final hasCatalogueDays = named.DietPlanDay.isCatalogueDays(plan['days']);
-    final structuredDays = plan['days'] == null || hasCatalogueDays
-        ? const <DietPlanDay>[]
-        : DietPlanDay.fromJson(plan['days']);
-    final days = dietPlanDaySummaries(plan);
-    final empty =
-        portions.isEmpty &&
-        !hasCatalogueDays &&
-        structuredDays.isEmpty &&
-        days.isEmpty;
+    final empty = plan.portions.isEmpty && plan.dayCount == 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
-        if (portions.isNotEmpty) DietPlanPortions(foods: portions),
-        if (hasCatalogueDays)
-          DietPlanDaysView(days: named.DietPlanDay.readList(plan['days'])),
-        if (structuredDays.isNotEmpty)
+        if (plan.portions.isNotEmpty) DietPlanPortions(foods: plan.portions),
+        if (plan.catalogueDays.isNotEmpty)
+          DietPlanDaysView(days: plan.catalogueDays),
+        if (plan.structuredDays.isNotEmpty)
           ExpansionTile(
             title: const Text('15-day meal schedule'),
             tilePadding: EdgeInsets.zero,
             initiallyExpanded: true,
             children: [
               DietPlanSchedule(
-                days: structuredDays,
+                days: plan.structuredDays,
                 showAcknowledgements: false,
               ),
             ],
           ),
-        if (days.isNotEmpty)
+        if (plan.legacyDays.isNotEmpty)
           ExpansionTile(
             title: const Text('Meal schedule'),
             tilePadding: EdgeInsets.zero,
             initiallyExpanded: true,
             expandedCrossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final day in days.entries)
+              for (final day in plan.legacyDays.entries)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text('Day ${day.key}'),

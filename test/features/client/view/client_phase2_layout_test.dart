@@ -1,3 +1,4 @@
+import 'package:fitnep/model/client/published_diet_plan.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/view/authorization/widgets/client_plan_card.dart';
 import 'package:fitnep/view/client/widgets/client_bottom_navigation.dart';
@@ -19,11 +20,11 @@ void main() {
       await tester.pumpWidget(
         _app(
           mode,
-          const SingleChildScrollView(
+          SingleChildScrollView(
             child: Column(
               children: [
-                PlanReadyHero(),
-                ClientPlanCard(plan: _plan),
+                const PlanReadyHero(),
+                ClientPlanCard(plan: PublishedDietPlan.fromJson(_plan)!),
               ],
             ),
           ),

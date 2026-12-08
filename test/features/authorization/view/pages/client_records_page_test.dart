@@ -1,5 +1,6 @@
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
+import 'package:fitnep/view/authorization/widgets/client_plan_card.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -224,6 +225,85 @@ void main() {
     expect(find.text('Dudh'), findsOneWidget);
     expect(find.text('1 glass'), findsOneWidget);
     expect(find.text('Day 1'), findsNothing);
+  });
+
+  testWidgets('My Plan orders only visible publications by their dates', (
+    tester,
+  ) async {
+    await _pumpPage(tester, [
+      {
+        'id': 'a-legacy',
+        'title': 'Legacy plan',
+        'created_at': '2026-12-02T00:00:00Z',
+      },
+      {
+        'id': 'b-older',
+        'title': 'Older publication',
+        'status': 'published',
+        'version': 6,
+        'created_at': '2026-12-01T00:00:00Z',
+        'published_at': '2026-12-04T00:00:00Z',
+      },
+      {'id': 'c-approved', 'title': 'Approved only', 'status': 'approved'},
+      {
+        'id': 'd-locked',
+        'title': 'Locked plan',
+        'status': 'published',
+        'publication_locked': true,
+      },
+      {
+        'id': 'e-current',
+        'title': 'Latest publication',
+        'status': 'published',
+        'version': 2,
+        'created_at': '2026-11-30T00:00:00Z',
+        'published_at': '2026-12-08T00:00:00Z',
+      },
+    ]);
+
+    final cards = tester.widgetList<ClientPlanCard>(
+      find.byType(ClientPlanCard),
+    );
+    expect(cards.map((card) => card.plan.id), [
+      'e-current',
+      'b-older',
+      'a-legacy',
+    ]);
+    expect(cards.first.plan.version, 2);
+    expect(cards.first.plan.publishedAt, DateTime.utc(2026, 12, 8));
+    expect(cards.last.plan.publishedAt, isNull);
+    expect(cards.last.plan.version, 1);
+  });
+
+  testWidgets('shows older structured meals without a clock time', (
+    tester,
+  ) async {
+    await _pumpPage(tester, [
+      {
+        'id': 'structured-plan',
+        'status': 'published',
+        'days': [
+          {
+            'day': 1,
+            'meals': [
+              {
+                'type': 'breakfast',
+                'foods': [
+                  {'name': 'Oats', 'portion': '1 cup'},
+                ],
+                'notes': 'Soak overnight.',
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+
+    await _openMeals(tester);
+    await tester.tap(find.text('Day 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Breakfast'), findsOneWidget);
+    expect(find.text('Oats · 1 cup\nSoak overnight.'), findsOneWidget);
   });
 }
 
