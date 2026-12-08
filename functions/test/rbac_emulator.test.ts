@@ -69,7 +69,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   const denied = (response: { status: number; body: { code?: string } }, code = "permission-denied") => {
     assert.equal(response.status, 403); assert.equal(response.body.code, code);
   };
-  it("daily-meals saves independent terminal statuses, scoped to the client, plan version and Nepal date", async () => {
+  it("daily-meals saves independent terminal statuses, scoped to the client, plan version and Nepal date", async context => {
     const offset = nepalOffsetMinutes * 60_000;
     const date = new Date(Date.now() + offset).toISOString().slice(0, 10);
     const dateAt = (days: number) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
@@ -118,7 +118,13 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       });
     }
     const historicalStatuses = { "meal-0": "logged" };
-    await db.doc(`client_meal_logs/client/days/${dateAt(-1)}/plans/${plan.id}:2`).set({ statuses: historicalStatuses });
+    const previousDayClock = context.mock.method(Date, "now", () => midnight - 1);
+    try {
+      const historical = await write({ meal_key: "meal-0", status: "logged", scheduled_date: dateAt(-1) }).expect(200);
+      assert.deepEqual(historical.body.data, { status: "logged", already_recorded: false });
+    } finally {
+      previousDayClock.mock.restore();
+    }
     denied(await write({ meal_key: "meal-0", status: "skipped" }, "other"));
     denied(await write({ meal_key: "meal-0", status: "skipped" }, "dietitian"));
     await write({ meal_key: "meal-0", status: "pending" }).expect(400);
@@ -128,16 +134,18 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await write({ meal_key: "meal-0", status: "logged", scheduled_date: dateAt(1) }).expect(400);
     await write({ meal_key: "meal-0", status: "logged", plan_id: "older-plan" }).expect(400);
 
-    const [logged, skipped] = await Promise.all([
-      write({ meal_key: "meal-1", status: "logged" }).expect(200),
-      write({ meal_key: "meal-0", status: "skipped" }).expect(200),
-    ]);
-    assert.equal(logged.body.data.status, "logged");
-    assert.equal(skipped.body.data.status, "skipped");
-    await write({ meal_key: "meal-1", status: "logged" }).expect(200);
-    assert.equal((await write({ meal_key: "meal-1", status: "skipped" }).expect(200)).body.data.status, "logged");
+    const actions = [["meal-0", "logged"], ["meal-1", "skipped"]];
+    await Promise.all(actions.map(async ([meal_key, status]) => {
+      const responses = await Promise.all([
+        write({ meal_key, status }).expect(200),
+        write({ meal_key, status }).expect(200),
+      ]);
+      assert.deepEqual(responses.map(response => response.body.data.status), [status, status]);
+      assert.deepEqual(responses.map(response => response.body.data.already_recorded).sort(), [false, true]);
+    }));
 
-    const records = await db.collection(`client_meal_logs/client/days/${date}/plans`).get();
+    const recordsOn = (scheduledDate: string) => db.collection(`client_meal_logs/client/days/${scheduledDate}/plans`).get();
+    const records = await recordsOn(date);
     assert.equal(records.size, 1);
     const record = records.docs[0]!;
     assert.equal(record.get("client_id"), "client");
@@ -145,7 +153,16 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(record.get("plan_version"), 2);
     assert.equal(record.get("scheduled_date"), date);
     assert(record.get("updated_at") instanceof Timestamp);
-    assert.deepEqual(record.get("statuses"), { "meal-0": "skipped", "meal-1": "logged" });
+    assert.deepEqual(record.get("statuses"), { "meal-0": "logged", "meal-1": "skipped" });
+    for (const [meal_key, status] of actions) {
+      const opposite = status === "logged" ? "skipped" : "logged";
+      const retry = await write({ meal_key, status: opposite }).expect(200);
+      assert.deepEqual(retry.body.data, { status, already_recorded: true });
+    }
+    assert.deepEqual((await record.ref.get()).data(), record.data());
+    const history = await recordsOn(dateAt(-1));
+    assert.equal(history.size, 1);
+    assert.deepEqual(history.docs[0]!.get("statuses"), historicalStatuses);
     const previous = (await read(dateAt(-1))).body.data;
     assert.equal(previous.scheduled_date, dateAt(-1));
     assert.equal(previous.day, 1);

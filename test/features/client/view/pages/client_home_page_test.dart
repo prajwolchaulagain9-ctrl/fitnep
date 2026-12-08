@@ -438,7 +438,9 @@ void main() {
     final skipMeal = find.widgetWithText(OutlinedButton, 'Skip Meal').first;
     await tester.ensureVisible(skipMeal);
     await tester.tap(skipMeal);
+    await tester.tap(skipMeal, warnIfMissed: false);
     await tester.pumpAndSettle();
+    expect(repository.writes, hasLength(3));
     expect(repository.statuses, {'meal-1': 'logged', 'meal-2': 'skipped'});
     expect(find.text('Logged'), findsOneWidget);
     expect(find.text('Skipped'), findsOneWidget);
@@ -453,6 +455,60 @@ void main() {
     expect(find.text('Skipped'), findsOneWidget);
     expect(find.text('Pending'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  for (final (action, savedStatus, label) in const [
+    ('Log Meal', 'logged', 'Logged'),
+    ('Skip Meal', 'skipped', 'Skipped'),
+  ]) {
+    testWidgets('$action confirms the meal was already recorded', (
+      tester,
+    ) async {
+      final repository = _MealPlanRepository();
+      await _openDailyMeals(tester, repository);
+      await tester.pumpAndSettle();
+      repository.statuses['meal-1'] = savedStatus;
+
+      final button = find.text(action).first;
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+
+      expect(find.text('This meal was already $savedStatus.'), findsOneWidget);
+      expect(find.text(label), findsOneWidget);
+      expect(find.text(action), findsNWidgets(2));
+    });
+  }
+
+  testWidgets('returning to an in-flight meal does not send another write', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final repository = _MealPlanRepository()..writeGate = gate;
+    await _openDailyMeals(tester, repository);
+    await tester.pumpAndSettle();
+
+    final logMeal = find.widgetWithText(FilledButton, 'Log Meal').first;
+    await tester.ensureVisible(logMeal);
+    await tester.tap(logMeal);
+    final previous = _mealDateControl('Previous day');
+    await tester.ensureVisible(previous);
+    await tester.tap(previous);
+    await tester.pumpAndSettle();
+    expect(find.text('Plan Day 1'), findsOneWidget);
+    await tester.tap(_mealDateControl('Next day'));
+    await tester.pumpAndSettle();
+
+    final skipMeal = find.widgetWithText(OutlinedButton, 'Skip Meal').first;
+    await tester.ensureVisible(skipMeal);
+    await tester.tap(skipMeal);
+    await tester.pump();
+    expect(repository.writes.single['status'], 'logged');
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(repository.statuses, {'meal-1': 'logged'});
+    expect(find.text('This meal was already logged.'), findsOneWidget);
   });
 
   testWidgets('bottom navigation adapts to light and dark appearance', (
@@ -646,11 +702,13 @@ class _MealPlanRepository extends Fake implements AuthorizationRepository {
       expect(write['scheduled_date'], _mealToday);
       writes.add(write);
       if (writeGate case final gate?) await gate.future;
+      final mealKey = write['meal_key'] as String;
+      final alreadyRecorded = statuses.containsKey(mealKey);
       final status = statuses.putIfAbsent(
-        write['meal_key'] as String,
+        mealKey,
         () => write['status'] as String,
       );
-      return {'status': status};
+      return {'status': status, 'already_recorded': alreadyRecorded};
     }
     expect(method, 'GET');
     final date = query?['date'] as String?;

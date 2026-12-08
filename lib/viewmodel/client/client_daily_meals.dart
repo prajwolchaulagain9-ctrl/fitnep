@@ -31,34 +31,54 @@ final clientDailyMealsProvider = FutureProvider.autoDispose
       return schedule;
     }, retry: (_, _) => null);
 
+typedef ClientMealSaveResult = ({
+  ClientMealStatus status,
+  bool alreadyRecorded,
+});
+
 final saveClientMealStatusProvider = Provider((ref) {
+  final pendingSaves =
+      <(String, String, int, String, String), Future<ClientMealSaveResult>>{};
   return (
     String clientId,
     ClientMealDay day,
     String mealKey,
     ClientMealStatus status,
-  ) async {
-    final response = await ref
-        .read(authorizationRepositoryProvider)
-        .request(
-          _dailyMealsPath(clientId),
-          method: 'PUT',
-          data: {
-            'plan_id': day.planId,
-            'plan_version': day.version,
-            'scheduled_date': day.date,
-            'meal_key': mealKey,
-            'status': status.name,
-          },
-        );
-    final saved = ClientMealStatus.readSaved(response['status']);
-    if (ref.mounted) {
-      final selected = ref.read(clientMealDateProvider(clientId));
-      if (selected == null || selected == day.date) {
-        ref.invalidate(clientDailyMealsProvider(clientId));
+  ) {
+    final occurrence = (clientId, day.planId, day.version, day.date, mealKey);
+    Future<ClientMealSaveResult> save() async {
+      final response = await ref
+          .read(authorizationRepositoryProvider)
+          .request(
+            _dailyMealsPath(clientId),
+            method: 'PUT',
+            data: {
+              'plan_id': day.planId,
+              'plan_version': day.version,
+              'scheduled_date': day.date,
+              'meal_key': mealKey,
+              'status': status.name,
+            },
+          );
+      final saved = ClientMealStatus.readSaved(response['status']);
+      if (ref.mounted) {
+        final selected = ref.read(clientMealDateProvider(clientId));
+        if (selected == null || selected == day.date) {
+          ref.invalidate(clientDailyMealsProvider(clientId));
+        }
       }
+      return (
+        status: saved,
+        alreadyRecorded: response['already_recorded'] == true,
+      );
     }
-    return saved;
+
+    return pendingSaves.putIfAbsent(
+      occurrence,
+      () => save().whenComplete(() {
+        pendingSaves.remove(occurrence);
+      }),
+    );
   };
 });
 

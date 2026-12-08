@@ -252,8 +252,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     response.json({ data });
   }));
   router.put("/clients/:id/daily-meals", wrap(async (request, response) => {
-    const status = await saveDailyMealStatus(store().firestore, actor(response), identifier(request.params.id), body(request));
-    response.json({ data: { status } });
+    const data = await saveDailyMealStatus(store().firestore, actor(response), identifier(request.params.id), body(request));
+    response.json({ data });
   }));
   router.get("/clients/:id/diet-plans/food-options", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);

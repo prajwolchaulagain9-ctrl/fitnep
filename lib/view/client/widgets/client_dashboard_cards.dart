@@ -226,7 +226,7 @@ class _MealDetails extends StatefulWidget {
 
   final ClientMeal meal;
   final ClientMealStatus status;
-  final Future<ClientMealStatus> Function(ClientMealStatus)? onSave;
+  final Future<ClientMealSaveResult> Function(ClientMealStatus)? onSave;
 
   @override
   State<_MealDetails> createState() => _MealDetailsState();
@@ -236,6 +236,7 @@ class _MealDetailsState extends State<_MealDetails> {
   ClientMealStatus? _updatedStatus;
   bool _saving = false;
   bool _saveFailed = false;
+  bool _alreadyRecorded = false;
 
   ClientMealStatus get _status => widget.status == ClientMealStatus.pending
       ? _updatedStatus ?? widget.status
@@ -253,7 +254,8 @@ class _MealDetailsState extends State<_MealDetails> {
       final saved = await save(status);
       if (!mounted) return;
       setState(() {
-        _updatedStatus = saved;
+        _updatedStatus = saved.status;
+        _alreadyRecorded = saved.alreadyRecorded || saved.status != status;
         _saving = false;
       });
     } catch (_) {
@@ -321,6 +323,11 @@ class _MealDetailsState extends State<_MealDetails> {
         for (final food in meal.foods)
           Text('${food.name} · ${food.portion ?? 'portion not specified'}'),
         if (_saving) const Text('Saving…'),
+        if (_alreadyRecorded)
+          Semantics(
+            liveRegion: true,
+            child: Text('This meal was already ${status.name}.'),
+          ),
         if (status == ClientMealStatus.pending && widget.onSave != null) ...[
           if (_saveFailed)
             Text(

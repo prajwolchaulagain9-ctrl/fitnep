@@ -110,9 +110,11 @@ export async function saveDailyMealStatus(db: Firestore, actor: AuthenticatedUse
     const ref = logRef(db, clientId, daily);
     const statuses = (await transaction.get(ref)).get("statuses") ?? {};
     const existing = statuses[meal_key];
-    if (existing === "logged" || existing === "skipped") return existing;
+    if (existing === "logged" || existing === "skipped") {
+      return { status: existing, already_recorded: true };
+    }
     transaction.set(ref, { client_id: clientId, scheduled_date, plan_id: planId, plan_version,
       statuses: { ...statuses, [meal_key]: status }, updated_at: FieldValue.serverTimestamp() });
-    return status;
+    return { status, already_recorded: false };
   });
 }
