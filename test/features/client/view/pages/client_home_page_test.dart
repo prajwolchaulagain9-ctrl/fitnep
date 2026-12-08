@@ -198,6 +198,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('FitNEP'), findsOneWidget);
+    // The setup weight shows on the Home weight tile.
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('client_home_weight_tile')),
+        matching: find.text('68.4 kg'),
+      ),
+      findsOneWidget,
+    );
     await tester.scrollUntilVisible(
       find.text('68.4 kg').hitTestable(),
       180,
@@ -226,6 +234,8 @@ void main() {
       ),
       findsOneWidget,
     );
+    // The bell's tooltip carries the unread count.
+    expect(find.byTooltip('Notifications, 2 unread'), findsOneWidget);
     // The Notifications tab shows the same unread count.
     expect(
       find.byKey(fitTabBadgeKey(const ValueKey('client_tab_notifications'))),
@@ -233,6 +243,22 @@ void main() {
     );
     expect(tester.takeException(), isNull);
 
+    // The Home keeps the barsha design: no preview cards, nutrition tip or
+    // extra app-bar actions; sign-out stays in the drawer and Profile tab.
+    for (final label in [
+      'Today’s meals',
+      'Device activity',
+      'Water intake',
+      'Nutrition tip',
+    ]) {
+      expect(find.text(label), findsNothing);
+    }
+    expect(find.byTooltip('Logout'), findsNothing);
+    expect(find.byTooltip('My profile'), findsNothing);
+    expect(
+      tester.widget<ListView>(find.byType(ListView).first).physics,
+      isA<AlwaysScrollableScrollPhysics>(),
+    );
     await tester.tap(find.widgetWithText(TextButton, 'Home'));
     await tester.pumpAndSettle();
 
@@ -286,6 +312,10 @@ void main() {
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpAndSettle();
+    // On wide screens the content is at most 720 px wide and centred.
+    final wide = tester.widget<ListView>(find.byType(ListView).first);
+    expect((wide.padding! as EdgeInsets).left, 40);
+    expect((wide.padding! as EdgeInsets).right, 40);
     final darkHeader = tester.widget<AppBar>(find.byType(AppBar));
     expect(
       Theme.of(tester.element(find.byWidget(darkHeader))).brightness,

@@ -214,6 +214,7 @@ enum IntakeStep {
     IntakeField.repeatMeals,
     IntakeField.cookLunchDinner,
     IntakeField.allergies,
+    IntakeField.restrictions,
     IntakeField.dislikedFoods,
     IntakeField.twoDayFoodIntakeLog,
   ]);

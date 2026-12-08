@@ -465,9 +465,22 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
   Widget _accountAndSecurity(FitNepAccount current) {
     final method = ref.watch(signInMethodProvider);
-    Widget allowed(bool value) => StatusChip(
-      label: value ? 'Allowed' : 'Not allowed',
-      tone: value ? FitTone.success : FitTone.neutral,
+    // On narrow screens with large text the chip would take the whole row,
+    // so it is capped at 40% of the screen width and scaled down to fit. It
+    // keeps its natural size whenever it already fits, and the label is
+    // never shortened.
+    Widget allowed(bool value) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerEnd,
+        child: StatusChip(
+          label: value ? 'Allowed' : 'Not allowed',
+          tone: value ? FitTone.success : FitTone.neutral,
+        ),
+      ),
     );
     return FitSettingsGroup(
       title: 'Account and security',

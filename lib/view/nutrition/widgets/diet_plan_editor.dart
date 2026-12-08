@@ -151,7 +151,7 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
     return PopScope(
       canPop: !_saving,
       child: NutritionFormDialog(
-        title: widget.plan == null ? 'Create New Plan' : 'Edit diet plan',
+        title: widget.plan == null ? 'Create new plan' : 'Edit diet plan',
         content: Form(
           key: _formKey,
           child: Column(

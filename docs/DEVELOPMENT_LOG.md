@@ -2,6 +2,86 @@
 
 Newest entries first.
 
+## 2026-12-08 — Phase 5D: staff workspace
+
+- Owner approved the Stage 1 plan (no audit toggle, no Access Denied
+  Logout change, five commit categories, no Git writes by Claude).
+- Unread badge: `unreadNotificationCountProvider` is derived from
+  `notificationControllerProvider`, so it already follows load, refresh,
+  mark-as-read and mark-all-as-read; Staff Home pull-to-refresh calls the
+  controller's `refresh()`. No polling added.
+- Change record (uncommitted; the owner commits one group at a time):
+  1. **Staff navigation** — new
+     `lib/view/staff/widgets/staff_bottom_navigation.dart`.
+  2. **Staff dashboard** — new `lib/view/staff/pages/staff_home_page.dart`.
+  3. **Routing integration** — `lib/view/routes/app_router.dart` (staff
+     branches for Home, Profile, Clients, Payments, Notifications) and the
+     existing tests the intended change affects:
+     `test/features/admin/admin_phase4_test.dart` (expects
+     `StaffHomePage` and the staff bar, still no admin bar),
+     `test/app/routes/app_router_notification_test.dart` (taps the
+     Notifications tab by key), `test/widgets/role_authorization_test.dart`
+     (scrolls to the Audit logs shortcut before tapping).
+  4. **Phase 5D tests** — new `test/features/phase5d/phase5d_test.dart`
+     (four permission combinations, live revocation, badge 0/3/120 with
+     semantics, Home data loading, tab navigation, Home reselect, sign-out
+     confirmation, forced password change, 320 px / 2× text in light and
+     dark with 4 and 5 tabs).
+  5. **Docs** — `CLAUDE.md`, `docs/PROJECT_CONTEXT.md` (also refreshes the
+     out-of-date repository-state section), this file.
+  6. **Profile layout fix** (owner-approved separately) —
+     `lib/view/authorization/pages/profile_page.dart`.
+- Fixed: the Profile hub's staff permission rows overflowed at 320 px / 2×
+  text when the chip read "Not allowed" (pre-existing since 5B, found by
+  the new tests). The fix is in
+  `lib/view/authorization/pages/profile_page.dart`: the chip is capped at
+  40% of the screen width and scales down as a whole, so the full label
+  stays visible.
+- Verification: format 343 files, 0 changed; analyze no issues; Flutter
+  491 passed, 0 failed; backend 165/165; `git diff --check` clean.
+
+## 2026-12-08 — Merge of `origin/development` (`ce34710`) into `barsha`
+
+- The owner started `git pull origin development` on `barsha` (HEAD
+  `c897706`); three conflicts were resolved in the working tree with the
+  owner's approval. Nothing was staged or committed by Claude; the owner
+  stages the files and creates the merge commit.
+- Change record, by category:
+  - **M1 — merge resolution** (belongs in the merge commit):
+    - `diet_plan_days_editor.dart`: development's version in full (one
+      day and meal at a time, meal-name validation, nutrition totals).
+    - `client_records_page.dart`: both sides' imports; barsha's refresh
+      fields kept; development's removed `_newPlanRequestId` dropped.
+    - `client_home_page.dart`: barsha design kept (Phases 2, 5B, 5C:
+      payment-gated intake, BMI/weight tiles, dietitians link, FitNEP
+      components, `onReselect`, no extra sign-out path). Taken from
+      development: 720 px maximum content width, app-bar title that
+      scales down, always-scrollable pull-to-refresh, unread count in the
+      bell tooltip. Not taken: coming-soon cards, nutrition tip, activity
+      card, Logout and My profile app-bar icons.
+    - `app_router.dart`: the automatic merge put
+      `initialCategory: state.uri.queryParameters['category']` on the
+      Wellness route; moved to the My Plan (`/client/records`) route
+      where development placed it.
+    - Tests: `client_home_page_test.dart` checks the chosen home (weight
+      tile, bell tooltip, no preview cards or extra icons, scroll physics,
+      720 px width); `role_authorization_test.dart` greeting back to
+      "Welcome back", "View nutrition" scroll restored, development's
+      shortcut test now opens Profile from the tab and records via
+      `clientWeightHistory`, development's 15-day test no longer sets a
+      meal time (barsha has no meal times).
+    - Kept as merged: `new_fifteen_day_plan_page.dart`,
+      `diet_plan_creation.dart`, `client_dashboard_cards.dart` (unused by
+      the chosen home), `app_routes.dart`, `diet_plan_editor.dart`,
+      `diet_plan_editor_test.dart`.
+  - **M2 — sentence case** (separate change): "Create New Plan" →
+    "Create new plan" in `client_records_page.dart`,
+    `diet_plan_editor.dart` and six assertions in
+    `role_authorization_test.dart`.
+  - **M3 — docs**: this entry.
+- Verification: `dart format` 336 files, 0 changed; `flutter analyze` no
+  issues; Flutter 442/442; backend 164/164.
+
 ## 2026-12-08 — Phase 5C: remaining screens and status badges
 
 - Owner approved 5B after Android testing, then the 5C plan with decisions
