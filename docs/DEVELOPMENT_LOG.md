@@ -2,6 +2,44 @@
 
 Newest entries first.
 
+## 2026-12-08 — Phase 5D: staff workspace
+
+- Owner approved the Stage 1 plan (no audit toggle, no Access Denied
+  Logout change, five commit categories, no Git writes by Claude).
+- Unread badge: `unreadNotificationCountProvider` is derived from
+  `notificationControllerProvider`, so it already follows load, refresh,
+  mark-as-read and mark-all-as-read; Staff Home pull-to-refresh calls the
+  controller's `refresh()`. No polling added.
+- Change record (uncommitted; the owner commits one group at a time):
+  1. **Staff navigation** — new
+     `lib/view/staff/widgets/staff_bottom_navigation.dart`.
+  2. **Staff dashboard** — new `lib/view/staff/pages/staff_home_page.dart`.
+  3. **Routing integration** — `lib/view/routes/app_router.dart` (staff
+     branches for Home, Profile, Clients, Payments, Notifications) and the
+     existing tests the intended change affects:
+     `test/features/admin/admin_phase4_test.dart` (expects
+     `StaffHomePage` and the staff bar, still no admin bar),
+     `test/app/routes/app_router_notification_test.dart` (taps the
+     Notifications tab by key), `test/widgets/role_authorization_test.dart`
+     (scrolls to the Audit logs shortcut before tapping).
+  4. **Phase 5D tests** — new `test/features/phase5d/phase5d_test.dart`
+     (four permission combinations, live revocation, badge 0/3/120 with
+     semantics, Home data loading, tab navigation, Home reselect, sign-out
+     confirmation, forced password change, 320 px / 2× text in light and
+     dark with 4 and 5 tabs).
+  5. **Docs** — `CLAUDE.md`, `docs/PROJECT_CONTEXT.md` (also refreshes the
+     out-of-date repository-state section), this file.
+  6. **Profile layout fix** (owner-approved separately) —
+     `lib/view/authorization/pages/profile_page.dart`.
+- Fixed: the Profile hub's staff permission rows overflowed at 320 px / 2×
+  text when the chip read "Not allowed" (pre-existing since 5B, found by
+  the new tests). The fix is in
+  `lib/view/authorization/pages/profile_page.dart`: the chip is capped at
+  40% of the screen width and scales down as a whole, so the full label
+  stays visible.
+- Verification: format 343 files, 0 changed; analyze no issues; Flutter
+  491 passed, 0 failed; backend 165/165; `git diff --check` clean.
+
 ## 2026-12-08 — Merge of `origin/development` (`ce34710`) into `barsha`
 
 - The owner started `git pull origin development` on `barsha` (HEAD
