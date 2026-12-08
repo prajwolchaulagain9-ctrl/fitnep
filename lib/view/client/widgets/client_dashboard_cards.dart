@@ -234,6 +234,7 @@ class _MealDetails extends StatefulWidget {
 
 class _MealDetailsState extends State<_MealDetails> {
   ClientMealStatus? _updatedStatus;
+  bool _confirmingSkip = false;
   bool _saving = false;
   bool _saveFailed = false;
   bool _alreadyRecorded = false;
@@ -242,11 +243,47 @@ class _MealDetailsState extends State<_MealDetails> {
       ? _updatedStatus ?? widget.status
       : widget.status;
 
+  Future<void> _confirmSkip() async {
+    if (_confirmingSkip || _saving || _status != ClientMealStatus.pending) {
+      return;
+    }
+    _confirmingSkip = true;
+    final mealName = widget.meal.name;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        void close(bool confirmed) {
+          if (ModalRoute.of(dialogContext)?.isCurrent == true) {
+            Navigator.pop(dialogContext, confirmed);
+          }
+        }
+
+        return AlertDialog(
+          title: const Text('Skip this meal?'),
+          content: Text('Are you sure you want to skip $mealName?'),
+          actions: [
+            TextButton(
+              onPressed: () => close(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => close(true),
+              child: const Text('Confirm Skip'),
+            ),
+          ],
+        );
+      },
+    );
+    _confirmingSkip = false;
+    if (confirmed != true || !mounted) return;
+    await _save(ClientMealStatus.skipped);
+  }
+
   Future<void> _save(ClientMealStatus status) async {
     final save = widget.onSave;
     if (save == null || _status != ClientMealStatus.pending || _saving) return;
     setState(() {
-      _updatedStatus = status;
+      if (status == ClientMealStatus.logged) _updatedStatus = status;
       _saving = true;
       _saveFailed = false;
     });
@@ -328,7 +365,9 @@ class _MealDetailsState extends State<_MealDetails> {
             liveRegion: true,
             child: Text('This meal was already ${status.name}.'),
           ),
-        if (status == ClientMealStatus.pending && widget.onSave != null) ...[
+        if (status == ClientMealStatus.pending &&
+            widget.onSave != null &&
+            !_saving) ...[
           if (_saveFailed)
             Text(
               'Could not save this meal. Refresh and try again.',
@@ -342,7 +381,7 @@ class _MealDetailsState extends State<_MealDetails> {
                 child: const Text('Log Meal'),
               ),
               OutlinedButton(
-                onPressed: () => _save(ClientMealStatus.skipped),
+                onPressed: _confirmSkip,
                 child: const Text('Skip Meal'),
               ),
             ],

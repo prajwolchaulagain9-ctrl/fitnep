@@ -413,6 +413,7 @@ void main() {
     await tester.tap(logMeal);
     await tester.tap(logMeal, warnIfMissed: false);
     await tester.pump();
+    expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('Logged'), findsOneWidget);
     expect(find.text('Saving…'), findsOneWidget);
     expect(find.text('Pending'), findsNWidgets(2));
@@ -440,6 +441,16 @@ void main() {
     await tester.tap(skipMeal);
     await tester.tap(skipMeal, warnIfMissed: false);
     await tester.pumpAndSettle();
+    expect(find.text('Skip this meal?'), findsOneWidget);
+    expect(repository.writes, hasLength(2));
+    expect(repository.statuses, {'meal-1': 'logged'});
+    expect(find.text('Skipped'), findsNothing);
+
+    final confirmSkip = find.text('Confirm Skip');
+    await tester.tap(confirmSkip);
+    await tester.tap(confirmSkip, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
     expect(repository.writes, hasLength(3));
     expect(repository.statuses, {'meal-1': 'logged', 'meal-2': 'skipped'});
     expect(find.text('Logged'), findsOneWidget);
@@ -457,6 +468,58 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('canceling a meal skip leaves the saved status unchanged', (
+    tester,
+  ) async {
+    final repository = _MealPlanRepository();
+    await _openDailyMeals(tester, repository);
+    await tester.pumpAndSettle();
+    await _openSkipMealDialog(tester);
+
+    expect(find.text('Skip this meal?'), findsOneWidget);
+    expect(
+      find.text('Are you sure you want to skip Breakfast?'),
+      findsOneWidget,
+    );
+    expect(find.text('Confirm Skip'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(repository.writes, isEmpty);
+    expect(repository.statuses, isEmpty);
+    expect(find.text('Pending'), findsNWidgets(3));
+  });
+
+  testWidgets(
+    'a failed confirmed skip shows an error and keeps the meal pending',
+    (tester) async {
+      final gate = Completer<void>();
+      final repository = _MealPlanRepository()..writeGate = gate;
+      await _openDailyMeals(tester, repository);
+      await tester.pumpAndSettle();
+      await _openSkipMealDialog(tester);
+      expect(repository.writes, isEmpty);
+
+      await tester.tap(find.text('Confirm Skip'));
+      await tester.pumpAndSettle();
+      expect(repository.writes.single['status'], 'skipped');
+      expect(find.text('Saving…'), findsOneWidget);
+      expect(find.text('Pending'), findsNWidgets(3));
+      gate.completeError(StateError('Network unavailable'));
+      await tester.pumpAndSettle();
+
+      expect(repository.statuses, isEmpty);
+      expect(find.text('Skipped'), findsNothing);
+      expect(find.text('Pending'), findsNWidgets(3));
+      expect(find.text('Skip Meal'), findsNWidgets(3));
+      expect(
+        find.text('Could not save this meal. Refresh and try again.'),
+        findsOneWidget,
+      );
+    },
+  );
+
   for (final (action, savedStatus, label) in const [
     ('Log Meal', 'logged', 'Logged'),
     ('Skip Meal', 'skipped', 'Skipped'),
@@ -473,6 +536,10 @@ void main() {
       await tester.ensureVisible(button);
       await tester.tap(button);
       await tester.pumpAndSettle();
+      if (action == 'Skip Meal') {
+        await tester.tap(find.text('Confirm Skip'));
+        await tester.pumpAndSettle();
+      }
 
       expect(find.text('This meal was already $savedStatus.'), findsOneWidget);
       expect(find.text(label), findsOneWidget);
@@ -499,10 +566,9 @@ void main() {
     await tester.tap(_mealDateControl('Next day'));
     await tester.pumpAndSettle();
 
-    final skipMeal = find.widgetWithText(OutlinedButton, 'Skip Meal').first;
-    await tester.ensureVisible(skipMeal);
-    await tester.tap(skipMeal);
-    await tester.pump();
+    await _openSkipMealDialog(tester);
+    await tester.tap(find.text('Confirm Skip'));
+    await tester.pumpAndSettle();
     expect(repository.writes.single['status'], 'logged');
     gate.complete();
     await tester.pumpAndSettle();
@@ -570,6 +636,13 @@ void main() {
 Finder _mealDateControl(String tooltip) => find.byWidgetPredicate(
   (widget) => widget is IconButton && widget.tooltip == tooltip,
 );
+
+Future<void> _openSkipMealDialog(WidgetTester tester) async {
+  final skipMeal = find.widgetWithText(OutlinedButton, 'Skip Meal').first;
+  await tester.ensureVisible(skipMeal);
+  await tester.tap(skipMeal);
+  await tester.pumpAndSettle();
+}
 
 Future<void> _openDailyMeals(
   WidgetTester tester,
