@@ -29,16 +29,19 @@ import '../widgets/client_plan_card.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../widgets/diet_plan_meals.dart';
 import 'diet_plan_editor_page.dart';
+import 'new_fifteen_day_plan_page.dart';
 import '../../shared/status_badges.dart';
 import '../../../repo/shared/friendly_error.dart';
 
 class ClientRecordsPage extends ConsumerStatefulWidget {
   const ClientRecordsPage({
     required this.clientId,
+    this.initialCategory,
     this.plansOnly = false,
     super.key,
   });
   final String clientId;
+  final String? initialCategory;
   final bool plansOnly;
   @override
   ConsumerState<ClientRecordsPage> createState() => _ClientRecordsPageState();
@@ -52,19 +55,22 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     'activity-data': 'Device activity',
     'weight-history': 'Weight history',
   };
-  String category = 'nutrition-records';
+  late String category;
   late Future<List<_WorkspaceSection>> contents;
   String? error;
   bool saving = false;
   bool _refreshing = false;
   late final AppLifecycleListener _lifecycle;
   late final Timer _refreshTimer;
-  String? _newPlanRequestId;
   String? _existingSubmissionPlanId;
   String get clientPath => 'clients/${Uri.encodeComponent(widget.clientId)}';
   @override
   void initState() {
     super.initState();
+    final requested = widget.initialCategory;
+    category = requested != null && categories.containsKey(requested)
+        ? requested
+        : 'nutrition-records';
     _load();
     _lifecycle = AppLifecycleListener(onResume: _refreshVisible);
     _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -105,9 +111,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     ]);
   }
 
-  void _invalidateOnboarding() {
-    ref.invalidate(clientOnboardingJourneyProvider(widget.clientId));
-    ref.invalidate(assignedOnboardingJourneyProvider(widget.clientId));
+  void _invalidateOnboarding([String? clientId]) {
+    final id = clientId ?? widget.clientId;
+    ref.invalidate(clientOnboardingJourneyProvider(id));
+    ref.invalidate(assignedOnboardingJourneyProvider(id));
   }
 
   Future<void> _refresh() async {
@@ -128,12 +135,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     }
   }
 
-  Future<void> _editPlan([Map<String, dynamic>? plan]) async {
+  Future<void> _editPlan(Map<String, dynamic> plan) async {
     final viewer = ref.read(routeSessionProvider).value;
     if (viewer == null || viewer.role != FitNepRole.dietitian) return;
     // Stored 15-day structured plans keep their dedicated editor.
-    if (plan != null &&
-        plan['days'] != null &&
+    if (plan['days'] != null &&
         !named.DietPlanDay.isCatalogueDays(plan['days'])) {
       final saved = await Navigator.of(context).push<bool>(
         MaterialPageRoute(
@@ -162,9 +168,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     }
     // Plans saved with food portions but no catalog schedule keep the
     // portion editor; the 15-day editor preserves those portions as well.
-    if (plan != null &&
-        (plan['food_items'] != null ||
-            named.DietPlanDay.isCatalogueDays(plan['days']))) {
+    if (plan['food_items'] != null ||
+        named.DietPlanDay.isCatalogueDays(plan['days'])) {
       await _editNutritionPlan(plan);
       return;
     }
@@ -177,9 +182,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         onSave: (submission) => _savePlan({
           ...submission,
           'draft': true,
-          if (plan != null) 'revision': plan['revision'],
-          if (plan == null)
-            'request_id': _newPlanRequestId ??= newPackageRequestId(),
+          'revision': plan['revision'],
         }, plan: plan),
       ),
     );
@@ -217,25 +220,32 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       return;
     }
     final requestId = newPackageRequestId();
-    final saved = await Navigator.of(context).push<bool>(
+    final savedClientId = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => DietPlanEditorPage(
-          clientId: widget.clientId,
+        builder: (_) => NewFifteenDayPlanPage(
+          initialClientId: widget.clientId,
           viewerId: viewer.uid,
-          onSave: (submission) => _requestPlan({
-            ...submission,
-            'draft': true,
-            'request_id': requestId,
-          }, plan: null),
+          onSave: (clientId, submission) => _requestPlan(
+            {...submission, 'draft': true, 'request_id': requestId},
+            plan: null,
+            clientId: clientId,
+          ),
         ),
       ),
     );
-    if (saved != true || !mounted) return;
-    setState(() {
-      error = null;
-      _load();
-    });
+    if (savedClientId == null || !mounted) return;
+    if (savedClientId != widget.clientId) {
+      context.pushReplacementNamed(
+        AppRoutes.assignedClientRecordsName,
+        pathParameters: {'id': savedClientId},
+      );
+    } else {
+      setState(() {
+        error = null;
+        _load();
+      });
+    }
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Draft saved.')));
   }
@@ -308,8 +318,6 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         }
         await _replacePlan(saved);
         refreshList = false;
-      } else {
-        if (plan == null) _newPlanRequestId = null;
       }
       if (refreshList) setState(_load);
       if (!mounted) return null;
@@ -349,18 +357,21 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   Future<void> _requestPlan(
     Map<String, dynamic> submission, {
     required Map<String, dynamic>? plan,
+    String? clientId,
   }) async {
+    final targetId = clientId ?? widget.clientId;
+    final path = 'clients/${Uri.encodeComponent(targetId)}';
     final planPath = plan == null
         ? ''
         : '/${Uri.encodeComponent(plan['id'] as String)}';
     await ref
         .read(authorizationRepositoryProvider)
         .request(
-          '$clientPath/diet-plans$planPath',
+          '$path/diet-plans$planPath',
           method: plan == null ? 'POST' : 'PATCH',
           data: submission,
         );
-    if (mounted) _invalidateOnboarding();
+    if (mounted) _invalidateOnboarding(targetId);
   }
 
   Future<void> _replacePlan(Map<String, dynamic> plan) async {
@@ -507,16 +518,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                           ),
                           if (mayManage && plansError == null) ...[
                             OutlinedButton(
-                              onPressed: saving ? null : _editNutritionPlan,
-                              child: const Text('New nutrition plan'),
-                            ),
-                            OutlinedButton(
                               onPressed: saving ? null : _createStructuredPlan,
                               child: const Text('New 15-day plan'),
                             ),
                             FilledButton(
-                              onPressed: saving ? null : _editPlan,
-                              child: const Text('Create plan'),
+                              onPressed: saving ? null : _editNutritionPlan,
+                              child: const Text('Create new plan'),
                             ),
                           ],
                         ],

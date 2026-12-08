@@ -378,6 +378,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             current: ClientTab.plan,
             child: ClientRecordsPage(
               clientId: ref.read(routeSessionProvider).requireValue!.uid,
+              initialCategory: state.uri.queryParameters['category'],
             ),
           ),
         ),
@@ -412,8 +413,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           // Read-only records for assigned staff; clinical intake stays on
           // view_assigned_client_records.
           requiredPermission: 'view_assigned_clients',
-          builder: (_) =>
-              ClientRecordsPage(clientId: state.pathParameters['id']!),
+          builder: (_) => ClientRecordsPage(
+            key: ValueKey(state.pathParameters['id']),
+            clientId: state.pathParameters['id']!,
+          ),
         ),
       ),
       GoRoute(

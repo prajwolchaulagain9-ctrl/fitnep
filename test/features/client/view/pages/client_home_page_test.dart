@@ -85,7 +85,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       final intakeCard = find.text('Health intake');
-      await tester.scrollUntilVisible(intakeCard, 200);
+      await tester.scrollUntilVisible(intakeCard.hitTestable(), 200);
+      await tester.pumpAndSettle();
       await tester.tap(intakeCard);
       await tester.pumpAndSettle();
       final submit = find.text('Submit intake');
@@ -129,6 +130,8 @@ void main() {
         clientOnboardingProgressProvider.overrideWith(
           (ref, uid) async => const ClientOnboardingProgress(
             status: ClientOnboardingStatus.completed,
+            heightCm: 170,
+            weightKg: 68.4,
           ),
         ),
         registrationAcceptedProvider.overrideWith((ref, uid) async => true),
@@ -164,12 +167,24 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp.router(routerConfig: router),
+        child: MaterialApp.router(
+          routerConfig: router,
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(find.text('FitNEP'), findsOneWidget);
+    // The setup weight shows on the Home weight tile.
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('client_home_weight_tile')),
+        matching: find.text('68.4 kg'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Health intake'), findsNothing);
     expect(find.byKey(ClientHomePage.notificationButtonKey), findsOneWidget);
     expect(find.byKey(ClientHomePage.notificationBadgeKey), findsOneWidget);
@@ -180,12 +195,33 @@ void main() {
       ),
       findsOneWidget,
     );
+    // The bell's tooltip carries the unread count.
+    expect(find.byTooltip('Notifications, 2 unread'), findsOneWidget);
     // The Notifications tab shows the same unread count.
     expect(
       find.byKey(fitTabBadgeKey(const ValueKey('client_tab_notifications'))),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+
+    // The Home keeps the barsha design: no preview cards, nutrition tip or
+    // extra app-bar actions; sign-out stays in the drawer and Profile tab.
+    for (final label in [
+      'Today’s meals',
+      'Device activity',
+      'Water intake',
+      'Nutrition tip',
+    ]) {
+      expect(find.text(label), findsNothing);
+    }
+    expect(find.byTooltip('Logout'), findsNothing);
+    expect(find.byTooltip('My profile'), findsNothing);
+    expect(
+      tester.widget<ListView>(find.byType(ListView)).physics,
+      isA<AlwaysScrollableScrollPhysics>(),
+    );
+    await tester.tap(find.widgetWithText(TextButton, 'Home'));
+    await tester.pumpAndSettle();
 
     final scrollController = tester
         .widget<ListView>(find.byType(ListView))
@@ -231,6 +267,18 @@ void main() {
 
     expect(find.byType(ClientHomePage), findsOneWidget);
     expect(find.byKey(ClientHomePage.notificationBadgeKey), findsNothing);
+
+    tester.view.physicalSize = const Size(800, 900);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    // On wide screens the content is at most 720 px wide and centred.
+    final wide = tester.widget<ListView>(find.byType(ListView));
+    expect((wide.padding! as EdgeInsets).left, 40);
+    expect((wide.padding! as EdgeInsets).right, 40);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('bottom navigation adapts to light and dark appearance', (

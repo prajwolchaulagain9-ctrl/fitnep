@@ -124,6 +124,19 @@ Future<void> _openEditor(
   await tester.pumpAndSettle();
 }
 
+Future<void> _selectScheduleOption(
+  WidgetTester tester,
+  String field,
+  String option,
+) async {
+  final dropdown = find.byKey(ValueKey(field));
+  await tester.ensureVisible(dropdown);
+  await tester.tap(dropdown);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(option).last);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets(
     'updates meal and day totals before saving and marks exclusions',
@@ -576,6 +589,10 @@ void main() {
       await tester.tap(find.text('Use amount'));
       await tester.pumpAndSettle();
       expect(find.text('150.5 g'), findsOneWidget);
+      expect(find.text('541.8 kcal'), findsNWidgets(2));
+      expect(find.text('11.56 g protein'), findsNWidgets(2));
+      expect(find.text('117.24 g carbs'), findsNWidgets(2));
+      expect(find.text('2.92 g fat'), findsNWidgets(2));
       await tester.tap(find.text('Save plan'));
       await tester.pumpAndSettle();
       expect(submissions.single, {
@@ -603,6 +620,18 @@ void main() {
     tester,
   ) async {
     final submissions = <Map<String, dynamic>>[];
+    const reference = {
+      'food_id': 'chiura-taichin',
+      'name': _name,
+      'unit': 'g',
+      'nutrition': {
+        'standard_portion_size': 100,
+        'calories_kcal': 360,
+        'protein_g': 7.68,
+        'carbohydrates_g': 77.9,
+        'fat_g': 1.94,
+      },
+    };
     await _openEditor(
       tester,
       theme: AppTheme.light,
@@ -618,12 +647,13 @@ void main() {
                 'title': 'Breakfast',
                 'note': 'Warm water first',
                 'items': [
-                  {
-                    'food_id': 'chiura-taichin',
-                    'name': _name,
-                    'unit': 'g',
-                    'amount': 50,
-                  },
+                  {...reference, 'amount': 50},
+                ],
+              },
+              {
+                'title': 'Snack',
+                'items': [
+                  {...reference, 'amount': 25},
                 ],
               },
             ],
@@ -637,15 +667,38 @@ void main() {
     );
     expect(find.text('Day 1'), findsOneWidget);
     expect(find.text('Warm water first'), findsOneWidget);
+    expect(find.text('180 kcal'), findsOneWidget);
+    expect(find.text('270 kcal'), findsOneWidget);
+    await _selectScheduleOption(tester, 'Meal', 'Snack');
+    expect(find.text('180 kcal'), findsNothing);
+    expect(find.text('90 kcal'), findsOneWidget);
+    expect(find.text('270 kcal'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Add day'));
     await tester.tap(find.text('Add day'));
     await tester.pumpAndSettle();
     expect(find.text('Day 2'), findsOneWidget);
+    expect(find.text('270 kcal'), findsNothing);
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Meal name').last,
       'Lunch',
     );
+    await tester.ensureVisible(find.text('Add meal'));
+    await tester.tap(find.text('Add meal'));
+    await tester.pumpAndSettle();
+    await _selectScheduleOption(tester, 'Plan day', 'Day 1');
+    await tester.tap(find.text('Save plan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a name for meal 2 on day 2.'), findsOneWidget);
+    expect(submissions, isEmpty);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Meal name'),
+      'Dinner',
+    );
+    await _selectScheduleOption(tester, 'Meal', 'Lunch');
+    expect(find.widgetWithText(TextFormField, 'Lunch'), findsWidgets);
+    await _selectScheduleOption(tester, 'Plan day', 'Day 1');
+    expect(find.text('Warm water first'), findsOneWidget);
     await tester.ensureVisible(find.text('Save plan'));
     await tester.tap(find.text('Save plan'));
     await tester.pumpAndSettle();
@@ -660,11 +713,18 @@ void main() {
               {'food_id': 'chiura-taichin', 'amount': 50.0},
             ],
           },
+          {
+            'title': 'Snack',
+            'items': [
+              {'food_id': 'chiura-taichin', 'amount': 25.0},
+            ],
+          },
         ],
       },
       {
         'meals': [
           {'title': 'Lunch', 'items': <Map<String, Object>>[]},
+          {'title': 'Dinner', 'items': <Map<String, Object>>[]},
         ],
       },
     ]);
@@ -771,6 +831,7 @@ void main() {
         return null;
       },
     );
+    await tester.ensureVisible(find.text('50–60 gms'));
     await tester.tap(find.text('50–60 gms'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(TextFormField, '50–60 gms'), findsOneWidget);
@@ -825,6 +886,7 @@ void main() {
         return null;
       },
     );
+    await tester.ensureVisible(find.text('50–60 gms'));
     await tester.tap(find.text('50–60 gms'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Amount'));
@@ -903,8 +965,12 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    await _selectScheduleOption(tester, 'Plan day', 'Day 2');
     await move('Move day 2 up');
+    await _selectScheduleOption(tester, 'Plan day', 'Day 2');
+    await _selectScheduleOption(tester, 'Meal', 'Lunch');
     await move('Move meal 2 in day 2 up');
+    await _selectScheduleOption(tester, 'Meal', 'Breakfast');
     await move('Move Bhat (cooked rice) up');
 
     await tester.ensureVisible(find.text('Save plan'));

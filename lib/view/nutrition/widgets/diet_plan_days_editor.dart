@@ -1,7 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../model/nutrition/diet_plan_day.dart';
 import '../../../model/nutrition/diet_plan_food.dart' show DietPlanFood;
+import '../../../model/nutrition/diet_plan_nutrition.dart';
+import 'diet_plan_nutrition_summary.dart';
 import 'diet_plan_portions.dart';
 import 'food_catalogue_picker.dart';
 
@@ -19,15 +23,19 @@ class DietPlanDaysEditor extends StatefulWidget {
   final List<DietPlanDay> initialDays;
   final bool enabled;
 
-  static const maxDays = 60;
-  static const maxMealsPerDay = 20;
-
   @override
   State<DietPlanDaysEditor> createState() => DietPlanDaysEditorState();
 }
 
 class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
+  static const _maxDays = 60;
+  static const _maxMealsPerDay = 20;
+  static const _maxFoodsPerMeal = 50;
   late final List<_DayDraft> _days;
+  int _dayIndex = 0;
+  int _mealIndex = 0;
+  _DayDraft get _day => _days[_dayIndex];
+  _MealDraft get _meal => _day.meals[_mealIndex];
 
   @override
   void initState() {
@@ -47,221 +55,159 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
 
   List<DietPlanDay> get days => [for (final day in _days) day.toDay()];
 
-  void _addDay() {
-    setState(() => _days.add(_DayDraft.empty()));
+  String? validate() {
+    for (final (dayIndex, day) in _days.indexed) {
+      final mealIndex = day.meals.indexWhere(
+        (meal) => meal.title.text.trim().isEmpty,
+      );
+      if (mealIndex == -1) continue;
+      setState(() {
+        _dayIndex = dayIndex;
+        _mealIndex = mealIndex;
+      });
+      return 'Enter a name for meal ${mealIndex + 1} on day ${dayIndex + 1}.';
+    }
+    return null;
   }
 
-  void _removeDay(int index) {
-    setState(() => _days.removeAt(index).dispose());
-  }
+  Future<DietPlanFood?> _pickFood({DietPlanFood? replacing}) =>
+      showDialog<DietPlanFood>(
+        context: context,
+        builder: (_) => FoodCataloguePicker(
+          savedFoods: {
+            for (final meal in _days.expand((day) => day.meals))
+              for (final food in meal.foods) food.foodId: food,
+          },
+          replacing: replacing,
+          allowScheduling: false,
+        ),
+      );
 
-  /// Days are ordered by their position, so moving a day renumbers both left.
-  void _move<T>(List<T> items, int index, int delta) {
-    final target = index + delta;
-    if (target < 0 || target >= items.length) return;
-    setState(() => items.insert(target, items.removeAt(index)));
-  }
-
-  void _addMeal(_DayDraft day) {
-    setState(() => day.meals.add(_MealDraft.empty()));
-  }
-
-  void _removeMeal(_DayDraft day, int index) {
-    setState(() => day.meals.removeAt(index).dispose());
-  }
-
-  Future<void> _addFood(_MealDraft meal) async {
-    final food = await showDialog<DietPlanFood>(
-      context: context,
-      builder: (_) => const FoodCataloguePicker(allowScheduling: false),
-    );
-    if (food != null && mounted) setState(() => meal.foods.add(food));
-  }
-
-  Future<void> _changeAmount(_MealDraft meal, int index) async {
-    final food = await showFoodAmountDialog(
-      context,
-      meal.foods[index],
-      allowScheduling: false,
-    );
-    if (food != null && mounted) setState(() => meal.foods[index] = food);
+  Future<void> _editPortion(_MealDraft meal, [int? index]) async {
+    final food = index == null
+        ? await _pickFood()
+        : await showFoodAmountDialog(
+            context,
+            meal.foods[index],
+            allowScheduling: false,
+            pickReplacement: (_) => _pickFood(replacing: meal.foods[index]),
+          );
+    if (food == null || !mounted) return;
+    setState(() {
+      if (index == null) {
+        meal.foods.add(food);
+      } else {
+        meal.foods[index] = food;
+      }
+      if (!food.refreshNutrition) return;
+      for (final draft in _days.expand((day) => day.meals)) {
+        for (final (row, portion) in draft.foods.indexed) {
+          if (portion.foodId != food.foodId || portion.refreshNutrition) {
+            continue;
+          }
+          draft.foods[row] = DietPlanFood(
+            foodId: portion.foodId,
+            name: food.name,
+            unit: food.unit,
+            amount: portion.amount,
+            amountText: portion.amountText,
+            nutrition: food.nutrition,
+            refreshNutrition: true,
+          );
+        }
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final day = _day;
+    final meal = _meal;
+    final enabled = widget.enabled;
+    final dailyFoods = day.meals.expand((meal) => meal.foods);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
-        for (final (index, day) in _days.indexed)
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: theme.colorScheme.outlineVariant),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Semantics(
-                        header: true,
-                        child: Text(
-                          'Day ${index + 1}',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                    DietPlanReorderButton(
-                      tooltip: 'Move day ${index + 1} up',
-                      icon: Icons.arrow_upward,
-                      onPressed: widget.enabled && index > 0
-                          ? () => _move(_days, index, -1)
-                          : null,
-                    ),
-                    DietPlanReorderButton(
-                      tooltip: 'Move day ${index + 1} down',
-                      icon: Icons.arrow_downward,
-                      onPressed: widget.enabled && index < _days.length - 1
-                          ? () => _move(_days, index, 1)
-                          : null,
-                    ),
-                    IconButton(
-                      tooltip: 'Remove day ${index + 1}',
-                      onPressed: widget.enabled && _days.length > 1
-                          ? () => _removeDay(index)
-                          : null,
-                      icon: const Icon(Icons.delete_outline),
-                    ),
-                  ],
-                ),
-                for (final (mealIndex, meal) in day.meals.indexed)
-                  _MealFields(
-                    meal: meal,
-                    number: mealIndex + 1,
-                    mealCount: day.meals.length,
-                    dayNumber: index + 1,
-                    enabled: widget.enabled,
-                    canRemove: day.meals.length > 1,
-                    onMove: (delta) => _move(day.meals, mealIndex, delta),
-                    onRemove: () => _removeMeal(day, mealIndex),
-                    onAddFood: () => _addFood(meal),
-                    onEditFood: (index) => _changeAmount(meal, index),
-                    onMoveFood: (index, delta) =>
-                        _move(meal.foods, index, delta),
-                    onRemoveFood: (index) =>
-                        setState(() => meal.foods.removeAt(index)),
-                  ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed:
-                        widget.enabled &&
-                            day.meals.length < DietPlanDaysEditor.maxMealsPerDay
-                        ? () => _addMeal(day)
-                        : null,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add meal'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(
-            onPressed:
-                widget.enabled && _days.length < DietPlanDaysEditor.maxDays
-                ? _addDay
-                : null,
-            icon: const Icon(Icons.add),
-            label: const Text('Add day'),
-          ),
+        _selector(
+          label: 'Plan day',
+          index: _dayIndex,
+          options: [for (var i = 0; i < _days.length; i++) 'Day ${i + 1}'],
+          onSelect: (index) => setState(() {
+            _dayIndex = index;
+            _mealIndex = 0;
+          }),
+          onAdd: _days.length < _maxDays
+              ? () => setState(() {
+                  _days.add(_DayDraft.empty());
+                  _dayIndex = _days.length - 1;
+                  _mealIndex = 0;
+                })
+              : null,
+          addLabel: 'Add day',
+          item: 'day ${_dayIndex + 1}',
+          onMove: (offset) => setState(() {
+            _days.insert(_dayIndex + offset, _days.removeAt(_dayIndex));
+            _dayIndex += offset;
+          }),
+          onRemove: () => setState(() {
+            _days.removeAt(_dayIndex).dispose();
+            _dayIndex = math.min(_dayIndex, _days.length - 1);
+            _mealIndex = 0;
+          }),
         ),
-      ],
-    );
-  }
-}
-
-class _MealFields extends StatelessWidget {
-  const _MealFields({
-    required this.meal,
-    required this.number,
-    required this.mealCount,
-    required this.dayNumber,
-    required this.enabled,
-    required this.canRemove,
-    required this.onMove,
-    required this.onRemove,
-    required this.onAddFood,
-    required this.onEditFood,
-    required this.onMoveFood,
-    required this.onRemoveFood,
-  });
-
-  final _MealDraft meal;
-  final int number;
-  final int mealCount;
-  final int dayNumber;
-  final bool enabled;
-  final bool canRemove;
-  final ValueChanged<int> onMove;
-  final VoidCallback onRemove;
-  final VoidCallback onAddFood;
-  final ValueChanged<int> onEditFood;
-  final void Function(int index, int delta) onMoveFood;
-  final ValueChanged<int> onRemoveFood;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: TextFormField(
-                controller: meal.title,
-                enabled: enabled,
-                maxLength: DietPlanMeal.maxTitleLength,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(
-                  labelText: 'Meal name',
-                  hintText: 'e.g. Breakfast',
-                  counterText: '',
-                ),
-                validator: (value) => value == null || value.trim().isEmpty
-                    ? 'Enter a meal name.'
-                    : null,
-              ),
-            ),
-            DietPlanReorderButton(
-              tooltip: 'Move meal $number in day $dayNumber up',
-              icon: Icons.arrow_upward,
-              onPressed: enabled && number > 1 ? () => onMove(-1) : null,
-            ),
-            DietPlanReorderButton(
-              tooltip: 'Move meal $number in day $dayNumber down',
-              icon: Icons.arrow_downward,
-              onPressed: enabled && number < mealCount ? () => onMove(1) : null,
-            ),
-            IconButton(
-              tooltip: 'Remove meal $number',
-              onPressed: enabled && canRemove ? onRemove : null,
-              icon: const Icon(Icons.delete_outline),
-            ),
+        _selector(
+          label: 'Meal',
+          index: _mealIndex,
+          options: [
+            for (final (index, meal) in day.meals.indexed)
+              meal.title.text.trim().isEmpty
+                  ? 'Meal ${index + 1}'
+                  : meal.title.text.trim(),
           ],
+          onSelect: (index) => setState(() => _mealIndex = index),
+          onAdd: day.meals.length < _maxMealsPerDay
+              ? () => setState(() {
+                  day.meals.add(_MealDraft.empty());
+                  _mealIndex = day.meals.length - 1;
+                })
+              : null,
+          addLabel: 'Add meal',
+          item: 'meal ${_mealIndex + 1} in day ${_dayIndex + 1}',
+          onMove: (offset) => setState(() {
+            day.meals.insert(
+              _mealIndex + offset,
+              day.meals.removeAt(_mealIndex),
+            );
+            _mealIndex += offset;
+          }),
+          onRemove: () => setState(() {
+            day.meals.removeAt(_mealIndex).dispose();
+            _mealIndex = math.min(_mealIndex, day.meals.length - 1);
+          }),
+        ),
+        if (dailyFoods.isNotEmpty)
+          DietPlanNutritionSummary(
+            title: 'Daily nutrition',
+            total: NutritionTotal.fromFoods(dailyFoods),
+            isDaily: true,
+            announceChanges: true,
+          ),
+        TextFormField(
+          key: ObjectKey(meal.title),
+          controller: meal.title,
+          enabled: enabled,
+          maxLength: DietPlanMeal.maxTitleLength,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            labelText: 'Meal name',
+            hintText: 'e.g. Breakfast',
+            counterText: '',
+          ),
+          onChanged: (_) => setState(() {}),
         ),
         TextFormField(
+          key: ObjectKey(meal.note),
           controller: meal.note,
           enabled: enabled,
           maxLength: DietPlanMeal.maxNoteLength,
@@ -273,19 +219,29 @@ class _MealFields extends StatelessWidget {
             counterText: '',
           ),
         ),
-        if (meal.foods.isNotEmpty)
+        if (meal.foods.isNotEmpty) ...[
+          DietPlanNutritionSummary(
+            title: 'Meal nutrition',
+            total: NutritionTotal.fromFoods(meal.foods),
+          ),
           DietPlanPortions(
             foods: meal.foods,
             enabled: enabled,
             showHeader: false,
-            onEdit: onEditFood,
-            onMove: onMoveFood,
-            onRemove: onRemoveFood,
+            onEdit: (index) => _editPortion(meal, index),
+            onMove: (index, delta) => setState(
+              () =>
+                  meal.foods.insert(index + delta, meal.foods.removeAt(index)),
+            ),
+            onRemove: (index) => setState(() => meal.foods.removeAt(index)),
           ),
+        ],
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
-            onPressed: enabled ? onAddFood : null,
+            onPressed: enabled && meal.foods.length < _maxFoodsPerMeal
+                ? () => _editPortion(meal)
+                : null,
             icon: const Icon(Icons.add),
             label: const Text('Add food'),
           ),
@@ -293,6 +249,82 @@ class _MealFields extends StatelessWidget {
       ],
     );
   }
+
+  Widget _selector({
+    required String label,
+    required int index,
+    required List<String> options,
+    required ValueChanged<int> onSelect,
+    required VoidCallback? onAdd,
+    required String addLabel,
+    required String item,
+    required ValueChanged<int> onMove,
+    required VoidCallback onRemove,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      InputDecorator(
+        decoration: InputDecoration(labelText: label, enabled: widget.enabled),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<int>(
+            key: ValueKey(label),
+            isExpanded: true,
+            isDense: true,
+            value: index,
+            items: [
+              for (final (i, option) in options.indexed)
+                DropdownMenuItem(
+                  value: i,
+                  child: Text(
+                    option,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: widget.enabled ? (value) => onSelect(value!) : null,
+          ),
+        ),
+      ),
+      Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          TextButton.icon(
+            onPressed: widget.enabled ? onAdd : null,
+            icon: const Icon(Icons.add),
+            label: Text(addLabel),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DietPlanReorderButton(
+                tooltip: 'Move $item up',
+                icon: Icons.arrow_upward,
+                onPressed: widget.enabled && index > 0
+                    ? () => onMove(-1)
+                    : null,
+              ),
+              DietPlanReorderButton(
+                tooltip: 'Move $item down',
+                icon: Icons.arrow_downward,
+                onPressed: widget.enabled && index < options.length - 1
+                    ? () => onMove(1)
+                    : null,
+              ),
+              IconButton(
+                tooltip: 'Remove $item',
+                onPressed: widget.enabled && options.length > 1
+                    ? onRemove
+                    : null,
+                icon: const Icon(Icons.delete_outline),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ],
+  );
 }
 
 class _DayDraft {
@@ -300,8 +332,9 @@ class _DayDraft {
 
   _DayDraft.empty() : meals = [_MealDraft.empty()];
 
-  factory _DayDraft.fromDay(DietPlanDay day) =>
-      _DayDraft(day.meals.map(_MealDraft.fromMeal).toList());
+  factory _DayDraft.fromDay(DietPlanDay day) => day.meals.isEmpty
+      ? _DayDraft.empty()
+      : _DayDraft(day.meals.map(_MealDraft.fromMeal).toList());
 
   final List<_MealDraft> meals;
 
