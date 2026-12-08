@@ -8,6 +8,7 @@ import { nepalOffsetMinutes } from "./nepal_time";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
 
 type VisiblePlan = NonNullable<ReturnType<typeof publicDietPlan>>;
+type DatedPlan = { plan: VisiblePlan; start: Timestamp | null; rank: number };
 type DailyPlan = { plan: VisiblePlan; day: number; scheduled_date: string };
 const dayMillis = 86_400_000;
 const legacyDayLimit = 15;
@@ -18,7 +19,8 @@ const nepalDate = (instant: number) =>
 async function planForDate(db: Firestore, transaction: Transaction, clientId: string,
   now: number, scheduled_date: string) {
   const plans = await transaction.get(db.collection("diet_plans").where("client_id", "==", clientId));
-  let latest: { plan: VisiblePlan; start: Timestamp | null; rank: number } | null = null;
+  let latest: DatedPlan | null = null;
+  let upcoming: DatedPlan | null = null;
   for (const document of plans.docs) {
     const data = document.data();
     const plan = publicDietPlan(document.id, data, true);
@@ -26,21 +28,24 @@ async function planForDate(db: Firestore, transaction: Transaction, clientId: st
     const storedStart = data.published_at ?? data.created_at;
     const start = storedStart instanceof Timestamp ? storedStart : null;
     const rank = start?.toMillis() ?? (data.created_at instanceof Timestamp ? data.created_at.toMillis() : -Infinity);
-    if (rank <= now && (!latest || rank > latest.rank)) {
+    if (rank > now) {
+      if (start && (!upcoming || rank < upcoming.rank)) upcoming = { plan, start, rank };
+    } else if (!latest || rank > latest.rank) {
       latest = { plan, start, rank };
     }
   }
-  if (!latest) return { daily: null, plan_period: null };
-  if (!latest.start) return { daily: null, plan_period: null, plan_start_unavailable: true };
-  const length = planLength(latest.plan);
+  const selected = latest ?? upcoming;
+  if (!selected) return { daily: null, plan_period: null };
+  if (!selected.start) return { daily: null, plan_period: null, plan_start_unavailable: true };
+  const length = planLength(selected.plan);
   if (!length) return { daily: null, plan_period: null };
-  const start = nepalDate(latest.start.toMillis());
+  const start = nepalDate(selected.start.toMillis());
   const startDay = Date.parse(start) / dayMillis;
-  const selectedDay = Date.parse(scheduled_date) / dayMillis;
-  const day = selectedDay - startDay + 1;
   const end = new Date((startDay + length - 1) * dayMillis).toISOString().slice(0, 10);
-  return { daily: day >= 1 && day <= length ? { plan: latest.plan, day, scheduled_date } : null,
-    plan_period: { start, end } };
+  const plan_period = { start, end };
+  if (!latest) return { daily: null, plan_period, plan_not_started: true };
+  const day = Date.parse(scheduled_date) / dayMillis - startDay + 1;
+  return { daily: day >= 1 && day <= length ? { plan: latest.plan, day, scheduled_date } : null, plan_period };
 }
 
 function planLength(plan: VisiblePlan): number {

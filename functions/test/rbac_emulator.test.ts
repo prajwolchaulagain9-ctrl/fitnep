@@ -91,6 +91,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await plan.set(planData);
     await db.doc("diet_plans/older-plan").set({ client_id: "client", status: "published", version: 1,
       title: "Older plan", created_at: Timestamp.fromMillis(midnight - 86_400_000) });
+    await db.doc("diet_plans/future-plan").set({ ...planData,
+      published_at: Timestamp.fromMillis(midnight + 3 * 86_400_000) });
 
     const path = "/clients/client/daily-meals";
     const read = (selectedDate?: string) => request(api).get(path).set(bearer("client"))
@@ -219,6 +221,45 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       assert.equal(response.body.data.day, undefined);
       assert.equal(response.body.data.plan_period, null);
       assert.equal(response.body.data.plan, null);
+    }
+  });
+
+  it("reports an upcoming plan period without exposing meals before activation", async () => {
+    const startMillis = Date.now() + 2 * 86_400_000;
+    const dateAt = (days: number) => new Date(startMillis + nepalOffsetMinutes * 60_000 + days * 86_400_000)
+      .toISOString().slice(0, 10);
+    const period = { start: dateAt(0), end: dateAt(14) };
+    await db.doc("diet_plans/upcoming").set({ client_id: "client", status: "published", version: 1,
+      published_at: Timestamp.fromMillis(startMillis), meal_days: scheduled("rice") });
+    for (const date of [undefined, period.start]) {
+      const response = await request(api).get("/clients/client/daily-meals").set(bearer("client"))
+        .query(date ? { date } : {}).expect(200);
+      const { today } = response.body.data;
+      assert.ok(today < period.start);
+      assert.deepEqual(response.body.data, { scheduled_date: date ?? today, today,
+        plan_period: period, plan_not_started: true, plan: null });
+    }
+  });
+
+  it("uses inclusive Nepal calendar days across leap day and month-end", async () => {
+    const period = { start: "2024-02-28", end: "2024-03-01" };
+    const plan = db.doc("diet_plans/leap-day");
+    await plan.set({ client_id: "client", status: "published", version: 1,
+      published_at: Timestamp.fromMillis(Date.parse(period.start) - nepalOffsetMinutes * 60_000),
+      meal_days: scheduled("rice").slice(0, 3) });
+    const read = async (date?: string) => (await request(api).get("/clients/client/daily-meals")
+      .set(bearer("client")).query(date ? { date } : {}).expect(200)).body.data;
+    for (const [index, date] of ["2024-02-28", "2024-02-29", "2024-03-01"].entries()) {
+      const day = await read(date);
+      assert.deepEqual(day.plan_period, period);
+      assert.equal(day.day, index + 1);
+      assert.equal(day.plan.id, plan.id);
+    }
+    for (const date of ["2024-02-27", "2024-03-02", undefined]) {
+      const day = await read(date);
+      assert.deepEqual(day.plan_period, period);
+      assert.equal(day.day, undefined);
+      assert.equal(day.plan, null);
     }
   });
 

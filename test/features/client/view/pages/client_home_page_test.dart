@@ -332,6 +332,12 @@ void main() {
 
     final previous = _mealDateControl('Previous day');
     final next = _mealDateControl('Next day');
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ClientActivityCard)),
+    );
+    final selection = clientMealDateProvider('authenticated-client');
+    final dailyMeals = clientDailyMealsProvider('authenticated-client');
+    final navigation = container.read(selection.notifier);
     Future<void> navigate(Finder control, String date, String label) async {
       await tester.ensureVisible(control);
       await tester.tap(control);
@@ -359,6 +365,8 @@ void main() {
     expect(repository.dates.single, isNull);
     expect(find.text('Friday, January 1, 2027'), findsOneWidget);
     expect(find.text('Plan Day 2'), findsOneWidget);
+    expect(tester.widget<IconButton>(previous).onPressed, isNotNull);
+    expect(tester.widget<IconButton>(next).onPressed, isNotNull);
     expect(find.text('Rice · 150g'), findsOneWidget);
     expect(find.text('Skipped'), findsOneWidget);
     expectCompletion(0, 0);
@@ -370,6 +378,8 @@ void main() {
     await navigate(previous, _mealYesterday, 'Thursday, December 31, 2026');
     expect(find.text('Plan Day 1'), findsOneWidget);
     expect(tester.widget<IconButton>(previous).onPressed, isNull);
+    navigation.step(container.read(dailyMeals), -1);
+    expect(container.read(selection), _mealYesterday);
     expect(find.text('Chiura · 1 bowl'), findsOneWidget);
     expect(find.text('Rice · 150g'), findsNothing);
     expect(find.text('Logged'), findsOneWidget);
@@ -412,6 +422,8 @@ void main() {
     expect(find.text('Logged meals: 1'), findsOneWidget);
     expect(find.text('Pending meals: 1'), findsOneWidget);
     expect(tester.widget<IconButton>(next).onPressed, isNull);
+    navigation.step(container.read(dailyMeals), 1);
+    expect(container.read(selection), _mealLastDate);
 
     await navigate(previous, _mealEmptyDate, 'Sunday, January 3, 2027');
     await navigate(previous, _mealTomorrow, 'Saturday, January 2, 2027');
@@ -422,25 +434,64 @@ void main() {
     expect(repository.writes, isEmpty);
   });
 
-  for (final (period, message) in const [
+  testWidgets('meal dates step through leap day across the month boundary', (
+    tester,
+  ) async {
+    final repository = _MealPlanRepository(deferLoads: true);
+    await _openDailyMeals(tester, repository);
+    const dates = ['2028-02-28', '2028-02-29', '2028-03-01'];
+    final next = _mealDateControl('Next day');
+    for (final (index, date) in dates.indexed) {
+      if (index > 0) {
+        await tester.tap(next);
+        await tester.pump();
+        expect(repository.dates.last, date);
+      }
+      repository.requests.last.complete({
+        'scheduled_date': date,
+        'today': dates.first,
+        'plan_period': {'start': dates.first, 'end': dates.last},
+        'day': index + 1,
+        'plan': null,
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Plan Day ${index + 1}'), findsOneWidget);
+    }
+    expect(tester.widget<IconButton>(next).onPressed, isNull);
+  });
+
+  for (final (period, marker, message) in const [
     (
       {'start': _mealTomorrow, 'end': _mealEmptyDate},
+      'plan_not_started',
+      'Your diet plan has not started yet.',
+    ),
+    (
+      {'start': _mealToday, 'end': _mealLastDate},
+      'plan_not_started',
       'Your diet plan has not started yet.',
     ),
     (
       {'start': _mealYesterday, 'end': _mealYesterday},
+      null,
       'Your diet plan has ended.',
     ),
-    (null, 'Your diet plan start date is unavailable.'),
+    (
+      null,
+      'plan_start_unavailable',
+      'Your diet plan start date is unavailable.',
+    ),
   ]) {
-    testWidgets('days without a valid plan day: $message', (tester) async {
+    testWidgets('blocks navigation outside an active plan: $period', (
+      tester,
+    ) async {
       final repository = _MealPlanRepository(deferLoads: true);
       await _openDailyMeals(tester, repository);
       repository.requests.single.complete({
         'scheduled_date': _mealToday,
         'today': _mealToday,
         'plan_period': period,
-        if (period == null) 'plan_start_unavailable': true,
+        if (marker != null) marker: true,
         'plan': null,
       });
       await tester.pumpAndSettle();
@@ -449,6 +500,23 @@ void main() {
       expect(find.text('No meals scheduled'), findsNothing);
       expect(find.textContaining('Plan Day'), findsNothing);
       expect(find.byType(Chip), findsNothing);
+      for (final tooltip in ['Previous day', 'Next day']) {
+        expect(
+          tester.widget<IconButton>(_mealDateControl(tooltip)).onPressed,
+          isNull,
+        );
+      }
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ClientActivityCard)),
+      );
+      final selection = clientMealDateProvider('authenticated-client');
+      final schedule = container.read(
+        clientDailyMealsProvider('authenticated-client'),
+      );
+      container.read(selection.notifier)
+        ..step(schedule, -1)
+        ..step(schedule, 1);
+      expect(container.read(selection), isNull);
     });
   }
 
@@ -752,6 +820,7 @@ const _noMealSchedule = (
   period: null,
   planDay: null,
   startUnavailable: false,
+  planNotStarted: false,
   day: null,
 );
 

@@ -12,7 +12,42 @@ class ClientMealDate extends Notifier<String?> {
   @override
   String? build() => null;
 
-  void select(String date) => state = date;
+  bool canStep(AsyncValue<ClientMealSchedule> schedule, int days) =>
+      _stepTarget(schedule, days) != null;
+
+  void step(AsyncValue<ClientMealSchedule> schedule, int days) {
+    if (_stepTarget(schedule, days) case final target?) state = target;
+  }
+
+  String? _stepTarget(AsyncValue<ClientMealSchedule> schedule, int days) {
+    if (days != -1 && days != 1) return null;
+    final current = schedule.value;
+    if (schedule.isLoading ||
+        schedule.hasError ||
+        current == null ||
+        current.startUnavailable ||
+        current.planNotStarted) {
+      return null;
+    }
+    final date = state ?? current.date;
+    final period = current.period;
+    if (date == null ||
+        date != current.date ||
+        period == null ||
+        date.compareTo(period.start) < 0 ||
+        date.compareTo(period.end) > 0) {
+      return null;
+    }
+    final target = DateTime.parse('${date}T00:00:00Z')
+        .add(Duration(days: days))
+        .toIso8601String()
+        .split('T')
+        .first;
+    return target.compareTo(period.start) < 0 ||
+            target.compareTo(period.end) > 0
+        ? null
+        : target;
+  }
 }
 
 final clientDailyMealsProvider = FutureProvider.autoDispose

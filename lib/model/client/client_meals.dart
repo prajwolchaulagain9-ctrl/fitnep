@@ -39,6 +39,7 @@ typedef ClientMealSchedule = ({
   ({String start, String end})? period,
   int? planDay,
   bool startUnavailable,
+  bool planNotStarted,
   ClientMealDay? day,
 });
 
@@ -53,6 +54,7 @@ ClientMealSchedule clientMealScheduleFromJson(Map<String, dynamic> json) {
         : (start: period['start'] as String, end: period['end'] as String),
     planDay: json['day'] as int?,
     startUnavailable: json['plan_start_unavailable'] == true,
+    planNotStarted: json['plan_not_started'] == true,
     day: clientMealDayFromJson(json),
   );
 }
