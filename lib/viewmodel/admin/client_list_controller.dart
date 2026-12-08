@@ -99,7 +99,13 @@ class ClientListState {
 // ── Controller ─────────────────────────────────────────────────────────────
 
 class ClientListController extends Notifier<ClientListState> {
-  late final GetAllClientsUseCase _getAllClients;
+  // Riverpod keeps this notifier and calls build() again when the provider
+  // is invalidated (for example after a sign-in change), so dependencies
+  // are reassigned on every build rather than being `final`.
+  late GetAllClientsUseCase _getAllClients;
+
+  /// Identifies the latest load; an older load never overwrites its result.
+  int _loadGeneration = 0;
 
   @override
   ClientListState build() {
@@ -110,8 +116,11 @@ class ClientListController extends Notifier<ClientListState> {
   }
 
   Future<void> _loadClients() async {
+    final generation = ++_loadGeneration;
+    bool current() => ref.mounted && generation == _loadGeneration;
     try {
       final clients = await _getAllClients();
+      if (!current()) return;
       state = state.copyWith(
         allClients: clients,
         filteredClients: clients,
@@ -119,6 +128,7 @@ class ClientListController extends Notifier<ClientListState> {
         errorMessage: null,
       );
     } catch (e) {
+      if (!current()) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: friendlyErrorMessage(e, action: 'load clients'),
