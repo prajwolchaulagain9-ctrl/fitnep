@@ -5,7 +5,7 @@ import '../../../model/shared/privacy_policy.dart' show PrivacyPolicyText;
 import '../../../widgets/app_page.dart';
 import '../../../widgets/legal_document.dart';
 import '../../routes/app_routes.dart';
-import '../../../model/authentication/privacy_policy.dart';
+import '../../../model/authentication/registration_consent.dart';
 
 class PrivacyPolicyPage extends StatelessWidget {
   const PrivacyPolicyPage({this.anchor = '', super.key});

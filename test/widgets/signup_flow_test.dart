@@ -724,9 +724,11 @@ void main() {
       await tester.ensureVisible(find.text('Skip for now'));
       await tester.tap(find.text('Skip for now'));
       await tester.pumpAndSettle();
-      expect(find.text('Available packages'), findsOneWidget);
-      router.go(AppRoutes.clientHome);
-      await tester.pumpAndSettle();
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        AppRoutes.clientHome,
+      );
+      expect(find.text('Available packages'), findsNothing);
       await tester.scrollUntilVisible(find.text('Body measurements'), 200);
       expect(find.text('Body measurements'), findsOneWidget);
       router.go(AppRoutes.ownProfile);

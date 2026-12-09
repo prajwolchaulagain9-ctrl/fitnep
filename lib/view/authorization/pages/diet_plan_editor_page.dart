@@ -7,7 +7,7 @@ import '../../../viewmodel/health_assessment/client_intake_controller.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/diet_plan_client_context.dart';
 import '../widgets/diet_plan_meal_dialog.dart';
-import '../widgets/diet_plan_meals.dart';
+import '../widgets/diet_plan_meal_widgets.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../repo/shared/friendly_error.dart';
 

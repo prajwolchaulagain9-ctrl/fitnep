@@ -14,7 +14,7 @@ import '../widgets/profile_guardian_consent.dart';
 import '../../../model/authorization/role_permissions.dart';
 import '../../../repo/shared/firebase_providers.dart';
 import '../../../repo/shared/friendly_error.dart';
-import '../../../viewmodel/account/own_profile.dart';
+import '../../../viewmodel/account/own_profile_controller.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';

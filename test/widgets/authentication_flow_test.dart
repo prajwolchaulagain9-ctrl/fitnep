@@ -197,19 +197,8 @@ void main() {
       'status': 'published',
       'version': 1,
     });
-    await tester.tap(find.byTooltip('Open navigation menu'));
-    await tester.pumpAndSettle();
-
-    final signOut = find.byKey(const Key('drawer_sign_out'));
-    await tester.scrollUntilVisible(
-      signOut,
-      180,
-      scrollable: find.descendant(
-        of: find.byType(Drawer),
-        matching: find.byType(Scrollable),
-      ),
-    );
-    await tester.pumpAndSettle();
+    final signOut = find.byTooltip('Sign out');
+    expect(signOut.hitTestable(), findsOneWidget);
     await tester.tap(signOut);
     await tester.pumpAndSettle();
 

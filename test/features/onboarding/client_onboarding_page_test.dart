@@ -49,6 +49,29 @@ void main() {
     expect(profile.saved['status'], 'completed');
   });
 
+  testWidgets(
+    'skipping on the review screen saves measurements and opens Home',
+    (tester) async {
+      final profile = _ProfileApi();
+      await _open(tester, profile);
+      await _tap(tester, 'Get started');
+      await tester.enterText(find.byKey(const ValueKey('height_cm')), '170');
+      await tester.enterText(find.byKey(const ValueKey('weight_kg')), '61');
+      await _tap(tester, 'Review setup');
+      expect(find.text('Explore packages'), findsOneWidget);
+
+      await _tap(tester, 'Skip for now');
+
+      expect(find.text('Client Home'), findsOneWidget);
+      expect(find.text('Package selection'), findsNothing);
+      expect(profile.saved, {
+        'status': 'skipped',
+        'heightCm': 170,
+        'weightKg': 61,
+      });
+    },
+  );
+
   testWidgets('shows and saves feet-and-inches measurements during setup', (
     tester,
   ) async {
@@ -98,7 +121,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('height_cm')), '165.5');
     await tester.enterText(find.byKey(const ValueKey('weight_kg')), '0');
     await _tap(tester, 'Skip for now');
-    expect(find.text('Package selection'), findsOneWidget);
+    expect(find.text('Client Home'), findsOneWidget);
     expect(profile.saved, {'status': 'skipped', 'heightCm': 165.5});
 
     await _tap(tester, 'Resume setup');
@@ -119,7 +142,7 @@ void main() {
     expect(double.tryParse(weight.controller.text), 65);
     await _tap(tester, 'Review setup');
     await _tap(tester, 'Finish setup');
-    expect(find.text('Package selection'), findsOneWidget);
+    expect(find.text('Client Home'), findsOneWidget);
     expect(profile.saved['status'], 'completed');
   });
 }
@@ -142,9 +165,13 @@ Future<void> _open(
       ),
       GoRoute(
         path: AppRoutes.clientPackages,
+        builder: (_, _) => const Scaffold(body: Text('Package selection')),
+      ),
+      GoRoute(
+        path: AppRoutes.clientHome,
         builder: (context, _) => Consumer(
           builder: (context, ref, _) => Scaffold(
-            appBar: AppBar(title: const Text('Package selection')),
+            appBar: AppBar(title: const Text('Client Home')),
             body:
                 ref.watch(clientOnboardingStatusProvider('client-1')).value ==
                     ClientOnboardingStatus.skipped

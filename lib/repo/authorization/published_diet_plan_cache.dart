@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../model/client/published_diet_plan.dart';
-import '../../model/authentication/privacy_policy.dart';
+import '../../model/authentication/registration_consent.dart';
 import '../../model/shared/app_config.dart';
 
 typedef SavedPublishedDietPlan = ({

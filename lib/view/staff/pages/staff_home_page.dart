@@ -4,12 +4,13 @@ import 'package:go_router/go_router.dart';
 
 import '../../../model/packages/payment_models.dart';
 import '../../../repo/packages/package_repository.dart';
-import '../../../viewmodel/account/own_profile.dart';
-import '../../../viewmodel/admin/admin_dashboard.dart';
+import '../../../viewmodel/account/own_profile_controller.dart';
+import '../../../viewmodel/admin/admin_dashboard_summary.dart';
 import '../../../viewmodel/notifications/notification_controller.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../widgets/wellness_illustration.dart';
+import '../../authentication/widgets/dashboard_sign_out_button.dart';
 import '../../authorization/pages/role_home_page.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
@@ -58,6 +59,7 @@ class _StaffHomePageState extends ConsumerState<StaffHomePage> {
       drawer: const RoleNavigationDrawer(),
       appBar: AppBar(
         titleSpacing: 16,
+        actions: const [DashboardSignOutButton()],
         title: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [

@@ -14,7 +14,7 @@ import '../../repo/authentication/hosted_session_service.dart';
 import '../../repo/authentication/registration_privacy.dart';
 import '../../repo/authentication/hosted_auth_client.dart';
 import '../../repo/authorization/published_diet_plan_cache.dart';
-import '../../model/authentication/privacy_policy.dart';
+import '../../model/authentication/registration_consent.dart';
 import '../../repo/shared/api_client_provider.dart';
 
 final sessionPreferenceStoreProvider = Provider<SessionPreferenceStore>(

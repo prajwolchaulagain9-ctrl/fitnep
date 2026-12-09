@@ -5,7 +5,7 @@ import '../../../model/client/published_diet_plan.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
-import 'diet_plan_meals.dart';
+import 'diet_plan_meal_widgets.dart';
 
 /// Shown above a client's published plans.
 class PlanReadyHero extends StatelessWidget {

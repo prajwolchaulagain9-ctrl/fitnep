@@ -31,7 +31,7 @@ import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/client_plan_card.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../widgets/diet_plan_meals.dart';
+import '../widgets/diet_plan_meal_widgets.dart';
 import 'diet_plan_editor_page.dart';
 import 'new_fifteen_day_plan_page.dart';
 import '../../shared/status_badges.dart';

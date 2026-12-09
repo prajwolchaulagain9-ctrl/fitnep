@@ -15,7 +15,7 @@ import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/viewmodel/authorization/account_session.dart';
-import 'package:fitnep/viewmodel/dietitian/dietitian_dashboard.dart';
+import 'package:fitnep/viewmodel/dietitian/dietitian_dashboard_summary.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
 import 'package:flutter/material.dart';
@@ -228,6 +228,9 @@ void main() {
       ]) {
         await _pumpRouter(tester, api, path, mode: mode, textScale: 2);
         expect(tester.takeException(), isNull, reason: path);
+        if (path == AppRoutes.dietitianHome) {
+          expect(find.byTooltip('Sign out').hitTestable(), findsOneWidget);
+        }
         final scrollable = find.byType(Scrollable);
         if (scrollable.evaluate().isNotEmpty) {
           await tester.fling(scrollable.first, const Offset(0, -2000), 3000);

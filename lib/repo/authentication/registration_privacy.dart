@@ -7,7 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../model/shared/app_config.dart';
 import '../shared/firebase_providers.dart';
 import '../authorization/published_diet_plan_cache.dart';
-import '../../model/authentication/privacy_policy.dart';
+import '../../model/authentication/registration_consent.dart';
 import 'hosted_auth_client.dart';
 
 typedef RegistrationPrivacyRequest = Future<bool> Function(

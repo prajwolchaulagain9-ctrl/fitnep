@@ -44,9 +44,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../support/offline_hosted_session.dart';
-import '../admin/admin_fakes.dart';
-import '../dietitian/dietitian_fakes.dart' show NoNotifications;
+import '../support/offline_hosted_session.dart';
+import '../features/admin/admin_fakes.dart';
+import '../features/dietitian/dietitian_fakes.dart' show NoNotifications;
 
 void main() {
   group('status mappings', () {

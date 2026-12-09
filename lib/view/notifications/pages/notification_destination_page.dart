@@ -13,7 +13,7 @@ import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../authorization/widgets/diet_plan_meals.dart';
+import '../../authorization/widgets/diet_plan_meal_widgets.dart';
 import '../../../repo/notifications/notification_destination_remote_datasource.dart';
 import '../../../model/notifications/notification_destination_record.dart';
 import '../../../model/notifications/notification_entity.dart';

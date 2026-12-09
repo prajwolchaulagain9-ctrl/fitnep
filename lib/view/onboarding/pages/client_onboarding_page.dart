@@ -225,13 +225,17 @@ class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
   }
 
   Future<void> _finish(ClientOnboardingStatus status) async {
-    if (_completed || (await _save(status) != null && mounted)) _leave();
+    if (_completed || (await _save(status) != null && mounted)) {
+      _leave(skipped: status == ClientOnboardingStatus.skipped);
+    }
   }
 
-  void _leave() {
+  void _leave({bool skipped = false}) {
     final router = GoRouter.of(context);
     ref.invalidate(clientOnboardingProgressProvider(widget.clientId));
-    if (_resuming) {
+    if (skipped) {
+      router.go(AppRoutes.clientHome);
+    } else if (_resuming) {
       if (router.canPop()) {
         router.pop();
       } else {
