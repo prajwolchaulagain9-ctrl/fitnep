@@ -146,6 +146,15 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
     assert.equal((await save({ weight_reminders_enabled: { stringValue: "true" } })).status, 403);
     assert.equal((await save({ role: { stringValue: "admin" } })).status, 403);
 
+    await firestore.doc("users/client-a/preferences/notifications").set({
+      weight_reminder_schedule: { every_days: 7, first_due_at: new Date("2026-12-20T02:00:00Z") },
+      weight_reminder_completed_period: new Date("2026-12-19T18:15:00Z"),
+    }, { merge: true });
+    assert.equal((await save({ weight_reminder_completed_period: { timestampValue: "2026-12-26T18:15:00Z" } })).status, 403);
+    assert.equal((await save({ weight_reminder_schedule: { mapValue: { fields: weight } } })).status, 403);
+    assert.equal((await save({ weight_reminders_enabled: { booleanValue: true } })).status, 200);
+    assert.equal((await fetch(url, { headers: otherClient })).status, 403);
+
     await firestore.doc("users/client-a").update({ account_status: "inactive" });
     assert.equal((await fetch(url, { headers: client })).status, 403);
     assert.equal((await save(meal)).status, 403);

@@ -12,6 +12,7 @@ import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./onboarding";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
 import { readDailyMeals, readMealReminderPlan, saveDailyMealStatus } from "./client_daily_meals";
+import { readWeightReminderSchedule, saveWeightReminderSchedule } from "./weight_reminders";
 import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
   updateConsultation } from "./consultation_scheduling";
 import { NotificationWorkflowService } from "./notification_service";
@@ -312,6 +313,15 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       });
       return { data: { records, next_cursor: rows.size === 50 ? rows.docs.at(-1)!.id : null },
         recordIds: records.map(record => record.id) };
+    });
+    response.json({ data });
+  }));
+  router.put("/clients/:id/weight-reminder-schedule", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const schedule = readWeightReminderSchedule(body(request));
+    const data = await readHealth(response, { clientId, category: "weight-history", ownerOnly: true }, async transaction => {
+      await saveWeightReminderSchedule(store().firestore, transaction, clientId, schedule);
+      return { data: { saved: true } };
     });
     response.json({ data });
   }));

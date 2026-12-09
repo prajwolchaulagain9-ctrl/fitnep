@@ -161,7 +161,35 @@ signed-in client and the scheduled Nepal date. It checks the published plan ID,
 version and meal key against the saved `statuses` map. Only `logged` suppresses
 that meal; `skipped` is a separate status. Reminders are not shown if the check
 cannot be completed, including when offline or when a hosted session has expired.
-Weight reminder delivery is unchanged.
+
+### Test Android weight update reminders
+
+Weight history comes from submitted **Health information** (Health Intake)
+versions, not from saved drafts. There was no existing weight update cadence.
+FitNEP schedules nothing until the customer both enables **Weight Update
+Reminders** and configures a schedule.
+
+1. Run the updated demo API and Android app. For live Firebase, deploy the
+   updated API and Firestore rules before testing.
+2. In **Profile → Notification Settings → Weight update schedule**, enter your
+   own repeat interval in days and choose a first due date and time in Nepal
+   time. Turn on **Weight Update Reminders** and grant Android notification and
+   exact alarm permissions if prompted.
+3. For an uncompleted period, set the first due time a few minutes ahead and
+   background the app. Expect one **Weight Update Reminder**. Reopening FitNEP
+   must not repeat it for that period.
+4. For a different due period, submit your weight through **Profile → Health
+   information** before the reminder time. Expect no reminder for that period,
+   but another reminder at the next scheduled interval if no weight is submitted
+   then. Saving a draft alone must not suppress a reminder.
+
+Each period starts at midnight Nepal time on its due date and runs until the next
+period starts. A submitted weight completes only its own period. The backend
+keeps that period's completion marker with the customer's notification settings;
+it does not copy the weight. Android checks the latest settings and completion
+before posting, then advances to the next period even if the app stays closed.
+It skips the alert if it cannot verify the account and period online. Android
+does not deliver while the app is force-stopped.
 
 ## Local emulator accounts and dietitian assignments
 

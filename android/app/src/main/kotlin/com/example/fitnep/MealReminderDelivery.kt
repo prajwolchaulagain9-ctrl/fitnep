@@ -8,7 +8,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
 
-internal fun verifyMealReminderDelivery(
+internal fun verifyReminderDelivery(
     context: Context,
     owner: String,
     pending: String,
@@ -18,8 +18,9 @@ internal fun verifyMealReminderDelivery(
     val loader = FlutterInjector.instance().flutterLoader()
     var engine: FlutterEngine? = null
     var finished = false
+    val allowed = mutableSetOf<String>()
 
-    fun finish(allowed: Set<String>) {
+    fun finish() {
         if (finished) return
         finished = true
         handler.removeCallbacksAndMessages(null)
@@ -30,7 +31,7 @@ internal fun verifyMealReminderDelivery(
         }
     }
 
-    handler.postDelayed({ finish(emptySet()) }, 8_000)
+    handler.postDelayed({ finish() }, 8_000)
     try {
         loader.startInitialization(context)
         loader.ensureInitializationCompleteAsync(context, null, handler) {
@@ -38,26 +39,30 @@ internal fun verifyMealReminderDelivery(
                 try {
                     val headless = FlutterEngine(context)
                     engine = headless
-                    MethodChannel(headless.dartExecutor.binaryMessenger, "fitnep/meal_reminder_delivery")
+                    MethodChannel(headless.dartExecutor.binaryMessenger, "fitnep/reminder_delivery")
                         .setMethodCallHandler { call, result ->
-                            if (call.method == "checked") {
-                                val allowed = (call.arguments as? List<*>)?.filterIsInstance<String>()?.toSet().orEmpty()
-                                result.success(null)
-                                handler.post { finish(allowed) }
-                            } else {
-                                result.notImplemented()
+                            when (call.method) {
+                                "approved" -> {
+                                    allowed.addAll((call.arguments as? List<*>)?.filterIsInstance<String>().orEmpty())
+                                    result.success(null)
+                                }
+                                "checked" -> {
+                                    result.success(null)
+                                    handler.post { finish() }
+                                }
+                                else -> result.notImplemented()
                             }
                         }
                     headless.dartExecutor.executeDartEntrypoint(
-                        DartExecutor.DartEntrypoint(loader.findAppBundlePath(), "checkMealReminders"),
+                        DartExecutor.DartEntrypoint(loader.findAppBundlePath(), "checkReminders"),
                         listOf(owner, pending),
                     )
                 } catch (_: RuntimeException) {
-                    finish(emptySet())
+                    finish()
                 }
             }
         }
     } catch (_: RuntimeException) {
-        finish(emptySet())
+        finish()
     }
 }

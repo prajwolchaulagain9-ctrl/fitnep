@@ -2,13 +2,17 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../shared/firebase_providers.dart';
+import '../authorization/authorization_repository.dart';
 
 const mealReminderLeadTimes = [5, 10, 15, 30, 60];
+typedef WeightReminderSchedule = ({int everyDays, DateTime firstDueAt});
 
 typedef ReminderPreferences = ({
   bool mealEnabled,
   bool weightEnabled,
   int mealMinutesBefore,
+  WeightReminderSchedule? weightSchedule,
+  DateTime? weightCompletedPeriod,
   bool isSaving,
 });
 
@@ -36,19 +40,35 @@ class ReminderPreferencesRepository {
       _firestore.doc('users/$uid/preferences/notifications');
 
   Stream<ReminderPreferences> watch(String uid) =>
-      _document(uid).snapshots(includeMetadataChanges: true).map((snapshot) {
-        final fields = snapshot.data();
-        final minutes = fields?[_mealMinutesBefore];
-        return (
-          mealEnabled: fields?[_mealEnabled] == true,
-          weightEnabled: fields?[_weightEnabled] == true,
-          mealMinutesBefore:
-              minutes is int && mealReminderLeadTimes.contains(minutes)
-              ? minutes
-              : 15,
-          isSaving: snapshot.metadata.hasPendingWrites,
-        );
-      });
+      _document(uid).snapshots(includeMetadataChanges: true).map(_read);
+
+  Future<ReminderPreferences> readFromServer(String uid) async =>
+      _read(await _document(uid).get(const GetOptions(source: Source.server)));
+
+  ReminderPreferences _read(DocumentSnapshot<Map<String, dynamic>> snapshot) {
+    final fields = snapshot.data();
+    final minutes = fields?[_mealMinutesBefore];
+    final schedule = switch (fields?['weight_reminder_schedule']) {
+      {'every_days': final int everyDays, 'first_due_at': final Timestamp due}
+          when everyDays >= 1 && everyDays <= 365 =>
+        (everyDays: everyDays, firstDueAt: due.toDate().toUtc()),
+      _ => null,
+    };
+    final completed = fields?['weight_reminder_completed_period'];
+    return (
+      mealEnabled: fields?[_mealEnabled] == true,
+      weightEnabled: fields?[_weightEnabled] == true,
+      mealMinutesBefore:
+          minutes is int && mealReminderLeadTimes.contains(minutes)
+          ? minutes
+          : 15,
+      weightSchedule: schedule,
+      weightCompletedPeriod: completed is Timestamp
+          ? completed.toDate().toUtc()
+          : null,
+      isSaving: snapshot.metadata.hasPendingWrites,
+    );
+  }
 
   Future<void> save(
     String uid, {
@@ -60,4 +80,22 @@ class ReminderPreferencesRepository {
     _weightEnabled: ?weightEnabled,
     _mealMinutesBefore: ?mealMinutesBefore,
   }, SetOptions(merge: true));
+}
+
+Future<void> saveWeightReminderSchedule(
+  AuthorizationRepository repository,
+  String uid,
+  WeightReminderSchedule schedule,
+) async {
+  final result = await repository.request(
+    'clients/${Uri.encodeComponent(uid)}/weight-reminder-schedule',
+    method: 'PUT',
+    data: {
+      'every_days': schedule.everyDays,
+      'first_due_at': schedule.firstDueAt.toUtc().toIso8601String(),
+    },
+  );
+  if (result['saved'] != true) {
+    throw const FormatException('Weight schedule not saved.');
+  }
 }

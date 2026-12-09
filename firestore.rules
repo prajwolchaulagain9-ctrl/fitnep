@@ -16,20 +16,22 @@ service cloud.firestore {
           return request.auth != null && request.auth.uid == userId && isActiveClient();
         }
 
+        function editablePreferences() {
+          return ['meal_reminders_enabled', 'weight_reminders_enabled', 'meal_reminder_minutes_before'];
+        }
+
         function validPreferences(data) {
           let minutes = data.get('meal_reminder_minutes_before', 15);
-          return data.keys().hasOnly([
-              'meal_reminders_enabled',
-              'weight_reminders_enabled',
-              'meal_reminder_minutes_before'
-            ])
-            && data.get('meal_reminders_enabled', false) is bool
+          return data.get('meal_reminders_enabled', false) is bool
             && data.get('weight_reminders_enabled', false) is bool
             && minutes is int && minutes in [5, 10, 15, 30, 60];
         }
 
         allow get: if isActiveClientOwner();
-        allow create, update: if isActiveClientOwner()
+        allow create: if isActiveClientOwner() && request.resource.data.keys().hasOnly(editablePreferences())
+          && validPreferences(request.resource.data);
+        allow update: if isActiveClientOwner()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(editablePreferences())
           && validPreferences(request.resource.data);
       }
     }

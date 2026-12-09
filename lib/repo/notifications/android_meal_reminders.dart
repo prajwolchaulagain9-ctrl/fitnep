@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/client_meals.dart';
+import '../../model/shared/nepal_time.dart';
+import 'reminder_preferences_repository.dart';
 
 enum MealReminderAccess { ready, notifications, exactAlarms }
 
@@ -24,6 +26,34 @@ class AndroidMealReminders {
   );
 
   Future<void> requestAccess() => _channel.invokeMethod<void>('requestAccess');
+
+  Future<MealReminderAccess> weightAccess() async => MealReminderAccess.values
+      .byName((await _channel.invokeMethod<String>('access', true))!);
+
+  Future<void> requestWeightAccess() =>
+      _channel.invokeMethod<void>('requestAccess', true);
+
+  Future<void> replaceWeight(
+    String uid,
+    WeightReminderSchedule? schedule,
+    DateTime? completedPeriod,
+  ) {
+    final due = schedule?.firstDueAt;
+    final wall = due == null ? null : nepalWallClock(due);
+    return _channel.invokeMethod<void>('replaceWeight', {
+      'uid': uid,
+      'schedule': schedule == null
+          ? null
+          : {
+              'firstDueAt': due!.millisecondsSinceEpoch,
+              'firstPeriodAt': nepalWallClockToUtc(
+                DateTime.utc(wall!.year, wall.month, wall.day),
+              ).millisecondsSinceEpoch,
+              'everyDays': schedule.everyDays,
+              'completedPeriodAt': completedPeriod?.millisecondsSinceEpoch,
+            },
+    });
+  }
 
   Future<void> retainOnly(String? uid) =>
       _channel.invokeMethod<void>('retainOnly', uid);

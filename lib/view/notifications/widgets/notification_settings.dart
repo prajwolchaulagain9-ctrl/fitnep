@@ -2,10 +2,13 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../model/shared/nepal_time.dart';
+import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/notifications/android_meal_reminders.dart';
 import '../../../repo/notifications/reminder_preferences_repository.dart';
 import '../../../viewmodel/notifications/meal_reminder_sync.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import 'weight_reminder_schedule_dialog.dart';
 
 class NotificationSettings extends ConsumerWidget {
   const NotificationSettings({
@@ -25,6 +28,16 @@ class NotificationSettings extends ConsumerWidget {
     final sync = AndroidMealReminders.supported && settings?.mealEnabled == true
         ? ref.watch(mealReminderSyncProvider)
         : null;
+    final weightSync =
+        AndroidMealReminders.supported &&
+            settings?.weightEnabled == true &&
+            settings?.weightSchedule != null
+        ? ref.watch(weightReminderSyncProvider)
+        : null;
+    final weightAccess = weightSync?.value;
+    final askForWeight =
+        weightAccess != null && weightAccess != MealReminderAccess.ready;
+    final missingAccess = askForWeight ? weightAccess : sync?.value;
     return FitSettingsGroup(
       title: 'Notification Settings',
       children: [
@@ -48,6 +61,17 @@ class NotificationSettings extends ConsumerWidget {
               : null,
         ),
         FitSettingsTile(
+          icon: Icons.calendar_today_outlined,
+          title: 'Weight update schedule',
+          subtitle: settings == null
+              ? null
+              : _weightScheduleSummary(context, settings.weightSchedule),
+          onTap: canEdit
+              ? () =>
+                    _chooseWeightSchedule(context, ref, settings.weightSchedule)
+              : null,
+        ),
+        FitSettingsTile(
           icon: Icons.schedule_rounded,
           title: 'Meal reminder time',
           subtitle: settings == null
@@ -57,7 +81,7 @@ class NotificationSettings extends ConsumerWidget {
               ? () => _chooseMealTime(context, ref, settings.mealMinutesBefore)
               : null,
         ),
-        if (sync?.value case final access?
+        if (missingAccess case final access?
             when access != MealReminderAccess.ready)
           FitSettingsTile(
             icon: Icons.notifications_active_outlined,
@@ -65,16 +89,24 @@ class NotificationSettings extends ConsumerWidget {
                 ? 'Allow notifications'
                 : 'Allow exact alarms',
             subtitle: access == MealReminderAccess.notifications
-                ? 'Enable Android notifications for meal reminders.'
+                ? 'Enable Android notifications for ${askForWeight ? 'weight' : 'meal'} reminders.'
                 : 'Enable Alarms & reminders to use your chosen reminder time.',
-            onTap: () => _requestAndroidAccess(context, ref),
-          )
-        else if (sync?.hasError == true)
+            onTap: () =>
+                _requestAndroidAccess(context, ref, weight: askForWeight),
+          ),
+        if (sync?.hasError == true)
           FitSettingsTile(
             icon: Icons.refresh_rounded,
             title: 'Could not sync meal reminders',
             subtitle: 'Tap to try again.',
             onTap: () => ref.invalidate(mealReminderSyncProvider),
+          ),
+        if (weightSync?.hasError == true)
+          FitSettingsTile(
+            icon: Icons.refresh_rounded,
+            title: 'Could not sync weight reminders',
+            subtitle: 'Tap to try again.',
+            onTap: () => ref.invalidate(weightReminderSyncProvider),
           ),
         if (preferences.isLoading)
           const FitLoadingState(label: 'Loading reminder settings')
@@ -102,10 +134,14 @@ class NotificationSettings extends ConsumerWidget {
 
   Future<void> _requestAndroidAccess(
     BuildContext context,
-    WidgetRef ref,
-  ) async {
+    WidgetRef ref, {
+    required bool weight,
+  }) async {
     try {
-      await ref.read(androidMealRemindersProvider).requestAccess();
+      final reminders = ref.read(androidMealRemindersProvider);
+      await (weight
+          ? reminders.requestWeightAccess()
+          : reminders.requestAccess());
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -115,7 +151,52 @@ class NotificationSettings extends ConsumerWidget {
         );
       }
     } finally {
-      if (context.mounted) ref.invalidate(mealReminderSyncProvider);
+      if (context.mounted) {
+        if (weight) {
+          ref.invalidate(weightReminderSyncProvider);
+        } else {
+          ref.invalidate(mealReminderSyncProvider);
+        }
+      }
+    }
+  }
+
+  String _weightScheduleSummary(
+    BuildContext context,
+    WeightReminderSchedule? schedule,
+  ) {
+    if (schedule == null) return 'Not set. No weight reminders are scheduled.';
+    final wall = nepalWallClock(schedule.firstDueAt);
+    final date = MaterialLocalizations.of(context).formatMediumDate(wall);
+    final time = TimeOfDay.fromDateTime(wall).format(context);
+    final days = schedule.everyDays;
+    return '${days == 1 ? 'Daily' : 'Every $days days'} · First due $date, $time NPT';
+  }
+
+  Future<void> _chooseWeightSchedule(
+    BuildContext context,
+    WidgetRef ref,
+    WeightReminderSchedule? current,
+  ) async {
+    final schedule = await showDialog<WeightReminderSchedule>(
+      context: context,
+      builder: (_) => WeightReminderScheduleDialog(current: current),
+    );
+    if (schedule == null || !context.mounted) return;
+    try {
+      await saveWeightReminderSchedule(
+        ref.read(authorizationRepositoryProvider),
+        uid,
+        schedule,
+      );
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not save the weight update schedule.'),
+          ),
+        );
+      }
     }
   }
 

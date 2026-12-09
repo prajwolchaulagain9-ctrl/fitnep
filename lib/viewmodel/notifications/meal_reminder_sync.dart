@@ -11,26 +11,16 @@ import '../authentication/authentication_controller.dart';
 import '../authorization/account_session.dart';
 import '../client/client_daily_meals.dart';
 
-final mealReminderSyncProvider =
-    FutureProvider.autoDispose<MealReminderAccess?>((ref) async {
-      final lifecycle = AppLifecycleListener(onResume: ref.invalidateSelf);
-      ref.onDispose(lifecycle.dispose);
-      var current = true;
-      ref.onDispose(() => current = false);
-
+final _reminderOwnerProvider =
+    Provider<({String? eligibleUid, String? retainedUid})?>((ref) {
       final auth = ref.watch(
         authenticationStateProvider.select(
           (state) => state.whenData((user) => user?.uid),
         ),
       );
       if (auth.isLoading || auth.hasError) return null;
-
-      final alarms = ref.watch(androidMealRemindersProvider);
       final uid = auth.value;
-      if (uid == null) {
-        await alarms.retainOnly(null);
-        return null;
-      }
+      if (uid == null) return (eligibleUid: null, retainedUid: null);
 
       final session = ref.watch(accountSessionProvider);
       final account = session.value;
@@ -41,7 +31,27 @@ final mealReminderSyncProvider =
           account.id == uid &&
           account.isActive &&
           account.role == FitNepRole.client;
-      final preferences = eligible
+      final sessionPending =
+          session.isLoading ||
+          (session.hasError && !_accessDenied(session.error));
+      return (
+        eligibleUid: eligible ? uid : null,
+        retainedUid: eligible || sessionPending ? uid : null,
+      );
+    });
+
+final mealReminderSyncProvider =
+    FutureProvider.autoDispose<MealReminderAccess?>((ref) async {
+      final lifecycle = AppLifecycleListener(onResume: ref.invalidateSelf);
+      ref.onDispose(lifecycle.dispose);
+      var current = true;
+      ref.onDispose(() => current = false);
+
+      final owner = ref.watch(_reminderOwnerProvider);
+      if (owner == null) return null;
+      final alarms = ref.watch(androidMealRemindersProvider);
+      final uid = owner.eligibleUid;
+      final preferences = uid != null
           ? ref.watch(
               reminderPreferencesProvider(uid).select(
                 (state) => state.whenData(
@@ -53,11 +63,13 @@ final mealReminderSyncProvider =
               ),
             )
           : null;
-      final sessionPending =
-          session.isLoading ||
-          (session.hasError && !_accessDenied(session.error));
-      await alarms.retainOnly(eligible || sessionPending ? uid : null);
-      if (!current || preferences == null || preferences.isLoading) return null;
+      await alarms.retainOnly(owner.retainedUid);
+      if (!current ||
+          uid == null ||
+          preferences == null ||
+          preferences.isLoading) {
+        return null;
+      }
 
       if (_accessDenied(preferences.error) ||
           preferences.value?.enabled == false) {
@@ -90,6 +102,54 @@ final mealReminderSyncProvider =
       } catch (error) {
         if (current && _accessDenied(error)) await alarms.replace(uid, []);
         rethrow;
+      }
+      return access;
+    }, retry: (_, _) => null);
+
+final weightReminderSyncProvider =
+    FutureProvider.autoDispose<MealReminderAccess?>((ref) async {
+      final lifecycle = AppLifecycleListener(onResume: ref.invalidateSelf);
+      ref.onDispose(lifecycle.dispose);
+      var current = true;
+      ref.onDispose(() => current = false);
+
+      final owner = ref.watch(_reminderOwnerProvider);
+      if (owner == null) return null;
+      final uid = owner.eligibleUid;
+      final alarms = ref.watch(androidMealRemindersProvider);
+      final preferences = uid == null
+          ? null
+          : ref.watch(
+              reminderPreferencesProvider(uid).select(
+                (state) => state.whenData(
+                  (value) => (
+                    enabled: value.weightEnabled,
+                    schedule: value.weightSchedule,
+                    completed: value.weightCompletedPeriod,
+                  ),
+                ),
+              ),
+            );
+      await alarms.retainOnly(owner.retainedUid);
+      if (!current ||
+          uid == null ||
+          preferences == null ||
+          preferences.isLoading) {
+        return null;
+      }
+
+      final settings = preferences.asData?.value;
+      if (_accessDenied(preferences.error) ||
+          (settings != null &&
+              (!settings.enabled || settings.schedule == null))) {
+        await alarms.replaceWeight(uid, null, null);
+        return null;
+      }
+      if (settings == null) return null;
+
+      final access = await alarms.weightAccess();
+      if (current) {
+        await alarms.replaceWeight(uid, settings.schedule, settings.completed);
       }
       return access;
     }, retry: (_, _) => null);

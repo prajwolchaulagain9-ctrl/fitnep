@@ -152,6 +152,47 @@ void main() {
     );
   });
 
+  test(
+    'weight delivery checks opt-in and completion for this schedule and period',
+    () {
+      final due = DateTime.utc(2026, 12, 10, 2);
+      final period = DateTime.utc(2026, 12, 9, 18, 15);
+      final schedule = (everyDays: 7, firstDueAt: due);
+      final reminder = {
+        'firstDueAt': due.millisecondsSinceEpoch,
+        'periodAt': period.millisecondsSinceEpoch,
+        'everyDays': 7,
+      };
+      bool allowed({
+        bool enabled = true,
+        WeightReminderSchedule? plan,
+        DateTime? completed,
+      }) => shouldDeliverWeightReminder(
+        reminder,
+        _preferences(
+          enabled: false,
+          minutes: 15,
+          weightEnabled: enabled,
+          schedule: plan,
+          completedPeriod: completed,
+        ),
+      );
+
+      expect(allowed(), isFalse);
+      expect(allowed(enabled: false, plan: schedule), isFalse);
+      expect(allowed(plan: schedule), isTrue);
+      expect(allowed(plan: schedule, completed: period), isFalse);
+      expect(
+        allowed(
+          plan: schedule,
+          completed: period.subtract(const Duration(days: 7)),
+        ),
+        isTrue,
+      );
+      expect(allowed(plan: (everyDays: 30, firstDueAt: due)), isFalse);
+    },
+  );
+
   testWidgets(
     'sync waits for permissions, replaces alarms, and cancels on opt-out or sign-out',
     (tester) async {
@@ -188,6 +229,7 @@ void main() {
         await preferences.close();
       });
       container.listen(mealReminderSyncProvider, (_, _) {});
+      container.listen(weightReminderSyncProvider, (_, _) {});
       Future<MealReminderAccess?> sync() async {
         await tester.pumpAndSettle();
         return container.read(mealReminderSyncProvider.future);
@@ -229,6 +271,56 @@ void main() {
       expect(await sync(), MealReminderAccess.ready);
       expect(alarms.reminders, hasLength(1));
 
+      final mealLoads = api.loads;
+      preferences.add(
+        _preferences(enabled: true, minutes: 30, weightEnabled: true),
+      );
+      expect(await sync(), MealReminderAccess.ready);
+      expect(await container.read(weightReminderSyncProvider.future), isNull);
+      expect(alarms.weightSchedule, isNull);
+
+      final period = DateTime.utc(2026, 12, 9, 18, 15);
+      final schedule = (
+        everyDays: 7,
+        firstDueAt: period.add(const Duration(hours: 8)),
+      );
+      preferences.add(
+        _preferences(
+          enabled: true,
+          minutes: 30,
+          weightEnabled: true,
+          schedule: schedule,
+        ),
+      );
+      await sync();
+      expect(
+        await container.read(weightReminderSyncProvider.future),
+        MealReminderAccess.ready,
+      );
+      expect(alarms.weightSchedule, schedule);
+      expect(alarms.weightCompletedPeriod, isNull);
+
+      preferences.add(
+        _preferences(
+          enabled: true,
+          minutes: 30,
+          weightEnabled: true,
+          schedule: schedule,
+          completedPeriod: period,
+        ),
+      );
+      await sync();
+      expect(alarms.weightCompletedPeriod, period);
+      expect(api.loads, mealLoads);
+      expect(alarms.reminders, hasLength(1));
+
+      preferences.add(
+        _preferences(enabled: true, minutes: 30, schedule: schedule),
+      );
+      await sync();
+      expect(alarms.weightSchedule, isNull);
+      expect(alarms.reminders, hasLength(1));
+
       auth.add(null);
       expect(await sync(), isNull);
       expect(alarms.owner, isNull);
@@ -258,10 +350,15 @@ Map<String, dynamic> _occurrence(MealReminder reminder) => {
 ReminderPreferences _preferences({
   required bool enabled,
   required int minutes,
+  bool weightEnabled = false,
+  WeightReminderSchedule? schedule,
+  DateTime? completedPeriod,
 }) => (
   mealEnabled: enabled,
   mealMinutesBefore: minutes,
-  weightEnabled: false,
+  weightEnabled: weightEnabled,
+  weightSchedule: schedule,
+  weightCompletedPeriod: completedPeriod,
   isSaving: false,
 );
 
@@ -300,15 +397,22 @@ class _Alarms extends AndroidMealReminders {
   MealReminderAccess permission = MealReminderAccess.notifications;
   List<MealReminder> reminders = [];
   String? owner;
+  WeightReminderSchedule? weightSchedule;
+  DateTime? weightCompletedPeriod;
 
   @override
   Future<MealReminderAccess> access() async => permission;
+
+  @override
+  Future<MealReminderAccess> weightAccess() async => MealReminderAccess.ready;
 
   @override
   Future<void> retainOnly(String? uid) async {
     if (owner != uid) {
       owner = null;
       reminders = [];
+      weightSchedule = null;
+      weightCompletedPeriod = null;
     }
   }
 
@@ -316,5 +420,16 @@ class _Alarms extends AndroidMealReminders {
   Future<void> replace(String uid, List<MealReminder> reminders) async {
     owner = uid;
     this.reminders = reminders;
+  }
+
+  @override
+  Future<void> replaceWeight(
+    String uid,
+    WeightReminderSchedule? schedule,
+    DateTime? completedPeriod,
+  ) async {
+    owner = uid;
+    weightSchedule = schedule;
+    weightCompletedPeriod = completedPeriod;
   }
 }

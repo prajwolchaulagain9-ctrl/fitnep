@@ -323,7 +323,8 @@ class _HowWeightUpdates extends StatelessWidget {
         Expanded(
           child: Text(
             'A new weight is added each time a health intake version is '
-            'submitted. Ask your dietitian if your measurements have changed.',
+            'submitted. To record a new weight, open Health information in '
+            'Profile, update your weight and submit the intake.',
             style: theme.textTheme.bodySmall,
           ),
         ),

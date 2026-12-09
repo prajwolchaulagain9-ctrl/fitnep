@@ -42,8 +42,8 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 try {
                     when (call.method) {
-                        "access" -> result.success(MealReminderAlarms.access(this))
-                        "requestAccess" -> requestMealReminderAccess(result)
+                        "access" -> result.success(MealReminderAlarms.access(this, call.arguments == true))
+                        "requestAccess" -> requestMealReminderAccess(result, call.arguments == true)
                         "retainOnly" -> {
                             MealReminderAlarms.retainOnly(this, call.arguments as String?)
                             result.success(null)
@@ -54,6 +54,11 @@ class MainActivity : FlutterActivity() {
                             MealReminderAlarms.replace(this, uid, reminders)
                             result.success(null)
                         }
+                        "replaceWeight" -> {
+                            val uid = requireNotNull(call.argument<String>("uid"))
+                            MealReminderAlarms.replaceWeight(this, uid, call.argument<Map<String, Any?>>("schedule"))
+                            result.success(null)
+                        }
                         else -> result.notImplemented()
                     }
                 } catch (error: RuntimeException) {
@@ -62,9 +67,9 @@ class MainActivity : FlutterActivity() {
             }
     }
 
-    private fun requestMealReminderAccess(result: MethodChannel.Result) {
+    private fun requestMealReminderAccess(result: MethodChannel.Result, weight: Boolean) {
         val app = Uri.fromParts("package", packageName, null)
-        when (MealReminderAlarms.access(this)) {
+        when (MealReminderAlarms.access(this, weight)) {
             "notifications" -> {
                 val permission = Manifest.permission.POST_NOTIFICATIONS
                 val prefs = getPreferences(MODE_PRIVATE)

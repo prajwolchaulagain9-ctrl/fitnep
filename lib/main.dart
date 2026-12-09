@@ -11,9 +11,12 @@ void main() {
 }
 
 @pragma('vm:entry-point')
-Future<void> checkMealReminders(List<String> arguments) async {
+Future<void> checkReminders(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
-  final allowed = await verifyMealReminderDelivery(arguments);
-  await const MethodChannel('fitnep/meal_reminder_delivery')
-      .invokeMethod<void>('checked', allowed);
+  const channel = MethodChannel('fitnep/reminder_delivery');
+  await verifyReminderDelivery(
+    arguments,
+    (ids) => channel.invokeMethod<void>('approved', ids),
+  );
+  await channel.invokeMethod<void>('checked');
 }

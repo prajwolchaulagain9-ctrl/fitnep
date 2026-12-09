@@ -131,6 +131,8 @@ class _ReminderRepository extends Fake
     mealEnabled: false,
     weightEnabled: false,
     mealMinutesBefore: 15,
+    weightSchedule: null,
+    weightCompletedPeriod: null,
     isSaving: false,
   );
   final updates = StreamController<ReminderPreferences>.broadcast();
@@ -159,6 +161,8 @@ class _ReminderRepository extends Fake
       mealEnabled: mealEnabled ?? saved.mealEnabled,
       weightEnabled: weightEnabled ?? saved.weightEnabled,
       mealMinutesBefore: mealMinutesBefore ?? saved.mealMinutesBefore,
+      weightSchedule: saved.weightSchedule,
+      weightCompletedPeriod: saved.weightCompletedPeriod,
       isSaving: false,
     );
     updates.add(saved);
@@ -321,6 +325,10 @@ void main() {
       expect(enabled(meal), isFalse);
       expect(enabled(weight), isFalse);
       expect(find.text('15 minutes before'), findsOneWidget);
+      expect(
+        find.text('Not set. No weight reminders are scheduled.'),
+        findsOneWidget,
+      );
 
       await tapSetting(meal);
       expect(enabled(meal), isTrue);
@@ -343,8 +351,21 @@ void main() {
         mealEnabled: false,
         weightEnabled: true,
         mealMinutesBefore: 60,
+        weightSchedule: null,
+        weightCompletedPeriod: null,
         isSaving: false,
       ));
+
+      await tapSetting(find.text('Weight update schedule'));
+      await tester.tap(find.text('Save schedule'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter 1 to 365 days.'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(
+        api.requests,
+        isNot(contains('PUT clients/user-1/weight-reminder-schedule')),
+      );
 
       await _open(tester, api, AppRoutes.ownProfile, reminderRepository: store);
       expect(store.reads, 2);

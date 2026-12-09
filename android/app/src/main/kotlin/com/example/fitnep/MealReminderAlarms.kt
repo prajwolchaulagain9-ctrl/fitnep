@@ -19,6 +19,8 @@ internal object MealReminderAlarms {
     const val alarmAction = "com.example.fitnep.MEAL_REMINDER"
     private const val channelId = "meal_reminders"
     private const val tagPrefix = "fitnep-meal:"
+    private const val weightChannelId = "weight_reminders"
+    private const val weightTag = "fitnep-weight"
     private var checking = false
 
     private data class Reminder(
@@ -36,14 +38,16 @@ internal object MealReminderAlarms {
             .put("mealAt", mealAt).put("notifyAt", notifyAt)
     }
 
-    fun access(context: Context): String {
+    fun access(context: Context, weight: Boolean = false): String {
         val notifications = notificationManager(context)
         if (!notifications.areNotificationsEnabled()) return "notifications"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = if (weight) weightChannelId else channelId
             notifications.createNotificationChannel(
-                NotificationChannel(channelId, "Meal reminders", NotificationManager.IMPORTANCE_DEFAULT)
+                NotificationChannel(channel, if (weight) "Weight update reminders" else "Meal reminders",
+                    NotificationManager.IMPORTANCE_DEFAULT)
             )
-            if (notifications.getNotificationChannel(channelId)?.importance == NotificationManager.IMPORTANCE_NONE) {
+            if (notifications.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) {
                 return "notifications"
             }
         }
@@ -64,6 +68,7 @@ internal object MealReminderAlarms {
         val notifications = notificationManager(context)
         notifications.activeNotifications.filter { it.tag?.startsWith(tagPrefix) == true }
             .forEach { notifications.cancel(it.tag, it.id) }
+        notifications.cancel(weightTag, 0)
     }
 
     fun replace(context: Context, uid: String, requested: List<Map<String, Any>>) {
@@ -96,28 +101,60 @@ internal object MealReminderAlarms {
         arm(context, pending)
     }
 
+    fun replaceWeight(context: Context, uid: String, requested: Map<String, Any?>?) {
+        retainOnly(context, uid)
+        val store = store(context)
+        val fields = requested?.let { JSONObject(it) }
+        val schedule = fields?.let { WeightReminderSchedule(it) }
+        val previous = weightSchedule(store)
+        val edit = store.edit().putString("owner", uid).putString("weightSchedule", fields?.toString())
+        if (previous?.copy(completedPeriodAt = null) != schedule?.copy(completedPeriodAt = null)) {
+            edit.putLong("weightActiveFrom", System.currentTimeMillis())
+        }
+        check(edit.commit())
+        if (schedule == null || schedule.completedPeriodAt == store.getLong("weightHandledAt", Long.MIN_VALUE)) {
+            notificationManager(context).cancel(weightTag, 0)
+        }
+        restore(context)
+    }
+
+    private fun weightSchedule(store: SharedPreferences): WeightReminderSchedule? =
+        store.getString("weightSchedule", null)?.let { WeightReminderSchedule(JSONObject(it)) }
+
+    private fun nextWeight(store: SharedPreferences, now: Long): WeightReminder? = weightSchedule(store)?.next(
+        now, store.getLong("weightActiveFrom", 0), store.getLong("weightHandledAt", Long.MIN_VALUE),
+    )
+
     fun restore(context: Context) = arm(context, readQueue(store(context)))
 
     fun deliver(context: Context, finish: () -> Unit) {
         val store = store(context)
         val owner = store.getString("owner", null)
-        if (checking || owner == null || access(context) != "ready") {
+        if (checking || owner == null) {
             finish()
             return
         }
         val now = System.currentTimeMillis()
-        val due = readQueue(store).filter { it.notifyAt <= now && now < it.mealAt }.toSet()
-        if (due.isEmpty()) {
+        val due = if (access(context) == "ready") {
+            readQueue(store).filter { it.notifyAt <= now && now < it.mealAt }.toSet()
+        } else {
+            emptySet()
+        }
+        val weight = nextWeight(store, now)?.takeIf { it.notifyAt <= now && access(context, weight = true) == "ready" }
+        if (due.isEmpty() && weight == null) {
             restore(context)
             finish()
             return
         }
 
         checking = true
-        verifyMealReminderDelivery(context, owner, encode(due)) { allowed ->
+        val checks = JSONArray(due.map { it.json() })
+        if (weight != null) checks.put(weight.json())
+        verifyReminderDelivery(context, owner, checks.toString()) { allowed ->
             try {
                 if (store.getString("owner", null) == owner) {
-                    deliverChecked(context, due, allowed)
+                    if (due.isNotEmpty()) deliverChecked(context, due, allowed)
+                    if (weight != null) deliverWeight(context, store, weight, allowed)
                 }
             } finally {
                 checking = false
@@ -127,6 +164,16 @@ internal object MealReminderAlarms {
                     finish()
                 }
             }
+        }
+    }
+
+    private fun deliverWeight(context: Context, store: SharedPreferences, weight: WeightReminder, allowed: Set<String>) {
+        val now = System.currentTimeMillis()
+        if (now < weight.notifyAt || now >= weight.expiresAt || nextWeight(store, now) != weight) return
+        if (!store.edit().putLong("weightHandledAt", weight.periodAt).commit()) return
+        if (weight.id in allowed && access(context, weight = true) == "ready") {
+            post(context, weightChannelId, weightTag, "Weight Update Reminder",
+                "It's time to record your latest weight and track your progress.")
         }
     }
 
@@ -176,11 +223,15 @@ internal object MealReminderAlarms {
     )
 
     private fun arm(context: Context, pending: List<Reminder>) {
+        if (checking) return
         val now = System.currentTimeMillis()
-        val next = pending.filter { it.mealAt > now }.minOfOrNull { it.notifyAt }
+        val mealAt = pending.filter { it.mealAt > now }.minOfOrNull { it.notifyAt }
+            ?.takeIf { access(context) == "ready" }
+        val weightAt = nextWeight(store(context), now)?.notifyAt?.takeIf { access(context, weight = true) == "ready" }
+        val next = listOfNotNull(mealAt, weightAt).minOrNull()
         val manager = alarmManager(context)
         val intent = alarm(context)
-        if (next == null || access(context) != "ready") {
+        if (next == null) {
             manager.cancel(intent)
             return
         }
@@ -193,26 +244,30 @@ internal object MealReminderAlarms {
 
     private fun post(context: Context, reminder: Reminder) {
         val time = DateFormat.getTimeFormat(context).format(Date(reminder.mealAt))
+        post(context, channelId, tagPrefix + reminder.id, "Upcoming meal: ${reminder.name}", "Scheduled for $time.")
+    }
+
+    private fun post(context: Context, channel: String, tag: String, title: String, body: String) {
         val openApp = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(context, channelId)
+            Notification.Builder(context, channel)
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(context)
         }
         val notification = builder.setSmallIcon(R.drawable.ic_meal_reminder)
-            .setContentTitle("Upcoming meal: ${reminder.name}")
-            .setContentText("Scheduled for $time.")
+            .setContentTitle(title)
+            .setContentText(body)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(openApp)
             .setAutoCancel(true)
             .build()
         try {
-            notificationManager(context).notify(tagPrefix + reminder.id, 0, notification)
+            notificationManager(context).notify(tag, 0, notification)
         } catch (_: SecurityException) {
         }
     }

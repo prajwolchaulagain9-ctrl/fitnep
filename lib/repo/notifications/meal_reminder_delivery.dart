@@ -11,8 +11,12 @@ import '../shared/api_client.dart';
 import '../shared/backend_resolver.dart';
 import '../shared/firebase_providers.dart';
 import '../shared/token_storage.dart';
+import 'reminder_preferences_repository.dart';
 
-Future<List<String>> verifyMealReminderDelivery(List<String> arguments) async {
+Future<void> verifyReminderDelivery(
+  List<String> arguments,
+  Future<void> Function(List<String>) approve,
+) async {
   final container = ProviderContainer();
   ApiClient? client;
   try {
@@ -21,31 +25,76 @@ Future<List<String>> verifyMealReminderDelivery(List<String> arguments) async {
         .cast<Map<String, dynamic>>();
     await container.read(firebaseInitializationProvider.future);
     final auth = container.read(firebaseAuthProvider);
-    if (auth.currentUser?.uid != uid) return [];
+    if (auth.currentUser?.uid != uid) return;
 
-    final sessions = container.read(hostedSessionServiceProvider);
-    client = ApiClient(
-      tokenStorage: TokenStorage(auth: auth, expectedUid: uid),
-      sessionId: () => sessions.readExistingFor(uid),
-      resolveBackend: container.read(backendResolverProvider).resolve,
-    );
-    client.dio.options.headers['Cache-Control'] = 'no-cache';
-    final repository = AuthorizationRepository(
-      client.dio,
-      container.read(firestoreProvider),
-    );
-    final allowed = await unloggedMealReminderIds(
-      reminders,
-      (date) =>
-          repository.request(clientDailyMealsPath(uid), query: {'date': date}),
-    );
-    return auth.currentUser?.uid == uid ? allowed : [];
+    Future<void> report(List<String> allowed) async {
+      if (auth.currentUser?.uid == uid && allowed.isNotEmpty) {
+        await approve(allowed);
+      }
+    }
+
+    Future<void> checkMeals(List<Map<String, dynamic>> meals) async {
+      final sessions = container.read(hostedSessionServiceProvider);
+      final api = client = ApiClient(
+        tokenStorage: TokenStorage(auth: auth, expectedUid: uid),
+        sessionId: () => sessions.readExistingFor(uid),
+        resolveBackend: container.read(backendResolverProvider).resolve,
+      );
+      api.dio.options.headers['Cache-Control'] = 'no-cache';
+      final repository = AuthorizationRepository(
+        api.dio,
+        container.read(firestoreProvider),
+      );
+      await report(
+        await unloggedMealReminderIds(
+          meals,
+          (date) => repository.request(
+            clientDailyMealsPath(uid),
+            query: {'date': date},
+          ),
+        ),
+      );
+    }
+
+    Future<void> checkWeight(Map<String, dynamic> reminder) async {
+      final preferences = await container
+          .read(reminderPreferencesRepositoryProvider)
+          .readFromServer(uid);
+      if (shouldDeliverWeightReminder(reminder, preferences)) {
+        await report([reminder['id'] as String]);
+      }
+    }
+
+    final meals = reminders
+        .where((reminder) => reminder['kind'] != 'weight')
+        .toList();
+    final weight = reminders
+        .where((reminder) => reminder['kind'] == 'weight')
+        .firstOrNull;
+    await Future.wait([
+      if (meals.isNotEmpty) checkMeals(meals),
+      if (weight != null) checkWeight(weight),
+    ]);
   } catch (_) {
-    return [];
+    return;
   } finally {
     client?.dio.close(force: true);
     container.dispose();
   }
+}
+
+bool shouldDeliverWeightReminder(
+  Map<String, dynamic> reminder,
+  ReminderPreferences preferences,
+) {
+  final schedule = preferences.weightSchedule;
+  final periodAt = reminder['periodAt'];
+  return preferences.weightEnabled &&
+      schedule != null &&
+      periodAt is int &&
+      reminder['firstDueAt'] == schedule.firstDueAt.millisecondsSinceEpoch &&
+      reminder['everyDays'] == schedule.everyDays &&
+      preferences.weightCompletedPeriod?.millisecondsSinceEpoch != periodAt;
 }
 
 Future<List<String>> unloggedMealReminderIds(

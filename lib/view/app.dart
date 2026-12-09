@@ -24,6 +24,7 @@ class FitNepApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (AndroidMealReminders.supported) {
       ref.listen(mealReminderSyncProvider, (_, _) {});
+      ref.listen(weightReminderSyncProvider, (_, _) {});
     }
     ref.listen(authenticationControllerProvider, (previous, next) {
       if (!next.isLoading &&
