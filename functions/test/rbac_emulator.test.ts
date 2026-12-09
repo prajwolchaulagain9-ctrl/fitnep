@@ -18,6 +18,7 @@ import { listAuditEvents } from "../src/audit_reader";
 import { nepalOffsetMinutes } from "../src/nepal_time";
 import { HostedWorkflowDelivery } from "../src/workflow_delivery";
 import { execFile } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
@@ -39,8 +40,9 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     api = createNotificationApp(dependencies);
   });
   beforeEach(async () => {
-    await fetch("http://" + authHost + "/emulator/v1/projects/" + project + "/accounts", { method: "DELETE" });
-    await fetch("http://" + dbHost + "/emulator/v1/projects/" + project + "/databases/(default)/documents", { method: "DELETE" });
+    const reset = await fetch(`http://${authHost}/emulator/v1/projects/${project}/accounts`, { method: "DELETE" });
+    assert.ok(reset.ok, `Could not clear Auth emulator: ${reset.status}`);
+    await clearFirestore();
     tokens = {};
     for (const [uid, role] of [["ceo", "admin"], ["staff", "staff"], ["dietitian", "dietitian"],
       ["client", "client"], ["other", "client"]] as [string, UserRole][]) {
@@ -58,6 +60,20 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     }
     await activatePackage();
   });
+  async function clearFirestore() {
+    const url = `http://${dbHost}/emulator/v1/projects/${project}/databases/(default)/documents`;
+    const maxAttempts = 4;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const response = await fetch(url, { method: "DELETE" });
+      if (response.ok) return;
+      const detail = await response.text();
+      // A Functions trigger from the preceding test can still hold a transaction lock.
+      if (response.status !== 409 || attempt === maxAttempts) {
+        throw new Error(`Could not clear Firestore emulator: ${response.status} ${detail}`);
+      }
+      await delay(250 * attempt);
+    }
+  }
   async function activatePackage(clientId = "client") {
     await db.collection("customer_purchases").doc(clientId).collection("purchases").doc("active-package").set({
       is_active: true, purchased_at: Timestamp.fromMillis(Date.now() - 86_400_000),
