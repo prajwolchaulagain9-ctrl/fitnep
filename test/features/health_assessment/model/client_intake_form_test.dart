@@ -171,6 +171,8 @@ void main() {
       IntakeField.height,
       IntakeField.weight,
       IntakeField.medicalHistory,
+      IntakeField.medications,
+      IntakeField.diabetes,
       IntakeField.allergies,
       IntakeField.restrictions,
     ]);

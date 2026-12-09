@@ -4,12 +4,20 @@ import 'package:dio/dio.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
 import 'package:fitnep/view/health_assessment/pages/intake_editor_page.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 void main() {
+  setUpAll(() async {
+    final font = FontLoader('Inter')
+      ..addFont(rootBundle.load('lib/view/assets/fonts/Inter-Variable.ttf'));
+    await font.load();
+  });
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets(
     'direct entry opens the form and verifies age on the first save',
@@ -275,7 +283,12 @@ void main() {
     await _tap(tester, 'Open intake');
     expect(find.text('* Required fields'), findsOneWidget);
     expect(find.widgetWithText(TextFormField, 'Height (cm) *'), findsOneWidget);
-    expect(find.widgetWithText(TextFormField, 'Email'), findsOneWidget);
+    final email = find.byKey(const ValueKey('contact_email'));
+    expect(
+      find.widgetWithText(TextFormField, 'Alternate email'),
+      findsOneWidget,
+    );
+    expect(tester.widget<TextFormField>(email).controller!.text, isEmpty);
     expect(
       find.widgetWithText(TextFormField, 'Emergency contact phone number'),
       findsOneWidget,
@@ -284,9 +297,18 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('height_cm')), '175');
     await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
     await _tap(tester, 'Next');
+    expect(find.text('Medical history *'), findsOneWidget);
+    expect(find.text('Medications *'), findsOneWidget);
     await _tap(tester, 'No medical history');
     await _tap(tester, 'Next');
+    expect(find.text('Medications is required.'), findsOneWidget);
+    await _tap(tester, 'No medications or supplements');
+    await _tap(tester, 'Next');
     expect(find.text('Step 3 of 4'), findsOneWidget);
+    expect(find.text('Diabetes *'), findsOneWidget);
+    await _tap(tester, 'Next');
+    expect(find.text('Diabetes is required.'), findsOneWidget);
+    await _tap(tester, 'No');
 
     final water = find.byKey(const ValueKey('daily_water_intake'));
     await tester.enterText(water, '2.');
@@ -301,6 +323,8 @@ void main() {
     await tester.enterText(water, '');
     await _tap(tester, 'Next');
     expect(find.text('Step 4 of 4'), findsOneWidget);
+    expect(find.text('Food allergies *'), findsOneWidget);
+    expect(find.text('Dietary restrictions *'), findsOneWidget);
     await _tap(tester, 'No allergies');
     await _tap(tester, 'No restrictions');
     await _tap(tester, 'Submit intake');
@@ -309,10 +333,60 @@ void main() {
       'height_cm': '175',
       'weight_kg': '70',
       'medical_history': 'None',
+      'medications': 'None',
+      'diabetes': 'No',
       'allergies': 'None',
       'dietary_restrictions': 'None',
     });
   });
+
+  for (final theme in [AppTheme.light, AppTheme.dark]) {
+    testWidgets('compact intake is readable in ${theme.brightness.name} mode', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final api = _IntakeApi();
+      await _open(tester, api, theme: theme, textScale: 2);
+
+      void expectReadableLabel(String label) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.text(label),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+      }
+
+      final email = find.byKey(const ValueKey('contact_email'));
+      final decoration = tester
+          .widget<InputDecorator>(
+            find.descendant(of: email, matching: find.byType(InputDecorator)),
+          )
+          .decoration;
+      expect(decoration.fillColor, theme.inputDecorationTheme.fillColor);
+      expectReadableLabel('Alternate email');
+      expectReadableLabel('Height (cm) *');
+      expectReadableLabel('Weight (kg) *');
+      await tester.enterText(find.byKey(const ValueKey('height_cm')), '175');
+      await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
+      await _tap(tester, 'Next');
+
+      expectReadableLabel('Medical history *');
+      expectReadableLabel('Medications *');
+      await _tap(tester, 'No medical history');
+      await _tap(tester, 'No medications or supplements');
+      await _tap(tester, 'Next');
+
+      expectReadableLabel('Diabetes *');
+      await _tap(tester, 'No');
+      await _tap(tester, 'Next');
+      expectReadableLabel('Food allergies *');
+      expectReadableLabel('Dietary restrictions *');
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('reopening keeps an edit made during cloud autosave', (
     tester,
@@ -371,6 +445,8 @@ Future<void> _open(
   WidgetTester tester,
   _IntakeApi api, {
   bool fromDashboard = false,
+  ThemeData? theme,
+  double textScale = 1,
 }) async {
   const intake = IntakeEditorPage(clientId: 'client-1');
   await tester.pumpWidget(
@@ -380,6 +456,12 @@ Future<void> _open(
         authorizationRepositoryProvider.overrideWithValue(_ProfileApi(api)),
       ],
       child: MaterialApp(
+        theme: theme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         home: fromDashboard
             ? Builder(
                 builder: (context) => Scaffold(
@@ -474,6 +556,8 @@ class _IntakeApi {
       'waist_cm': '78',
       'fitness_goals': 'Stay active',
       'medical_history': 'None',
+      'medications': 'None',
+      'diabetes': 'No',
       'allergies': 'None',
       'dietary_restrictions': 'None',
       'food_preferences': 'Rice',

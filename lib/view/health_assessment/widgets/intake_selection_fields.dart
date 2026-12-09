@@ -27,12 +27,14 @@ class IntakeSelectionField extends StatelessWidget {
     required this.controller,
     required this.enabled,
     required this.onChanged,
+    required this.validator,
   });
 
   final IntakeField field;
   final TextEditingController controller;
   final bool enabled;
   final ValueChanged<IntakeField> onChanged;
+  final String? Function() validator;
 
   static const _mealTypes = ['Breakfast', 'Lunch', 'Snack', 'Dinner'];
 
@@ -88,6 +90,16 @@ class IntakeSelectionField extends StatelessWidget {
               ),
           ],
         ),
+        if (validator() case final error?)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              error,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
       ],
     );
   }

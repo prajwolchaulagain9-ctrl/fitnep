@@ -288,6 +288,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
         average_nightly_sleep_hours: "7", daily_activity_level: "Medium",
         workout_frequency: "3",
         fitness_goals: "Build endurance", medical_history: "None",
+        medications: "None", diabetes: "No",
         allergies: "Synthetic allergy", dietary_restrictions: "None",
         food_preferences: "Rice",
       },
@@ -481,11 +482,23 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const answers = {
       full_name: draft.answers.full_name,
       height_cm: "175", weight_kg: "70", medical_history: "None",
-      allergies: "None", dietary_restrictions: "None",
+      medications: "None", diabetes: "No", allergies: "None", dietary_restrictions: "None",
     };
+    const path = "/intakes/me/draft";
+    const blank = await api.get(path).auth(owner, { type: "bearer" }).expect(200);
+    assert.equal(blank.body.data.answers.contact_email, undefined);
+
+    const alternate = "alternate@fitnep.test";
+    const withAlternate = await api.put(path).auth(owner, { type: "bearer" }).send({
+      ...draft, answers: { ...answers, contact_email: alternate },
+    }).expect(200);
+    assert.equal(withAlternate.body.data.answers.contact_email, alternate);
+    assert.equal((await auth.getUser("client")).email, "client@fitnep.test");
+
     const input = { ...draft, answers };
-    const saved = await api.put("/intakes/me/draft")
-      .auth(owner, { type: "bearer" }).send(input).expect(200);
+    const saved = await api.put(path).auth(owner, { type: "bearer" }).send({
+      ...input, expected_draft_revision: withAlternate.body.data.draft_revision,
+    }).expect(200);
     const submitted = await submit({
       ...input, expected_draft_revision: saved.body.data.draft_revision,
       request_id: "submit-only-required-health-answers",

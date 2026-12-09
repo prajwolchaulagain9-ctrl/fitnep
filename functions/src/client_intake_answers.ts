@@ -2,7 +2,7 @@ export const intakeFields = {
   full_name: { label: "Full name", max: 160 },
   age: { label: "Age", max: 3 },
   date_of_birth: { label: "Date of birth", max: 10 },
-  contact_email: { label: "Email", max: 254 },
+  contact_email: { label: "Alternate email", max: 254 },
   contact_phone: { label: "Phone", max: 32 },
   height_cm: { label: "Height", max: 16, minValue: 30, maxValue: 300 },
   weight_kg: { label: "Weight", max: 16, minValue: 1, maxValue: 500 },
@@ -19,8 +19,8 @@ export const intakeFields = {
   workout_days: { label: "Workout days", max: 40 },
   session_duration: { label: "Time per workout", max: 32 },
   workout_plan: { label: "Workout plan notes", max: 1000 },
-  medical_history: { label: "Medical conditions and health problems", max: 1000 },
-  medications: { label: "Current medications, supplements, and dosages", max: 1000 },
+  medical_history: { label: "Medical history", max: 1000 },
+  medications: { label: "Medications", max: 1000 },
   diabetes: { label: "Diabetes", max: 8 },
   diabetes_type: { label: "Diabetes type", max: 32 },
   diabetes_onset_year: { label: "Year of diabetes onset", max: 4 },
@@ -126,7 +126,7 @@ export function hasLegacyIntakeDetails(answers: IntakeAnswers): boolean {
 export function validateIntakeSubmission(answers: IntakeAnswers, today = new Date(), healthOnly = false): number {
   const required = [
     "height_cm", "weight_kg", "medical_history", "allergies", "dietary_restrictions",
-    ...(!healthOnly ? ["fitness_goals", "food_preferences"] as const : []),
+    ...(healthOnly ? ["medications", "diabetes"] as const : ["fitness_goals", "food_preferences"] as const),
   ] as const;
   for (const field of required) {
     if (!answers[field]) throw new IntakeAnswerError(`${intakeFields[field].label} is required.`);

@@ -544,6 +544,8 @@ class _IntakeApi {
       'waist_cm': '78',
       'fitness_goals': 'Stay active',
       'medical_history': 'None',
+      'medications': 'None',
+      'diabetes': 'No',
       'allergies': 'None',
       'dietary_restrictions': 'None',
       'food_preferences': 'Rice',

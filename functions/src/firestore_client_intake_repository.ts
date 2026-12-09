@@ -292,7 +292,6 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
       answers: savedAnswers === undefined
         ? {
           ...(displayName && displayName !== email ? { full_name: displayName.slice(0, 160) } : {}),
-          ...(email ? { contact_email: email.slice(0, 254) } : {}),
         }
         : parseSavedAnswers(savedAnswers),
       membershipActive: membership === "active",

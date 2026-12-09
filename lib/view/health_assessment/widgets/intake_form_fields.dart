@@ -160,6 +160,7 @@ class IntakeFormFields extends StatelessWidget {
         controller: controllers[field]!,
         enabled: enabled,
         onChanged: onChanged,
+        validator: () => validator(field),
       );
     }
     return _IntakeInput(
@@ -168,6 +169,12 @@ class IntakeFormFields extends StatelessWidget {
       enabled: enabled,
       onChanged: () => onChanged(field),
       validator: () => validator(field),
+      helperText: switch (field) {
+        IntakeField.contactEmail =>
+          'Optional. Add a different contact address if preferred.',
+        IntakeField.medications => 'Include supplements and doses, if known.',
+        _ => null,
+      },
     );
   }
 }
@@ -575,6 +582,7 @@ class _IntakeInputState extends State<_IntakeInput> {
     final field = widget.field;
     final noneLabel = switch (field) {
       IntakeField.medicalHistory => 'No medical history',
+      IntakeField.medications => 'No medications or supplements',
       IntakeField.allergies => 'No allergies',
       IntakeField.restrictions => 'No restrictions',
       _ => null,
@@ -583,6 +591,9 @@ class _IntakeInputState extends State<_IntakeInput> {
         noneLabel != null &&
         widget.controller.text.trim().toLowerCase() == 'none';
     final showInput = !noneSelected || _focus.hasFocus;
+    final labelAbove =
+        MediaQuery.sizeOf(context).width <= 420 &&
+        MediaQuery.textScalerOf(context).scale(16) >= 24;
     final multiline = field.maxLength >= 1000;
     final keyboard = switch (field) {
       IntakeField.contactEmail => TextInputType.emailAddress,
@@ -605,6 +616,7 @@ class _IntakeInputState extends State<_IntakeInput> {
       IntakeField.chest => Icons.straighten_rounded,
       IntakeField.goals => Icons.flag_outlined,
       IntakeField.medicalHistory => Icons.medical_information_outlined,
+      IntakeField.medications => Icons.medication_outlined,
       IntakeField.allergies => Icons.warning_amber_rounded,
       IntakeField.restrictions => Icons.no_food_outlined,
       IntakeField.foodPreferences => Icons.restaurant_menu_rounded,
@@ -616,49 +628,63 @@ class _IntakeInputState extends State<_IntakeInput> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showInput)
-          TextFormField(
-            key: ValueKey(field.key),
-            controller: widget.controller,
-            focusNode: _focus,
-            enabled: widget.enabled,
-            readOnly: widget.readOnly,
-            keyboardType: keyboard,
-            textInputAction: multiline
-                ? TextInputAction.newline
-                : TextInputAction.next,
-            minLines: 1,
-            maxLines: multiline ? 4 : 1,
-            maxLength: field.maxLength,
-            decoration: InputDecoration(
-              labelText: field.formLabel,
-              errorMaxLines: 3,
-              prefixIcon: icon == null ? null : Icon(icon),
-              helperText: widget.helperText,
-              hintText: switch (field) {
-                IntakeField.height => 'e.g. 170',
-                IntakeField.weight => 'e.g. 65.5',
-                IntakeField.targetWeight => 'e.g. 60',
-                IntakeField.contactEmail => 'you@example.com',
-                IntakeField.contactPhone ||
-                IntakeField.emergencyContactPhone => 'e.g. +977 9800000000',
-                IntakeField.waist ||
-                IntakeField.hip ||
-                IntakeField.chest => null,
-                IntakeField.goals => 'e.g. Build stamina',
-                IntakeField.medicalHistory => 'e.g. Asthma',
-                IntakeField.allergies => 'e.g. Peanuts',
-                IntakeField.restrictions => 'e.g. Vegetarian',
-                IntakeField.foodPreferences => 'e.g. Dal bhat, fruit',
-                _ => null,
-              },
-              counterText: '',
+        if (labelAbove || !showInput)
+          ExcludeSemantics(
+            excluding: showInput,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: showInput ? 8 : 0),
+              child: Text(
+                field.formLabel,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
             ),
-            onChanged: (_) => widget.onChanged(),
-            validator: (_) => widget.validator(),
           ),
-        if (!showInput)
-          Text(field.formLabel, style: Theme.of(context).textTheme.titleSmall),
+        if (showInput)
+          Semantics(
+            label: labelAbove ? field.formLabel : null,
+            child: TextFormField(
+              key: ValueKey(field.key),
+              controller: widget.controller,
+              focusNode: _focus,
+              enabled: widget.enabled,
+              readOnly: widget.readOnly,
+              keyboardType: keyboard,
+              textInputAction: multiline
+                  ? TextInputAction.newline
+                  : TextInputAction.next,
+              minLines: 1,
+              maxLines: multiline ? 4 : 1,
+              maxLength: field.maxLength,
+              decoration: InputDecoration(
+                labelText: labelAbove ? null : field.formLabel,
+                errorMaxLines: 3,
+                prefixIcon: icon == null ? null : Icon(icon),
+                helperText: widget.helperText,
+                helperMaxLines: 4,
+                hintText: switch (field) {
+                  IntakeField.height => 'e.g. 170',
+                  IntakeField.weight => 'e.g. 65.5',
+                  IntakeField.targetWeight => 'e.g. 60',
+                  IntakeField.contactEmail => 'you@example.com',
+                  IntakeField.contactPhone ||
+                  IntakeField.emergencyContactPhone => 'e.g. +977 9800000000',
+                  IntakeField.waist ||
+                  IntakeField.hip ||
+                  IntakeField.chest => null,
+                  IntakeField.goals => 'e.g. Build stamina',
+                  IntakeField.medicalHistory => 'e.g. Asthma',
+                  IntakeField.medications => 'e.g. Vitamin D, 1,000 IU daily',
+                  IntakeField.allergies => 'e.g. Peanuts',
+                  IntakeField.restrictions => 'e.g. Vegetarian',
+                  IntakeField.foodPreferences => 'e.g. Dal bhat, fruit',
+                  _ => null,
+                },
+                counterText: '',
+              ),
+              onChanged: (_) => widget.onChanged(),
+              validator: (_) => widget.validator(),
+            ),
+          ),
         if (noneLabel != null)
           Align(
             alignment: AlignmentDirectional.centerStart,

@@ -1300,6 +1300,8 @@ class _DraftIntake extends Fake implements IntakeWorkspaceRepository {
     IntakeField.weight: '70',
     IntakeField.goals: 'Improve endurance',
     IntakeField.medicalHistory: 'None',
+    IntakeField.medications: 'None',
+    IntakeField.diabetes: 'No',
     IntakeField.allergies: 'None',
     IntakeField.restrictions: 'None',
     IntakeField.foodPreferences: 'Rice',

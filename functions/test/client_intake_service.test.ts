@@ -24,6 +24,7 @@ describe("US 12 client intake answers", () => {
     gender: "Male", current_country: "Nepal", emergency_contact_phone: "+977 9800000001",
     package_choice: "basic", height_cm: "175", weight_kg: "70",
     fitness_goals: "Build endurance", medical_history: "None",
+    medications: "None", diabetes: "No",
     allergies: "None", dietary_restrictions: "None", food_preferences: "Rice",
     dietary_preference: "Vegetarian", meal_types: "Breakfast, Lunch",
     daily_cooking_time: "2", can_cook_daily: "Yes", meal_complexity: "Simple",
@@ -41,14 +42,12 @@ describe("US 12 client intake answers", () => {
     assert.throws(() => validateIntakeSubmission({ ...answers, allergies: "" }, today), /allergies is required/i);
   });
 
-  it("uses the existing profile birth date for the company intake and accepts older health-only submissions", () => {
+  it("uses the existing profile birth date and requires an explicit medication and diabetes response", () => {
     const { age: _age, date_of_birth: _birthDate, ...company } = answers;
     assert.equal(hasLegacyIntakeDetails(company), false);
     assert.equal(validateIntakeSubmission(company, today, true), 22.9);
-    assert.equal(validateIntakeSubmission({
-      height_cm: "175", weight_kg: "70", fitness_goals: "Build endurance",
-      medical_history: "None", allergies: "None", dietary_restrictions: "None", food_preferences: "Rice",
-    }, today, true), 22.9);
+    assert.throws(() => validateIntakeSubmission({ ...company, medications: undefined }, today, true), /Medications is required/);
+    assert.throws(() => validateIntakeSubmission({ ...company, diabetes: undefined }, today, true), /Diabetes is required/);
   });
 
   it("allows optional contact and lifestyle answers and validates supplied choices", () => {
@@ -56,16 +55,18 @@ describe("US 12 client intake answers", () => {
     assert.throws(() => validateIntakeSubmission({ ...answers, gender: "X" }, today), /Gender has an invalid value/);
     assert.equal(validateIntakeSubmission({
       height_cm: answers.height_cm, weight_kg: answers.weight_kg,
-      medical_history: "None", allergies: "None", dietary_restrictions: "None",
+      medical_history: "None", medications: "None", diabetes: "No",
+      allergies: "None", dietary_restrictions: "None",
     }, today, true), 22.9);
     assert.throws(() => validateIntakeSubmission({ ...answers, meal_types: "Snack, Pizza" }, today), /Preferred meal types has an invalid value/);
     assert.doesNotThrow(() => validateIntakeSubmission({ ...answers, diabetes: "No", dietary_preference: "Vegetarian", can_cook_daily: "Yes", meal_complexity: "Simple", repeat_meals: "Yes", cook_lunch_dinner_separately: "No", diabetes_insulin_use: "No" }, today));
   });
 
   it("lets a diabetic client submit without diabetes-specific answers", () => {
-    const diabetic = parseIntakeAnswers({ ...answers, diabetes: "Yes" });
-    assert.doesNotThrow(() => validateIntakeSubmission(diabetic, today));
-    assert.throws(() => validateIntakeSubmission({ ...diabetic, diabetes_type: "Type 3" }, today), /Diabetes type has an invalid value/);
+    const { age: _age, date_of_birth: _birthDate, ...company } = answers;
+    const diabetic = parseIntakeAnswers({ ...company, diabetes: "Yes" });
+    assert.doesNotThrow(() => validateIntakeSubmission(diabetic, today, true));
+    assert.throws(() => validateIntakeSubmission({ ...diabetic, diabetes_type: "Type 3" }, today, true), /Diabetes type has an invalid value/);
   });
 
   it("uses both age and birth date to determine guardian eligibility", () => {

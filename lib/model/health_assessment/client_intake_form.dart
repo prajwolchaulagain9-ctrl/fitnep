@@ -3,7 +3,7 @@ import 'client_intake.dart';
 enum IntakeField {
   fullName('full_name', 'Full name', 160),
   contactPhone('contact_phone', 'Phone', 32),
-  contactEmail('contact_email', 'Email', 254),
+  contactEmail('contact_email', 'Alternate email', 254),
   gender('gender', 'Gender', 16),
   currentCountry('current_country', 'Current country', 120),
   emergencyContactPhone(
@@ -26,18 +26,9 @@ enum IntakeField {
   workoutDays('workout_days', 'Workout days', 40),
   sessionDuration('session_duration', 'Time per workout', 32),
   workoutPlan('workout_plan', 'Workout plan notes', 1000),
-  medicalHistory(
-    'medical_history',
-    'Medical conditions and health problems',
-    1000,
-    required: true,
-  ),
-  medications(
-    'medications',
-    'Current medications, supplements, and dosages',
-    1000,
-  ),
-  diabetes('diabetes', 'Diabetes', 8),
+  medicalHistory('medical_history', 'Medical history', 1000, required: true),
+  medications('medications', 'Medications', 1000, required: true),
+  diabetes('diabetes', 'Diabetes', 8, required: true),
   diabetesType('diabetes_type', 'Diabetes type', 32),
   diabetesOnsetYear('diabetes_onset_year', 'Year of diabetes onset', 4),
   diabetesHbA1c('diabetes_hba1c', 'HbA1c', 8, range: (0, 100)),
@@ -348,12 +339,8 @@ bool _isPhoneNumber(String value) {
   return digits >= 7 && digits <= 15;
 }
 
-bool _isEmail(String value) {
-  final parts = value.split('@');
-  if (parts.length != 2) return false;
-  if (parts[0].isEmpty || parts[1].isEmpty) return false;
-  return parts[1].contains('.');
-}
+bool _isEmail(String value) =>
+    RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value);
 
 bool _isChoice(IntakeField field, String value) {
   final choices = switch (field) {
@@ -412,7 +399,7 @@ String? validateIntakeField(
     return 'Enter a phone number with 7 to 15 digits.';
   }
   if (field == IntakeField.contactEmail && !_isEmail(value)) {
-    return 'Enter a valid email address.';
+    return 'Enter a valid alternate email address.';
   }
   if (field == IntakeField.mealTypes) {
     final parts = value
