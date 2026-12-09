@@ -4,7 +4,7 @@ import { PrivateRecordsError, PrivateRecordsStore } from "./private_records";
 import { HealthReadTarget, healthAuditTarget } from "./audited_health_reads";
 import { AuthenticatedUser, isUserRole } from "./domain";
 import { Account, AccountInputError, FirestoreAccountService, FirestoreAuditStore, identifier, accountFrom,
-  getCurrentAssignment, sessionPayload } from "./account_service";
+  assignmentIncludesActor, getCurrentAssignment, sessionPayload } from "./account_service";
 import { canReadWorkflowRecord, permissions, PermissionDeniedError, requirePermission } from "./authorization_policy";
 import { endpointAccess } from "./endpoint_access";
 import { listAssignedDietitianClients } from "./assigned_clients";
@@ -16,8 +16,11 @@ import { getConsultation, listConsultations, listDietitianConsultations, schedul
   updateConsultation } from "./consultation_scheduling";
 import { NotificationWorkflowService } from "./notification_service";
 import type { NotificationRepository } from "./notification_repository";
-import { dietPlanSnapshot, dietPlanSubmission, isSavedPlanVersion, legacyPublishedSnapshot, PlanAlreadySubmittedError, publicDietPlan, readPlanVersionAttribution, writeDietPlan } from "./diet_plan_workflow";
+import { dietPlanSnapshot, dietPlanSubmission, isSavedPlanVersion, legacyPublishedSnapshot, PlanAlreadySubmittedError, publicDietPlan, readPlanVersionAttribution, readPlanVersionDecisions, writeDietPlan } from "./diet_plan_workflow";
+import { addPlanComment, listPlanComments, resolvePlanComment } from "./plan_comments";
+import { assertCurrentReviewer, listPlanReviews } from "./plan_review";
 import { ClientIntakeError } from "./client_intake_service";
+import { parseIntake } from "./firestore_client_intake_repository";
 import { clientFoodRestrictions, foodCatalog, foodOption } from "./meal_plan_foods";
 import { searchFoodCatalogue } from "./food_catalogue";
 import { createCustomFood, listCustomFoods } from "./custom_foods";
@@ -54,7 +57,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     }
     response.locals.access = { permission: submitted.permission, resource: "feature:" + submitted.permission };
     const user = actor(response);
-    requirePermission(user.role, submitted.permission as typeof permissions[number], user.permissions?.auditRead, user.permissions?.paymentsVerify);
+    requirePermission(user.role, submitted.permission as typeof permissions[number], user.permissions?.auditRead,
+      user.permissions?.paymentsVerify, user.permissions?.plansReview);
     response.json({ data: { allowed: true } });
   }));
   router.get("/profile/me", wrap(async (_request, response) => {
@@ -328,6 +332,69 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   };
   router.post("/clients/:id/diet-plans", wrap(savePlan));
   router.patch("/clients/:id/diet-plans/:planId", wrap(savePlan));
+  router.get("/admin/plan-reviews", wrap(async (_request, response) => {
+    response.set("Cache-Control", "no-store").json({ data: await listPlanReviews(store().firestore, actor(response)) });
+  }));
+  router.get("/admin/plan-reviews/:planId", wrap(async (request, response) => {
+    const planId = identifier(request.params.planId);
+    const db = store().firestore;
+    const doc = await db.collection("diet_plans").doc(planId).get();
+    if (!doc.exists) throw new PermissionDeniedError("The requested plan is unavailable.");
+    const clientId = identifier(doc.get("client_id"));
+    const data = await readHealth<Record<string, unknown>>(response,
+      { clientId, category: "diet-plans", recordId: planId }, async transaction => {
+      const current = await transaction.get(doc.ref);
+      const user = actor(response);
+      await assertCurrentReviewer(db, transaction, user);
+      const assignment = await getCurrentAssignment(db, clientId, transaction);
+      if (!current.exists || current.get("client_id") !== clientId ||
+          !["submitted", "returned", "approved"].includes(current.get("status")) || !assignment ||
+          !assignmentIncludesActor(user, assignment)) {
+        throw new PermissionDeniedError("The requested plan is unavailable for review.");
+      }
+      const intakeSnapshot = await transaction.get(db.doc(`client_intakes/${clientId}`));
+      let allergies: string[] = [];
+      if (intakeSnapshot.exists && intakeSnapshot.get("status") !== "draft" &&
+          (intakeSnapshot.get("client_id") ?? clientId) === clientId) {
+        try {
+          allergies = parseIntake(clientId, intakeSnapshot.data()).allergies;
+        } catch {
+          // A malformed legacy intake must not hide an otherwise valid review.
+        }
+      }
+      const saved = current.data()!;
+      return { data: {
+        plan: { ...publicDietPlan(planId, saved, false), client_id: clientId },
+        is_author: (saved.saved_by_id ?? saved.assigned_by_id) === user.uid,
+        client_name: assignment.client.full_name || assignment.client.email || "Client",
+        dietitian_name: typeof current.get("dietitian_name") === "string" && current.get("dietitian_name")
+          ? current.get("dietitian_name")
+          : assignment.dietitian.full_name || assignment.dietitian.email || "Dietitian",
+        allergies, acknowledged_warnings: planWarningList(saved),
+      }, recordIds: [planId] };
+    });
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.get("/diet-plans/:id/comments", wrap(async (request, response) => {
+    const planId = identifier(request.params.id);
+    const db = store().firestore;
+    const plan = await db.collection("diet_plans").doc(planId).get();
+    if (!plan.exists) throw new PermissionDeniedError();
+    const clientId = identifier(plan.get("client_id"));
+    const data = await readHealth(response, { clientId, category: "diet-plans", recordId: planId },
+      async transaction => ({ data: await listPlanComments(db, transaction, planId, clientId) }));
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.post("/diet-plans/:id/comments", wrap(async (request, response) => {
+    const data = await addPlanComment(store().firestore, actor(response),
+      identifier(request.params.id), body(request));
+    response.set("Cache-Control", "no-store").status(201).json({ data });
+  }));
+  router.patch("/diet-plans/:id/comments/:commentId", wrap(async (request, response) => {
+    const data = await resolvePlanComment(store().firestore, actor(response),
+      identifier(request.params.id), identifier(request.params.commentId), body(request));
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
   const versionPath = "/diet-plans/:id/versions/:version?";
   router.get(versionPath, wrap(async (request, response) => {
     requirePermission(actor(response).role, "manage_diet_plans");
@@ -349,9 +416,12 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
         const snapshot = stored && isSavedPlanVersion(stored) ? stored : undefined;
         const visible = snapshot ?? (legacy?.version === version ? legacy : undefined);
         if (!visible) throw new PermissionDeniedError("The requested version is unavailable.");
-        const [attribution] = await readPlanVersionAttribution(transaction, ref, clientId, [visible]);
+        const [[attribution], [reviewed]] = await Promise.all([
+          readPlanVersionAttribution(transaction, ref, clientId, [visible]),
+          readPlanVersionDecisions(transaction, ref, clientId, [visible]),
+        ]);
         return { data: { diet_plan: {
-          ...dietPlanSnapshot(planId, visible), ...attribution,
+          ...dietPlanSnapshot(planId, reviewed!), ...attribution,
           ...dietPlanSubmission(snapshot, actor(response), planId, clientId),
         } } };
       }
@@ -366,10 +436,15 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
         entries.push(legacy);
         entries.sort((first, second) => second.version - first.version);
       }
-      const attributions = await readPlanVersionAttribution(transaction, ref, clientId, entries);
-      const history = entries.map((doc, index) => {
-        const { version, status, created_at } = dietPlanSnapshot(planId, doc);
-        return { version, status, created_at, ...attributions[index] };
+      const [attributions, reviewed] = await Promise.all([
+        readPlanVersionAttribution(transaction, ref, clientId, entries),
+        readPlanVersionDecisions(transaction, ref, clientId, entries),
+      ]);
+      const history = reviewed.map((doc, index) => {
+        const { version, status, created_at, return_reason, returned_at, returned_by_name,
+          reviewed_at, reviewed_by_name } = dietPlanSnapshot(planId, doc);
+        return { version, status, created_at, return_reason, returned_at, returned_by_name, reviewed_at, reviewed_by_name,
+          ...attributions[index] };
       });
       return { data: { versions: history, next_cursor: next === null ? null : String(next) },
         recordIds: history.map(snapshot => String(snapshot.version)) };
@@ -461,6 +536,56 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }
   return router;
 }
+function planWarningList(data: Record<string, unknown>) {
+  const warnings: { day: number | null; meal: string | null; food: string; conflict: string; reason: string | null }[] = [];
+  const add = (food: Record<string, unknown>, day: number | null, meal: string | null) => {
+    const acknowledgements = Array.isArray(food.acknowledgements) ? food.acknowledgements : [];
+    for (const entry of acknowledgements) {
+      if (entry && typeof entry === "object" && typeof (entry as Record<string, unknown>).conflict === "string" &&
+          typeof (entry as Record<string, unknown>).reason === "string") {
+        warnings.push({ day, meal, food: typeof food.name === "string" ? food.name : "Food",
+          conflict: (entry as Record<string, unknown>).conflict as string,
+          reason: (entry as Record<string, unknown>).reason as string });
+      }
+    }
+    const acknowledgement = food.acknowledgement as Record<string, unknown> | undefined;
+    if (acknowledgement && typeof acknowledgement === "object") {
+      const tags = [acknowledgement.allergens, acknowledgement.restrictions]
+        .flatMap(values => Array.isArray(values) ? values.filter(value => typeof value === "string") : []);
+      warnings.push({ day, meal, food: typeof food.name === "string" ? food.name : "Food",
+        conflict: tags.join(", ") || "Food warning",
+        reason: typeof acknowledgement.reason === "string" ? acknowledgement.reason : null });
+    }
+  };
+  if (Array.isArray(data.days)) {
+    for (const [index, day] of data.days.entries()) {
+      if (!day || typeof day !== "object") continue;
+      const number = Number.isSafeInteger((day as Record<string, unknown>).day)
+        ? (day as Record<string, unknown>).day as number : index + 1;
+      const meals = (day as Record<string, unknown>).meals;
+      if (!Array.isArray(meals)) continue;
+      for (const meal of meals) {
+        if (!meal || typeof meal !== "object") continue;
+        const fields = meal as Record<string, unknown>;
+        const type = typeof fields.title === "string" ? fields.title : typeof fields.type === "string"
+          ? fields.type.replaceAll("_", " ").replace(/\b[a-z]/g, char => char.toUpperCase()) : null;
+        const foods = fields.foods ?? fields.items;
+        if (!Array.isArray(foods)) continue;
+        for (const food of foods) if (food && typeof food === "object") {
+          add(food as Record<string, unknown>, number, type);
+        }
+      }
+    }
+  }
+  if (Array.isArray(data.food_items)) for (const food of data.food_items) {
+    if (food && typeof food === "object") add(food as Record<string, unknown>, null, null);
+  }
+  if (Array.isArray(data.foods)) for (const food of data.foods) {
+    if (food && typeof food === "object") add(food as Record<string, unknown>, null, null);
+  }
+  return warnings;
+}
+
 function planVersionNumber(value: unknown) {
   if (value === undefined) return undefined;
   if (typeof value !== "string" || !/^[1-9][0-9]*$/.test(value) || !Number.isSafeInteger(Number(value))) {
@@ -477,7 +602,8 @@ function wrap(fn: (request: Request, response: Response) => Promise<void>) {
       const access = endpointAccess(request.method, request.route.path);
       if (!access) throw new PermissionDeniedError("The endpoint has no authorization policy.");
       const user = response.locals.user as AuthenticatedUser;
-      requirePermission(user.role, access.permission, user.permissions?.auditRead, user.permissions?.paymentsVerify);
+      requirePermission(user.role, access.permission, user.permissions?.auditRead, user.permissions?.paymentsVerify,
+        user.permissions?.plansReview);
       await fn(request, response);
     })().catch(next);
   };

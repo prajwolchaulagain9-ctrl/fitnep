@@ -14,7 +14,8 @@ const resources: Partial<Record<Permission, string>> = {
   manage_own_membership: "own_membership", view_own_workflow: "workflow_records",
   verify_payments: "payment_review", view_own_consultations: "own_consultations",
   manage_consultations: "client_consultations", view_consultations: "consultation_details",
-  view_consultation_agenda: "dietitian_consultations",
+  view_consultation_agenda: "dietitian_consultations", review_plans: "plan_review_queue",
+  discuss_diet_plans: "plan_comments",
 };
 const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/session$/, "view_dashboard"],
@@ -52,6 +53,11 @@ const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/food-catalogue$/, "manage_diet_plans"],
   ["POST", /^\/food-catalogue\/custom$/, "manage_diet_plans"],
   ["GET", /^\/clients\/([^/]+)\/diet-plans\/food-options$/, "manage_diet_plans"],
+  ["GET", /^\/admin\/plan-reviews$/, "review_plans"],
+  ["GET", /^\/admin\/plan-reviews\/([^/]+)$/, "review_plans"],
+  ["GET", /^\/diet-plans\/([^/]+)\/comments$/, "discuss_diet_plans"],
+  ["POST", /^\/diet-plans\/([^/]+)\/comments$/, "discuss_diet_plans"],
+  ["PATCH", /^\/diet-plans\/([^/]+)\/comments\/([^/]+)$/, "discuss_diet_plans"],
   ["GET", /^\/diet-plans\/([^/]+)\/versions(?:\/[^/]+)?$/, "manage_diet_plans"],
   ["POST", /^\/diet-plans\/([^/]+)\/versions\/[^/]+\/restore$/, "manage_diet_plans"],
   ["GET", /^\/clients\/([^/]+)\/weight-history$/, "view_client_records"],

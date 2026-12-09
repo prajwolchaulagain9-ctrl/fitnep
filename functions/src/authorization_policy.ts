@@ -7,21 +7,24 @@ export const rolePermissions = {
   client: [...own, "view_client_dashboard", "view_packages", "manage_own_membership", "manage_own_privacy",
     "view_client_records", "view_own_client_records", "collect_own_records", "view_own_diet_plans",
     "view_own_consultations", "view_consultations"],
-  staff: [...own, "view_staff_dashboard", "view_assigned_clients", "view_client_records", "view_own_diet_plans"],
+  staff: [...own, "view_staff_dashboard", "view_assigned_clients", "view_client_records", "view_own_diet_plans",
+    "discuss_diet_plans"],
   dietitian: [...own, "view_dietitian_dashboard", "view_assigned_clients", "view_client_records",
     "view_assigned_client_records", "view_meal_records", "manage_diet_plans", "view_own_diet_plans",
-    "manage_consultations", "view_consultations", "view_consultation_agenda"],
+    "manage_consultations", "view_consultations", "view_consultation_agenda", "discuss_diet_plans"],
   admin: [...own, "view_admin_dashboard", "view_packages", "manage_staff_accounts", "manage_dietitian_accounts",
     "manage_client_accounts", "manage_user_roles", "manage_business_settings",
     "view_audit_logs", "manage_client_assignments", "view_client_records", "view_own_diet_plans", "verify_payments",
-    "manage_consultations", "view_consultations"],
+    "manage_consultations", "view_consultations", "review_plans", "discuss_diet_plans"],
 } as const satisfies Record<UserRole, readonly string[]>;
 export type Permission = typeof rolePermissions[UserRole][number];
 export const permissions = [...new Set(Object.values(rolePermissions).flat())] as Permission[];
-export function hasPermission(role: UserRole, permission: string, auditRead = false, paymentsVerify = false): boolean {
+export function hasPermission(role: UserRole, permission: string, auditRead = false, paymentsVerify = false,
+  plansReview = false): boolean {
   return (rolePermissions[role] as readonly string[]).includes(permission) ||
     (role === "staff" && ((permission === "view_audit_logs" && auditRead) ||
-      (permission === "verify_payments" && paymentsVerify)));
+      (permission === "verify_payments" && paymentsVerify) ||
+      (permission === "review_plans" && plansReview)));
 }
 export class PermissionDeniedError extends Error {
   readonly code = "permission-denied";
@@ -29,8 +32,9 @@ export class PermissionDeniedError extends Error {
     super("You do not have permission to access this feature.");
   }
 }
-export function requirePermission(role: UserRole, permission: Permission, auditRead = false, paymentsVerify = false): void {
-  if (!hasPermission(role, permission, auditRead, paymentsVerify)) throw new PermissionDeniedError();
+export function requirePermission(role: UserRole, permission: Permission, auditRead = false, paymentsVerify = false,
+  plansReview = false): void {
+  if (!hasPermission(role, permission, auditRead, paymentsVerify, plansReview)) throw new PermissionDeniedError();
 }
 
 export function canReadWorkflowRecord(actor: AuthenticatedUser,

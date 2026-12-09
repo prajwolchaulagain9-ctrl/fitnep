@@ -4,7 +4,7 @@ import { DocumentData, DocumentReference, FieldValue, Firestore, Timestamp, Tran
 import { AccountInputError, accountFrom, accountMatchesActor, assignmentIncludesActor,
   getCurrentAssignment, identifier } from "./account_service";
 import { FirestoreAuditWriter } from "./audit";
-import { PermissionDeniedError } from "./authorization_policy";
+import { hasPermission, PermissionDeniedError } from "./authorization_policy";
 import { dietPlanChecks, DietaryTag, dietaryTags, PlanFood as DayFood } from "./diet_plan_conflicts";
 import { AuthenticatedUser } from "./domain";
 import { parseIntake } from "./firestore_client_intake_repository";
@@ -23,10 +23,61 @@ import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
 
 const transitions = {
   submit: { from: "draft", to: "submitted", role: "dietitian", event: "plan.submitted" },
-  return: { from: "submitted", to: "returned", role: "admin", event: "plan.returned" },
-  approve: { from: "submitted", to: "approved", role: "admin", event: "plan.approved" },
+  return: { from: "submitted", to: "returned", role: "reviewer", event: "plan.returned" },
+  approve: { from: "submitted", to: "approved", role: "reviewer", event: "plan.approved" },
   publish: { from: "approved", to: "published", role: "admin", event: "plan.published" },
 } as const;
+
+function assertTransitionRole(role: AuthenticatedUser["role"], plansReview: boolean | undefined,
+  transition: typeof transitions[keyof typeof transitions] | undefined) {
+  if (transition?.role === "reviewer") {
+    if (!hasPermission(role, "review_plans", false, false, plansReview)) {
+      throw new PermissionDeniedError();
+    }
+    return;
+  }
+  if (role !== (transition?.role ?? "dietitian")) throw new PermissionDeniedError();
+}
+
+export function planSubmissionTime(plan: DocumentData): Timestamp | undefined {
+  const value = plan.submitted_at ?? (plan.status === "submitted" ? plan.updated_at ?? plan.created_at : undefined);
+  if (value instanceof Timestamp) return value;
+  if (typeof value === "string" && Number.isFinite(Date.parse(value))) {
+    return Timestamp.fromMillis(Date.parse(value));
+  }
+  return undefined;
+}
+
+function reviewMetadata(action: unknown, actor: AuthenticatedUser, version: number, at: FieldValue) {
+  if (action === "approve") return { reviewed_by_id: actor.uid, reviewed_by_name: actor.displayName,
+    reviewed_at: at, reviewed_version: version };
+  if (action === "return") return { returned_by_id: actor.uid, returned_by_name: actor.displayName,
+    returned_at: at, returned_version: version };
+  return {};
+}
+
+export function planReviewDecisionRef(plan: DocumentReference, version: number) {
+  return plan.collection("review_decisions").doc(String(version));
+}
+
+function recordPlanReview(transaction: Transaction, plan: DocumentReference, clientId: string, version: number,
+  status: string, reason: string | null, reviewer: ReturnType<typeof reviewMetadata>) {
+  if (status !== "approved" && status !== "returned") return;
+  transaction.create(planReviewDecisionRef(plan, version), {
+    plan_id: plan.id, client_id: clientId, version, status, return_reason: reason, ...reviewer,
+  });
+}
+
+export async function readPlanVersionDecisions(transaction: Transaction, plan: DocumentReference, clientId: string,
+  snapshots: DocumentData[]) {
+  if (snapshots.length === 0) return snapshots;
+  const decisions = await transaction.getAll(...snapshots.map(snapshot => planReviewDecisionRef(plan, snapshot.version ?? 1)));
+  return snapshots.map((snapshot, index) => {
+    const decision = decisions[index]!.data();
+    if (!decision || decision.plan_id !== plan.id || decision.client_id !== clientId) return snapshot;
+    return { ...snapshot, ...decision, status: snapshot.status === "published" ? "published" : decision.status };
+  });
+}
 
 const planDayCount = 15;
 type PlanDay = { meals: { food_ids: string[] }[] };
@@ -92,8 +143,7 @@ export function publicDietPlan(
     revision: data.revision ?? data.version ?? 1,
     ...(publicationAfter !== undefined && snapshot.status === "published" && !published
       ? { publication_locked: true } : {}),
-    ...(data.status === "submitted" && data.updated_at instanceof Timestamp
-      ? { submitted_at: data.updated_at.toDate().toISOString() } : {}) };
+    ...(data.status !== "draft" ? { submitted_at: planSubmissionTime(data)?.toDate().toISOString() ?? null } : {}) };
 }
 
 function structuredSnapshot(fields: DocumentData, owner: boolean) {
@@ -110,6 +160,12 @@ export function dietPlanSnapshot(id: string, data: DocumentData, owner = false, 
     ...structuredSnapshot(data, owner),
     status: data.status ?? "published", version: isSavedPlanVersion(data) ? data.version ?? 1 : null,
     ...(owner ? {} : { return_reason: data.return_reason ?? null }),
+    ...(!owner && data.reviewed_by_name && (data.reviewed_version ?? data.version) === data.version ? {
+      reviewed_by_name: data.reviewed_by_name,
+      reviewed_at: data.reviewed_at instanceof Timestamp ? data.reviewed_at.toDate().toISOString() : null } : {}),
+    ...(!owner && data.returned_by_name && (data.returned_version ?? data.version) === data.version ? {
+      returned_by_name: data.returned_by_name,
+      returned_at: data.returned_at instanceof Timestamp ? data.returned_at.toDate().toISOString() : null } : {}),
     created_at: createdAt instanceof Timestamp ? createdAt.toDate().toISOString() : null };
 }
 
@@ -192,7 +248,7 @@ async function writeCatalogueDietPlan(
     throw new AccountInputError("Choose a valid plan action.");
   }
   const transition = action === undefined ? undefined : transitions[action as keyof typeof transitions];
-  if (actor.role !== (transition?.role ?? "dietitian")) throw new PermissionDeniedError();
+  assertTransitionRole(actor.role, actor.permissions?.plansReview, transition);
   const allowed = restoring ? ["revision"] : transition ? ["action", "revision", "reason"] : ["title", "description", "draft", "revision", "request_id", "food_ids", "food_acknowledgements", "meal_days"];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
       (input.draft !== undefined && typeof input.draft !== "boolean") ||
@@ -227,6 +283,7 @@ async function writeCatalogueDietPlan(
         (current.exists && current.get("client_id") !== clientId) || (planId && !current.exists)) {
       throw new PermissionDeniedError();
     }
+    assertTransitionRole(account.role, account.plans_review, transition);
     const previous = current.data();
     const priorStatus = (previous?.status ?? "published") as string;
     const previousFoods: PlanFood[] = previous?.foods ?? [];
@@ -258,6 +315,9 @@ async function writeCatalogueDietPlan(
     }
     if (transition && priorStatus !== transition.from) {
       throw new AccountInputError("This plan status changed. Refresh before continuing.");
+    }
+    if (action === "approve" && (previous?.saved_by_id ?? previous?.assigned_by_id) === actor.uid) {
+      throw new AccountInputError("You cannot approve a plan you authored.");
     }
     if (action === "publish") {
       const blocker = await planPublishBlocker(db, transaction, clientId);
@@ -305,6 +365,8 @@ async function writeCatalogueDietPlan(
     const revision = priorRevision + 1;
     const legacyRef = legacy ? versions.doc(String(legacy.version)) : undefined;
     const preserveLegacy = legacyRef && !(await transaction.get(legacyRef)).exists;
+    const reviewRef = action === "approve" || action === "return" ? versions.doc(String(priorVersion)) : undefined;
+    const reviewSnapshot = reviewRef ? await transaction.get(reviewRef) : undefined;
     const scopedActor = { ...actor, displayName: account.full_name || actor.displayName || actor.uid };
     const auditNumber = status === "draft" && !restoring ? { revision } : { version };
     const auditPlan = (event: Parameters<FirestoreAuditWriter["appendInTransaction"]>[1]["action"]) =>
@@ -322,9 +384,15 @@ async function writeCatalogueDietPlan(
     };
     const updatedAt = FieldValue.serverTimestamp();
     const published = status === "published" ? content : previous?.published ?? legacy;
+    const reviewer = reviewMetadata(action, scopedActor, version, updatedAt);
+    const submittedAt = action === "submit" ? updatedAt : reviewRef ? planSubmissionTime(previous!) : undefined;
     const update = {
       ...content, revision, client_id: clientId, assigned_by_id: assignment.team.dietitianId, assigned_by_role: "dietitian",
-      updated_at: updatedAt, return_reason: action === "return" ? reason : null,
+      saved_by_id: transition ? previous?.saved_by_id ?? previous?.assigned_by_id ?? actor.uid : actor.uid,
+      saved_by_name: transition ? previous?.saved_by_name ?? previous?.dietitian_name ?? scopedActor.displayName
+        : scopedActor.displayName,
+      updated_at: updatedAt, return_reason: action === "return" ? reason : null, ...reviewer,
+      ...(submittedAt === undefined ? {} : { submitted_at: submittedAt }),
       ...(restoring && savedDays === undefined ? { meal_days: FieldValue.delete() } : {}),
       ...(published ? { published } : {}),
       ...(status === "published" ? { published_at: updatedAt } : {}),
@@ -333,6 +401,12 @@ async function writeCatalogueDietPlan(
     if (current.exists) transaction.update(ref, update);
     else transaction.create(ref, { ...update, created_at: updatedAt });
     const snapshotScope = { client_id: clientId, plan_id: ref.id, dietitian_id: assignment.team.dietitianId };
+    if (reviewRef && !reviewSnapshot?.exists && reviewRef.id !== legacyRef?.id) {
+      transaction.create(reviewRef, {
+        ...content, ...snapshotScope, status: "submitted", created_at: submittedAt ?? updatedAt,
+      });
+    }
+    recordPlanReview(transaction, ref, clientId, version, status, update.return_reason, reviewer);
     if (preserveLegacy) transaction.create(legacyRef!, { ...legacy, ...snapshotScope });
     if (restoring) {
       transaction.create(versions.doc(String(version)), {
@@ -345,7 +419,11 @@ async function writeCatalogueDietPlan(
       return version;
     }
     if (!transition) auditPlan(current.exists ? "plan.revised" : "plan.created");
-    else if (transition.event !== "plan.submitted" && transition.event !== "plan.published") auditPlan(transition.event);
+    else if (transition.event === "plan.returned") {
+      audit.appendWithEvent(transaction, { actor: scopedActor, action: transition.event, targetType: "plan",
+        targetId: ref.id, clientId, dietitianId: assignment.team.dietitianId, version, status,
+        outcome: "succeeded", correlationId, operationId: `returned-v${version}` }, transition.event);
+    } else if (transition.event === "plan.approved") auditPlan(transition.event);
     for (const { includesRestriction, ...foodAcknowledgement } of checked.acknowledged) {
       audit.appendInTransaction(transaction, { actor: scopedActor,
         action: includesRestriction ? "plan.food_conflict_acknowledged" : "plan.allergy_acknowledged",
@@ -420,7 +498,7 @@ async function writeStructuredDietPlan(
     throw new AccountInputError("Choose a valid plan action.");
   }
   const transition = action === undefined ? undefined : transitions[action as keyof typeof transitions];
-  if (actor.role !== (transition?.role ?? "dietitian")) throw new PermissionDeniedError();
+  assertTransitionRole(actor.role, actor.permissions?.plansReview, transition);
   const allowed = transition ? ["action", "version", "reason"]
     : ["title", "description", "draft", "version", "request_id", "days", "food_items"];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
@@ -467,6 +545,7 @@ async function writeStructuredDietPlan(
         (current.exists && current.get("client_id") !== clientId) || (planId && !current.exists)) {
       throw new PermissionDeniedError();
     }
+    assertTransitionRole(account.role, account.plans_review, transition);
     const previous = current.data();
     const previousFoods = previous?.food_items as PlanFoodItem[] | undefined;
     const savedDays: unknown = previous?.days;
@@ -511,6 +590,9 @@ async function writeStructuredDietPlan(
     }
     if (transition && priorStatus !== transition.from) {
       throw new AccountInputError("This plan status changed. Refresh before continuing.");
+    }
+    if (action === "approve" && (previous?.saved_by_id ?? previous?.assigned_by_id) === actor.uid) {
+      throw new AccountInputError("You cannot approve a plan you authored.");
     }
     if (action === "publish") {
       const blocker = await planPublishBlocker(db, transaction, clientId);
@@ -570,6 +652,7 @@ async function writeStructuredDietPlan(
     }
     const version = transition ? priorVersion : previous ? priorVersion + 1 : 1;
     const versionRef = ref.collection("versions").doc(String(version));
+    const versionExists = transition ? (await transaction.get(versionRef)).exists : false;
     const scopedActor = { ...actor, displayName: account.full_name || actor.displayName || actor.uid };
     const auditPlan = (event: Parameters<FirestoreAuditWriter["appendInTransaction"]>[1]["action"], status: string) =>
       audit.appendInTransaction(transaction, { actor: scopedActor, action: event, targetType: "plan",
@@ -593,20 +676,35 @@ async function writeStructuredDietPlan(
         ...(previous.days === undefined ? {} : { days: clientVisibleDays(previous.days) }),
         dietitian_name: previous.dietitian_name ?? "", status: "published", version: priorVersion,
         ...(previous.food_items === undefined ? {} : { food_items: previous.food_items }) } : undefined);
+    const reviewer = reviewMetadata(action, scopedActor, version, updatedAt);
+    const submittedAt = action === "submit" ? updatedAt : previous && planSubmissionTime(previous);
     const update = {
       ...content, client_id: clientId, assigned_by_id: assignment.team.dietitianId, assigned_by_role: "dietitian",
-      updated_at: updatedAt, return_reason: action === "return" ? reason : null,
+      saved_by_id: transition ? previous?.saved_by_id ?? previous?.assigned_by_id ?? actor.uid : actor.uid,
+      saved_by_name: transition ? previous?.saved_by_name ?? previous?.dietitian_name ?? scopedActor.displayName
+        : scopedActor.displayName,
+      updated_at: updatedAt, return_reason: action === "return" ? reason : null, ...reviewer,
+      ...(submittedAt === undefined ? {} : { submitted_at: submittedAt }),
       ...(published ? { published } : {}),
       ...(status === "published" ? { published_at: updatedAt } : {}),
     };
     if (current.exists) transaction.update(ref, update);
     else transaction.create(ref, { ...update, created_at: updatedAt,
       ...(requestFingerprint === undefined ? {} : { request_fingerprint: requestFingerprint }) });
-    if (transition) transaction.update(versionRef, { status, return_reason: update.return_reason, updated_at: updatedAt });
-    else transaction.create(versionRef, { ...content, client_id: clientId, plan_id: ref.id,
-      dietitian_id: assignment.team.dietitianId, created_at: updatedAt });
+    const snapshotScope = { client_id: clientId, plan_id: ref.id, dietitian_id: assignment.team.dietitianId };
+    if (transition && versionExists) {
+      transaction.update(versionRef, { status, updated_at: updatedAt });
+    } else {
+      transaction.create(versionRef, { ...content, ...snapshotScope, created_at: submittedAt ?? updatedAt,
+        saved_by_id: update.saved_by_id, saved_by_name: update.saved_by_name });
+    }
+    recordPlanReview(transaction, ref, clientId, version, status, update.return_reason, reviewer);
     if (!transition) auditPlan(current.exists ? "plan.revised" : "plan.created", status);
-    else if (transition.event !== "plan.published") auditPlan(transition.event, status);
+    else if (transition.event === "plan.returned") {
+      audit.appendWithEvent(transaction, { actor: scopedActor, action: transition.event, targetType: "plan",
+        targetId: ref.id, clientId, dietitianId: assignment.team.dietitianId, version, status,
+        outcome: "succeeded", correlationId, operationId: `returned-v${version}` }, transition.event);
+    } else if (transition.event !== "plan.published") auditPlan(transition.event, status);
     // The immutable plan version keeps reasons inside the clinical access boundary.
     if (acknowledged) auditPlan("plan.conflict_acknowledged", status);
     if (status === "published") audit.appendWithEvent(transaction, {

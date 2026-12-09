@@ -25,7 +25,7 @@ export interface AuthenticatedUser {
   mustChangePassword?: boolean;
   signInProvider?: string;
   googleTemporaryPassword?: boolean;
-  permissions?: { auditRead: boolean; paymentsVerify: boolean };
+  permissions?: { auditRead: boolean; paymentsVerify: boolean; plansReview: boolean };
 }
 
 export interface StaffAccount {

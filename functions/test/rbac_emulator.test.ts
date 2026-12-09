@@ -861,6 +861,113 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const { id, revision } = body.data.plan;
     return { id, revision, mealDays };
   }
+  it("discusses, reviews and returns plans within the assigned care team", { skip: automaticDelivery }, async () => {
+    const { id, revision, mealDays } = await saveReviewableDraft();
+    const plan = `${reviewPath}/${id}`;
+    const comments = `/diet-plans/${id}/comments`;
+    const queue = "/admin/plan-reviews";
+    const detail = `${queue}/${id}`;
+    const reviewer = bearer("staff");
+    const dietitian = bearer("dietitian");
+    const client = bearer("client");
+    const update = (headers: Record<string, string>, data: object) => request(api).patch(plan).set(headers).send(data);
+    const loadQueue = () => request(api).get(queue).set(reviewer);
+    const enableReview = (enabled: boolean) => request(api).patch("/admin/users/staff").set(bearer("ceo"))
+      .send({ plans_review: enabled }).expect(200);
+
+    denied(await loadQueue());
+    denied(await request(api).get(comments).set(client));
+    denied(await request(api).get(comments).set(bearer("ceo")));
+    const commentBody = { day: 2, meal: "Meal 1", body: "Add another lunch option." };
+    denied(await request(api).post(comments).set(client).send(commentBody));
+    denied(await request(api).post(comments).set(bearer("ceo")).send(commentBody));
+    const draftThread = (await request(api).get(comments).set(reviewer).expect(200)).body.data;
+    assert.equal(draftThread.can_add, true);
+    assert.deepEqual(draftThread.meals_by_day[2], ["Meal 1"]);
+    await request(api).post(comments).set(reviewer).send({ ...commentBody, meal: "Meal 2" }).expect(400);
+    const comment = (await request(api).post(comments).set(reviewer).send(commentBody).expect(201)).body.data.comment;
+    assert.equal(comment.author_id, "staff");
+    assert(comment.author_name);
+    assert(Number.isFinite(Date.parse(comment.created_at)));
+    const resolve = await request(api).patch(`${comments}/${comment.id}`).set(dietitian).send({ resolved: true }).expect(200);
+    assert.equal(resolve.body.data.comment.resolved, true);
+    assert.equal((await request(api).get(comments).set(reviewer).expect(200)).body.data.comments[0].id, comment.id);
+
+    await enableReview(true);
+    assert.deepEqual((await loadQueue().expect(200)).body.data.reviews, []);
+    await update(reviewer, { action: "return", revision, reason: "Needs changes" }).expect(400);
+    const submitted = (await update(dietitian, { action: "submit", revision }).expect(200)).body.data.plan;
+    await request(api).post(comments).set(dietitian).send({ day: 2, body: "I will update this day." }).expect(201);
+    await db.doc("client_intakes/client").update({ allergies: ["Peanuts"] });
+    const breakfast = { type: "breakfast", foods: [{ name: "Oats", portion: "1 cup" }] };
+    const structuredDraft = (await request(api).post(reviewPath).set(dietitian).send({
+      ...reviewDraft, title: "Second plan", days: Array.from({ length: 15 }, (_, index) => ({
+        day: index + 1, meals: index === 0 ? [breakfast, breakfast] : [breakfast],
+      })),
+    }).expect(201)).body.data.plan;
+    const structured = `${reviewPath}/${structuredDraft.id}`;
+    const secondThread = `/diet-plans/${structuredDraft.id}/comments`;
+    const mealOptions = (await request(api).get(secondThread).set(reviewer).expect(200)).body.data.meals_by_day[1];
+    assert.deepEqual(mealOptions, ["Meal 1 · Breakfast", "Meal 2 · Breakfast"]);
+    await request(api).post(secondThread).set(reviewer)
+      .send({ day: 1, meal: mealOptions[1], body: "Review the second breakfast portion." }).expect(201);
+    await request(api).patch(structured).set(dietitian)
+      .send({ action: "submit", version: structuredDraft.version }).expect(200);
+    await db.doc(`diet_plans/${id}`).update({ updated_at: Timestamp.fromMillis(Date.now() + 60_000) });
+    const { reviews } = (await loadQueue().expect(200)).body.data;
+    assert.deepEqual(reviews.map((row: { plan_id: string }) => row.plan_id), [id, structuredDraft.id]);
+    assert.equal(reviews[0].client_id, "client");
+    assert.equal(reviews[0].submitted_at, submitted.submitted_at);
+    assert(reviews[0].waiting_seconds >= 0);
+    const opened = (await request(api).get(detail).set(reviewer).expect(200)).body.data;
+    assert.equal(opened.plan.client_id, "client");
+    assert.equal(opened.plan.revision, submitted.revision);
+    assert.equal(opened.plan.meal_days.length, 15);
+    assert.deepEqual(opened.allergies, ["Peanuts"]);
+    denied(await request(api).get(detail).set(bearer("ceo")));
+    denied(await request(api).get(detail).set(client));
+
+    const reason = "Add another lunch option on day 2.";
+    for (const blank of [undefined, "   "]) {
+      await update(reviewer, { action: "return", revision: submitted.revision, reason: blank }).expect(400);
+    }
+    const returned = (await update(reviewer, { action: "return", revision: submitted.revision, reason }).expect(200)).body.data.plan;
+    assert.equal(returned.status, "returned");
+    await update(reviewer, { action: "approve", revision: returned.revision }).expect(400);
+    const history = (await request(api).get(`/diet-plans/${id}/versions`).set(dietitian).expect(200)).body.data.versions;
+    assert.equal(history[0].status, "returned");
+    assert.equal(history[0].return_reason, reason);
+    assert(Number.isFinite(Date.parse(history[0].returned_at)));
+    await update(dietitian, { ...reviewDraft, meal_days: mealDays, revision: returned.revision }).expect(200);
+    const outbox = await db.collection("workflow_outbox").where("target_id", "==", id).get();
+    const event = outbox.docs.find(row => row.get("event_type") === "plan.returned");
+    assert(event);
+    const delivery = new HostedWorkflowDelivery(db);
+    assert.equal(await delivery.drain(event.id), 1);
+    assert.equal(await delivery.drain(event.id), 0);
+    const notices = (await request(api).get("/notifications").set(dietitian).expect(200)).body.data.notifications;
+    assert(notices.some((notice: { message: string }) => notice.message === `Changes requested: ${reason}`));
+    assert.equal((await request(api).get("/notifications").set(client).expect(200)).body.data.notifications.length, 0);
+
+    const approve = () => request(api).patch(structured).set(reviewer)
+      .send({ action: "approve", version: structuredDraft.version });
+    const structuredRef = db.doc(`diet_plans/${structuredDraft.id}`);
+    await structuredRef.update({ saved_by_id: "staff" });
+    const ownDecision = await approve().expect(400);
+    assert.match(ownDecision.body.error, /you authored/);
+    await structuredRef.update({ saved_by_id: "dietitian" });
+    const approved = (await approve().expect(200)).body.data.plan;
+    assert.equal(approved.status, "approved");
+    assert(Number.isFinite(Date.parse(approved.reviewed_at)));
+    assert.equal((await structuredRef.get()).get("reviewed_by_id"), "staff");
+    await approve().expect(400);
+    denied(await request(api).patch(structured).set(reviewer).send({ action: "publish", version: approved.version }));
+    denied(await request(api).get(`/diet-plans/${structuredDraft.id}`).set(client));
+    assert.deepEqual((await loadQueue().expect(200)).body.data.reviews, []);
+    await enableReview(false);
+    denied(await loadQueue());
+  });
+
   it("allows the assigned dietitian to add, remove and change meals while the plan is a draft", async () => {
     const { id, revision, mealDays } = await saveReviewableDraft();
     mealDays[0] = { meals: [{ food_ids: ["lentils"] }] };
