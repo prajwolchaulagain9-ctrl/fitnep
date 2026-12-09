@@ -66,7 +66,7 @@ class _IntakeBirthDateDialogState extends State<IntakeBirthDateDialog> {
             textInputAction: TextInputAction.done,
             maxLength: 10,
             decoration: const InputDecoration(
-              labelText: 'Date of birth',
+              labelText: 'Date of birth *',
               hintText: 'YYYY-MM-DD',
               counterText: '',
             ),

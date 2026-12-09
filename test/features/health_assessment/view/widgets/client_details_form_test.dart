@@ -87,7 +87,7 @@ void main() {
       final restrictions = find.byKey(const ValueKey('dietary_restrictions'));
       expect(restrictions, findsOneWidget);
       expect(
-        find.widgetWithText(TextFormField, 'Dietary restrictions'),
+        find.widgetWithText(TextFormField, 'Dietary restrictions *'),
         findsOneWidget,
       );
       expect(
@@ -183,7 +183,7 @@ void main() {
       await tester.tap(height);
       await tester.pumpAndSettle();
       final labelInset =
-          tester.getTopLeft(find.text('Height (cm)')).dx -
+          tester.getTopLeft(find.text('Height (cm) *')).dx -
           tester.getTopLeft(height).dx;
       await tester.enterText(height, '175');
       await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
