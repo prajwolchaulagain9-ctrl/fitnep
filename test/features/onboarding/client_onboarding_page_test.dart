@@ -49,6 +49,46 @@ void main() {
     expect(profile.saved['status'], 'completed');
   });
 
+  testWidgets('shows and saves feet-and-inches measurements during setup', (
+    tester,
+  ) async {
+    final profile = _ProfileApi();
+    await _open(tester, profile, theme: AppTheme.dark);
+    await _tap(tester, 'Get started');
+    await _tap(tester, 'ft and in');
+
+    final feet = find.byKey(const ValueKey('height_feet'));
+    final inches = find.byKey(const ValueKey('height_inches'));
+    await tester.enterText(feet, '5');
+    await tester.enterText(inches, '12');
+    await tester.enterText(find.byKey(const ValueKey('weight_kg')), '65.5');
+    await _tap(tester, 'Review setup');
+    expect(find.text('Use whole feet and inches under 12.'), findsOneWidget);
+    expect(profile.writes, isEmpty);
+
+    await tester.enterText(inches, '7');
+    await tester.pumpAndSettle();
+    expect(find.text('22.6 kg/m²'), findsOneWidget);
+    await _tap(tester, 'cm');
+    expect(find.text('170.18'), findsOneWidget);
+    await _tap(tester, 'ft and in');
+    expect(tester.widget<TextFormField>(inches).controller?.text, '7');
+    await _tap(tester, 'Review setup');
+    expect(find.text('Height 5 ft 7 in'), findsOneWidget);
+    expect(find.text('22.6 kg/m²'), findsOneWidget);
+    expect(profile.writes.single, {
+      'expected_client_id': 'client-1',
+      'status': 'draft',
+      'heightCm': 170.18,
+      'weightKg': 65.5,
+    });
+
+    await _tap(tester, 'Explore packages');
+    expect(find.text('Package selection'), findsOneWidget);
+    expect(profile.saved['heightCm'], 170.18);
+    expect(profile.saved['status'], 'completed');
+  });
+
   testWidgets('skips with partial input and resumes on a later visit', (
     tester,
   ) async {
@@ -84,7 +124,11 @@ void main() {
   });
 }
 
-Future<void> _open(WidgetTester tester, _ProfileApi profile) async {
+Future<void> _open(
+  WidgetTester tester,
+  _ProfileApi profile, {
+  ThemeData? theme,
+}) async {
   tester.view.physicalSize = const Size(375, 680);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -118,7 +162,10 @@ Future<void> _open(WidgetTester tester, _ProfileApi profile) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [authorizationRepositoryProvider.overrideWithValue(profile)],
-      child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+      child: MaterialApp.router(
+        theme: theme ?? AppTheme.light,
+        routerConfig: router,
+      ),
     ),
   );
   await tester.pumpAndSettle();
