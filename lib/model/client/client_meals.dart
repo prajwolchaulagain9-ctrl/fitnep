@@ -47,6 +47,10 @@ typedef ClientMealSchedule = ({
 typedef MealReminder = ({
   String id,
   String name,
+  String planId,
+  int planVersion,
+  String date,
+  String mealKey,
   DateTime mealAt,
   DateTime notifyAt,
 });
@@ -64,6 +68,7 @@ List<MealReminder> upcomingMealReminders(
   if (plan == null || days == null) return [];
 
   final planId = plan['id'] as String;
+  final planVersion = plan['version'] as int;
   final period = json['plan_period'] as Map<String, dynamic>;
   final start = DateTime.parse('${_readMealDate(period['start'])}T00:00:00Z');
   final end = DateTime.parse('${_readMealDate(period['end'])}T00:00:00Z');
@@ -76,14 +81,15 @@ List<MealReminder> upcomingMealReminders(
       if (start.add(Duration(days: dayNumber - 1)) case final date
           when dayNumber > 0 && !date.isAfter(end))
         for (final meal in meals)
-          if (_mealReminder(planId, date, meal, minutesBefore)
-              case final reminder? when reminder.notifyAt.isAfter(now))
+          if (_mealReminder(planId, planVersion, date, meal, minutesBefore)
+              case final reminder? when reminder.mealAt.isAfter(now))
             reminder,
   ];
 }
 
 MealReminder? _mealReminder(
   String planId,
+  int planVersion,
   DateTime date,
   ClientMeal meal,
   int minutesBefore,
@@ -95,6 +101,10 @@ MealReminder? _mealReminder(
   return (
     id: '$planId:$day:${meal.key}',
     name: meal.name,
+    planId: planId,
+    planVersion: planVersion,
+    date: day,
+    mealKey: meal.key,
     mealAt: mealAt,
     notifyAt: mealAt.subtract(Duration(minutes: minutesBefore)),
   );

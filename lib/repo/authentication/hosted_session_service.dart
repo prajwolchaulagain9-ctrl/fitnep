@@ -134,6 +134,23 @@ class HostedSessionService {
     return id;
   }
 
+  Future<String?> readExistingFor(String uid) async {
+    if (!enabled) return null;
+    final actor = await identity();
+    final saved = _decode(await store.read(sessionKey));
+    final id = saved?['session_id'];
+    if (actor == null ||
+        actor.uid != uid ||
+        saved?['uid'] != uid ||
+        saved?['auth_time'] != actor.authTime ||
+        id is! String ||
+        id.isEmpty ||
+        await store.read(logoutKey) != null) {
+      throw StateError('No active platform session for this account.');
+    }
+    return id;
+  }
+
   Future<String?> _ensure() async {
     final actor = await identity();
     if (actor == null) throw StateError('Sign in to continue.');

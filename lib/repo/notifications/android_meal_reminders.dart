@@ -36,6 +36,10 @@ class AndroidMealReminders {
             {
               'id': reminder.id,
               'name': reminder.name,
+              'planId': reminder.planId,
+              'planVersion': reminder.planVersion,
+              'date': reminder.date,
+              'mealKey': reminder.mealKey,
               'mealAt': reminder.mealAt.millisecondsSinceEpoch,
               'notifyAt': reminder.notifyAt.millisecondsSinceEpoch,
             },

@@ -145,10 +145,23 @@ Firebase; the local emulator loads the rules from this checkout.
    meal's reminder is due to verify cancellation.
 
 Android schedules from the last published plan fetched through the existing
-Firestore-backed Meals API and restores future alarms on reboot. Plan changes
-made elsewhere take effect on the next app sync. Android may delay alarms in
-Doze and does not deliver them while the app is force-stopped. Meal logs are not
-checked, and weight reminder delivery is unchanged.
+Firestore-backed Meals API and restores future alarms on reboot. Reopen FitNEP
+after updating the app to rebuild the queue with the meal identifiers needed for
+delivery. Android may delay alarms in Doze and does not deliver them while the
+app is force-stopped.
+
+To test logged-meal suppression, publish two timed meals and enable reminders
+before either is due. In **Meals**, log the first meal and leave the second
+pending. Background the app and check that only the second meal gets a reminder.
+You can also log the first meal from another device signed in to the same demo
+account to verify that the reminder does not rely on local UI state.
+
+When an alarm fires, FitNEP fetches current statuses from the Meals API for the
+signed-in client and the scheduled Nepal date. It checks the published plan ID,
+version and meal key against the saved `statuses` map. Only `logged` suppresses
+that meal; `skipped` is a separate status. Reminders are not shown if the check
+cannot be completed, including when offline or when a hosted session has expired.
+Weight reminder delivery is unchanged.
 
 ## Local emulator accounts and dietitian assignments
 

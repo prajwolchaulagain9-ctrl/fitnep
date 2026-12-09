@@ -7,6 +7,7 @@ import 'package:fitnep/model/client/client_meals.dart';
 import 'package:fitnep/model/shared/nepal_time.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/notifications/android_meal_reminders.dart';
+import 'package:fitnep/repo/notifications/meal_reminder_delivery.dart';
 import 'package:fitnep/repo/notifications/reminder_preferences_repository.dart';
 import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
 import 'package:fitnep/viewmodel/authorization/account_session.dart';
@@ -45,6 +46,9 @@ void main() {
       ]);
       expect(reminders.first.mealAt, DateTime.utc(2026, 12, 9, 18, 25));
       expect(reminders.first.notifyAt, DateTime.utc(2026, 12, 9, 17, 55));
+      expect(reminders.first.date, '2026-12-10');
+      expect(reminders.first.planVersion, 2);
+      expect(reminders.first.mealKey, 'meal-0');
       expect(reminders.last.notifyAt, DateTime.utc(2026, 12, 11, 12, 15));
       final refreshed = upcomingMealReminders(plan, now: now, minutesBefore: 5);
       expect(
@@ -54,7 +58,7 @@ void main() {
       expect(
         upcomingMealReminders(
           plan,
-          now: reminders.first.notifyAt,
+          now: reminders.first.mealAt,
           minutesBefore: 30,
         ),
         reminders.skip(1).toList(),
@@ -82,6 +86,71 @@ void main() {
       expect(reminders.single.notifyAt, DateTime.utc(2026, 12, 11, 6));
     },
   );
+
+  test('delivery rechecks the exact occurrence after scheduling', () async {
+    const today = '2026-12-10';
+    const tomorrow = '2026-12-11';
+    final plan = _plan(today, tomorrow, [
+      {
+        'meals': [
+          {'title': 'Breakfast', 'time': '08:00'},
+          {'title': 'Lunch', 'time': '12:00'},
+          {'title': 'Snack', 'time': '16:00'},
+        ],
+      },
+      {
+        'meals': [
+          {'title': 'Breakfast', 'time': '08:00'},
+        ],
+      },
+    ]);
+    final reminders = upcomingMealReminders(
+      plan,
+      now: DateTime.utc(2026, 12, 9),
+      minutesBefore: 5,
+    );
+    final queued = reminders.map(_occurrence).toList();
+    final breakfast = queued.first;
+    final candidates = [
+      ...queued,
+      {...breakfast, 'id': 'old-version', 'planVersion': 1},
+      {...breakfast, 'id': 'old-plan', 'planId': 'another-plan'},
+      {...breakfast, 'id': 'removed-meal', 'mealKey': 'meal-3'},
+    ];
+    final requestedDates = <String>[];
+    final statuses = {'meal-2': 'skipped'};
+    Future<Map<String, dynamic>> readDay(String date) async {
+      requestedDates.add(date);
+      return {
+        'plan': plan['plan'],
+        'scheduled_date': date,
+        'day': date == today ? 1 : 2,
+        'statuses': date == today ? statuses : <String, dynamic>{},
+      };
+    }
+
+    expect(
+      await unloggedMealReminderIds(candidates, readDay),
+      reminders.map((reminder) => reminder.id),
+    );
+    expect(requestedDates, [today, tomorrow]);
+
+    statuses['meal-0'] = 'logged';
+    final otherMeals = reminders.skip(1).map((reminder) => reminder.id);
+    expect(await unloggedMealReminderIds(candidates, readDay), otherMeals);
+    expect(await unloggedMealReminderIds(candidates, readDay), otherMeals);
+
+    expect(
+      await unloggedMealReminderIds(candidates, (_) => readDay(tomorrow)),
+      [reminders.last.id],
+    );
+    expect(
+      await unloggedMealReminderIds(candidates, (_) async {
+        throw StateError('Meal status could not be verified.');
+      }),
+      isEmpty,
+    );
+  });
 
   testWidgets(
     'sync waits for permissions, replaces alarms, and cancels on opt-out or sign-out',
@@ -174,8 +243,16 @@ Map<String, dynamic> _plan(
   List<Map<String, dynamic>> days,
 ) => {
   'scope': 'plan',
-  'plan': {'id': 'plan', 'days': days},
+  'plan': {'id': 'plan', 'version': 2, 'days': days},
   'plan_period': {'start': start, 'end': end},
+};
+
+Map<String, dynamic> _occurrence(MealReminder reminder) => {
+  'id': reminder.id,
+  'planId': reminder.planId,
+  'planVersion': reminder.planVersion,
+  'date': reminder.date,
+  'mealKey': reminder.mealKey,
 };
 
 ReminderPreferences _preferences({
