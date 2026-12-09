@@ -381,6 +381,20 @@ class _Shortcuts extends StatelessWidget {
           onTap: () => context.go(AppRoutes.dietitianConsultations),
         ),
         shortcut(
+          key: const Key('dietitian_home_meal_library_shortcut'),
+          icon: Icons.menu_book_outlined,
+          title: 'Meal library',
+          subtitle: 'Your saved, reusable meals',
+          onTap: () => context.push(AppRoutes.dietitianMealLibrary),
+        ),
+        shortcut(
+          key: const Key('dietitian_home_exchange_lists_shortcut'),
+          icon: Icons.swap_horiz,
+          title: 'Exchange lists',
+          subtitle: 'Food alternatives you choose',
+          onTap: () => context.push(AppRoutes.dietitianExchangeLists),
+        ),
+        shortcut(
           key: const Key('dietitian_home_notifications_shortcut'),
           icon: Icons.notifications_none_rounded,
           title: 'Notifications',

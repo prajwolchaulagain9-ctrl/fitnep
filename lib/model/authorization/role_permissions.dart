@@ -59,6 +59,8 @@ abstract final class FitNepPermissions {
       'manage_consultations',
       'view_consultations',
       'view_consultation_agenda',
+      'manage_meal_library',
+      'manage_exchange_lists',
     },
     FitNepRole.admin: {
       ...own,
@@ -120,6 +122,8 @@ String? permissionForRoute(String path) {
   if (path.startsWith('/admin/')) return 'manage_business_settings';
   if (path == '/care/clients') return 'view_assigned_clients';
   if (path == '/dietitian/consultations') return 'view_consultation_agenda';
+  if (path == '/dietitian/meal-library') return 'manage_meal_library';
+  if (path == '/dietitian/exchange-lists') return 'manage_exchange_lists';
   if (path.startsWith('/dietitian/assigned-clients/')) {
     return 'view_assigned_client_records';
   }

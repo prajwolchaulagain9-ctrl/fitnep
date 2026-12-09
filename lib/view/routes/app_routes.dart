@@ -48,6 +48,10 @@ abstract final class AppRoutes {
   static const dietitianClientIntake = '/dietitian/assigned-clients/:id/intake';
   static const dietitianConsultations = '/dietitian/consultations';
   static const dietitianConsultationsName = 'dietitian-consultations';
+  static const dietitianMealLibrary = '/dietitian/meal-library';
+  static const dietitianMealLibraryName = 'dietitian-meal-library';
+  static const dietitianExchangeLists = '/dietitian/exchange-lists';
+  static const dietitianExchangeListsName = 'dietitian-exchange-lists';
 
   // Client
   static const clientHome = '/client/home';

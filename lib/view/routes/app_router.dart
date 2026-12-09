@@ -47,6 +47,8 @@ import '../client/pages/client_meals_page.dart';
 import '../dietitian/pages/dietitian_client_page.dart';
 import '../dietitian/pages/dietitian_home_page.dart';
 import '../dietitian/widgets/dietitian_bottom_navigation.dart';
+import '../nutrition/pages/exchange_lists_page.dart';
+import '../nutrition/pages/meal_library_page.dart';
 import '../staff/pages/staff_home_page.dart';
 import '../staff/widgets/staff_bottom_navigation.dart';
 import '../client/pages/client_wellness_page.dart';
@@ -437,6 +439,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             current: DietitianTab.agenda,
             child: DietitianConsultationAgendaPage(),
           ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.dietitianMealLibrary,
+        name: AppRoutes.dietitianMealLibraryName,
+        builder: (context, state) => RouteAccessGate(
+          // Dietitian only; the backend also scopes every request to the
+          // signed-in dietitian's own library.
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const MealLibraryPage(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.dietitianExchangeLists,
+        name: AppRoutes.dietitianExchangeListsName,
+        builder: (context, state) => RouteAccessGate(
+          // Dietitian only; the backend also scopes every request to the
+          // signed-in dietitian's own lists.
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const ExchangeListsPage(),
         ),
       ),
       GoRoute(

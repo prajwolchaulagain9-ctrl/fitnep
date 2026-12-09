@@ -20,6 +20,18 @@ class AppConstants {
   static const foodCatalogueEndpoint = 'food-catalogue';
   static const customFoodEndpoint = '$foodCatalogueEndpoint/custom';
 
+  /// A dietitian's own reusable meals (US21).
+  static const mealLibraryEndpoint = 'meal-library';
+
+  static String mealLibraryMealEndpoint(String mealId) =>
+      '$mealLibraryEndpoint/${Uri.encodeComponent(mealId)}';
+
+  /// A dietitian's own exchange lists (US21).
+  static const exchangeListsEndpoint = 'exchange-lists';
+
+  static String exchangeListEndpoint(String listId) =>
+      '$exchangeListsEndpoint/${Uri.encodeComponent(listId)}';
+
   static String notificationReadEndpoint(String notificationId) =>
       '$notificationsEndpoint/${Uri.encodeComponent(notificationId)}/read';
 

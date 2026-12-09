@@ -8,8 +8,10 @@ import '../../../repo/nutrition/food_catalogue_repository.dart';
 import '../../routes/route_access_gate.dart';
 import 'diet_plan_days_editor.dart';
 import 'diet_plan_portions.dart';
+import 'exchange_substitution.dart';
 import 'food_catalogue_picker.dart';
 import 'nutrition_form_dialog.dart';
+import 'plan_meal_library_actions.dart';
 
 class DietPlanEditor extends ConsumerStatefulWidget {
   const DietPlanEditor({required this.plan, required this.onSave, super.key});
@@ -148,6 +150,14 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
       );
     }
     final theme = Theme.of(context);
+    // US21: saved meals are offered only in day-wise plans, and only to
+    // accounts that may use a meal library.
+    final mealLibrary = AuthorizationService(
+      ref.watch(routeSessionProvider).value?.role,
+    ).hasPermission('manage_meal_library');
+    final exchangeLists = AuthorizationService(
+      ref.watch(routeSessionProvider).value?.role,
+    ).hasPermission('manage_exchange_lists');
     return PopScope(
       canPop: !_saving,
       child: NutritionFormDialog(
@@ -212,6 +222,22 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
                   key: _daysKey,
                   initialDays: _dayDraft,
                   enabled: !_saving,
+                  onInsertSavedMeal: mealLibrary
+                      ? (planFoods) => pickSavedMealForPlan(context, planFoods)
+                      : null,
+                  onSaveMealToLibrary: mealLibrary
+                      ? (meal) => savePlanMealToLibrary(context, ref, meal)
+                      : null,
+                  // US21: manual swaps from the dietitian's own exchange
+                  // lists, only in day-wise plans.
+                  onSwapFood: exchangeLists
+                      ? (meal, label, planFoods) => swapFoodFromExchangeList(
+                          context,
+                          meal,
+                          label,
+                          planFoods,
+                        )
+                      : null,
                 )
               else ...[
                 if (_foods.isNotEmpty)
