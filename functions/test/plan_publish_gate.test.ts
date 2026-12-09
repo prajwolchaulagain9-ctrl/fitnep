@@ -124,7 +124,8 @@ const password = "FitNEP-emulator-test-123!";
     const beforeIntake = ["completed", "completed", "completed", "not_started", "not_started", "locked"];
     const answers = {
       height_cm: "175", weight_kg: "70", fitness_goals: "Improve my nutrition",
-      medical_history: "None", allergies: "None", dietary_restrictions: "None", food_preferences: "Rice",
+      medical_history: "None", medications: "None", diabetes: "No",
+      allergies: "None", dietary_restrictions: "None", food_preferences: "Rice",
     };
     await check(["completed", "not_started", "not_started", "not_started", "not_started", "locked"], "package");
     await api.patch("/profile/me").set(bearer("sita")).send({
