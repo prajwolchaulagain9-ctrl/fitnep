@@ -393,10 +393,9 @@ class _MealDetailsState extends State<_MealDetails> {
             ),
           ],
         ),
-        Text(switch (meal.time) {
-          final time? => dietMealTime(time).format(context),
-          null => 'Time not scheduled',
-        }),
+        Text(
+          dietMealTime(meal.time ?? '')?.format(context) ?? 'Time not scheduled',
+        ),
         for (final food in meal.foods)
           Text('${food.name} · ${food.portion ?? 'portion not specified'}'),
         if (_saving) const Text('Saving…'),

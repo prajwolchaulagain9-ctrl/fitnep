@@ -58,8 +58,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     }
     await activatePackage();
   });
-  async function activatePackage() {
-    await db.collection("customer_purchases").doc("client").collection("purchases").doc("active-package").set({
+  async function activatePackage(clientId = "client") {
+    await db.collection("customer_purchases").doc(clientId).collection("purchases").doc("active-package").set({
       is_active: true, purchased_at: Timestamp.fromMillis(Date.now() - 86_400_000),
       expires_at: Timestamp.fromMillis(Date.now() + 86_400_000),
     });
@@ -100,6 +100,9 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const update = { plan_id: plan.id, plan_version: 2, scheduled_date: date };
     const write = (fields: Record<string, unknown>, uid = "client") =>
       request(api).put(path).set(bearer(uid)).send({ ...update, ...fields });
+    assert.equal((await read()).body.data.plan, null);
+    await write({ meal_key: "meal-0", status: "logged" }).expect(400);
+    await seedPublicationHistory("client", midnight - 60_000);
     const pending = (await read()).body.data;
     assert.equal(pending.plan.id, plan.id);
     assert.equal(pending.day, 2);
@@ -183,6 +186,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal((await fetch(logUrl, { headers: bearer("client") })).status, 403);
 
     const otherPlan = db.doc("diet_plans/other-tracking-plan");
+    await activatePackage("other");
+    await seedPublicationHistory("other", midnight - 60_000);
     await otherPlan.set({ ...planData, client_id: "other" });
     const otherPath = "/clients/other/daily-meals";
     const otherMeal = { ...update, meal_key: "meal-0", status: "skipped" };
@@ -222,21 +227,22 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual(data, { scheduled_date: data.today, today: data.today, plan_period: null, plan: null });
   });
 
-  it("does not schedule meals when the assigned plan's stored start is missing or invalid", async () => {
+  it("keeps meals hidden when the plan publication timestamp is missing or invalid", async () => {
+    await seedPublicationHistory();
     const plan = db.doc("diet_plans/missing-start");
     for (const dates of [{}, { published_at: "invalid", created_at: Timestamp.now() }]) {
       await plan.set({ client_id: "client", status: "published", version: 1,
         days: [{ day: 1, meals: [{ type: "breakfast", time: "07:00", foods: [{ name: "Oats", portion: "1 bowl" }] }] }],
         ...dates });
       const response = await request(api).get("/clients/client/daily-meals").set(bearer("client")).expect(200);
-      assert.equal(response.body.data.plan_start_unavailable, true);
       assert.equal(response.body.data.day, undefined);
       assert.equal(response.body.data.plan_period, null);
       assert.equal(response.body.data.plan, null);
     }
   });
 
-  it("reports an upcoming plan period without exposing meals before activation", async () => {
+  it("keeps future publications out of the client's meal schedule", async () => {
+    await seedPublicationHistory();
     const startMillis = Date.now() + 2 * 86_400_000;
     const dateAt = (days: number) => new Date(startMillis + nepalOffsetMinutes * 60_000 + days * 86_400_000)
       .toISOString().slice(0, 10);
@@ -249,12 +255,13 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       const { today } = response.body.data;
       assert.ok(today < period.start);
       assert.deepEqual(response.body.data, { scheduled_date: date ?? today, today,
-        plan_period: period, plan_not_started: true, plan: null });
+        plan_period: null, plan: null });
     }
   });
 
   it("uses inclusive Nepal calendar days across leap day and month-end", async () => {
     const period = { start: "2024-02-28", end: "2024-03-01" };
+    await seedPublicationHistory("client", Date.parse(period.start) - 86_400_000);
     const plan = db.doc("diet_plans/leap-day");
     await plan.set({ client_id: "client", status: "published", version: 1,
       published_at: Timestamp.fromMillis(Date.parse(period.start) - nepalOffsetMinutes * 60_000),
@@ -277,6 +284,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   it("bounds catalogue and legacy schedules across the Nepal calendar year boundary", async () => {
     const startMillis = Date.UTC(new Date().getUTCFullYear(), 0, 1) - nepalOffsetMinutes * 60_000 - 1;
+    await seedPublicationHistory("client", startMillis - 86_400_000);
     const created_at = Timestamp.fromMillis(startMillis);
     const dateAt = (day: number) => new Date(startMillis + nepalOffsetMinutes * 60_000 + (day - 1) * 86_400_000)
       .toISOString().slice(0, 10);
@@ -312,6 +320,18 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   async function seedSubmittedIntake(clientId: string) {
     await db.doc("client_intakes/" + clientId).set({
       client_id: clientId, version: 1, status: "submitted",
+      submitted_at: Timestamp.fromMillis(Date.now() - 3_600_000),
+    }, { merge: true });
+  }
+  async function seedPublicationHistory(clientId = "client", completedAt = Date.now() - 1_800_000) {
+    await db.doc("client_intakes/" + clientId).set({
+      client_id: clientId, version: 1, status: "submitted",
+      submitted_at: Timestamp.fromMillis(completedAt - 1_800_000),
+    }, { merge: true });
+    await db.doc(`consultations/attended-${clientId}`).set({
+      client_id: clientId, status: "completed", completed_by: "dietitian",
+      scheduled_at: Timestamp.fromMillis(completedAt - 900_000),
+      completed_at: Timestamp.fromMillis(completedAt),
     });
   }
   it("registers a default client role from Firebase identity without accepting client role input", async () => {
@@ -652,6 +672,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       db.doc("food_catalog/beans").set({ name: "Beans", allergens: [], restriction_conflicts: [] }),
     ]);
     const original = { title: "Original plan", description: "Rice for lunch", meal_days: scheduled("rice") };
+    await seedPublicationHistory();
     const second = { title: "Second plan", description: "Rice and beans",
       meal_days: scheduled("rice", "beans").map(day => ({ meals: [...day.meals, { food_ids: ["beans"] }] })) };
     const path = "/clients/client/diet-plans";
@@ -764,6 +785,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const approved = (await act("ceo", "approve", submitted.revision).expect(200)).body.data.plan;
     denied(await detail("client"));
     for (const uid of ["dietitian", "staff", "client"]) denied(await act(uid, "publish", approved.revision));
+    await seedPublicationHistory();
     const published = await act("ceo", "publish", approved.revision).expect(200);
     await act("ceo", "publish", approved.revision).expect(400);
     await edit({ ...draftFields, revision: created.revision }).expect(400);
@@ -949,6 +971,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual((await detail("ceo").expect(200)).body.data.diet_plan.submission, expected);
     const approved = (await change("ceo", "approve", saved.revision).expect(200)).body.data.plan;
     denied(await change("dietitian", "publish", approved.revision));
+    await seedPublicationHistory();
     await change("ceo", "publish", approved.revision).expect(200);
     assert.deepEqual((await detail("staff").expect(200)).body.data.diet_plan.submission, expected);
     assert.equal((await detail("client").expect(200)).body.data.diet_plan.submission, undefined);
@@ -1264,6 +1287,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await intake.update({ allergies: ["Peanuts"] });
     await reviewKept("publish", approvedKept.revision).expect(400);
     await intake.update({ allergies: ["Peanuts", "Milk"] });
+    await seedPublicationHistory();
     const publishedKept = (await reviewKept("publish", approvedKept.revision).expect(200)).body.data.plan;
     assert.equal(publishedKept.status, "published");
     assert.equal(publishedKept.foods[0].acknowledgement.dietitian_id, "dietitian");
@@ -1527,7 +1551,10 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     });
     await request(api).patch("/privacy/preferences").set(bearer("client"))
       .send({ share_nutrition_records: true }).expect(200);
-    await db.doc("diet_plans/plan").set({ client_id: "client", title: "Clinical plan", description: "Sensitive plan details" });
+    await seedPublicationHistory();
+    await db.doc("diet_plans/plan").set({
+      client_id: "client", title: "Clinical plan", description: "Sensitive plan details", created_at: Timestamp.now(),
+    });
     await db.doc("conversations/thread").set({ client_id: "client",
       participant_ids: ["client", "dietitian", "staff", "ceo"], body: "Sensitive conversation" });
     const paths = ["/clients/client/diet-plans", "/diet-plans/plan", "/conversations/thread"];
@@ -1592,7 +1619,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual(progress.steps.map((step: { key: string }) => step.key),
       ["registration", "package", "payment", "intake", "consultation", "plan"]);
     assert.deepEqual(progress.steps.map((step: { state: string }) => step.state),
-      ["completed", "completed", "completed", "not_started", "not_started", "not_started"]);
+      ["completed", "completed", "completed", "not_started", "not_started", "locked"]);
     assert.equal(progress.current_step, "intake");
     assert.equal(progress.completed_count, 3);
     assert.equal(progress.total, 6);
@@ -1662,7 +1689,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await request(api).get("/consultations/missing-consultation").set(bearer("client")).expect(404);
 
     const progress = await request(api).get("/onboarding/me").set(bearer("client")).expect(200);
-    assert.equal(progress.body.data.onboarding.steps[4].state, "completed");
+    assert.equal(progress.body.data.onboarding.steps[4].state, "in_progress");
 
     const rescheduledAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
     const rescheduled = await request(api).patch("/consultations/" + consultation.id)
@@ -1705,7 +1732,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(draftOnly.body.error, "The client has not submitted their intake.");
 
     // Once the intake is submitted, the care team can schedule.
-    await db.doc("client_intakes/client").update({ status: "submitted" });
+    await seedSubmittedIntake("client");
     const created = await request(api).post("/clients/client/consultations")
       .set(bearer("dietitian")).send(body).expect(201);
     assert.equal(created.body.data.consultation.status, "scheduled");

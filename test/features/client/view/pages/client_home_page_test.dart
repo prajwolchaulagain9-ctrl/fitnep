@@ -22,6 +22,7 @@ import 'package:fitnep/view/client/pages/client_home_page.dart';
 import 'package:fitnep/view/client/pages/client_meals_page.dart';
 import 'package:fitnep/view/client/widgets/client_bottom_navigation.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/widgets/ui/fitnep_ui.dart' show fitTabBadgeKey;
 import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
 import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
 import 'package:fitnep/model/health_assessment/client_intake.dart';
@@ -53,7 +54,7 @@ void main() {
             ),
           ),
           clientOnboardingJourneyProvider.overrideWith(
-            (ref, uid) async => _journey(),
+            (ref, uid) async => _journey(submitted: workspace.latest != null),
           ),
           registrationAcceptedProvider.overrideWith((ref, uid) async => true),
           routeSessionProvider.overrideWith(
@@ -95,7 +96,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       final intakeCard = find.text('Health intake');
-      await tester.scrollUntilVisible(intakeCard.hitTestable(), 200);
+      await tester.scrollUntilVisible(
+        intakeCard.hitTestable(),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       await tester.tap(intakeCard);
       await tester.pumpAndSettle();
@@ -146,6 +151,7 @@ void main() {
         clientOnboardingProgressProvider.overrideWith(
           (ref, uid) async => const ClientOnboardingProgress(
             status: ClientOnboardingStatus.completed,
+            heightCm: 175,
             weightKg: 68.4,
           ),
         ),
@@ -192,40 +198,43 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('FitNEP'), findsOneWidget);
-    expect(find.text('68.4 kg'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('68.4 kg').hitTestable(),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('68.4 kg').hitTestable(), findsOneWidget);
     expect(find.text('No meals scheduled'), findsNothing);
     expect(mealLoads, 0);
     expect(find.text('Health intake'), findsNothing);
     expect(find.byKey(ClientHomePage.notificationButtonKey), findsOneWidget);
     expect(find.byKey(ClientHomePage.notificationBadgeKey), findsOneWidget);
-    expect(find.text('2'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(ClientHomePage.notificationBadgeKey),
+        matching: find.text('2'),
+      ),
+      findsOneWidget,
+    );
+    // The Notifications tab shows the same unread count.
+    expect(
+      find.byKey(fitTabBadgeKey(const ValueKey('client_tab_notifications'))),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
 
-    for (final label in ['Device activity', 'Water intake']) {
-      final preview = find.text(label);
-      await tester.ensureVisible(preview);
-      await tester.pumpAndSettle();
-      await tester.tap(preview);
-      await tester.pumpAndSettle();
-      expect(
-        router.routeInformationProvider.value.uri.path,
-        AppRoutes.clientHome,
-      );
-    }
-    await tester.tap(find.widgetWithText(TextButton, 'Home'));
+    final homeTab = find.byKey(const ValueKey('client_tab_home'));
+    await tester.tap(homeTab);
     await tester.pumpAndSettle();
 
-    final scrollController = tester
-        .widget<ListView>(find.byType(ListView))
-        .controller!;
-    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    final dashboard = find.byType(ListView).first;
+    final scrollController = tester.widget<ListView>(dashboard).controller!;
+    await tester.drag(dashboard, const Offset(0, -300));
     await tester.pumpAndSettle();
     final scrolledOffset = scrollController.offset;
     expect(scrolledOffset, greaterThan(0));
-    await tester.tap(find.widgetWithText(TextButton, 'Store'));
-    await tester.pumpAndSettle();
-    expect(scrollController.offset, scrolledOffset);
-    await tester.tap(find.widgetWithText(TextButton, 'Home'));
+    expect(find.byType(ClientBottomNavigation), findsOneWidget);
+    await tester.tap(homeTab);
     await tester.pumpAndSettle();
     expect(scrollController.offset, 0);
     expect(
@@ -237,11 +246,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NotificationsPage), findsOneWidget);
-    expect(find.text('Notifications'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Notifications'), findsOneWidget);
+    expect(find.byType(ClientBottomNavigation), findsOneWidget);
     expect(find.text('Intake information requested'), findsOneWidget);
     expect(find.text('Synthetic clarification note'), findsNothing);
 
-    await tester.tap(find.text('Mark All as Read'));
+    await tester.tap(find.text('Mark all as read'));
     await tester.pumpAndSettle();
 
     expect(repository.markAllCalls, 1);
@@ -250,7 +260,7 @@ void main() {
     await tester.tap(find.text('Intake information requested'));
     await tester.pumpAndSettle();
     expect(find.text('Your intake form'), findsOneWidget);
-    expect(find.text('Pending Information'), findsOneWidget);
+    expect(find.text('Pending information'), findsOneWidget);
     expect(find.text('Synthetic clarification note'), findsOneWidget);
 
     await tester.pageBack();
@@ -269,12 +279,17 @@ void main() {
     await tester.pumpAndSettle();
     final darkHeader = tester.widget<AppBar>(find.byType(AppBar));
     expect(
-      darkHeader.backgroundColor,
-      AppTheme.dark.colorScheme.primaryContainer,
+      Theme.of(tester.element(find.byWidget(darkHeader))).brightness,
+      Brightness.dark,
     );
 
     final mealsHeader = find.widgetWithText(ListTile, 'Meals');
-    await tester.scrollUntilVisible(mealsHeader, 160);
+    await tester.scrollUntilVisible(
+      mealsHeader.hitTestable(),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(mealsHeader);
     await tester.pumpAndSettle();
     expect(find.byType(ClientMealsPage), findsOneWidget);
@@ -293,6 +308,11 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Logged').hitTestable(),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Logged'), findsOneWidget);
     expect(mealLoads, 2);
 
@@ -482,7 +502,7 @@ void main() {
           ),
         ),
         clientOnboardingJourneyProvider.overrideWith(
-          (ref, uid) async => _journey(),
+          (ref, uid) async => _journey(submitted: true),
         ),
         registrationAcceptedProvider.overrideWith((ref, uid) async => true),
         routeSessionProvider.overrideWith(
@@ -520,7 +540,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     final mealsHeader = find.widgetWithText(ListTile, 'Meals');
-    await tester.scrollUntilVisible(mealsHeader, 160);
+    await tester.scrollUntilVisible(
+      mealsHeader.hitTestable(),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Meal 1'), findsNothing);
@@ -982,18 +1006,24 @@ void main() {
     addTearDown(tester.view.resetPadding);
 
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      final navigated = <ClientTab>[];
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.light,
-          darkTheme: AppTheme.dark,
-          themeMode: mode,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: const TextScaler.linear(2)),
-            child: child!,
-          ),
-          home: Scaffold(
-            bottomNavigationBar: ClientBottomNavigation(onHomePressed: () {}),
+        ProviderScope(
+          overrides: [unreadNotificationCountProvider.overrideWithValue(0)],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: mode,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: Scaffold(
+              bottomNavigationBar: ClientBottomNavigation(
+                onNavigate: navigated.add,
+              ),
+            ),
           ),
         ),
       );
@@ -1012,15 +1042,19 @@ void main() {
       expect(style.foregroundColor!.resolve({}), colors.primary);
       expect(style.backgroundColor!.resolve({}), colors.primaryContainer);
       for (final label in ['Pro', 'Explore', 'Store', 'Tools']) {
-        final button = tester.widget<TextButton>(
-          find.widgetWithText(TextButton, label),
-        );
-        expect(button.onPressed, isNull);
+        expect(find.text(label), findsNothing);
+      }
+      for (final tab in ClientTab.values.skip(1)) {
+        final finder = find.widgetWithText(TextButton, tab.label);
+        final button = tester.widget<TextButton>(finder);
+        expect(button.onPressed, isNotNull);
         expect(
-          button.style!.foregroundColor!.resolve({WidgetState.disabled}),
+          button.style!.foregroundColor!.resolve({}),
           colors.onSurfaceVariant,
         );
+        await tester.tap(finder);
       }
+      expect(navigated, ClientTab.values.skip(1).toList());
       expect(tester.getBottomLeft(home).dy, lessThanOrEqualTo(640 - 24));
       expect(tester.takeException(), isNull);
     }
@@ -1150,6 +1184,9 @@ Map<String, dynamic> _dailyMealsResponse(
 class _MealFirestore extends Fake implements FirebaseFirestore {}
 
 class _MealTokenStorage extends Fake implements TokenStorage {
+  @override
+  String get currentUid => 'authenticated-client';
+
   @override
   Future<String?> readAccessToken() async => 'private-test-token';
 }
@@ -1305,43 +1342,46 @@ class _FakeNotificationRepository implements NotificationRepository {
   }
 }
 
-ClientOnboardingJourney _journey() => const ClientOnboardingJourney(
-  steps: [
-    ClientOnboardingStep(
-      key: 'registration',
-      label: 'Registration',
-      state: OnboardingStepState.completed,
-    ),
-    ClientOnboardingStep(
-      key: 'package',
-      label: 'Package Selected',
-      state: OnboardingStepState.notStarted,
-    ),
-    ClientOnboardingStep(
-      key: 'payment',
-      label: 'Payment Verified',
-      state: OnboardingStepState.notStarted,
-    ),
-    ClientOnboardingStep(
-      key: 'intake',
-      label: 'Intake Submitted',
-      state: OnboardingStepState.notStarted,
-    ),
-    ClientOnboardingStep(
-      key: 'consultation',
-      label: 'Consultation Scheduled',
-      state: OnboardingStepState.notStarted,
-    ),
-    ClientOnboardingStep(
-      key: 'plan',
-      label: 'Plan Published',
-      state: OnboardingStepState.notStarted,
-    ),
-  ],
-  currentStepKey: 'package',
-  completedCount: 1,
-  total: 6,
-);
+ClientOnboardingJourney _journey({required bool submitted}) =>
+    ClientOnboardingJourney(
+      steps: [
+        ClientOnboardingStep(
+          key: 'registration',
+          label: 'Registration',
+          state: OnboardingStepState.completed,
+        ),
+        ClientOnboardingStep(
+          key: 'package',
+          label: 'Package Selection',
+          state: OnboardingStepState.completed,
+        ),
+        ClientOnboardingStep(
+          key: 'payment',
+          label: 'Payment',
+          state: OnboardingStepState.completed,
+        ),
+        ClientOnboardingStep(
+          key: 'intake',
+          label: 'Intake Submission',
+          state: submitted
+              ? OnboardingStepState.completed
+              : OnboardingStepState.inProgress,
+        ),
+        ClientOnboardingStep(
+          key: 'consultation',
+          label: 'Consultation',
+          state: OnboardingStepState.notStarted,
+        ),
+        ClientOnboardingStep(
+          key: 'plan',
+          label: 'Diet Plan',
+          state: OnboardingStepState.locked,
+        ),
+      ],
+      currentStepKey: submitted ? 'consultation' : 'intake',
+      completedCount: submitted ? 4 : 3,
+      total: 6,
+    );
 
 NotificationEntity _notification(
   String id, {

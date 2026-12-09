@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../theme/app_theme.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 Future<String?> showDeactivationDialog(BuildContext context) {
   return showDialog<String>(
@@ -39,6 +39,8 @@ class _DeactivationDialogState extends State<_DeactivationDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final danger = fitToneColors(context, FitTone.danger);
+    final colors = Theme.of(context).colorScheme;
     return Dialog(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -51,18 +53,10 @@ class _DeactivationDialogState extends State<_DeactivationDialog> {
               // Header
               Row(
                 children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: AppColors.statusInactiveContainer,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.block_rounded,
-                      color: AppColors.statusInactive,
-                      size: 22,
-                    ),
+                  const IconBadge(
+                    icon: Icons.block_rounded,
+                    tone: FitTone.danger,
+                    size: 44,
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -97,18 +91,15 @@ class _DeactivationDialogState extends State<_DeactivationDialog> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: AppColors.statusInactiveContainer,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: AppColors.statusInactive.withValues(alpha: 0.3),
-                  ),
+                  color: danger.background,
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.info_outline_rounded,
-                      color: AppColors.statusInactive,
+                      color: danger.foreground,
                       size: 18,
                     ),
                     const SizedBox(width: 10),
@@ -116,10 +107,8 @@ class _DeactivationDialogState extends State<_DeactivationDialog> {
                       child: Text(
                         'All client data, payment records and history will be preserved. '
                         'The client will lose access to the app.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AppColors.statusInactive,
-                          height: 1.5,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: danger.foreground, height: 1.5),
                       ),
                     ),
                   ],
@@ -143,10 +132,8 @@ class _DeactivationDialogState extends State<_DeactivationDialog> {
                 decoration: InputDecoration(
                   hintText:
                       'e.g. Non-payment, violation of terms, client request...',
-                  counterStyle: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontSize: 11,
-                  ),
+                  counterStyle: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: colors.onSurfaceVariant),
                 ),
                 validator: (v) {
                   if (v == null || v.trim().isEmpty) {
@@ -173,8 +160,8 @@ class _DeactivationDialogState extends State<_DeactivationDialog> {
                   Expanded(
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.statusInactive,
-                        foregroundColor: Colors.white,
+                        backgroundColor: colors.error,
+                        foregroundColor: colors.onError,
                       ),
                       onPressed: _hasText
                           ? () {

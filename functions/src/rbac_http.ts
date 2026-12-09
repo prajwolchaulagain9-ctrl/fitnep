@@ -10,7 +10,7 @@ import { endpointAccess } from "./endpoint_access";
 import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./onboarding";
-import { readClientOnboardingProgress } from "./client_onboarding_progress";
+import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
 import { readDailyMeals, saveDailyMealStatus } from "./client_daily_meals";
 import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
   updateConsultation } from "./consultation_scheduling";
@@ -80,8 +80,11 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   router.get("/clients/:id/onboarding", wrap(async (request, response) => {
     const user = actor(response);
     const clientId = identifier(request.params.id);
-    await store().assertAssigned(user, clientId);
-    const progress = await readClientOnboardingProgress(store().firestore, clientId, { assignedStaff: true });
+    const accounts = store();
+    const progress = await accounts.firestore.runTransaction(async transaction => {
+      await accounts.assertAssigned(user, clientId, transaction);
+      return readClientOnboardingProgress(accounts.firestore, clientId, { respectSharing: true, transaction });
+    }, { readOnly: true });
     response.json({ data: { onboarding: progress } });
   }));
   router.get("/consultations/me", wrap(async (_request, response) => {
@@ -102,9 +105,13 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   router.get("/clients/:id/consultations", wrap(async (request, response) => {
     const user = actor(response);
     const clientId = identifier(request.params.id);
-    if (user.role === "dietitian") await store().assertAssigned(user, clientId);
-    else if (user.role !== "admin") throw new PermissionDeniedError();
-    response.json({ data: { consultations: await listConsultations(store().firestore, clientId) } });
+    const accounts = store();
+    const consultations = await accounts.firestore.runTransaction(async transaction => {
+      if (user.role === "dietitian") await accounts.assertAssigned(user, clientId, transaction);
+      else if (user.role !== "admin") throw new PermissionDeniedError();
+      return listConsultations(accounts.firestore, clientId, transaction);
+    }, { readOnly: true });
+    response.json({ data: { consultations } });
   }));
   router.post("/clients/:id/consultations", wrap(async (request, response) => {
     const user = actor(response);
@@ -226,15 +233,25 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     const id = identifier(request.params.id);
     const after = cursor(request);
     const data = await readHealth(response, { clientId: id, category: "diet-plans" }, async transaction => {
-      let query = store().firestore.collection("diet_plans").where("client_id", "==", id).orderBy(FieldPath.documentId());
-      if (after) query = query.startAfter(after);
-      const rows = await transaction.get(query.limit(50));
-      const plans = rows.docs.flatMap(doc => {
-        const plan = publicDietPlan(doc.id, doc.data(), actor(response).role === "client");
-        return plan ? [plan] : [];
-      });
-      return { data: { plans, next_cursor: rows.size === 50 ? rows.docs.at(-1)!.id : null },
-        recordIds: plans.map(plan => plan.id) };
+      const db = store().firestore;
+      const owner = actor(response).role === "client";
+      const { publicationAfter } = await readOnboardingRecords(db, id, transaction, true, false);
+      const plans: NonNullable<ReturnType<typeof publicDietPlan>>[] = [];
+      if (owner && publicationAfter === null) return { data: { plans, next_cursor: null } };
+      const query = db.collection("diet_plans").where("client_id", "==", id).orderBy(FieldPath.documentId());
+      let position = after;
+      while (plans.length <= 50) {
+        const rows = await transaction.get((position ? query.startAfter(position) : query).limit(51));
+        for (const doc of rows.docs) {
+          const plan = publicDietPlan(doc.id, doc.data(), owner, publicationAfter);
+          if (plan) plans.push(plan);
+        }
+        if (rows.size < 51) break;
+        position = rows.docs.at(-1)!.id;
+      }
+      const next = plans.length > 50 ? plans[49]!.id : null;
+      const visible = plans.slice(0, 50);
+      return { data: { plans: visible, next_cursor: next }, recordIds: visible.map(plan => plan.id) };
     });
     response.json({ data });
   }));
@@ -385,7 +402,9 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       const current = await transaction.get(doc.ref);
       if (!current.exists || current.get("client_id") !== clientId) throw new PermissionDeniedError();
       const user = actor(response);
-      const visible = publicDietPlan(current.id, current.data()!, user.role === "client");
+      const owner = user.role === "client";
+      const { publicationAfter } = await readOnboardingRecords(store().firestore, clientId, transaction, true, false);
+      const visible = publicDietPlan(current.id, current.data()!, owner, publicationAfter);
       if (!visible) throw new PermissionDeniedError("The requested plan is unavailable to this account.");
       const version = current.get("latest_submission_version");
       if (user.role === "client" || !Number.isSafeInteger(version) || version < 1) return { data: visible };
@@ -463,6 +482,22 @@ function wrap(fn: (request: Request, response: Response) => Promise<void>) {
     })().catch(next);
   };
 }
+/** Payment receipts first, then older client-profile entries that have no
+ * receipt. Only receipts carry `source: "payment"`: they are real payment
+ * records the app can open, while older entries stay display-only. */
+export function mergePaymentHistory(
+  receipts: readonly { id: string; created_at: string; amount_npr: number; status: string; package: { name: string } }[],
+  legacy: readonly unknown[]) {
+  const receiptIds = new Set(receipts.map(receipt => receipt.id));
+  return [
+    ...receipts.map(receipt => ({
+      id: receipt.id, date: receipt.created_at, amount: receipt.amount_npr,
+      status: receipt.status === "verified" ? "paid" : receipt.status, description: receipt.package.name,
+      source: "payment" as const,
+    })),
+    ...legacy.filter(entry => !receiptIds.has((entry as { id?: unknown } | null)?.id as string)),
+  ];
+}
 async function clientView(store: FirestoreAccountService, account: Account,
   payments?: Pick<CheckoutPayments, "listClientPayments">) {
   const db = store.firestore;
@@ -492,15 +527,8 @@ async function clientView(store: FirestoreAccountService, account: Account,
     businessProfile.packageStatus = current?.status ?? "expired";
   }
   if (receipts.length) {
-    const receiptIds = new Set(receipts.map(receipt => receipt.id));
-    const legacy = Array.isArray(profile.paymentHistory) ? profile.paymentHistory : [];
-    businessProfile.paymentHistory = [
-      ...receipts.map(receipt => ({
-        id: receipt.id, date: receipt.created_at, amount: receipt.amount_npr,
-        status: receipt.status === "verified" ? "paid" : receipt.status, description: receipt.package.name,
-      })),
-      ...legacy.filter(entry => !receiptIds.has(entry?.id)),
-    ];
+    businessProfile.paymentHistory = mergePaymentHistory(receipts,
+      Array.isArray(profile.paymentHistory) ? profile.paymentHistory : []);
   }
   if (payments && memberships.length) {
     const terms = memberships.flatMap(member => member.start_at && (member.end_at || member.package.duration_months === null) ? [{
@@ -515,7 +543,7 @@ async function clientView(store: FirestoreAccountService, account: Account,
   return { ...businessProfile, id: account.id, name: account.full_name, email: account.email,
     status: account.account_status, joinDate: account.created_at,
     deactivatedAt: account.deactivated_at, deactivationReason: account.deactivation_reason,
-    ...(payments ? { onboardingProgress: await readClientOnboardingProgress(db, account.id) } : {}),
+    ...(payments ? { onboardingProgress: await readClientOnboardingProgress(db, account.id, { respectSharing: true }) } : {}),
     assignedDietitianId: assignment?.team.dietitianId ?? "",
     assignedDietitianName: assignment ? assignment.dietitian.full_name || assignment.dietitian.email || assignment.dietitian.id : "" };
 }

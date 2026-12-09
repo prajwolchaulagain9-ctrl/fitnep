@@ -14,11 +14,13 @@ it("gives clients the publication date of the visible plan, not the draft", () =
     created_at: createdAt, published_at: publishedAt,
     published: { status: "published", title: "Published plan" },
   };
-  const plan = publicDietPlan("plan", document, true);
+  const consultationCompletedAt = createdAt.toMillis();
+  const plan = publicDietPlan("plan", document, true, consultationCompletedAt);
   assert.equal(plan?.title, "Published plan");
   assert.equal(plan?.created_at, createdAt.toDate().toISOString());
   assert.equal(plan && "published_at" in plan && plan.published_at, publishedAt.toDate().toISOString());
-  assert.equal(publicDietPlan("plan", { ...document, published: undefined }, true), null);
+  assert.equal(publicDietPlan("plan", { ...document, published: undefined }, true, consultationCompletedAt), null);
+  assert.equal(publicDietPlan("plan", document, true, null), null);
 });
 
 const planDaySelectionFoodIds = (days: readonly PlanDaySelection[]) => planDaySelections(days).map(food => food.food_id);

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../../theme/app_theme.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../model/notifications/notification_entity.dart';
 
 class NotificationTile extends StatelessWidget {
@@ -12,7 +12,6 @@ class NotificationTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = _accentColor(context);
     final isUnread = !notification.isRead;
     final backgroundColor = isUnread
         ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.055)
@@ -30,7 +29,7 @@ class NotificationTile extends StatelessWidget {
       child: Material(
         color: backgroundColor,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(20),
           side: BorderSide(color: borderColor),
         ),
         clipBehavior: Clip.antiAlias,
@@ -41,16 +40,7 @@ class NotificationTile extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(13),
-                    border: Border.all(color: accent.withValues(alpha: 0.25)),
-                  ),
-                  child: Icon(_icon, color: accent, size: 22),
-                ),
+                IconBadge(icon: _icon, tone: _tone, size: 44),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -74,18 +64,6 @@ class NotificationTile extends StatelessWidget {
                                   ),
                             ),
                           ),
-                          if (isUnread) ...[
-                            const SizedBox(width: 10),
-                            Container(
-                              width: 9,
-                              height: 9,
-                              margin: const EdgeInsets.only(top: 4),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.primary,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                          ],
                         ],
                       ),
                       const SizedBox(height: 6),
@@ -120,17 +98,10 @@ class NotificationTile extends StatelessWidget {
                                   ),
                             ),
                           ),
-                          if (isUnread)
-                            Text(
-                              'Unread',
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .primary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                            ),
+                          if (isUnread) ...[
+                            const SizedBox(width: 8),
+                            const StatusChip(label: 'Unread'),
+                          ],
                         ],
                       ),
                     ],
@@ -156,15 +127,14 @@ class NotificationTile extends StatelessWidget {
     NotificationType.other => Icons.notifications_none_rounded,
   };
 
-  Color _accentColor(BuildContext context) => switch (notification.type) {
-    NotificationType.dietPlan => AppColors.success,
-    NotificationType.message => AppColors.info,
-    NotificationType.task => AppColors.actionPackageChange,
-    NotificationType.payment => AppColors.warning,
-    NotificationType.assignment => Theme.of(context).colorScheme.primary,
-    NotificationType.consultation => AppColors.success,
+  FitTone get _tone => switch (notification.type) {
+    NotificationType.dietPlan => FitTone.success,
+    NotificationType.message || NotificationType.consultation => FitTone.info,
+    NotificationType.payment => FitTone.warning,
+    NotificationType.task ||
+    NotificationType.assignment ||
     NotificationType.intake ||
     NotificationType.membership ||
-    NotificationType.other => Theme.of(context).colorScheme.primary,
+    NotificationType.other => FitTone.brand,
   };
 }

@@ -1,12 +1,15 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+
+import '../../../widgets/ui/fitnep_ui.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../theme/app_theme.dart';
 import '../../../viewmodel/admin/package_management_controller.dart';
+import '../../../repo/shared/friendly_error.dart';
 
 class CreatePackagePage extends ConsumerStatefulWidget {
   const CreatePackagePage({super.key});
@@ -145,12 +148,17 @@ class _CreatePackagePageState extends ConsumerState<CreatePackagePage> {
                   child: Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AppColors.statusInactiveContainer,
-                      borderRadius: BorderRadius.circular(10),
+                      color: fitToneColors(context, FitTone.danger).background,
+                      borderRadius: BorderRadius.circular(16),
                     ),
                     child: Text(
                       _submitError!,
-                      style: const TextStyle(color: AppColors.error),
+                      style: TextStyle(
+                        color: fitToneColors(
+                          context,
+                          FitTone.danger,
+                        ).foreground,
+                      ),
                     ),
                   ),
                 ),
@@ -202,7 +210,10 @@ class _CreatePackagePageState extends ConsumerState<CreatePackagePage> {
       if (!mounted) return;
       setState(() {
         _submitting = false;
-        _submitError = error.toString();
+        _submitError = friendlyErrorMessage(
+          error,
+          action: 'create the package',
+        );
       });
     }
   }

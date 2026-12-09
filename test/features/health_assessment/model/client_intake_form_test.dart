@@ -23,6 +23,34 @@ void main() {
     expect(IntakeField.waist.measurement('501'), isNull);
   });
 
+  test(
+    'explains adult BMI categories and withholds them for children and teens',
+    () {
+      final underweight = assessBmi('164', '42', age: 30)!;
+      expect(underweight.bmi, 15.6);
+      expect(underweight.category, BmiCategory.underweight);
+      expect(underweight.headline, 'Underweight');
+      expect(underweight.explanation, isNotEmpty);
+
+      expect(
+        assessBmi('175', '70', age: 20)!.category,
+        BmiCategory.normalWeight,
+      );
+      expect(assessBmi('170', '80', age: 30)!.category, BmiCategory.overweight);
+      expect(assessBmi('170', '95', age: 30)!.category, BmiCategory.obesity);
+
+      final minor = assessBmi('164', '42', age: 15)!;
+      expect(minor.category, isNull);
+      expect(minor.adultCategories, isFalse);
+      expect(minor.explanation, contains('growth charts'));
+      expect(assessBmi('164', '42', age: 19)!.category, isNull);
+      expect(assessBmi('164', '42')!.category, isNull);
+
+      expect(assessBmi('', '42'), isNull);
+      expect(assessBmi('164', '0'), isNull);
+    },
+  );
+
   test('converts whole feet and fractional inches into centimeters', () {
     expect(heightInCentimeters('5', '7'), '170.18');
     expect(heightInCentimeters('5', '7.5'), '171.45');

@@ -2,13 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../repo/authorization/authorization_repository.dart';
 
-enum OnboardingStepState { notStarted, inProgress, completed }
+enum OnboardingStepState { notStarted, inProgress, completed, locked }
 
 extension OnboardingStepStateLabel on OnboardingStepState {
   String get label => switch (this) {
     OnboardingStepState.notStarted => 'Not started',
     OnboardingStepState.inProgress => 'In progress',
     OnboardingStepState.completed => 'Completed',
+    OnboardingStepState.locked => 'Locked',
   };
 }
 
@@ -26,6 +27,7 @@ class ClientOnboardingStep {
       'not_started' => OnboardingStepState.notStarted,
       'in_progress' => OnboardingStepState.inProgress,
       'completed' => OnboardingStepState.completed,
+      'locked' => OnboardingStepState.locked,
       _ => throw const FormatException('Unknown onboarding step state.'),
     };
     if (json['key'] is! String || json['label'] is! String) {

@@ -57,6 +57,16 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     });
     await db.doc("client_intakes/client").set({
       client_id: "client", version: 1, status: "submitted", allergies: [],
+      submitted_at: Timestamp.fromMillis(Date.now() - 3_600_000),
+    });
+    await db.doc("customer_purchases/client/purchases/verified").set({
+      purchased_at: Timestamp.fromMillis(Date.now() - 86_400_000),
+      expires_at: Timestamp.fromMillis(Date.now() + 86_400_000),
+    });
+    await db.doc("consultations/attended").set({
+      client_id: "client", status: "completed", completed_by: "dietitian",
+      scheduled_at: Timestamp.fromMillis(Date.now() - 2_700_000),
+      completed_at: Timestamp.fromMillis(Date.now() - 1_800_000),
     });
     await new FirestorePrivacyAcceptanceStore(db).recordForClient("client", {
       age: 21, privacy_policy_accepted: true, privacy_policy_version: privacyPolicyVersion,
@@ -198,7 +208,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       published: { title: "Stored legacy plan", description: "No migration required.",
         status: "published", version: 1, dietitian_name: "Dietitian",
         food_items: saved.body.data.plan.food_items },
-      created_at: Timestamp.fromMillis(Date.now() - 86_400_000),
+      created_at: Timestamp.fromMillis(Date.now() - 900_000),
     });
     const legacyView = await request(api).get("/diet-plans/pre-days-plan").set(bearer("client")).expect(200);
     assert.equal(legacyView.body.data.diet_plan.title, "Stored legacy plan");

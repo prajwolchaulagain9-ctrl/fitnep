@@ -189,8 +189,9 @@ void main() {
     await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();
 
+    final signOut = find.byKey(const Key('drawer_sign_out'));
     await tester.scrollUntilVisible(
-      find.text('Logout'),
+      signOut,
       180,
       scrollable: find.descendant(
         of: find.byType(Drawer),
@@ -198,7 +199,19 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Logout'));
+    await tester.tap(signOut);
+    await tester.pumpAndSettle();
+
+    // Sign-out asks first; cancelling keeps the session.
+    expect(find.text('Sign out?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sign_out_cancel')));
+    await tester.pumpAndSettle();
+    expect(auth.signOuts, 0);
+    expect(find.text('Sign out?'), findsNothing);
+
+    await tester.tap(signOut);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sign_out_confirm')));
     await tester.pumpAndSettle();
 
     expect(auth.signOuts, 1);

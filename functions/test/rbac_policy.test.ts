@@ -9,7 +9,7 @@ import { canReadWorkflowRecord, hasPermission, PermissionDeniedError, rolePermis
 import { isUserRole, userRoles } from "../src/domain";
 import { AuthenticationError } from "../src/auth";
 import { endpointAccess } from "../src/endpoint_access";
-import { createRbacRouter } from "../src/rbac_http";
+import { createRbacRouter, mergePaymentHistory } from "../src/rbac_http";
 import { createNotificationApp } from "../src/http_app";
 import { UnconfiguredNotificationRepository } from "../src/notification_repository";
 import { foodCatalogueSeed } from "../src/food_catalogue_seed";
@@ -242,4 +242,25 @@ it("prefers a specific ingredient phrase and recognizes generic nut and custom t
   assert.deepEqual(foodsMatchingReportedAllergies(foods, "Almond milk"), ["almonds-plain"]);
   const custom = { ...foods[0]!, food_id: "custom-fruit", name: "Custom fruit", allergen_tags: ["dragon fruit"] };
   assert.deepEqual(foodsMatchingReportedAllergies([custom], "Dragon fruit"), ["Custom fruit"]);
+});
+
+it("admin payment history marks only real payment records as openable", () => {
+  const receipt = (id: string, status: string) => ({
+    id, created_at: "2026-11-01T00:00:00.000Z", amount_npr: 4500, status, package: { name: "Standard" },
+  });
+  const legacy = [
+    { id: "pay_old_1", date: "2026-01-01T00:00:00.000Z", amount: 3000, status: "overdue", description: "Monthly" },
+    { id: "pay_new", date: "2026-11-01T00:00:00.000Z", amount: 4500, status: "paid", description: "Duplicate" },
+  ];
+  const history = mergePaymentHistory([receipt("pay_new", "verified"), receipt("pay_2", "pending")], legacy);
+  assert.deepEqual(history.map(entry => (entry as { id: string }).id), ["pay_new", "pay_2", "pay_old_1"]);
+  assert.deepEqual(history[0], {
+    id: "pay_new", date: "2026-11-01T00:00:00.000Z", amount: 4500, status: "paid", description: "Standard", source: "payment",
+  });
+  assert.equal((history[1] as { status: string; source: string }).status, "pending");
+  assert.equal((history[1] as { source: string }).source, "payment");
+  // Older client-profile entries are passed through unchanged, with no marker.
+  assert.deepEqual(history[2], legacy[0]);
+  assert.equal("source" in (history[2] as object), false);
+  assert.deepEqual(mergePaymentHistory([], [null, legacy[0]]), [null, legacy[0]]);
 });

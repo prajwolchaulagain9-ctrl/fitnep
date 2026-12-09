@@ -727,8 +727,8 @@ void main() {
       expect(find.text('Available packages'), findsOneWidget);
       router.go(AppRoutes.clientHome);
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Finish onboarding'), 200);
-      expect(find.text('Finish onboarding'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Body measurements'), 200);
+      expect(find.text('Body measurements'), findsOneWidget);
       router.go(AppRoutes.ownProfile);
       await tester.pumpAndSettle();
       final birthDate = find.widgetWithText(TextField, 'Date of birth');

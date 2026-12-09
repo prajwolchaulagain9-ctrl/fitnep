@@ -7,6 +7,7 @@ import '../../routes/route_access_gate.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
+import '../../authentication/confirm_sign_out.dart';
 
 typedef RoleMenuItem = ({
   String label,
@@ -242,18 +243,12 @@ class RoleNavigationDrawer extends ConsumerWidget {
                 child: Text(action.errorMessage!),
               ),
             ListTile(
+              key: const Key('drawer_sign_out'),
               leading: const Icon(Icons.logout),
-              title: const Text('Logout'),
+              title: const Text('Sign out'),
               onTap: action.isLoading
                   ? null
-                  : () async {
-                      final success = await ref
-                          .read(authenticationControllerProvider.notifier)
-                          .signOut();
-                      if (success && context.mounted) {
-                        context.go(AppRoutes.loginPath);
-                      }
-                    },
+                  : () => confirmAndSignOut(context, ref),
             ),
           ],
         ),

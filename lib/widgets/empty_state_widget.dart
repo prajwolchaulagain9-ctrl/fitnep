@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
 
+import 'ui/fitnep_ui.dart';
+
+/// The older empty-state API, kept for its call sites. It draws the shared
+/// [FitEmptyState], which scrolls instead of overflowing on small screens
+/// with large text.
 class EmptyStateWidget extends StatelessWidget {
   final String title;
   final String subtitle;
@@ -17,58 +22,16 @@ class EmptyStateWidget extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 88,
-              height: 88,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
-              ),
-              child: Icon(
-                icon,
-                size: 40,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              title,
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurface,
-                fontWeight: FontWeight.w600,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 10),
-            Text(
-              subtitle,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                height: 1.6,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            if (onAction != null && actionLabel != null) ...[
-              const SizedBox(height: 28),
-              OutlinedButton.icon(
-                onPressed: onAction,
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: Text(actionLabel!),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => FitEmptyState(
+    title: title,
+    message: subtitle,
+    icon: icon,
+    action: onAction != null && actionLabel != null
+        ? OutlinedButton.icon(
+            onPressed: onAction,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: Text(actionLabel!),
+          )
+        : null,
+  );
 }

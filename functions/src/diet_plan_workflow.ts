@@ -8,13 +8,15 @@ import { PermissionDeniedError } from "./authorization_policy";
 import { dietPlanChecks, DietaryTag, dietaryTags, PlanFood as DayFood } from "./diet_plan_conflicts";
 import { AuthenticatedUser } from "./domain";
 import { parseIntake } from "./firestore_client_intake_repository";
-import { ClientIntakeError } from "./client_intake_service";
+import { ClientIntakeError, intakeIsComplete } from "./client_intake_service";
+import { publishedDietPlanFields, readOnboardingRecords } from "./client_onboarding_progress";
 import { parsePlanFoodSelections, PlanFoodItem, resolvePlanFoodItems } from "./food_catalogue";
 import { isCataloguePlanDays, parsePlanDays, planDayFoodItems, planDaySelections,
   resolvePlanDays } from "./diet_plan_days";
 import { customFoodsForPlan } from "./custom_foods";
 import { checkedPlanFoods, PlanFood, planFoodAcknowledgements, planFoodIds } from "./meal_plan_foods";
 import { PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
+import { hasVerifiedPackage } from "./package_membership_service";
 import { foodsMatchingReportedAllergies } from "./plan_food_allergies";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
@@ -28,6 +30,30 @@ const transitions = {
 
 const planDayCount = 15;
 type PlanDay = { meals: { food_ids: string[] }[] };
+
+/**
+ * A published plan is the final onboarding stage. It may only be published
+ * once the client has actually submitted the health intake and completed a
+ * consultation; earlier stages are never advanced by publishing.
+ */
+export async function planPublishBlocker(
+  db: Firestore, transaction: Transaction, clientId: string,
+): Promise<string | null> {
+  const { facts, publicationAfter } = await readOnboardingRecords(db, clientId, transaction, true, false);
+  if (publicationAfter !== null) return null;
+  if (!hasVerifiedPackage(facts.membershipStatus)) {
+    return "Verify the client's package payment before publishing their plan.";
+  }
+  const intakeDone = intakeIsComplete(facts.intakeStatus);
+  const consultationDone = facts.consultationStatus === "completed";
+  if (!intakeDone && !consultationDone) {
+    return "This client cannot receive a published plan yet. The health intake must be submitted and the consultation completed first.";
+  }
+  if (!intakeDone) {
+    return "This client cannot receive a published plan yet. Their health intake has not been submitted.";
+  }
+  return "This client cannot receive a published plan yet. Their consultation has not been completed.";
+}
 
 export class PlanAlreadySubmittedError extends Error {
   constructor() { super("This diet plan has already been submitted for review."); }
@@ -52,8 +78,11 @@ export async function writeDietPlan(
   return writeCatalogueDietPlan(db, actor, clientId, planId, input, correlationId, restoreVersion);
 }
 
-export function publicDietPlan(id: string, data: DocumentData, owner: boolean) {
-  const fields = owner && data.status !== "published" && data.status !== undefined ? data.published : data;
+export function publicDietPlan(
+  id: string, data: DocumentData, owner: boolean, publicationAfter?: number | null,
+) {
+  const published = publishedDietPlanFields(data, publicationAfter ?? null);
+  const fields = owner ? published : data;
   if (!fields) return null;
   const snapshot = dietPlanSnapshot(id, fields, owner, data.created_at);
   return owner ? { ...snapshot,
@@ -61,6 +90,8 @@ export function publicDietPlan(id: string, data: DocumentData, owner: boolean) {
       ? { published_at: data.published_at.toDate().toISOString() } : {}),
   } : { ...snapshot,
     revision: data.revision ?? data.version ?? 1,
+    ...(publicationAfter !== undefined && snapshot.status === "published" && !published
+      ? { publication_locked: true } : {}),
     ...(data.status === "submitted" && data.updated_at instanceof Timestamp
       ? { submitted_at: data.updated_at.toDate().toISOString() } : {}) };
 }
@@ -227,6 +258,10 @@ async function writeCatalogueDietPlan(
     }
     if (transition && priorStatus !== transition.from) {
       throw new AccountInputError("This plan status changed. Refresh before continuing.");
+    }
+    if (action === "publish") {
+      const blocker = await planPublishBlocker(db, transaction, clientId);
+      if (blocker) throw new AccountInputError(blocker);
     }
     if (action === "submit" && !completePlan(previous?.title, previous?.description)) {
       throw new AccountInputError("Add a valid title and description before submitting this plan.");
@@ -477,6 +512,10 @@ async function writeStructuredDietPlan(
     if (transition && priorStatus !== transition.from) {
       throw new AccountInputError("This plan status changed. Refresh before continuing.");
     }
+    if (action === "publish") {
+      const blocker = await planPublishBlocker(db, transaction, clientId);
+      if (blocker) throw new AccountInputError(blocker);
+    }
     if (previous && !transition &&
         (priorStatus === "submitted" || (priorStatus === "approved" && !previousFoods?.length && !previousNamedDays?.length))) {
       throw new AccountInputError("Wait for the current plan decision before editing.");
@@ -579,8 +618,7 @@ async function writeStructuredDietPlan(
   return publicDietPlan(ref.id, (await ref.get()).data()!, false);
 }
 
-const mealTypes = new Set(["breakfast", "lunch", "dinner", "snack"]);
-const mealTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const mealTypes = new Set(["breakfast", "early_morning", "lunch", "dinner", "snack"]);
 
 type StructuredDay = ReturnType<typeof parseStructuredDays>[number];
 
@@ -610,14 +648,17 @@ function parseStructuredDays(value: unknown) {
     }
     const meals = data.meals.map(entry => {
       const { type, time, foods, notes } = planFields(entry, ["type", "time", "foods", "notes"]);
-      if (typeof type !== "string" || !mealTypes.has(type) || typeof time !== "string" || !mealTime.test(time)) {
-        throw new AccountInputError(`Each meal on day ${day} needs a valid meal type and time.`);
+      // Meal times are optional. FitNep plans describe meal types and portions;
+      // older plans that still carry a clock time remain valid.
+      if (typeof type !== "string" || !mealTypes.has(type)) {
+        throw new AccountInputError(`Each meal on day ${day} needs a valid meal type.`);
       }
       if (!Array.isArray(foods) || foods.length < 1 || foods.length > 12) {
         throw new AccountInputError(`Each meal on day ${day} needs between 1 and 12 foods.`);
       }
       const items = foods.map(parseStructuredFood);
-      return { type, time, foods: items, notes: planText(notes === undefined ? "" : notes, "Special notes", 500, true) };
+      return { type, ...(typeof time === "string" && time.trim() && time.length <= 32 ? { time } : {}), foods: items,
+        notes: planText(notes === undefined ? "" : notes, "Special notes", 500, true) };
     });
     return { day, meals };
   });

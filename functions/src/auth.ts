@@ -79,10 +79,15 @@ export class FirebaseAuthVerifier implements AuthVerifier {
         throw new AuthenticationError(error.message, 403,
           uid ? { uid, role: currentRole } : undefined);
       }
-      if (!(error as { code?: string }).code?.startsWith("auth/")) {
-        throw new AuthenticationError("Session verification is unavailable. Try again.", 503);
+      const code = (error as { code?: string }).code;
+      if (code === "auth/user-disabled") {
+        throw new AuthenticationError("This account is inactive. Contact FitNEP support.");
       }
-      throw new AuthenticationError("The authentication token is invalid.");
+      if (code === "auth/argument-error" || code === "auth/invalid-id-token" ||
+          code === "auth/id-token-expired" || code === "auth/id-token-revoked" || code === "auth/user-not-found") {
+        throw new AuthenticationError("The authentication token is invalid.");
+      }
+      throw new AuthenticationError("Session verification is unavailable. Try again.", 503);
     }
   }
 }

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../routes/app_routes.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
+import '../../theme/app_theme.dart';
 
 class WelcomePage extends StatefulWidget {
   const WelcomePage({super.key});
@@ -19,19 +20,25 @@ class _WelcomePageState extends State<WelcomePage> {
   int _page = 0;
   static const _slides = [
     (
+      icon: Icons.inventory_2_outlined,
+      title: 'Choose a nutrition package',
+      description:
+          'Pick the package that suits your goals and pay in NPR. Our team '
+          'verifies your payment before your programme begins.',
+    ),
+    (
       icon: Icons.assignment_outlined,
-      title: 'FILL OUT A NO-PRESSURE APPLICATION',
-      description: 'Share a bit about your goals, challenges, lifestyle, and what you’re looking for in a coach.',
+      title: 'Share your health details',
+      description:
+          'Complete a health intake about your goals, routine, medical history '
+          'and food preferences, then meet your dietitian for a consultation.',
     ),
     (
-      icon: Icons.handshake_outlined,
-      title: 'GET MATCHED WITH THE RIGHT COACH',
-      description: 'Choose a coach — or Kate will help match you based on your needs, communication style, and season of life.',
-    ),
-    (
-      icon: Icons.route_outlined,
-      title: 'WE BUILD AN APPROACH THAT FITS YOUR REAL LIFE',
-      description: 'Once we kick things off, your coach gets to know you as an individual, builds your custom nutrition roadmap, and coaching begins.',
+      icon: Icons.restaurant_menu_rounded,
+      title: 'Get a plan made for you',
+      description:
+          'Your FitNEP dietitian prepares a day-by-day meal plan that fits your '
+          'life and can revise it as you progress.',
     ),
   ];
 
@@ -55,6 +62,7 @@ class _WelcomePageState extends State<WelcomePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
     final lastPage = _page == _slides.length - 1;
 
     return Scaffold(
@@ -128,7 +136,7 @@ class _WelcomePageState extends State<WelcomePage> {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   Text(
-                                    '1:1 NUTRITION SUPPORT',
+                                    'Personal nutrition support',
                                     textAlign: TextAlign.center,
                                     style: theme.textTheme.labelLarge?.copyWith(
                                       color: colors.primary,
@@ -137,7 +145,7 @@ class _WelcomePageState extends State<WelcomePage> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    'HERE’S HOW IT WORKS',
+                                    'Here’s how it works',
                                     textAlign: TextAlign.center,
                                     style: theme.textTheme.bodyMedium?.copyWith(
                                       color: colors.onSurfaceVariant,
@@ -151,7 +159,22 @@ class _WelcomePageState extends State<WelcomePage> {
                                         child: DecoratedBox(
                                           decoration: BoxDecoration(
                                             shape: BoxShape.circle,
-                                            color: colors.primaryContainer,
+                                            gradient: LinearGradient(
+                                              begin: Alignment.topLeft,
+                                              end: Alignment.bottomRight,
+                                              colors: dark
+                                                  ? const [
+                                                      AppColors
+                                                          .darkHeroGradientStart,
+                                                      AppColors
+                                                          .darkHeroGradientEnd,
+                                                    ]
+                                                  : const [
+                                                      AppColors
+                                                          .heroGradientStart,
+                                                      AppColors.heroGradientEnd,
+                                                    ],
+                                            ),
                                             border: Border.all(
                                               color: colors.outlineVariant,
                                             ),
@@ -159,7 +182,7 @@ class _WelcomePageState extends State<WelcomePage> {
                                           child: Icon(
                                             slide.icon,
                                             size: iconSize * 0.5,
-                                            color: colors.onPrimaryContainer,
+                                            color: colors.primary,
                                           ),
                                         ),
                                       ),
@@ -173,9 +196,10 @@ class _WelcomePageState extends State<WelcomePage> {
                                       textAlign: TextAlign.center,
                                       style: theme.textTheme.headlineLarge
                                           ?.copyWith(
-                                            fontSize: 30,
-                                            height: 1.18,
-                                            letterSpacing: -0.8,
+                                            fontSize: 28,
+                                            height: 1.2,
+                                            letterSpacing: -0.5,
+                                            fontWeight: FontWeight.w700,
                                           ),
                                     ),
                                   ),
@@ -248,7 +272,7 @@ class _WelcomePageState extends State<WelcomePage> {
                         onPressed: () => lastPage
                             ? context.pushNamed(AppRoutes.signup)
                             : _showPage(_page + 1),
-                        label: Text(lastPage ? 'APPLY FOR COACHING' : 'Next'),
+                        label: Text(lastPage ? 'Get started' : 'Next'),
                         icon: const Icon(Icons.arrow_forward_rounded, size: 20),
                         iconAlignment: IconAlignment.end,
                       ),
@@ -269,6 +293,12 @@ class _WelcomePageState extends State<WelcomePage> {
                           TextButton(
                             onPressed: () => context.pushNamed(AppRoutes.about),
                             child: const Text('Learn about FitNEP'),
+                          ),
+                          TextButton(
+                            key: const Key('welcome_dietitians_button'),
+                            onPressed: () =>
+                                context.pushNamed(AppRoutes.dietitians),
+                            child: const Text('Our dietitians'),
                           ),
                         ],
                       ),

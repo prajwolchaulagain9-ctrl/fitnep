@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../../widgets/ui/fitnep_ui.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../routes/route_access_gate.dart';
@@ -27,30 +30,36 @@ class StaffAccountHistoryPage extends ConsumerWidget {
             final timestamp =
                 '${locale.formatShortDate(date)} '
                 '${locale.formatTimeOfDay(TimeOfDay.fromDateTime(date))}';
-            return Card(
-              child: ExpansionTile(
-                title: Text(entry.action.label),
-                subtitle: Text(
-                  '${after.displayName}\nBy ${entry.actor} • $timestamp',
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: FitCard(
+                padding: EdgeInsets.zero,
+                child: ExpansionTile(
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  title: Text(entry.action.label),
+                  subtitle: Text(
+                    '${after.displayName}\nBy ${entry.actor} • $timestamp',
+                  ),
+                  leading: const IconBadge(icon: Icons.history_rounded),
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (before == null || before.name != after.name)
+                      _AuditField('Name', before?.name, after.name),
+                    if (before == null || before.email != after.email)
+                      _AuditField('Email', before?.email, after.email),
+                    if (before == null || before.role != after.role)
+                      _AuditField('Role', before?.role.label, after.role.label),
+                    if (before == null || before.isActive != after.isActive)
+                      _AuditField(
+                        'Status',
+                        before == null ? null : _status(before),
+                        _status(after),
+                      ),
+                    _AuditField('Account ID', null, after.uid),
+                  ],
                 ),
-                leading: const Icon(Icons.history_rounded),
-                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (before == null || before.name != after.name)
-                    _AuditField('Name', before?.name, after.name),
-                  if (before == null || before.email != after.email)
-                    _AuditField('Email', before?.email, after.email),
-                  if (before == null || before.role != after.role)
-                    _AuditField('Role', before?.role.label, after.role.label),
-                  if (before == null || before.isActive != after.isActive)
-                    _AuditField(
-                      'Status',
-                      before == null ? null : _status(before),
-                      _status(after),
-                    ),
-                  _AuditField('Account ID', null, after.uid),
-                ],
               ),
             );
           },

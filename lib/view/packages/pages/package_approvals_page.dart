@@ -5,6 +5,7 @@ import '../../../widgets/app_page.dart';
 import '../../../repo/packages/package_repository.dart';
 import '../../../model/packages/payment_models.dart';
 import '../widgets/payment_widgets.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 class PackageApprovalsPage extends ConsumerStatefulWidget {
   const PackageApprovalsPage({super.key});
@@ -35,6 +36,7 @@ class _PackageApprovalsPageState extends ConsumerState<PackageApprovalsPage> {
               for (final status in PaymentStatus.values)
                 ChoiceChip(
                   label: Text(status.label),
+                  showCheckmark: false,
                   selected: status == _status,
                   onSelected: (_) => setState(() => _status = status),
                 ),
@@ -57,12 +59,27 @@ class _PackageApprovalsPageState extends ConsumerState<PackageApprovalsPage> {
               onRetry: () => ref.invalidate(queue),
             ),
             data: (items) => items.isEmpty
-                ? Text(switch (_status) {
-                    PaymentStatus.pending =>
-                      'No payments are awaiting verification.',
-                    PaymentStatus.verified => 'No payments have been verified.',
-                    PaymentStatus.rejected => 'No payments have been rejected.',
-                  })
+                ? FitCard(
+                    child: Row(
+                      children: [
+                        const IconBadge(
+                          icon: Icons.task_alt_rounded,
+                          tone: FitTone.neutral,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(switch (_status) {
+                            PaymentStatus.pending =>
+                              'No payments are awaiting verification.',
+                            PaymentStatus.verified =>
+                              'No payments have been verified.',
+                            PaymentStatus.rejected =>
+                              'No payments have been rejected.',
+                          }),
+                        ),
+                      ],
+                    ),
+                  )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

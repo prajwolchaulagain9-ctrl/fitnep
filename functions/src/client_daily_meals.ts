@@ -1,14 +1,15 @@
-import { FieldValue, Firestore, Timestamp, Transaction } from "firebase-admin/firestore";
+import { FieldValue, Firestore, Transaction } from "firebase-admin/firestore";
 import { accountFrom, AccountInputError, accountMatchesActor, identifier } from "./account_service";
 import { PermissionDeniedError } from "./authorization_policy";
+import { readOnboardingRecords } from "./client_onboarding_progress";
 import { isCataloguePlanDays } from "./diet_plan_days";
 import { publicDietPlan } from "./diet_plan_workflow";
 import type { AuthenticatedUser } from "./domain";
-import { nepalOffsetMinutes } from "./nepal_time";
+import { nepalOffsetMinutes, storedTimeMillis } from "./nepal_time";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
 
 type VisiblePlan = NonNullable<ReturnType<typeof publicDietPlan>>;
-type DatedPlan = { plan: VisiblePlan; start: Timestamp | null; rank: number };
+type DatedPlan = { plan: VisiblePlan; start: number };
 type DailyPlan = { plan: VisiblePlan; day: number; scheduled_date: string };
 const dayMillis = 86_400_000;
 const legacyDayLimit = 15;
@@ -16,34 +17,28 @@ const legacyDayLimit = 15;
 const nepalDate = (instant: number) =>
   new Date(instant + nepalOffsetMinutes * 60_000).toISOString().slice(0, 10);
 
-async function planForDate(db: Firestore, transaction: Transaction, clientId: string,
-  now: number, scheduled_date: string) {
+async function planForDate(db: Firestore, transaction: Transaction, clientId: string, scheduled_date: string) {
+  const { publicationAfter } = await readOnboardingRecords(db, clientId, transaction, true, false);
+  if (publicationAfter === null) return { daily: null, plan_period: null };
   const plans = await transaction.get(db.collection("diet_plans").where("client_id", "==", clientId));
   let latest: DatedPlan | null = null;
-  let upcoming: DatedPlan | null = null;
   for (const document of plans.docs) {
     const data = document.data();
-    const plan = publicDietPlan(document.id, data, true);
+    const plan = publicDietPlan(document.id, data, true, publicationAfter);
     if (!plan || plan.status !== "published") continue;
-    const storedStart = data.published_at ?? data.created_at;
-    const start = storedStart instanceof Timestamp ? storedStart : null;
-    const rank = start?.toMillis() ?? (data.created_at instanceof Timestamp ? data.created_at.toMillis() : -Infinity);
-    if (rank > now) {
-      if (start && (!upcoming || rank < upcoming.rank)) upcoming = { plan, start, rank };
-    } else if (!latest || rank > latest.rank) {
-      latest = { plan, start, rank };
+    const savedAt = data.status === "published" ? data.created_at : data.published?.created_at;
+    const start = storedTimeMillis(data.published_at ?? savedAt ?? data.created_at);
+    if (Number.isFinite(start) && (!latest || start > latest.start)) {
+      latest = { plan, start };
     }
   }
-  const selected = latest ?? upcoming;
-  if (!selected) return { daily: null, plan_period: null };
-  if (!selected.start) return { daily: null, plan_period: null, plan_start_unavailable: true };
-  const length = planLength(selected.plan);
+  if (!latest) return { daily: null, plan_period: null };
+  const length = planLength(latest.plan);
   if (!length) return { daily: null, plan_period: null };
-  const start = nepalDate(selected.start.toMillis());
+  const start = nepalDate(latest.start);
   const startDay = Date.parse(start) / dayMillis;
   const end = new Date((startDay + length - 1) * dayMillis).toISOString().slice(0, 10);
   const plan_period = { start, end };
-  if (!latest) return { daily: null, plan_period, plan_not_started: true };
   const day = Date.parse(scheduled_date) / dayMillis - startDay + 1;
   return { daily: day >= 1 && day <= length ? { plan: latest.plan, day, scheduled_date } : null, plan_period };
 }
@@ -83,7 +78,7 @@ export async function readDailyMeals(db: Firestore, transaction: Transaction, cl
   const now = Date.now();
   const today = nepalDate(now);
   const scheduled_date = date ?? today;
-  const { daily, ...period } = await planForDate(db, transaction, clientId, now, scheduled_date);
+  const { daily, ...period } = await planForDate(db, transaction, clientId, scheduled_date);
   const dates = { scheduled_date, today, ...period, ...(daily ? { day: daily.day } : {}) };
   if (!daily || mealKeys(daily).length === 0) return { ...dates, plan: null };
   const log = await transaction.get(logRef(db, clientId, daily));
@@ -107,7 +102,7 @@ export async function saveDailyMealStatus(db: Firestore, actor: AuthenticatedUse
         !(await new FirestorePrivacyAcceptanceStore(db).hasCurrentAcceptance(clientId, transaction))) {
       throw new PermissionDeniedError();
     }
-    const { daily } = await planForDate(db, transaction, clientId, now, nepalDate(now));
+    const { daily } = await planForDate(db, transaction, clientId, nepalDate(now));
     if (!daily || daily.scheduled_date !== scheduled_date || daily.plan.id !== planId ||
         daily.plan.version !== plan_version || !mealKeys(daily).includes(meal_key)) {
       throw new AccountInputError("Your meal schedule has changed. Refresh and try again.");

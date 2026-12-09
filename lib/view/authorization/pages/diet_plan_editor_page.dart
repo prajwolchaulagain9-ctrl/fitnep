@@ -8,6 +8,8 @@ import '../../routes/route_access_gate.dart';
 import '../widgets/diet_plan_client_context.dart';
 import '../widgets/diet_plan_meal_dialog.dart';
 import '../widgets/diet_plan_meals.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../../repo/shared/friendly_error.dart';
 
 class DietPlanEditorPage extends ConsumerStatefulWidget {
   const DietPlanEditorPage({
@@ -78,7 +80,7 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
     } catch (error) {
       if (mounted) {
         setState(() {
-          _error = error.toString();
+          _error = friendlyErrorMessage(error, action: 'save the plan');
           _saving = false;
         });
       }
@@ -103,7 +105,8 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
     } else {
       meals[index] = meal;
     }
-    meals.sort((a, b) => a.time.compareTo(b.time));
+    // Meals are ordered by meal type; clock times are not part of the plan.
+    meals.sort((a, b) => a.type.index.compareTo(b.type.index));
     setState(() {
       _days[day.number - 1] = DietPlanDay(day.number, meals);
       _error = null;
@@ -287,57 +290,109 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
 
   Widget _buildDay(BuildContext context, DietPlanChecks checks) {
     final day = _currentDay;
-    final colors = Theme.of(context).colorScheme;
     final warningDays = {
       for (final day in _days)
         if (day.meals.any(checks.hasUnacknowledgedWarning)) day.number,
     };
+    final theme = Theme.of(context);
+    final warning = fitToneColors(context, FitTone.warning);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: DropdownButton<int>(
-                isExpanded: true,
-                value: _dayIndex,
-                items: [
-                  for (final (index, day) in _days.indexed)
-                    DropdownMenuItem(
-                      value: index,
+        FitCard(
+          key: const Key('diet_plan_day_header'),
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const IconBadge(
+                    icon: Icons.calendar_month_outlined,
+                    size: 36,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Day ${day.number} of ${_days.length}',
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
+                  StatusChip(
+                    label: day.meals.length == 1
+                        ? '1 meal'
+                        : '${day.meals.length} meals',
+                    tone: day.meals.isEmpty ? FitTone.neutral : FitTone.brand,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButton<int>(
+                      isExpanded: true,
+                      value: _dayIndex,
+                      items: [
+                        for (final (index, day) in _days.indexed)
+                          DropdownMenuItem(
+                            value: index,
+                            child: Text(
+                              'Day ${day.number}'
+                              '${warningDays.contains(day.number) ? ' · Food warnings' : ''}',
+                            ),
+                          ),
+                      ],
+                      onChanged: (index) => _selectDay(index!),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Previous day',
+                    onPressed: _dayIndex == 0
+                        ? null
+                        : () => _selectDay(_dayIndex - 1),
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                  IconButton(
+                    tooltip: 'Next day',
+                    onPressed: _dayIndex == _days.length - 1
+                        ? null
+                        : () => _selectDay(_dayIndex + 1),
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        if (warningDays.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: warning.background,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.warning_amber_rounded, color: warning.foreground),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Semantics(
+                      liveRegion: true,
                       child: Text(
-                        'Day ${day.number}'
-                        '${warningDays.contains(day.number) ? ' · Food warnings' : ''}',
+                        'Resolve or acknowledge food warnings before submitting for review.',
+                        style: TextStyle(color: warning.foreground),
                       ),
                     ),
+                  ),
                 ],
-                onChanged: (index) => _selectDay(index!),
               ),
             ),
-            IconButton(
-              tooltip: 'Previous day',
-              onPressed: _dayIndex == 0
-                  ? null
-                  : () => _selectDay(_dayIndex - 1),
-              icon: const Icon(Icons.chevron_left),
-            ),
-            IconButton(
-              tooltip: 'Next day',
-              onPressed: _dayIndex == _days.length - 1
-                  ? null
-                  : () => _selectDay(_dayIndex + 1),
-              icon: const Icon(Icons.chevron_right),
-            ),
-          ],
-        ),
-        if (warningDays.isNotEmpty)
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              'Resolve or acknowledge food warnings before submitting for review.',
-              style: TextStyle(color: colors.error),
-            ),
           ),
+        ],
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,
@@ -365,39 +420,46 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (day.meals.isEmpty)
-                Card.outlined(
-                  margin: EdgeInsets.zero,
+                const FitCard(
+                  padding: EdgeInsets.zero,
                   child: ListTile(
-                    leading: Icon(
-                      Icons.restaurant_menu_outlined,
-                      color: colors.primary,
+                    leading: IconBadge(
+                      icon: Icons.restaurant_menu_outlined,
+                      tone: FitTone.neutral,
                     ),
-                    title: const Text('No meals scheduled'),
+                    title: Text('No meals scheduled'),
                   ),
                 ),
               for (final (index, meal) in day.meals.indexed)
-                Card.outlined(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ListTile(
-                    title: Text(meal.type.label),
-                    subtitle: DietPlanMealDetails(
-                      meal: meal,
-                      hasFoodWarnings: checks.hasUnacknowledgedWarning(meal),
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: 'Edit ${meal.type.label.toLowerCase()}',
-                          onPressed: () => _editMeal(index),
-                          icon: const Icon(Icons.edit_outlined),
-                        ),
-                        IconButton(
-                          tooltip: 'Remove ${meal.type.label.toLowerCase()}',
-                          onPressed: () => _removeMeal(index),
-                          icon: const Icon(Icons.delete_outline),
-                        ),
-                      ],
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: FitCard(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: ListTile(
+                      leading: const IconBadge(
+                        icon: Icons.restaurant_rounded,
+                        size: 36,
+                      ),
+                      title: Text(meal.type.label),
+                      subtitle: DietPlanMealDetails(
+                        meal: meal,
+                        hasFoodWarnings: checks.hasUnacknowledgedWarning(meal),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Edit ${meal.type.label.toLowerCase()}',
+                            onPressed: () => _editMeal(index),
+                            icon: const Icon(Icons.edit_outlined),
+                          ),
+                          IconButton(
+                            tooltip: 'Remove ${meal.type.label.toLowerCase()}',
+                            onPressed: () => _removeMeal(index),
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

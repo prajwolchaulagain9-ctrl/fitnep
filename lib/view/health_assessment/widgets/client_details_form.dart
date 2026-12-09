@@ -70,6 +70,7 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
   late final AppLifecycleListener _lifecycle;
   IntakeFormWorkspace? _workspace;
   IntakeFormWorkspace? _newerWorkspace;
+  String? _packageName;
   String? _requestId;
   String? _loadError;
   String? _writeError;
@@ -211,6 +212,7 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
         }
         _checking = false;
       });
+      unawaited(_resolvePackageName());
       _scheduleDraftSave();
     } catch (error) {
       if (!mounted) return;
@@ -219,6 +221,33 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
         _checking = false;
         _loadError = _errorMessage(error);
       });
+    }
+  }
+
+  /// Shows the selected program name instead of its internal id. The answer
+  /// itself stays in the existing package_choice field for submission.
+  Future<void> _resolvePackageName() async {
+    if (_packageName != null || _workspace == null) return;
+    try {
+      final package = await _controller.currentPackage();
+      if (!mounted || package == null) return;
+      final control = _controllers[IntakeField.packageChoice]!;
+      final current = control.text.trim();
+      final name = package.name;
+      final looksInternal =
+          current.isEmpty ||
+          current.toLowerCase() == package.id.toLowerCase() ||
+          RegExp(r'^\d+$').hasMatch(current);
+      if (!looksInternal && current != name) return;
+      if (current == name) {
+        setState(() => _packageName = name);
+        return;
+      }
+      control.text = name;
+      setState(() => _packageName = name);
+      _answerChanged(IntakeField.packageChoice);
+    } on Object {
+      // Package lookup is optional; the saved answer remains editable.
     }
   }
 
@@ -392,6 +421,7 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
     _gender = '';
     _guardianConfirmed = false;
     _guardianPromptedFor = null;
+    _packageName = null;
     _newerWorkspace = null;
     _requestId = null;
     _writeAnswers({});
@@ -623,11 +653,12 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
     if (aboutOnly) return true;
 
     final canSubmit =
-        complete ||
-        (healthChanged &&
-            IntakeStep.values.every(
-              (section) => !_stepHasErrors(section, complete: true),
-            ));
+        _workspace!.paymentVerified &&
+        (complete ||
+            (healthChanged &&
+                IntakeStep.values.every(
+                  (section) => !_stepHasErrors(section, complete: true),
+                )));
     if (canSubmit) {
       if (!await _save(submit: true) || !mounted) return false;
     } else if (_hasEdits && (!await _save(submit: false) || !mounted)) {
@@ -997,6 +1028,7 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
         const LinearProgressIndicator(),
     ];
     final lastStep = _step == ClientJourneyStep.review;
+    final paid = _workspace!.paymentVerified;
     final primaryAction = FilledButton.icon(
       onPressed: !enabled
           ? null
@@ -1013,7 +1045,7 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
         editing
             ? 'Save profile'
             : lastStep
-            ? 'Finish health intake'
+            ? (paid ? 'Finish health intake' : 'Save intake draft')
             : _editingReviewSection
             ? 'Return to review'
             : 'Next',
@@ -1039,6 +1071,10 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
     final pinActions = !keyboardOpen && constraints.maxHeight >= textSize * 24;
     final actions = [
       ...writeFeedback,
+      if (!editing && lastStep && !paid)
+        const Text(
+          'You can submit your intake after your payment is verified.',
+        ),
       if (editing || _step.section != null) autosaveStatus,
       const SizedBox(height: 10),
       if (backAction == null)
@@ -1204,6 +1240,8 @@ class _ClientDetailsFormState extends ConsumerState<ClientDetailsForm> {
         step: step,
         controllers: _controllers,
         enabled: enabled,
+        age: _age,
+        packageName: _packageName,
         onChanged: _answerChanged,
         validator: (field) =>
             _fieldError(field, complete: _showValidation == true),

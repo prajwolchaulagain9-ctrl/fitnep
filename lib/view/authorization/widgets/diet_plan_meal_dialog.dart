@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../model/authorization/diet_plan.dart';
 import '../../../model/authorization/diet_plan_conflicts.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';
-import 'diet_plan_meals.dart';
 
 class DietPlanMealDialog extends ConsumerStatefulWidget {
   const DietPlanMealDialog({required this.intakeAccess, this.meal, super.key});
@@ -22,17 +21,15 @@ class _DietPlanMealDialogState extends ConsumerState<DietPlanMealDialog> {
   late String _notes = widget.meal?.notes ?? '';
   late final _foods =
       widget.meal?.foods.map(_FoodInput.new).toList() ?? [_FoodInput()];
-  TimeOfDay? _time;
 
   void _save() {
     if (!_form.currentState!.validate() || _foods.isEmpty) return;
     _form.currentState!.save();
-    final time = _time!;
     Navigator.of(context).pop(
       DietPlanMeal(
         type: _type,
-        time:
-            '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
+        // Preserve a time only when editing an older plan that has one.
+        time: widget.meal?.time ?? '',
         foods: [for (final food in _foods) food.value],
         notes: _notes.trim(),
       ),
@@ -207,43 +204,6 @@ class _DietPlanMealDialogState extends ConsumerState<DietPlanMealDialog> {
                     DropdownMenuItem(value: type, child: Text(type.label)),
                 ],
                 onChanged: (value) => _type = value!,
-              ),
-              const SizedBox(height: 12),
-              FormField<TimeOfDay>(
-                initialValue: widget.meal == null
-                    ? null
-                    : dietMealTime(widget.meal!.time),
-                validator: (value) => value == null ? 'Set a meal time.' : null,
-                onSaved: (value) => _time = value,
-                builder: (field) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        final time = await showTimePicker(
-                          context: context,
-                          initialTime:
-                              field.value ??
-                              const TimeOfDay(hour: 8, minute: 0),
-                        );
-                        if (time != null && field.mounted) {
-                          field.didChange(time);
-                        }
-                      },
-                      icon: const Icon(Icons.schedule_outlined),
-                      label: Text(
-                        field.value?.format(context) ?? 'Set meal time',
-                      ),
-                    ),
-                    if (field.errorText case final error?)
-                      Text(
-                        error,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                  ],
-                ),
               ),
               const SizedBox(height: 12),
               for (final (index, food) in _foods.indexed)

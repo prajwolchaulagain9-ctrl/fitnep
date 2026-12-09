@@ -15,8 +15,8 @@ import '../../../model/admin/client_entity.dart';
 import '../../../model/admin/staff_account_entity.dart';
 import '../../../repo/admin/client_assignment_repository.dart';
 import '../../../repo/admin/staff_account_repository.dart';
-import '../../theme/app_theme.dart';
 import '../../routes/app_routes.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 class ClientProfilePage extends ConsumerWidget {
   final String clientId;
@@ -40,9 +40,9 @@ class ClientProfilePage extends ConsumerWidget {
           SnackBar(
             content: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.check_circle_rounded,
-                  color: AppColors.statusActive,
+                  color: Theme.of(context).colorScheme.onInverseSurface,
                   size: 18,
                 ),
                 const SizedBox(width: 10),
@@ -58,9 +58,9 @@ class ClientProfilePage extends ConsumerWidget {
           SnackBar(
             content: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.error_outline_rounded,
-                  color: AppColors.statusInactive,
+                  color: Theme.of(context).colorScheme.onInverseSurface,
                   size: 18,
                 ),
                 const SizedBox(width: 10),
@@ -76,7 +76,7 @@ class ClientProfilePage extends ConsumerWidget {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: state.isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const FitLoadingState(label: 'Loading client profile')
           : client == null
           ? EmptyStateWidget(
               title: 'Client not found',
@@ -189,7 +189,9 @@ class ClientProfilePage extends ConsumerWidget {
   ) {
     final client = state.client!;
     return SliverAppBar(
-      expandedHeight: 200,
+      // Taller with large text so the name and status still fit.
+      expandedHeight:
+          136 + 64 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 2.5),
       pinned: true,
       backgroundColor: Theme.of(context).colorScheme.surface,
       foregroundColor: Theme.of(context).colorScheme.onSurface,
@@ -198,7 +200,11 @@ class ClientProfilePage extends ConsumerWidget {
         collapseMode: CollapseMode.parallax,
       ),
       actions: [
-        IconButton(icon: const Icon(Icons.more_vert_rounded), onPressed: () {}),
+        IconButton(
+          tooltip: 'Refresh client profile',
+          icon: const Icon(Icons.refresh_rounded),
+          onPressed: controller.refresh,
+        ),
       ],
     );
   }
@@ -248,30 +254,18 @@ class _ProfileHeader extends StatelessWidget {
   final ClientEntity client;
   const _ProfileHeader({required this.client});
 
-  static const _colors = [
-    AppColors.primary,
-    AppColors.info,
-    AppColors.actionPackageChange,
-    AppColors.warning,
-    AppColors.error,
-    AppColors.success,
-  ];
-
-  Color get _color {
-    final hash = client.name.codeUnits.fold(0, (p, e) => p + e);
-    return _colors[hash % _colors.length];
-  }
-
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Theme.of(context).colorScheme.surface,
-            _color.withValues(alpha: 0.08),
+            colors.surface,
+            colors.primaryContainer.withValues(alpha: 0.7),
           ],
         ),
       ),
@@ -281,23 +275,14 @@ class _ProfileHeader extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  color: _color.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: _color.withValues(alpha: 0.5),
-                    width: 2,
-                  ),
-                ),
-                child: Center(
+              ExcludeSemantics(
+                child: CircleAvatar(
+                  radius: 34,
+                  backgroundColor: colors.primaryContainer,
                   child: Text(
                     client.initials,
-                    style: TextStyle(
-                      color: AppColors.statusTone(context, _color),
-                      fontSize: 26,
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      color: colors.onPrimaryContainer,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -314,8 +299,9 @@ class _ProfileHeader extends StatelessWidget {
                         client.name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.headlineMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -337,60 +323,52 @@ class _DeactivationNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(top: 16),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.statusInactiveContainer,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: AppColors.statusInactive.withValues(alpha: 0.4),
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.block_rounded,
-            color: AppColors.statusInactive,
-            size: 20,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Account Deactivated',
-                  style: TextStyle(
-                    color: AppColors.statusInactive,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                  ),
-                ),
-                if (client.deactivationReason != null) ...[
-                  const SizedBox(height: 4),
+    final theme = Theme.of(context);
+    final tone = fitToneColors(context, FitTone.danger);
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: FitCard(
+        color: tone.background,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.block_rounded, color: tone.foreground, size: 22),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    'Reason: ${client.deactivationReason}',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: AppColors.statusInactive.withValues(alpha: 0.8),
-                      height: 1.5,
+                    'Account Deactivated',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: tone.foreground,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                ],
-                if (client.deactivatedAt != null) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    'Deactivated on: ${DateFormat('dd MMM yyyy').format(client.deactivatedAt!)}',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: AppColors.statusInactive.withValues(alpha: 0.6),
+                  if (client.deactivationReason != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Reason: ${client.deactivationReason}',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: tone.foreground,
+                        height: 1.5,
+                      ),
                     ),
-                  ),
+                  ],
+                  if (client.deactivatedAt != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Deactivated on: ${DateFormat('dd MMM yyyy').format(client.deactivatedAt!)}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tone.foreground,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -486,6 +464,7 @@ class _OnboardingSection extends StatelessWidget {
                     OnboardingStepState.inProgress => Icons.pending_rounded,
                     OnboardingStepState.notStarted =>
                       Icons.radio_button_unchecked_rounded,
+                    OnboardingStepState.locked => Icons.lock_outline_rounded,
                   },
                   size: 18,
                   color: step.state == OnboardingStepState.completed
@@ -579,7 +558,7 @@ class _DietitianPicker extends ConsumerWidget {
       content: SizedBox(
         width: 360,
         child: dietitians.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const FitLoadingState(label: 'Loading dietitians'),
           error: (error, _) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -590,7 +569,7 @@ class _DietitianPicker extends ConsumerWidget {
               }),
               TextButton(
                 onPressed: () => ref.invalidate(activeDietitiansProvider),
-                child: const Text('Retry'),
+                child: const Text('Try again'),
               ),
             ],
           ),
@@ -649,7 +628,7 @@ class _PaymentSummarySection extends StatelessWidget {
               child: _SummaryCard(
                 label: 'Total Paid',
                 value: 'Rs. ${client.totalAmountPaid.toStringAsFixed(0)}',
-                color: AppColors.statusActive,
+                tone: FitTone.success,
                 icon: Icons.check_circle_outline_rounded,
               ),
             ),
@@ -658,9 +637,9 @@ class _PaymentSummarySection extends StatelessWidget {
               child: _SummaryCard(
                 label: 'Outstanding',
                 value: 'Rs. ${client.outstandingAmount.toStringAsFixed(0)}',
-                color: client.outstandingAmount > 0
-                    ? AppColors.statusInactive
-                    : Theme.of(context).colorScheme.onSurfaceVariant,
+                tone: client.outstandingAmount > 0
+                    ? FitTone.danger
+                    : FitTone.neutral,
                 icon: Icons.pending_outlined,
               ),
             ),
@@ -682,52 +661,59 @@ class _PaymentSummarySection extends StatelessWidget {
 class _SummaryCard extends StatelessWidget {
   final String label;
   final String value;
-  final Color color;
+  final FitTone tone;
   final IconData icon;
 
   const _SummaryCard({
     required this.label,
     required this.value,
-    required this.color,
+    required this.tone,
     required this.icon,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
+    final theme = Theme.of(context);
+    final colors = fitToneColors(context, tone);
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
+        color: colors.background,
+        borderRadius: BorderRadius.circular(16),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 16, color: color),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 16, color: colors.foreground),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.foreground,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                value,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  color: colors.foreground,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: TextStyle(
-              color: color,
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -745,10 +731,10 @@ class _PaymentHistorySection extends StatelessWidget {
       children: [
         if (client.paymentHistory.isEmpty)
           Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
+            padding: const EdgeInsets.symmetric(vertical: 16),
             child: Text(
               'No payment records.',
-              style: TextStyle(
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
@@ -756,9 +742,17 @@ class _PaymentHistorySection extends StatelessWidget {
         else
           ...client.paymentHistory.asMap().entries.map((entry) {
             final i = entry.key;
+            final payment = entry.value;
             return PaymentHistoryTile(
-              payment: entry.value,
+              key: ValueKey('payment_history_${payment.id}'),
+              payment: payment,
               isLast: i == client.paymentHistory.length - 1,
+              onTap: payment.isPaymentRecord
+                  ? () => context.pushNamed(
+                      AppRoutes.paymentDetailsName,
+                      pathParameters: {'id': payment.id},
+                    )
+                  : null,
             );
           }),
       ],
@@ -796,45 +790,26 @@ class _PackageHistorySection extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           entry.packageName,
-                          style: TextStyle(
-                            color: isCurrent
-                                ? Theme.of(context).colorScheme.onSurface
-                                : Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                            fontWeight: isCurrent
-                                ? FontWeight.w600
-                                : FontWeight.w400,
-                            fontSize: 14,
-                          ),
-                        ),
-                        if (isCurrent) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .primaryContainer,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              'Current',
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.primary,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
+                          style: Theme.of(context).textTheme.bodyLarge
+                              ?.copyWith(
+                                color: isCurrent
+                                    ? Theme.of(context).colorScheme.onSurface
+                                    : Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                fontWeight: isCurrent
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
                               ),
-                            ),
-                          ),
-                        ],
+                        ),
+                        if (isCurrent) const StatusChip(label: 'Current'),
                       ],
                     ),
                     Text(
@@ -896,8 +871,8 @@ class _ActionButton extends StatelessWidget {
         child: ElevatedButton.icon(
           onPressed: state.isAssigning ? null : onDeactivate,
           style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.statusInactive,
-            foregroundColor: Colors.white,
+            backgroundColor: Theme.of(context).colorScheme.error,
+            foregroundColor: Theme.of(context).colorScheme.onError,
             padding: const EdgeInsets.symmetric(vertical: 16),
           ),
           icon: const Icon(Icons.block_rounded),
@@ -935,12 +910,8 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
+    return FitCard(
+      padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -948,26 +919,20 @@ class _SectionCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
             child: Row(
               children: [
-                Icon(
-                  icon,
-                  color: Theme.of(context).colorScheme.primary,
-                  size: 18,
-                ),
-                const SizedBox(width: 10),
+                IconBadge(icon: icon, size: 36),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     title,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: Theme.of(context).colorScheme.onSurface,
-                    ),
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 10),
-          const Divider(indent: 16, endIndent: 16),
+          const Divider(indent: 16, endIndent: 16, height: 1),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
             child: Column(
@@ -990,34 +955,40 @@ class _InfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    // The label sits above the value so long values and large text never
+    // squeeze into a fixed-width column.
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            icon,
-            size: 16,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(icon, size: 18, color: colors.onSurfaceVariant),
           ),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 100,
-            child: Text(
-              label,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
+          const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              value,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurface,
-                fontWeight: FontWeight.w500,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
             ),
           ),
         ],

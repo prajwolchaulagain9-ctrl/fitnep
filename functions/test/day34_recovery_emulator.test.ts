@@ -47,9 +47,24 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     now = Date.now() + 1000;
     await db.doc("client_assignments/client").set({ active: true, client_id: "client", dietitian_id: "dietitian", version: 1,
       assigned_at: new Date(now).toISOString(), assigned_by_id: "admin", team_member_ids: [] });
-    await db.doc("client_intakes/client").set({ client_id: "client", version: 1, status: "submitted", allergies: ["Private allergy"] });
+    await db.doc("client_intakes/client").set({
+      client_id: "client", version: 1, status: "submitted", allergies: ["Private allergy"],
+      submitted_at: Timestamp.fromMillis(now - 20_000),
+    });
   });
   after(() => deleteApp(app));
+
+  async function seedPublicationPrerequisites(clientId = "client") {
+    await db.doc(`customer_purchases/${clientId}/purchases/active`).set({
+      purchased_at: Timestamp.fromMillis(now - 86_400_000),
+      expires_at: Timestamp.fromMillis(now + 86_400_000),
+    });
+    await db.doc(`consultations/attended-${clientId}`).set({
+      client_id: clientId, status: "completed", completed_by: "dietitian",
+      scheduled_at: Timestamp.fromMillis(now - 16_000),
+      completed_at: Timestamp.fromMillis(now - 8_000),
+    });
+  }
 
   async function enqueue() {
     let id = "";
@@ -291,7 +306,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const index = (token: string) => api.get("/clients/client/intake/versions").auth(token, { type: "bearer" });
     const legacyList = await index(owner).expect(200);
     assert.deepEqual(legacyList.body.data, {
-      client_id: "client", versions: [{ version: 1, submitted_at: null }], next_before: null,
+      client_id: "client", versions: [{ version: 1, submitted_at: new Date(now - 20_000).toISOString() }], next_before: null,
     });
     await api.put("/intakes/me/draft").auth(owner, { type: "bearer" }).send(legacyInput).expect(200);
     const input = { ...legacyInput, expected_draft_revision: 1, request_id: "submit-intake-version-two" };
@@ -437,9 +452,15 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(profile.body.data.account.contact_email, draft.answers.contact_email);
     assert.equal(profile.body.data.account.date_of_birth, minorBirth);
     assert.equal(profile.body.data.account.gender, "Woman");
-    const submitted = await submit({
+    const submission = {
       ...fullDraft, expected_draft_revision: 2, request_id: "submit-health-with-separate-profile",
-    }).expect(200);
+    };
+    await submit(submission).expect(409);
+    await savedPurchase.set({
+      purchased_at: Timestamp.fromMillis(now - 86_400_000),
+      expires_at: Timestamp.fromMillis(now + 86_400_000),
+    });
+    const submitted = await submit(submission).expect(200);
     assert.equal(submitted.body.data.version, 1);
     assert.deepEqual(submitted.body.data.answers, answers);
     const record = (await db.doc("client_intakes/client/versions/1").get()).data()!;
@@ -572,7 +593,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const adminName = "Admin Reviewer";
     batch.update(db.doc("users/admin"), { full_name: adminName });
     batch.set(db.doc("client_intakes/other-client"), {
-      review_action: "missing_information", review_updated_at: time, review_note: "Private legacy note",
+      review_action: "missing_information", submitted_at: time, review_updated_at: time, review_note: "Private legacy note",
     });
     for (const uid of ["client", "other-client"]) {
       batch.set(db.doc(`customer_purchases/${uid}/purchases/active`), {
@@ -602,13 +623,11 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual(page.body.data, {
       clients: [{
         id: "client", full_name: "Hari Sharma", email: "client@fitnep.test",
-        package_status: "active", plan_status: "published", intake_status: "submitted",
+        package_status: "active", plan_status: "locked", intake_status: "submitted",
         last_activity_at: activity.toDate().toISOString(),
         onboarding: {
-          // No consultation exists, so the published plan completes the fifth
-          // step and the consultation is still the step in progress.
-          completed_count: 5, current_step: "consultation",
-          current_step_label: "Consultation Scheduled", total: 6,
+          completed_count: 4, current_step: "consultation",
+          current_step_label: "Consultation", total: 6,
         },
       }],
       next_cursor: "client",
@@ -623,7 +642,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual(noPlan.body.data, second.body.data);
     await db.doc("diet_plans/latest").delete();
     const legacy = await list(dietitian).query({ search: "Hari" }).expect(200);
-    assert.equal(legacy.body.data.clients[0].plan_status, "unavailable");
+    assert.equal(legacy.body.data.clients[0].plan_status, "locked");
     await db.doc("diet_plans/latest").set({
       client_id: "client", status: "published", updated_at: Timestamp.fromMillis(time.toMillis() + 1),
     });
@@ -632,7 +651,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await db.doc("client_assignments/client").update({ assigned_at: time.toDate().toISOString() });
     await api.patch("/dietitian/assigned-clients/client/intake/review")
       .auth(dietitian, { type: "bearer" }).send({ action: "reviewed", expected_version: 1 }).expect(200);
-    const reviewed = await list(dietitian).query({ plan_status: "published" }).expect(200);
+    const reviewed = await list(dietitian).query({ plan_status: "locked" }).expect(200);
     assert.equal(reviewed.body.data.clients[0].intake_status, "reviewed");
     const reviewTime: Timestamp = (await db.doc("client_intakes/client").get()).get("review_updated_at");
     assert.equal(reviewed.body.data.clients[0].last_activity_at, reviewTime.toDate().toISOString());
@@ -656,6 +675,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await db.doc("food_catalog/rice").set({ name: "Rice", allergens: [], restriction_conflicts: [] });
     await db.doc("client_intakes/other-client").set({
       client_id: "other-client", status: "submitted", allergies: [], dietary_restrictions: [],
+      submitted_at: Timestamp.fromMillis(now - 20_000),
     });
     const mealDays = Array.from({ length: 15 }, () => ({ meals: [{ food_ids: ["rice"] }] }));
     const newPlan = await api.post("/clients/other-client/diet-plans").auth(dietitian, { type: "bearer" })
@@ -670,6 +690,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const initialSubmission = (await act(dietitian, "submit", newPlan.body.data.plan.revision).expect(200)).body.data.plan;
     const initialApproval = (await act(admin, "approve", initialSubmission.revision).expect(200)).body.data.plan;
     await api.get(`/diet-plans/${planId}`).auth(clientToken, { type: "bearer" }).expect(403);
+    await act(admin, "publish", initialApproval.revision).expect(400);
+    await seedPublicationPrerequisites("other-client");
     const initialPublished = (await act(admin, "publish", initialApproval.revision).expect(200)).body.data.plan;
     await assignment.update({ team_member_ids: [], team_member_role_revisions: {} });
     const expectPlanNotice = async (version: number) => {
@@ -691,7 +713,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(otherPlan.body.data.diet_plan.title, "Training plan");
     const newlyPublished = await list(dietitian).query({ search: "Asha", plan_status: "published" }).expect(200);
     assert.equal(newlyPublished.body.data.clients[0].id, "other-client");
-    assert.equal(newlyPublished.body.data.clients[0].package_status, "unavailable");
+    assert.equal(newlyPublished.body.data.clients[0].package_status, "active");
     assert.equal(newlyPublished.body.data.clients[0].plan_status, "published");
     await db.doc("customer_purchases/other-client/purchases/active").update({
       expires_at: Timestamp.fromMillis(now + 86_400_000),
@@ -742,6 +764,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await act(replacement, "publish", approved.revision).expect(403);
     await act(admin, "publish", approved.revision).expect(403);
     await assignment.update({ team_member_ids: ["admin"], team_member_role_revisions: { admin: 0 } });
+    await db.doc("package_memberships/malformed").delete();
     const publishedUpdate = (await act(admin, "publish", approved.revision).expect(200)).body.data.plan;
     assert.equal(publishedUpdate.version, 5);
     await expectPlanNotice(5);
@@ -771,6 +794,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   });
 
   it("saves, protects, and versions a dietitian's structured 15-day draft", async () => {
+    await seedPublicationPrerequisites();
     await new FirestorePrivacyAcceptanceStore(db).recordForClient("client", {
       age: 24, privacy_policy_accepted: true, privacy_policy_version: privacyPolicyVersion,
     });
@@ -814,9 +838,9 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await create(client).send(draft).expect(403);
     await create(dietitian).send({ ...draft, draft: false }).expect(400);
     await create(dietitian).send({ ...draft, days: days.slice(0, 14) }).expect(400);
-    const invalidTime = structuredClone(days);
-    invalidTime[0]!.meals[0]!.time = "24:05";
-    await create(dietitian).send({ ...draft, days: invalidTime }).expect(400);
+    const invalidType = structuredClone(days);
+    invalidType[0]!.meals[0]!.type = "unknown";
+    await create(dietitian).send({ ...draft, days: invalidType }).expect(400);
     const emptyPortion = structuredClone(days);
     emptyPortion[14]!.meals[3]!.foods[0]!.portion = " ";
     await create(dietitian).send({ ...draft, days: emptyPortion }).expect(400);
@@ -863,6 +887,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   });
 
   it("blocks unresolved food warnings against the latest intake and records private acknowledgements", async () => {
+    await seedPublicationPrerequisites();
     await new FirestorePrivacyAcceptanceStore(db).recordForClient("client", {
       age: 24, privacy_policy_accepted: true, privacy_policy_version: privacyPolicyVersion,
     });
@@ -940,6 +965,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   });
 
   it("keeps custom foods private and checks the current intake before submit and publish", async () => {
+    await seedPublicationPrerequisites();
     const api = request(createNotificationApp({ accounts, authVerifier: new FirebaseAuthVerifier(accounts),
       notificationRepository: new InMemoryNotificationRepository(),
       privateRecordsStore: new FirestorePrivateRecordsStore(db, new FirestorePrivacyPreferencesRepository(db)),
@@ -1064,7 +1090,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual(await publishedPlan(), latest);
   });
 
-  it("accepts unpaid intake submissions and sends one notice after assignment", async () => {
+  it("requires payment for intake submission and sends one notice after assignment", async () => {
     const { draft, submit } = await submissionFixture();
     const clientNotices = async () => {
       const snapshot = await db.collection("notifications")
@@ -1075,12 +1101,17 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const savedAssignment = (await assignment.get()).data()!;
     await assignment.delete();
     await db.doc("client_intakes/client").delete();
-    await db.doc("customer_purchases/client/purchases/intake-membership").delete();
+    const membership = db.doc("customer_purchases/client/purchases/intake-membership");
+    const verified = (await membership.get()).data()!;
+    await membership.delete();
     const { age: _age, date_of_birth: dateOfBirth, ...answers } = draft.answers;
     await db.doc("users/client").update({ date_of_birth: dateOfBirth });
-    const first = await submit({ ...draft, answers, request_id: "submit-before-assignment" }).expect(200);
+    const input = { ...draft, answers, request_id: "submit-before-assignment" };
+    await submit(input).expect(409);
+    await membership.set(verified);
+    const first = await submit(input).expect(200);
     assert.equal(first.body.data.version, 1);
-    assert.equal(first.body.data.membership_active, false);
+    assert.equal(first.body.data.membership_active, true);
     const submitted = await db.collection("workflow_outbox").get();
     assert.equal(submitted.size, 1);
     assert.equal(submitted.docs[0]!.get("event_type"), "intake.submitted");

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../widgets/ui/fitnep_ui.dart';
+
 import '../../../repo/health_assessment/client_intake_remote_datasource.dart';
 import '../../../repo/health_assessment/intake_history_repository.dart';
 
@@ -90,20 +92,13 @@ class _IntakeHistoryPageState extends ConsumerState<IntakeHistoryPage> {
 
   Widget _buildResults(BuildContext context) {
     if (_loading && _versions.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const FitLoadingState(label: 'Loading intake history');
     }
     if (_error case final error?) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(error, textAlign: TextAlign.center),
-              TextButton(onPressed: _refresh, child: const Text('Try again')),
-            ],
-          ),
-        ),
+      return FitErrorState(
+        title: 'Could not load intake history',
+        message: error,
+        onRetry: _refresh,
       );
     }
     return RefreshIndicator(
@@ -113,24 +108,40 @@ class _IntakeHistoryPageState extends ConsumerState<IntakeHistoryPage> {
         padding: const EdgeInsets.all(16),
         children: [
           if (_versions.isEmpty)
-            const Center(
-              child: Text('No intake versions have been submitted yet.'),
+            const FitCard(
+              child: Row(
+                children: [
+                  IconBadge(icon: Icons.history_rounded, tone: FitTone.neutral),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Text('No intake versions have been submitted yet.'),
+                  ),
+                ],
+              ),
             ),
           for (final entry in _versions)
-            Card(
-              child: ListTile(
-                title: Text('Version ${entry.version}'),
-                subtitle: entry.submittedAt == null
-                    ? null
-                    : Text(
-                        MaterialLocalizations.of(context)
-                            .formatMediumDate(entry.submittedAt!.toLocal()),
-                      ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () async {
-                  await widget.openVersion(context, entry.version);
-                  if (mounted) await _refresh();
-                },
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: FitCard(
+                padding: EdgeInsets.zero,
+                child: ListTile(
+                  leading: const IconBadge(
+                    icon: Icons.assignment_outlined,
+                    size: 36,
+                  ),
+                  title: Text('Version ${entry.version}'),
+                  subtitle: entry.submittedAt == null
+                      ? null
+                      : Text(
+                          MaterialLocalizations.of(context)
+                              .formatMediumDate(entry.submittedAt!.toLocal()),
+                        ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    await widget.openVersion(context, entry.version);
+                    if (mounted) await _refresh();
+                  },
+                ),
               ),
             ),
           if (_next case final cursor?)

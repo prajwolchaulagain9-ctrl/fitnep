@@ -227,7 +227,7 @@ void main() {
     expect(destination.lastReferenceId, 'record-99');
     expect(inbox.readIds, ['notice-1']);
     expect(find.text('Diet Plan Details'), findsOneWidget);
-    expect(find.text('Submitted for Review'), findsOneWidget);
+    expect(find.text('Submitted for review'), findsOneWidget);
     expect(find.text('Read only'), findsOneWidget);
     expect(find.text('Edit plan'), findsNothing);
     await tester.scrollUntilVisible(find.text('Submission ID'), 200);
@@ -238,7 +238,7 @@ void main() {
       'client-1',
       'Dietitian B',
       'dietitian-1',
-      'Draft \u2192 Submitted for Review',
+      'Draft \u2192 Submitted for review',
       DateFormat.yMMMMd().add_jm().format(submission.createdAt.toLocal()),
     ]) {
       expect(find.text(text), findsOneWidget);
@@ -295,7 +295,7 @@ void main() {
       expect(repository.lastReferenceId, 'record-99');
       if (testCase.$2 == NotificationType.dietPlan) {
         expect(find.text('Read only'), findsOneWidget);
-        expect(find.text('Submitted for Review'), findsOneWidget);
+        expect(find.text('Submitted for review'), findsOneWidget);
         expect(find.text('Edit plan'), findsNothing);
         expect(find.text('Add meal'), findsNothing);
         await tester.scrollUntilVisible(find.text('Meal 1: Rice'), 150);
@@ -496,7 +496,7 @@ void main() {
       );
 
       api.unavailableVersion = null;
-      await tester.tap(find.text('Try Again'));
+      await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
       expect(api.requestedVersions, [1, 3, 1, 3]);
       expect(find.text('Plan Comparison'), findsOneWidget);
