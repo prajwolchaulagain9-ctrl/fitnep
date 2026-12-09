@@ -74,6 +74,12 @@ class _DietPlanApi extends Fake implements AuthorizationRepository {
         'status': 'submitted',
         'saved_by_name': 'Dietitian A',
         'saved_at': '2026-11-28T12:00:00Z',
+        'review': {
+          'status': 'returned',
+          'reason': 'Include a vegetarian lunch option.',
+          'decided_by_name': 'Admin Reviewer',
+          'decided_at': '2026-11-29T12:00:00Z',
+        },
       },
       {
         'version': 1,
@@ -314,6 +320,12 @@ void main() {
         expect(find.text('Plan Version History'), findsOneWidget);
         expect(find.text('Current'), findsOneWidget);
         expect(find.text('Previous version'), findsNWidgets(2));
+        expect(find.text('Submitted for review · Read only'), findsOneWidget);
+        expect(
+          find.textContaining('Returned for changes by Admin Reviewer'),
+          findsOneWidget,
+        );
+        expect(find.text('Include a vegetarian lunch option.'), findsOneWidget);
         for (final (date, attribution) in [
           ('2026-11-30T12:00:00Z', 'Updated by Dietitian A'),
           ('2026-11-28T12:00:00Z', 'Updated by Dietitian A'),
@@ -390,7 +402,10 @@ void main() {
     expect(restore, findsNothing);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('View Version 1'));
+    final originalVersion = find.text('View Version 1');
+    await tester.scrollUntilVisible(originalVersion, 120);
+    await tester.pumpAndSettle();
+    await tester.tap(originalVersion);
     await tester.pumpAndSettle();
     await tester.tap(restore);
     await tester.pumpAndSettle();
@@ -429,10 +444,12 @@ void main() {
     expect(api.restoreRequests, 2);
     expect(find.text('Plan Version History'), findsOneWidget);
     expect(find.text('View Version 4'), findsOneWidget);
-    expect(find.text('View Version 1'), findsOneWidget);
     expect(find.text('Restored from Version 1'), findsOneWidget);
     expect(find.textContaining('Restored by Dietitian A'), findsOneWidget);
     expect(find.text('Restored Version 1 as Version 4.'), findsOneWidget);
+    await tester.scrollUntilVisible(originalVersion, 120);
+    await tester.pumpAndSettle();
+    expect(originalVersion, findsOneWidget);
   });
 
   testWidgets(

@@ -71,12 +71,24 @@ function recordPlanReview(transaction: Transaction, plan: DocumentReference, cli
 
 export async function readPlanVersionDecisions(transaction: Transaction, plan: DocumentReference, clientId: string,
   snapshots: DocumentData[]) {
-  if (snapshots.length === 0) return snapshots;
-  const decisions = await transaction.getAll(...snapshots.map(snapshot => planReviewDecisionRef(plan, snapshot.version ?? 1)));
-  return snapshots.map((snapshot, index) => {
-    const decision = decisions[index]!.data();
-    if (!decision || decision.plan_id !== plan.id || decision.client_id !== clientId) return snapshot;
-    return { ...snapshot, ...decision, status: snapshot.status === "published" ? "published" : decision.status };
+  if (snapshots.length === 0) return [];
+  const versions = snapshots.map(snapshot => snapshot.version ?? 1);
+  const decisions = await transaction.getAll(...versions.map(version => planReviewDecisionRef(plan, version)));
+  return decisions.map((doc, index) => {
+    const decision = doc.data();
+    if (!decision || decision.plan_id !== plan.id || decision.client_id !== clientId ||
+        decision.version !== versions[index] || (decision.status !== "approved" && decision.status !== "returned")) {
+      return undefined;
+    }
+    const returned = decision.status === "returned";
+    const at = returned ? decision.returned_at : decision.reviewed_at;
+    const name = returned ? decision.returned_by_name : decision.reviewed_by_name;
+    return {
+      status: decision.status,
+      decided_at: at instanceof Timestamp ? at.toDate().toISOString() : null,
+      decided_by_name: typeof name === "string" ? name : null,
+      ...(returned && typeof decision.return_reason === "string" ? { reason: decision.return_reason } : {}),
+    };
   });
 }
 

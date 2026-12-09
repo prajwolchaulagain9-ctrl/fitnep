@@ -951,9 +951,11 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(returned.status, "returned");
     await update(reviewer, { action: "approve", revision: returned.revision }).expect(400);
     const history = (await request(api).get(`/diet-plans/${id}/versions`).set(dietitian).expect(200)).body.data.versions;
-    assert.equal(history[0].status, "returned");
-    assert.equal(history[0].return_reason, reason);
-    assert(Number.isFinite(Date.parse(history[0].returned_at)));
+    assert.equal(history[0].status, "submitted");
+    assert.equal(history[0].review.status, "returned");
+    assert.equal(history[0].review.reason, reason);
+    assert.equal(history[0].review.decided_by_name, returned.returned_by_name);
+    assert(Number.isFinite(Date.parse(history[0].review.decided_at)));
     await update(dietitian, { ...reviewDraft, meal_days: mealDays, revision: returned.revision }).expect(200);
     const outbox = await db.collection("workflow_outbox").where("target_id", "==", id).get();
     const event = outbox.docs.find(row => row.get("event_type") === "plan.returned");

@@ -438,6 +438,14 @@ class _PlanHistoryPage extends ConsumerWidget {
     final attribution = name == null
         ? 'Dietitian not recorded'
         : '$action by $name';
+    final review = entry['review'] as Map?;
+    final decision = switch (review?['status']) {
+      'returned' => 'Returned for changes',
+      'approved' => 'Approved',
+      _ => null,
+    };
+    final reviewer = review?['decided_by_name'] as String?;
+    final decisionAt = DateTime.tryParse(review?['decided_at'] as String? ?? '');
     return ListTile(
       title: Wrap(
         spacing: 8,
@@ -452,6 +460,16 @@ class _PlanHistoryPage extends ConsumerWidget {
         children: [
           Text('$dateLabel · $attribution'),
           Text('${status.label} · Read only'),
+          if (decision != null) ...[
+            Text(
+              [
+                reviewer == null ? decision : '$decision by $reviewer',
+                if (decisionAt != null)
+                  DateFormat.yMMMMd().add_jm().format(decisionAt.toLocal()),
+              ].join(' · '),
+            ),
+            if (review?['reason'] case final String reason) Text(reason),
+          ],
           if (sourceVersion is int)
             Text('Restored from Version $sourceVersion'),
           TextButton(
