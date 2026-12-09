@@ -6,6 +6,7 @@ import { Firestore, getFirestore, Timestamp } from "firebase-admin/firestore";
 import request from "supertest";
 import { planFoodDetails } from "../src/food_catalogue";
 import { foodCatalogueSeed } from "../src/food_catalogue_seed";
+import type { PlanDaySelection } from "../src/diet_plan_days";
 import { FirestoreAccountService } from "../src/account_service";
 import { createNotificationApp } from "../src/http_app";
 import { createFitnepDependencies } from "../src/api_factory";
@@ -80,10 +81,10 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   const act = (id: string, uid: string, action: string, version: number) =>
     request(api).patch(planPath(id)).set(bearer(uid)).send({ action, version });
 
-  function fifteenDays() {
+  function fifteenDays(): PlanDaySelection[] {
     return Array.from({ length: 15 }, (_, index) => ({
       meals: [
-        { title: "Breakfast", ...(index === 3 ? { note: "Oat porridge with milk" } : {}), items: [
+        { title: "Breakfast", time: "07:30", ...(index === 3 ? { note: "Oat porridge with milk" } : {}), items: [
           { food_id: "oatmeal-cooked-water", amount: 50 },
           { food_id: "dudh-cow", amount_text: "150–200 ml" },
         ] },
@@ -100,6 +101,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   }
 
   it("creates, edits, versions and publishes a 15-day plan without losing any content", async () => {
+    const reminderPath = "/clients/client/daily-meals?scope=plan";
     const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
       .send({ title: "Fifteen-day plan", description: "General dietary guidance.", draft: true,
         days: fifteenDays() }).expect(201);
@@ -140,6 +142,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await act(id, "dietitian", "submit", 2).expect(200);
     await act(id, "admin", "approve", 2).expect(200);
     await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(403);
+    const unpublished = await request(api).get(reminderPath).set(bearer("client")).expect(200);
+    assert.deepEqual(unpublished.body.data, { scope: "plan", plan: null, plan_period: null });
     await act(id, "dietitian", "publish", 2).expect(403);
     await act(id, "admin", "publish", 2).expect(200);
 
@@ -159,6 +163,14 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual(clientView.body.data.diet_plan.days, saved.body.data.plan.days);
     assert.equal(clientView.body.data.diet_plan.title, "Fifteen-day plan");
     assert.equal(clientView.body.data.diet_plan.description, "General dietary guidance.");
+
+    await request(api).get(reminderPath).set(bearer("dietitian")).expect(403);
+    const reminders = (await request(api).get(reminderPath).set(bearer("client")).expect(200)).body.data;
+    assert.equal(reminders.scope, "plan");
+    assert.equal(reminders.plan.id, id);
+    assert.equal(reminders.plan.days[14].meals[0].time, "07:30");
+    assert.equal(Date.parse(reminders.plan_period.end) - Date.parse(reminders.plan_period.start), 14 * 86_400_000);
+    assert(!("statuses" in reminders));
 
     const listed = await request(api).get("/clients/client/diet-plans").set(bearer("dietitian")).expect(200);
     assert.deepEqual(listed.body.data.plans[0].days, saved.body.data.plan.days);

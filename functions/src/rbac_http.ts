@@ -11,7 +11,7 @@ import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./onboarding";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
-import { readDailyMeals, saveDailyMealStatus } from "./client_daily_meals";
+import { readDailyMeals, readMealReminderPlan, saveDailyMealStatus } from "./client_daily_meals";
 import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
   updateConsultation } from "./consultation_scheduling";
 import { NotificationWorkflowService } from "./notification_service";
@@ -263,8 +263,11 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       throw new AccountInputError("Choose a valid meal date (YYYY-MM-DD).");
     }
     const data = await readHealth(response, { clientId, category: "diet-plans", ownerOnly: true }, async transaction => {
-      const daily = await readDailyMeals(store().firestore, transaction, clientId, date);
-      return { data: daily, recordIds: daily.plan ? [daily.plan.id] : [] };
+      const db = store().firestore;
+      const schedule = request.query.scope === "plan"
+        ? await readMealReminderPlan(db, transaction, clientId)
+        : await readDailyMeals(db, transaction, clientId, date);
+      return { data: schedule, recordIds: schedule.plan ? [schedule.plan.id] : [] };
     });
     response.json({ data });
   }));

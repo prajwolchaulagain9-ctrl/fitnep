@@ -126,8 +126,29 @@ close and reopen FitNEP and check that all three choices are still set.
 
 The app stores preferences at `users/{uid}/preferences/notifications`. Deploy
 the updated Firestore rules to your Firebase project before testing against live
-Firebase; the local emulator loads the rules from this checkout. This step does
-not send or schedule notifications.
+Firebase; the local emulator loads the rules from this checkout.
+
+### Test Android meal reminders
+
+1. Run the demo API and Android app from this checkout. For a hosted test, deploy
+   the updated API that serves `GET /clients/:id/daily-meals?scope=plan` first.
+2. As the dietitian, use **Set optional meal time (NPT)** on a meal in the existing
+   plan editor. For a quick test, set a Day 1 meal 8–10 minutes ahead in Nepal time,
+   then submit, approve and publish the plan before the reminder is due. Untimed
+   meals never receive reminders.
+3. Sign in as the client and verify the meal and time in **Meals**. In **Profile →
+   Notification Settings**, turn on **Meal Reminders**, select **5 minutes before**,
+   and follow **Allow notifications** and **Allow exact alarms** if shown.
+4. Background FitNEP before the reminder is due. Expect one notification with the
+   meal name and scheduled time in the device's timezone. Reopening the app or
+   opening Meals refreshes the same queue; turn Meal Reminders off before a second
+   meal's reminder is due to verify cancellation.
+
+Android schedules from the last published plan fetched through the existing
+Firestore-backed Meals API and restores future alarms on reboot. Plan changes
+made elsewhere take effect on the next app sync. Android may delay alarms in
+Doze and does not deliver them while the app is force-stopped. Meal logs are not
+checked, and weight reminder delivery is unchanged.
 
 ## Local emulator accounts and dietitian assignments
 

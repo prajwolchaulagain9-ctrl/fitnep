@@ -2,6 +2,7 @@ import '../authorization/diet_plan.dart' as timed;
 import '../authorization/diet_plan_meals.dart';
 import '../nutrition/diet_plan_day.dart' as named;
 import '../nutrition/diet_plan_food.dart' as catalogue;
+import '../shared/nepal_time.dart';
 
 enum ClientMealStatus {
   pending('Pending'),
@@ -42,6 +43,62 @@ typedef ClientMealSchedule = ({
   bool planNotStarted,
   ClientMealDay? day,
 });
+
+typedef MealReminder = ({
+  String id,
+  String name,
+  DateTime mealAt,
+  DateTime notifyAt,
+});
+
+List<MealReminder> upcomingMealReminders(
+  Map<String, dynamic> json, {
+  required DateTime now,
+  required int minutesBefore,
+}) {
+  if (json['scope'] != 'plan' || !json.containsKey('plan')) {
+    throw const FormatException('Missing assigned meal plan.');
+  }
+  final plan = json['plan'] as Map<String, dynamic>?;
+  final days = plan?['days'];
+  if (plan == null || days == null) return [];
+
+  final planId = plan['id'] as String;
+  final period = json['plan_period'] as Map<String, dynamic>;
+  final start = DateTime.parse('${_readMealDate(period['start'])}T00:00:00Z');
+  final end = DateTime.parse('${_readMealDate(period['end'])}T00:00:00Z');
+  if (end.isBefore(start)) {
+    throw const FormatException('Invalid meal plan period.');
+  }
+
+  return [
+    for (final (number: dayNumber, :meals) in _structuredMealDays(days))
+      if (start.add(Duration(days: dayNumber - 1)) case final date
+          when dayNumber > 0 && !date.isAfter(end))
+        for (final meal in meals)
+          if (_mealReminder(planId, date, meal, minutesBefore)
+              case final reminder? when reminder.notifyAt.isAfter(now))
+            reminder,
+  ];
+}
+
+MealReminder? _mealReminder(
+  String planId,
+  DateTime date,
+  ClientMeal meal,
+  int minutesBefore,
+) {
+  final time = meal.time;
+  if (time == null) return null;
+  final day = date.toIso8601String().split('T').first;
+  final mealAt = nepalWallClockToUtc(DateTime.parse('${day}T$time:00Z'));
+  return (
+    id: '$planId:$day:${meal.key}',
+    name: meal.name,
+    mealAt: mealAt,
+    notifyAt: mealAt.subtract(Duration(minutes: minutesBefore)),
+  );
+}
 
 ClientMealSchedule clientMealScheduleFromJson(Map<String, dynamic> json) {
   if (!json.containsKey('plan')) {
@@ -103,27 +160,47 @@ ClientMealDay? clientMealDayFromJson(Map<String, dynamic> json) {
   );
 }
 
-final _mealTime = RegExp(r'^(?:[01]\d|2[0-3]):[0-5]\d$');
-
 List<ClientMeal> _mealsForDay(Map<String, dynamic> plan, int dayNumber) {
-  final dayIndex = dayNumber - 1;
   final days = plan['days'];
-  if (named.DietPlanDay.isCatalogueDays(days)) {
-    final schedule = named.DietPlanDay.readList(days);
-    if (dayIndex >= schedule.length) return [];
-    return [
-      for (final (index, meal) in schedule[dayIndex].meals.indexed)
-        _catalogueMeal('meal-$index', meal.title, meal.foods),
-    ];
-  }
-  if (days == null) return _legacyMeals(plan, dayIndex);
+  if (days == null) return _legacyMeals(plan, dayNumber - 1);
+  return _structuredMealDays(days)
+          .where((entry) => entry.number == dayNumber)
+          .firstOrNull
+          ?.meals ??
+      [];
+}
 
-  final day = timed.DietPlanDay.fromJson(days)
-      .where((day) => day.number == dayNumber)
-      .firstOrNull;
-  final meals = [...?day?.meals.indexed]
+Iterable<({int number, List<ClientMeal> meals})> _structuredMealDays(
+  Object days,
+) sync* {
+  if (named.DietPlanDay.isCatalogueDays(days)) {
+    for (final (dayIndex, day) in named.DietPlanDay.readList(days).indexed) {
+      yield (
+        number: dayIndex + 1,
+        meals: [
+          for (final (index, meal) in day.meals.indexed)
+            _catalogueMeal(
+              'meal-$index',
+              meal.title,
+              meal.foods,
+              time: meal.time,
+            ),
+        ],
+      );
+    }
+  } else {
+    for (final day in timed.DietPlanDay.fromJson(days)) {
+      yield (number: day.number, meals: _timedMeals(day));
+    }
+  }
+}
+
+List<ClientMeal> _timedMeals(timed.DietPlanDay day) {
+  final meals = day.meals.indexed.toList()
     ..sort((left, right) => left.$2.time.compareTo(right.$2.time));
-  if (meals.any((entry) => !_mealTime.hasMatch(entry.$2.time))) {
+  if (meals.any(
+    (entry) => entry.$2.time.isNotEmpty && !timed.isMealTime(entry.$2.time),
+  )) {
     throw const FormatException('Invalid meal time.');
   }
   return [
@@ -131,7 +208,7 @@ List<ClientMeal> _mealsForDay(Map<String, dynamic> plan, int dayNumber) {
       (
         key: 'meal-$index',
         name: meal.type.label,
-        time: meal.time,
+        time: meal.time.isEmpty ? null : meal.time,
         foods: [
           for (final food in meal.foods)
             (name: food.name, portion: food.portion),
@@ -173,11 +250,12 @@ List<ClientMeal> _legacyMeals(Map<String, dynamic> plan, int dayIndex) {
 ClientMeal _catalogueMeal(
   String key,
   String name,
-  Iterable<catalogue.DietPlanFood> foods,
-) => (
+  Iterable<catalogue.DietPlanFood> foods, {
+  String? time,
+}) => (
   key: key,
   name: name,
-  time: null,
+  time: time,
   foods: [
     for (final food in foods) (name: food.name, portion: food.portionLabel),
   ],

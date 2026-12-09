@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../model/client/client_meals.dart';
+import '../../../repo/notifications/android_meal_reminders.dart';
 import '../../../viewmodel/client/client_daily_meals.dart';
+import '../../../viewmodel/notifications/meal_reminder_sync.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/empty_state_widget.dart';
 import '../../../widgets/loading_message.dart';
@@ -23,6 +25,11 @@ class _ClientMealsPageState extends ConsumerState<ClientMealsPage> {
   @override
   void initState() {
     super.initState();
+    if (AndroidMealReminders.supported) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.invalidate(mealReminderSyncProvider);
+      });
+    }
     _lifecycle = AppLifecycleListener(
       onResume: () {
         if (ModalRoute.isCurrentOf(context) ?? true) {
@@ -394,7 +401,8 @@ class _MealDetailsState extends State<_MealDetails> {
           ],
         ),
         Text(
-          dietMealTime(meal.time ?? '')?.format(context) ?? 'Time not scheduled',
+          dietMealTime(meal.time ?? '')?.format(context) ??
+              'Time not scheduled',
         ),
         for (final food in meal.foods)
           Text('${food.name} · ${food.portion ?? 'portion not specified'}'),

@@ -17,9 +17,9 @@ const legacyDayLimit = 15;
 const nepalDate = (instant: number) =>
   new Date(instant + nepalOffsetMinutes * 60_000).toISOString().slice(0, 10);
 
-async function planForDate(db: Firestore, transaction: Transaction, clientId: string, scheduled_date: string) {
+async function assignedMealPlan(db: Firestore, transaction: Transaction, clientId: string) {
   const { publicationAfter } = await readOnboardingRecords(db, clientId, transaction, true, false);
-  if (publicationAfter === null) return { daily: null, plan_period: null };
+  if (publicationAfter === null) return null;
   const plans = await transaction.get(db.collection("diet_plans").where("client_id", "==", clientId));
   let latest: DatedPlan | null = null;
   for (const document of plans.docs) {
@@ -32,15 +32,26 @@ async function planForDate(db: Firestore, transaction: Transaction, clientId: st
       latest = { plan, start };
     }
   }
-  if (!latest) return { daily: null, plan_period: null };
+  if (!latest) return null;
   const length = planLength(latest.plan);
-  if (!length) return { daily: null, plan_period: null };
+  if (!length) return null;
   const start = nepalDate(latest.start);
-  const startDay = Date.parse(start) / dayMillis;
-  const end = new Date((startDay + length - 1) * dayMillis).toISOString().slice(0, 10);
-  const plan_period = { start, end };
-  const day = Date.parse(scheduled_date) / dayMillis - startDay + 1;
-  return { daily: day >= 1 && day <= length ? { plan: latest.plan, day, scheduled_date } : null, plan_period };
+  const end = new Date(Date.parse(start) + (length - 1) * dayMillis).toISOString().slice(0, 10);
+  return { plan: latest.plan, plan_period: { start, end } };
+}
+
+async function planForDate(db: Firestore, transaction: Transaction, clientId: string, scheduled_date: string) {
+  const assigned = await assignedMealPlan(db, transaction, clientId);
+  if (!assigned) return { daily: null, plan_period: null };
+  const { plan, plan_period } = assigned;
+  const day = (Date.parse(scheduled_date) - Date.parse(plan_period.start)) / dayMillis + 1;
+  const daily = day >= 1 && scheduled_date <= plan_period.end ? { plan, day, scheduled_date } : null;
+  return { daily, plan_period };
+}
+
+export async function readMealReminderPlan(db: Firestore, transaction: Transaction, clientId: string) {
+  const assigned = await assignedMealPlan(db, transaction, clientId);
+  return { scope: "plan", plan: assigned?.plan ?? null, plan_period: assigned?.plan_period ?? null };
 }
 
 function planLength(plan: VisiblePlan): number {

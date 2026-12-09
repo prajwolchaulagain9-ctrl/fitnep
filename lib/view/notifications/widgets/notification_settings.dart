@@ -2,7 +2,9 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../repo/notifications/android_meal_reminders.dart';
 import '../../../repo/notifications/reminder_preferences_repository.dart';
+import '../../../viewmodel/notifications/meal_reminder_sync.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 
 class NotificationSettings extends ConsumerWidget {
@@ -20,6 +22,9 @@ class NotificationSettings extends ConsumerWidget {
     final settings = preferences.value;
     final canEdit =
         settings != null && !preferences.isLoading && !preferences.hasError;
+    final sync = AndroidMealReminders.supported && settings?.mealEnabled == true
+        ? ref.watch(mealReminderSyncProvider)
+        : null;
     return FitSettingsGroup(
       title: 'Notification Settings',
       children: [
@@ -52,6 +57,25 @@ class NotificationSettings extends ConsumerWidget {
               ? () => _chooseMealTime(context, ref, settings.mealMinutesBefore)
               : null,
         ),
+        if (sync?.value case final access?
+            when access != MealReminderAccess.ready)
+          FitSettingsTile(
+            icon: Icons.notifications_active_outlined,
+            title: access == MealReminderAccess.notifications
+                ? 'Allow notifications'
+                : 'Allow exact alarms',
+            subtitle: access == MealReminderAccess.notifications
+                ? 'Enable Android notifications for meal reminders.'
+                : 'Enable Alarms & reminders to use your chosen reminder time.',
+            onTap: () => _requestAndroidAccess(context, ref),
+          )
+        else if (sync?.hasError == true)
+          FitSettingsTile(
+            icon: Icons.refresh_rounded,
+            title: 'Could not sync meal reminders',
+            subtitle: 'Tap to try again.',
+            onTap: () => ref.invalidate(mealReminderSyncProvider),
+          ),
         if (preferences.isLoading)
           const FitLoadingState(label: 'Loading reminder settings')
         else if (preferences.hasError)
@@ -74,6 +98,25 @@ class NotificationSettings extends ConsumerWidget {
           ),
       ],
     );
+  }
+
+  Future<void> _requestAndroidAccess(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    try {
+      await ref.read(androidMealRemindersProvider).requestAccess();
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open Android reminder settings.'),
+          ),
+        );
+      }
+    } finally {
+      if (context.mounted) ref.invalidate(mealReminderSyncProvider);
+    }
   }
 
   Future<void> _chooseMealTime(

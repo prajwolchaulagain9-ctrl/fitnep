@@ -77,6 +77,14 @@ describe("plan food quantities", () => {
 });
 
 describe("day-wise plan content", () => {
+  it("preserves explicit meal times and rejects invalid clock values", () => {
+    const days = parsePlanDays([{ meals: [{ title: "Breakfast", time: "08:10", items: [] }] }]);
+    assert.equal(resolvePlanDays(days)[0]?.meals[0]?.time, "08:10");
+    for (const time of ["24:00", "09:60", "8:10", "", null]) {
+      assert.throws(() => parsePlanDays([{ meals: [{ title: "Breakfast", time, items: [] }] }]), AccountInputError);
+    }
+  });
+
   const sample = [
     { meals: [
       { title: "Early morning", note: "Oat porridge", items: [{ food_id: "oatmeal-cooked-water", amount: 50 }] },

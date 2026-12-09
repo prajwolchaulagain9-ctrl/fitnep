@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../../model/nutrition/diet_plan_day.dart';
 import '../../../model/nutrition/diet_plan_food.dart' show DietPlanFood;
 import '../../../model/nutrition/diet_plan_nutrition.dart';
+import '../../../model/shared/nepal_time.dart';
+import '../../authorization/widgets/diet_plan_meals.dart' show dietMealTime;
 import 'diet_plan_nutrition_summary.dart';
 import 'diet_plan_portions.dart';
 import 'food_catalogue_picker.dart';
@@ -68,6 +70,20 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
       return 'Enter a name for meal ${mealIndex + 1} on day ${dayIndex + 1}.';
     }
     return null;
+  }
+
+  Future<void> _pickMealTime(_MealDraft meal) async {
+    final selected = await showTimePicker(
+      context: context,
+      initialTime:
+          dietMealTime(meal.time ?? '') ??
+          TimeOfDay.fromDateTime(nepalWallClock(DateTime.now())),
+      helpText: 'Meal time (Nepal time)',
+    );
+    if (selected == null || !mounted) return;
+    final hour = selected.hour.toString().padLeft(2, '0');
+    final minute = selected.minute.toString().padLeft(2, '0');
+    setState(() => meal.time = '$hour:$minute');
   }
 
   Future<DietPlanFood?> _pickFood({DietPlanFood? replacing}) =>
@@ -205,6 +221,26 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             counterText: '',
           ),
           onChanged: (_) => setState(() {}),
+        ),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            TextButton.icon(
+              onPressed: enabled ? () => _pickMealTime(meal) : null,
+              icon: const Icon(Icons.schedule_rounded),
+              label: Text(switch (dietMealTime(meal.time ?? '')
+                  ?.format(context)) {
+                final time? => 'Meal time: $time (NPT)',
+                null => 'Set optional meal time (NPT)',
+              }),
+            ),
+            if (meal.time != null && enabled)
+              IconButton(
+                tooltip: 'Remove meal time',
+                onPressed: () => setState(() => meal.time = null),
+                icon: const Icon(Icons.close_rounded),
+              ),
+          ],
         ),
         TextFormField(
           key: ObjectKey(meal.note),
@@ -349,7 +385,12 @@ class _DayDraft {
 }
 
 class _MealDraft {
-  _MealDraft({required this.title, required this.note, required this.foods});
+  _MealDraft({
+    required this.title,
+    required this.note,
+    required this.foods,
+    this.time,
+  });
 
   _MealDraft.empty()
     : title = TextEditingController(),
@@ -360,17 +401,20 @@ class _MealDraft {
     title: TextEditingController(text: meal.title),
     note: TextEditingController(text: meal.note ?? ''),
     foods: meal.foods.toList(),
+    time: meal.time,
   );
 
   final TextEditingController title;
   final TextEditingController note;
   final List<DietPlanFood> foods;
+  String? time;
 
   DietPlanMeal toMeal() {
     final text = note.text.trim();
     return DietPlanMeal(
       title: title.text.trim(),
       note: text.isEmpty ? null : text,
+      time: time,
       foods: List.unmodifiable(foods),
     );
   }
