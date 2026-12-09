@@ -1,18 +1,17 @@
 import 'client_intake.dart';
 
 enum IntakeField {
-  fullName('full_name', 'Full name', 160, required: true),
-  contactPhone('contact_phone', 'Phone', 32, required: true),
-  contactEmail('contact_email', 'Email', 254, required: true),
-  gender('gender', 'Gender', 16, required: true),
-  currentCountry('current_country', 'Current country', 120, required: true),
+  fullName('full_name', 'Full name', 160),
+  contactPhone('contact_phone', 'Phone', 32),
+  contactEmail('contact_email', 'Alternate email', 254),
+  gender('gender', 'Gender', 16),
+  currentCountry('current_country', 'Current country', 120),
   emergencyContactPhone(
     'emergency_contact_phone',
     'Emergency contact phone number',
     32,
-    required: true,
   ),
-  packageChoice('package_choice', 'Package you chose?', 120, required: true),
+  packageChoice('package_choice', 'Package you chose?', 120),
   coupon('coupon', 'Coupon', 160),
   height('height_cm', 'Height (cm)', 16, required: true, range: (30, 300)),
   weight('weight_kg', 'Weight (kg)', 16, required: true, range: (1, 500)),
@@ -27,18 +26,9 @@ enum IntakeField {
   workoutDays('workout_days', 'Workout days', 40),
   sessionDuration('session_duration', 'Time per workout', 32),
   workoutPlan('workout_plan', 'Workout plan notes', 1000),
-  medicalHistory(
-    'medical_history',
-    'Medical conditions and health problems',
-    1000,
-    required: true,
-  ),
-  medications(
-    'medications',
-    'Current medications, supplements, and dosages',
-    1000,
-  ),
-  diabetes('diabetes', 'Diabetes', 8),
+  medicalHistory('medical_history', 'Medical history', 1000, required: true),
+  medications('medications', 'Medications', 1000, required: true),
+  diabetes('diabetes', 'Diabetes', 8, required: true),
   diabetesType('diabetes_type', 'Diabetes type', 32),
   diabetesOnsetYear('diabetes_onset_year', 'Year of diabetes onset', 4),
   diabetesHbA1c('diabetes_hba1c', 'HbA1c', 8, range: (0, 100)),
@@ -55,78 +45,51 @@ enum IntakeField {
     1000,
   ),
   diabetesInsulinUse('diabetes_insulin_use', 'Insulin use', 8),
-  dietaryPreference(
-    'dietary_preference',
-    'Food preference',
-    32,
-    required: true,
-  ),
-  mealTypes('meal_types', 'Preferred meal types', 64, required: true),
+  dietaryPreference('dietary_preference', 'Food preference', 32),
+  mealTypes('meal_types', 'Preferred meal types', 64),
   dailyCookingTime(
     'daily_cooking_time',
     'Daily time available for cooking (hours)',
     8,
     range: (0, 24),
-    required: true,
   ),
-  canCookDaily('can_cook_daily', 'Ability to cook daily', 8, required: true),
+  canCookDaily('can_cook_daily', 'Ability to cook daily', 8),
   mealComplexity(
     'meal_complexity',
     'Preference for simple or elaborate meals',
     16,
-    required: true,
   ),
-  repeatMeals('repeat_meals', 'Willingness to repeat meals', 8, required: true),
+  repeatMeals('repeat_meals', 'Willingness to repeat meals', 8),
   cookLunchDinner(
     'cook_lunch_dinner_separately',
     'Ability to cook different meals for lunch and dinner',
     8,
-    required: true,
   ),
-  dislikedFoods(
-    'disliked_foods',
-    'Disliked or excluded foods',
-    1000,
-    required: true,
-  ),
+  dislikedFoods('disliked_foods', 'Disliked or excluded foods', 1000),
   twoDayFoodIntakeLog(
     'two_day_food_intake_log',
     'Recent two-day food intake log',
     4000,
-    required: true,
   ),
-  dailyEnergyLevels(
-    'daily_energy_levels',
-    'Daily energy levels',
-    32,
-    required: true,
-  ),
+  dailyEnergyLevels('daily_energy_levels', 'Daily energy levels', 32),
   dailyWaterIntake(
     'daily_water_intake',
     'Daily water intake (liters)',
     8,
     range: (0, 100),
-    required: true,
   ),
   averageSleepHours(
     'average_nightly_sleep_hours',
     'Average nightly sleep hours',
     8,
     range: (0, 24),
-    required: true,
   ),
   dailyActivityLevel(
     'daily_activity_level',
     'Daily physical activity level',
     32,
-    required: true,
   ),
-  workoutFrequency(
-    'workout_frequency',
-    'Workout/exercise frequency',
-    16,
-    required: true,
-  ),
+  workoutFrequency('workout_frequency', 'Workout/exercise frequency', 16),
   allergies('allergies', 'Food allergies', 1000, required: true),
   restrictions(
     'dietary_restrictions',
@@ -134,12 +97,7 @@ enum IntakeField {
     1000,
     required: true,
   ),
-  foodPreferences(
-    'food_preferences',
-    'Most enjoyed foods',
-    1000,
-    required: true,
-  );
+  foodPreferences('food_preferences', 'Most enjoyed foods', 1000);
 
   const IntakeField(
     this.key,
@@ -153,6 +111,8 @@ enum IntakeField {
   final String label;
   final int maxLength;
   final bool required;
+
+  String get formLabel => required ? '$label *' : label;
   final (int, int)? range;
 
   double? measurement(String value) {
@@ -379,12 +339,8 @@ bool _isPhoneNumber(String value) {
   return digits >= 7 && digits <= 15;
 }
 
-bool _isEmail(String value) {
-  final parts = value.split('@');
-  if (parts.length != 2) return false;
-  if (parts[0].isEmpty || parts[1].isEmpty) return false;
-  return parts[1].contains('.');
-}
+bool _isEmail(String value) =>
+    RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value);
 
 bool _isChoice(IntakeField field, String value) {
   final choices = switch (field) {
@@ -443,7 +399,7 @@ String? validateIntakeField(
     return 'Enter a phone number with 7 to 15 digits.';
   }
   if (field == IntakeField.contactEmail && !_isEmail(value)) {
-    return 'Enter a valid email address.';
+    return 'Enter a valid alternate email address.';
   }
   if (field == IntakeField.mealTypes) {
     final parts = value

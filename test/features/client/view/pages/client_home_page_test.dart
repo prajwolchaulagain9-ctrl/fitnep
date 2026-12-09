@@ -38,9 +38,11 @@ import 'package:fitnep/repo/packages/package_purchase_repository.dart';
 import 'package:fitnep/viewmodel/packages/membership_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets(
     'the dashboard hides the intake card after a successful submission',
     (tester) async {
@@ -1301,6 +1303,8 @@ class _DraftIntake extends Fake implements IntakeWorkspaceRepository {
     IntakeField.weight: '70',
     IntakeField.goals: 'Improve endurance',
     IntakeField.medicalHistory: 'None',
+    IntakeField.medications: 'None',
+    IntakeField.diabetes: 'No',
     IntakeField.allergies: 'None',
     IntakeField.restrictions: 'None',
     IntakeField.foodPreferences: 'Rice',

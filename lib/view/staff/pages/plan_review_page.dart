@@ -11,7 +11,7 @@ import '../../../model/nutrition/diet_plan_food.dart' as nutrition;
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/authorization/plan_review_controller.dart';
-import '../../authorization/widgets/diet_plan_meals.dart';
+import '../../authorization/widgets/diet_plan_meal_widgets.dart';
 import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../nutrition/widgets/plan_comments_section.dart';

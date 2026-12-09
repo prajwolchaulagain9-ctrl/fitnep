@@ -27,12 +27,14 @@ class IntakeSelectionField extends StatelessWidget {
     required this.controller,
     required this.enabled,
     required this.onChanged,
+    required this.validator,
   });
 
   final IntakeField field;
   final TextEditingController controller;
   final bool enabled;
   final ValueChanged<IntakeField> onChanged;
+  final String? Function() validator;
 
   static const _mealTypes = ['Breakfast', 'Lunch', 'Snack', 'Dinner'];
 
@@ -51,7 +53,7 @@ class IntakeSelectionField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          _label(field),
+          field.formLabel,
           style: theme.textTheme.titleSmall?.copyWith(
             fontWeight: FontWeight.w600,
           ),
@@ -64,10 +66,6 @@ class IntakeSelectionField extends StatelessWidget {
             for (final option in options)
               FilterChip(
                 label: Text(option),
-                showCheckmark: false,
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                 selected: multi
                     ? selected.contains(option)
                     : controller.text.trim() == option,
@@ -92,6 +90,16 @@ class IntakeSelectionField extends StatelessWidget {
               ),
           ],
         ),
+        if (validator() case final error?)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              error,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -116,25 +124,6 @@ class IntakeSelectionField extends StatelessWidget {
       IntakeField.diabetesInsulinUse => const ['Yes', 'No'],
       IntakeField.mealTypes => _mealTypes,
       _ => null,
-    };
-  }
-
-  String _label(IntakeField field) {
-    return switch (field) {
-      IntakeField.gender => 'Gender',
-      IntakeField.diabetes => 'Diabetes',
-      IntakeField.diabetesType => 'Diabetes type',
-      IntakeField.dietaryPreference => 'Food preference',
-      IntakeField.dailyEnergyLevels => 'Daily energy levels',
-      IntakeField.dailyActivityLevel => 'Daily physical activity level',
-      IntakeField.canCookDaily => 'Ability to cook daily',
-      IntakeField.mealComplexity => 'Preference for simple or elaborate meals',
-      IntakeField.repeatMeals => 'Willingness to repeat meals',
-      IntakeField.cookLunchDinner =>
-        'Ability to cook different meals for lunch and dinner',
-      IntakeField.diabetesInsulinUse => 'Insulin use',
-      IntakeField.mealTypes => 'Preferred meal types',
-      _ => field.label,
     };
   }
 }

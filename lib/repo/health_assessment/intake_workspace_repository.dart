@@ -12,20 +12,31 @@ final intakeWorkspaceRepositoryProvider = Provider<IntakeWorkspaceRepository>(
 );
 
 class IntakeWorkspaceRepository {
-  const IntakeWorkspaceRepository(this._dio);
+  IntakeWorkspaceRepository(this._dio);
 
   final Dio _dio;
+  final _draftWrites = <String, Future<void>>{};
 
-  Future<IntakeFormWorkspace> load(String uid) =>
-      _requestWorkspace(uid, 'intakes/me/draft');
+  Future<IntakeFormWorkspace> load(String uid) async {
+    await _draftWrites[uid];
+    return _requestWorkspace(uid, 'intakes/me/draft');
+  }
 
-  Future<IntakeFormWorkspace> saveDraft(String uid, IntakeFormChange change) =>
-      _requestWorkspace(
-        uid,
-        'intakes/me/draft',
-        method: 'PUT',
-        body: _body(uid, change),
-      );
+  Future<IntakeFormWorkspace> saveDraft(String uid, IntakeFormChange change) {
+    final request = _requestWorkspace(
+      uid,
+      'intakes/me/draft',
+      method: 'PUT',
+      body: _body(uid, change),
+    );
+    // A new editor opened while a previous editor is saving needs the
+    // resulting revision, even when the original route has already closed.
+    final settled = request.then<void>((_) {}, onError: (Object _) {});
+    _draftWrites[uid] = settled;
+    return request.whenComplete(() {
+      if (_draftWrites[uid] == settled) _draftWrites.remove(uid);
+    });
+  }
 
   Future<IntakeFormWorkspace> submit(
     String uid,

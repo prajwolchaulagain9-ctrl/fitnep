@@ -292,7 +292,6 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
       answers: savedAnswers === undefined
         ? {
           ...(displayName && displayName !== email ? { full_name: displayName.slice(0, 160) } : {}),
-          ...(email ? { contact_email: email.slice(0, 254) } : {}),
         }
         : parseSavedAnswers(savedAnswers),
       membershipActive: membership === "active",
@@ -503,7 +502,7 @@ function submittedData(
       ...(answers.full_name ? { full_name: answers.full_name } : {}),
       ...(answers.contact_email ? { contact_email: answers.contact_email } : {}),
       ...(answers.contact_phone ? { contact_phone: answers.contact_phone } : {}),
-      food_preferences: answers.food_preferences,
+      ...(answers.food_preferences ? { food_preferences: answers.food_preferences } : {}),
     },
   };
 }

@@ -166,55 +166,28 @@ void main() {
     );
   });
 
-  test('marks the required company form questions as required', () {
-    const required = [
-      IntakeField.fullName,
-      IntakeField.contactPhone,
-      IntakeField.contactEmail,
-      IntakeField.gender,
-      IntakeField.currentCountry,
-      IntakeField.emergencyContactPhone,
-      IntakeField.packageChoice,
+  test('requires measurements and health screening answers only', () {
+    expect(IntakeField.values.where((field) => field.required), [
       IntakeField.height,
       IntakeField.weight,
       IntakeField.medicalHistory,
-      IntakeField.allergies,
-      IntakeField.restrictions,
-      IntakeField.foodPreferences,
-      IntakeField.dietaryPreference,
-      IntakeField.mealTypes,
-      IntakeField.dailyCookingTime,
-      IntakeField.canCookDaily,
-      IntakeField.mealComplexity,
-      IntakeField.repeatMeals,
-      IntakeField.cookLunchDinner,
-      IntakeField.dislikedFoods,
-      IntakeField.twoDayFoodIntakeLog,
-      IntakeField.dailyEnergyLevels,
-      IntakeField.dailyWaterIntake,
-      IntakeField.averageSleepHours,
-      IntakeField.dailyActivityLevel,
-      IntakeField.workoutFrequency,
-    ];
-    for (final field in required) {
-      expect(field.required, isTrue, reason: field.key);
-    }
-    for (final field in [
-      IntakeField.coupon,
-      IntakeField.targetWeight,
-      IntakeField.goals,
       IntakeField.medications,
       IntakeField.diabetes,
-      IntakeField.diabetesType,
-      IntakeField.diabetesOnsetYear,
-      IntakeField.diabetesHbA1c,
-      IntakeField.diabetesFbs,
-      IntakeField.diabetesPbs,
-      IntakeField.diabetesMonitoring,
-      IntakeField.diabetesInsulinUse,
-    ]) {
-      expect(field.required, isFalse, reason: field.key);
-    }
+      IntakeField.allergies,
+      IntakeField.restrictions,
+    ]);
+    expect(
+      validateIntakeField(IntakeField.contactEmail, '', complete: true),
+      isNull,
+    );
+    expect(
+      validateIntakeField(
+        IntakeField.contactEmail,
+        'bad-email',
+        complete: true,
+      ),
+      isNotNull,
+    );
   });
 
   test('every required field is shown in an intake step', () {
