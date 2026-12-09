@@ -2,6 +2,173 @@
 
 Newest entries first.
 
+## 2026-12-09 — US21 Phases 1–5 committed
+
+- The owner reviewed and committed US21 on `barsha` on top of the
+  development integration HEAD `03c8a69`:
+  - `0350e84` Implement US21 meal library and exchange lists backend
+    (Phases 1 and 4, 14 files).
+  - `c865185` Implement US21 Flutter meal library and exchange lists
+    (Phases 2, 3 and 5, 29 files).
+- Four stashes are kept; `stash@{0}` (the US21 backup made before the
+  development sync) must be preserved.
+- Docs: repository state and phase status updated; one Windows-1252 en dash
+  in `docs/PROJECT_CONTEXT.md` (byte `0x96`) re-encoded as UTF-8.
+
+## 2026-12-09 — US21 integrated with development (`03c8a69`)
+
+- The owner pulled `origin/development` into `barsha` and re-applied the
+  US21 Phases 1–5 work from `stash@{0}` (kept). One conflict:
+  `functions/package.json` test lists. Resolved by keeping development's
+  lists and adding `meal_library.test.js`, `exchange_lists.test.js`,
+  `meal_library_emulator.test.js` and `exchange_lists_emulator.test.js`.
+  Development had renamed `day34_recovery_emulator.test.ts` to
+  `client_care_workflow_emulator.test.ts` (identical content), so the
+  scripts use the new name only.
+- Every other US21 change applied unchanged (checked file by file against
+  the stash); no development change was reverted. Backend typecheck clean;
+  no US21 file referred to a file development renamed.
+- Tests: backend unit 253/253; Flutter 590 passed; `flutter analyze`
+  clean; format 376 files, 0 changed; `git diff --check` clean; emulator
+  suite on scratch ports 246 passed, 0 failed, 1 pre-existing skip (after
+  rebuilding `functions/lib`; see `docs/PROJECT_CONTEXT.md` verification).
+
+## 2026-12-09 — US21 Phase 5: exchange-list screens and manual swap
+
+- Owner approved the Phase 5 plan with decisions F1–F8, then Option 1 for
+  the picker: an optional `hideNutrition` setting on the shared US20 food
+  picker (default false).
+- Change record (uncommitted at the time; committed in `c865185`):
+  - New: `lib/model/nutrition/exchange_list.dart`,
+    `lib/repo/nutrition/exchange_list_repository.dart`,
+    `lib/viewmodel/nutrition/exchange_lists.dart`,
+    `lib/view/nutrition/pages/exchange_lists_page.dart`,
+    `exchange_list_details_page.dart`, `exchange_list_form_page.dart`,
+    `lib/view/nutrition/widgets/exchange_substitution.dart`, tests
+    `test/features/nutrition/exchange_lists_test.dart`,
+    `plan_exchange_swap_test.dart`,
+    `view/widgets/food_catalogue_picker_test.dart`.
+  - Changed: `food_catalogue_picker.dart` (`hideNutrition`),
+    `diet_plan_days_editor.dart` (`onSwapFood`, swap button, Undo),
+    `diet_plan_editor.dart` (passes the swap), `app_routes.dart`,
+    `app_router.dart`, `role_permissions.dart` (route line),
+    `dietitian_home_page.dart` (shortcut), `app_constants.dart`,
+    `status_badges.dart`, docs, `CLAUDE.md`.
+- Found by the tests and fixed: the swap food list overflowed at 320 px and
+  2× text (moved to the row subtitle); an Undo button could outlive a text
+  edit, so a stale Undo now refuses with a message instead of acting.
+- No backend, client-screen, plan payload, validation, allergy, saving or
+  approval change. Fictional data only.
+- Tests: `flutter analyze` clean; `flutter test` 562 passed; format 365
+  files, 0 changed; `git diff --check` clean; backend unit 252/252.
+
+## 2026-12-09 — US21 Phase 4: backend exchange lists
+
+- Owner approved the Phase 4 plan and decisions E1–E8 (see
+  `docs/PROJECT_CONTEXT.md`). Backend only; no screens.
+- Change record (uncommitted at the time; committed in `0350e84`):
+  - New: `functions/src/exchange_lists.ts`,
+    `functions/test/exchange_lists.test.ts`,
+    `functions/test/exchange_lists_emulator.test.ts`.
+  - Changed: `functions/src/rbac_http.ts` (five routes),
+    `functions/src/endpoint_access.ts`, `functions/src/authorization_policy.ts`
+    (`manage_exchange_lists`), `functions/src/audit.ts` (four actions, target
+    type `exchange_list`), `functions/src/http_app.ts` (`ExchangeListError`
+    → 404), `functions/src/meal_library.ts` (export keywords only),
+    `firestore.rules`, `functions/package.json` (test lists),
+    `functions/test/rbac_policy.test.ts`,
+    `lib/model/authorization/role_permissions.dart` (one permission), docs
+    and `CLAUDE.md`.
+- No US20 plan, workflow, client-screen, food-catalogue or custom-food code
+  changed; no equivalence, ratio or substitution logic exists.
+- Tests: backend unit 252/252; emulator 245 passed, 0 failed, 1
+  pre-existing skip (scratch ports 19099/28080/5011; the demo emulator on
+  9099/18080 was not touched); `flutter analyze` clean; `flutter test` 534
+  passed; format clean. Fictional data only.
+
+## 2026-12-08 — US21 Phase 3: saved meals in the day-wise plan editor
+
+- Owner approved Phase 3: insert saved meals into, and save meals from, the
+  day-wise plan editor; no exchange lists, US32 or Chat UI.
+- Change record (uncommitted at the time; committed in `c865185`):
+  - New: `lib/view/nutrition/widgets/saved_meal_picker.dart`,
+    `lib/view/nutrition/widgets/plan_meal_library_actions.dart`,
+    `test/features/nutrition/plan_meal_library_test.dart`.
+  - Changed: `lib/model/nutrition/library_meal.dart` (`toPlanMeal`,
+    `hasSameContent`, `LibraryMealDraft.fromPlanMeal`,
+    `LibraryMealType.fromMealName`, `LibraryMealUnitConflict`),
+    `lib/view/nutrition/widgets/diet_plan_days_editor.dart` (two optional
+    actions and a status line), `lib/view/nutrition/widgets/diet_plan_editor.dart`
+    (passes them for day-wise plans with `manage_meal_library`),
+    `lib/view/nutrition/pages/library_meal_form_page.dart` (`initialDraft`),
+    docs and `CLAUDE.md`.
+- Unchanged: plan payload, validation, allergy checks, versioning, saving,
+  approval, client screens and the backend.
+- Tests: 16 new (copy fidelity and independence, plan-detail alignment,
+  unit conflict, library draft holds meal content only, duplicate matching,
+  insert with search/type filter, editing the copy leaves the library meal
+  unchanged, empty-meal replacement, save from editor with payload keys,
+  duplicate warning, full library and network errors, empty library, legacy
+  flat plans and flat-list mode show no actions, 320 px at 2× light/dark).
+  `flutter analyze` clean; `flutter test` 534 passed; format clean (355
+  files); backend unit 238/238. Fictional data only.
+
+## 2026-12-08 — US21 Phase 2: Flutter meal-library screens
+
+- Owner approved Phase 2: dietitian-only library screens on the Phase 1
+  endpoints; no insertion, exchange lists, US32 or Chat UI.
+- Change record (uncommitted at the time; committed in `c865185`):
+  - New: `lib/model/nutrition/library_meal.dart`,
+    `lib/repo/nutrition/meal_library_repository.dart`,
+    `lib/viewmodel/nutrition/meal_library.dart`,
+    `lib/view/nutrition/pages/meal_library_page.dart`,
+    `lib/view/nutrition/pages/library_meal_details_page.dart`,
+    `lib/view/nutrition/pages/library_meal_form_page.dart`,
+    `test/features/nutrition/meal_library_test.dart`.
+  - Changed: `lib/constants/app_constants.dart` (endpoints),
+    `lib/view/routes/app_routes.dart`, `lib/view/routes/app_router.dart`
+    (gated route), `lib/model/authorization/role_permissions.dart`
+    (`permissionForRoute`), `lib/view/shared/status_badges.dart`
+    (`libraryMealStatusTone`), `lib/view/dietitian/pages/dietitian_home_page.dart`
+    (shortcut), docs and `CLAUDE.md`.
+- Fix found by the tests: the form first used a lazy `ListView`, so a
+  scrolled-off name field was disposed and skipped by `Form.validate()`;
+  the form and details pages now use a non-lazy scroll view.
+- Tests: 15 new widget/unit tests (model, repository calls, list and
+  filters, details, archive/restore, create, required name, edit with
+  revision and backend error, permission and network errors, full library,
+  role access for staff/admin/client, Home shortcut, 320 px at 2× in light
+  and dark). `flutter analyze` clean; `flutter test` 518 passed; format
+  clean (352 files); backend unit 238/238. Fictional data only.
+
+## 2026-12-08 — US21 Phase 1: backend meal library
+
+- Owner approved D1–D9 and the Phase 1 plan (P1 limits 200 active / 200
+  archived; P2 meal types; P3 `manage_meal_library`; P4 404 for missing and
+  foreign meals; P5 contact-detail check on names, notes and text
+  quantities; P6 shared-file changes).
+- Change record (uncommitted at the time; committed in `0350e84`):
+  - New: `functions/src/meal_library.ts`,
+    `functions/test/meal_library.test.ts`,
+    `functions/test/meal_library_emulator.test.ts`.
+  - Changed: `functions/src/rbac_http.ts` (five routes),
+    `functions/src/endpoint_access.ts`, `functions/src/authorization_policy.ts`,
+    `functions/src/audit.ts` (four actions, one target type),
+    `functions/src/http_app.ts` (`MealLibraryError` → its status code),
+    `functions/test/rbac_policy.test.ts`, `functions/package.json` (test
+    lists), `firestore.rules`, `lib/model/authorization/role_permissions.dart`
+    (one permission), docs and `CLAUDE.md`.
+- No plan, workflow, allergy, versioning or client-screen code changed.
+- Tests: backend 238/238; emulator 235 passed, 0 failed, 1 pre-existing
+  skip; `flutter analyze` clean; `flutter test` 503 passed; format clean.
+- The emulator suite ran on separate ports (auth 19099, Firestore 28080,
+  functions 5011) from a scratch config because the owner's demo emulator
+  was using 9099/18080 with export-on-exit; it was not touched.
+- Test fix during the run: a "re-roled dietitian" case first edited
+  `role_revision` directly (the backend reads revisions from the account,
+  so access correctly continued); it now changes the role through
+  `PATCH /admin/users/:id`.
+
 ## 2026-12-08 — Phase 5D: staff workspace
 
 - Owner approved the Stage 1 plan (no audit toggle, no Access Denied

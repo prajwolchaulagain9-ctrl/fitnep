@@ -1,16 +1,21 @@
 # FitNEP project context
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 
 ## Repository state
 
 - Branch `barsha`. Phases 1–5C are committed and pushed (`c897706`), and
   two `development` merges are committed (`91bd130` client dashboard and
-  15-day plan creation; `2422c1e` client daily meals). Three stashes exist
-  and must be kept.
-- Phase 5D is uncommitted in the working tree; the owner creates every
-  commit manually, one category at a time (see the change record in
-  `docs/DEVELOPMENT_LOG.md`).
+  15-day plan creation; `2422c1e` client daily meals). Four stashes exist
+  and must be kept; `stash@{0}` is the US21 Phases 1–5 backup made before
+  the development sync.
+- `origin/development` was pulled into `barsha` (development integration
+  HEAD `03c8a69`) and the US21 work re-applied on top of it (2026-12-09).
+- Phase 5D and the intake/admin fixes are committed (`a4895ae`, `b8070ef`,
+  `ace3c17`). US21 Phases 1–5 are committed:
+  `0350e84` (backend meal library and exchange lists) and
+  `c865185` (Flutter meal library, exchange lists and plan integration),
+  both on top of `03c8a69`. The owner creates every commit manually.
 - Do not commit: `.scratch_emulators/`, the two `firebase-export-*` folders,
   `US-20-reference/`.
 
@@ -39,7 +44,7 @@ consultation, meal plan, plan-ready notification, chat support).
 | 2 | Client interface | **Done and owner-approved** (2026-12-07, tested on an Android phone) |
 | 3 | Dietitian interface | **Done and owner-approved** (2026-12-07, tested on an Android phone) |
 | 4 | Admin interface | **Done and owner-approved** (2026-12-07, tested on an Android phone) |
-| 5 | Whole-app hardening, split into 5A–5F | 5A–5C done, owner-tested on Android and committed. **5D implemented** (2026-12-08), awaiting the owner's review and phone testing. 5E/5F need separate scope approval |
+| 5 | Whole-app hardening, split into 5A–5F | 5A–5C done, owner-tested on Android and committed. **5D done** (2026-12-08) and committed (`a4895ae`). 5E/5F need separate scope approval |
 
 Backend-dependent features that need separate approval (not in Phases 2–5
 unless approved): chat, steps/water/sleep tracking, client self-booking of
@@ -61,6 +66,180 @@ approved names are shown until profile content is supplied).
   endpoints or admin-wide data, B7 in-app password change, N1–N7 and any
   other new feature. No legal, privacy or medical wording written on the
   owner's behalf.
+
+## US21 reusable meals and exchange lists
+
+Owner decisions (2026-12-08): D1 dedicated permissions; D2 libraries
+private to the owning dietitian (no admin access); D3 archive/restore, no
+permanent delete; D4 dietitian-owned exchange lists only; D5 no automatic
+nutritional equivalence (dietitians define alternatives); D6 no
+client-visible alternatives (US20 client plan format unchanged); D7 US20
+day-wise plans only; D8 save from the day-wise editor copies only meal
+content; D9 meal-type filter, per-dietitian limits, audited changes.
+Phases (each approved before the next): 1 backend meal library (**done,
+2026-12-08**), 2 Flutter library screens (**done, 2026-12-08**), 3 insert/save
+(**done, 2026-12-08**) in the day-wise editor, 4 backend exchange lists
+(**done, 2026-12-09**), 5 exchange-list UI (**done, 2026-12-09**). All
+five phases are reviewed and committed: backend (Phases 1 and 4) in
+`0350e84`, Flutter (Phases 2, 3 and 5) in `c865185`.
+
+### Phase 1 (backend meal library) summary
+
+- `functions/src/meal_library.ts`: meals at
+  `users/{dietitianUid}/meal_library/{mealId}` (`owner_id`, `title` ≤ 60,
+  `note` ≤ 200 or null, `meal_type` early_morning / breakfast / lunch /
+  snack / dinner / other, 1–50 `items` in the US20 `PlanFoodItem` shape,
+  `status` active/archived, `revision`, timestamps) and a counter at
+  `users/{uid}/meal_library_state/summary`. No client, plan or health fields.
+- Routes (permission `manage_meal_library`, dietitian only):
+  `GET /meal-library` (`status`, `meal_type` filters; returns counts and
+  limits), `POST /meal-library` (`request_id`, idempotent),
+  `PATCH /meal-library/:id`, `POST /meal-library/:id/archive`,
+  `POST /meal-library/:id/restore` (all with `revision`). No delete route.
+- Limits: 200 active and 200 archived meals per dietitian, enforced in the
+  same transaction as each change.
+- Missing meals and other dietitians' meals both return 404 "Saved meal not
+  found." (`MealLibraryError`); only the caller's own path is ever read.
+- Food names, units, nutrition and allergen tags are resolved by the server
+  (catalogue or the owner's custom foods), never taken from the request.
+- Meal names, notes and text quantities reject e-mail addresses and phone
+  numbers (`containsContactDetails`); numeric amounts, IDs and system
+  fields are not checked. The detected value is never echoed.
+- Audit: `meal_library.created/updated/archived/restored`, target type
+  `meal_library_item`, with revision and status only (no client ID, no
+  meal content).
+- `firestore.rules`: explicit deny for both new subcollections.
+- Flutter: only `manage_meal_library` added to the dietitian permission map
+  (parity test); no screens yet.
+
+### Phase 2 (Flutter meal-library screens) summary
+
+- Route `/dietitian/meal-library` (`AppRoutes.dietitianMealLibrary`),
+  gated by `manage_meal_library` in `permissionForRoute`; staff, admins and
+  clients get the access-denied page and never call the endpoints. Reached
+  from the dietitian Home shortcut "Meal library"; no new tab.
+- `MealLibraryPage`: counts and limits ("Active: x of 200"), a full-library
+  message, status (Active/Archived) and meal-type filters, meal cards (name,
+  type, status, food count, kcal), loading/empty/error states with Try
+  again, pull to refresh, and "New meal" (hidden for archived view or a
+  full library).
+- `LibraryMealDetailsPage`: type and status chips, note, meal nutrition,
+  foods with quantities and units (US20 `DietPlanPortions`, read only),
+  edit (active only), archive and restore with confirmation dialogs.
+- `LibraryMealFormPage`: name (≤ 60), meal type, note (≤ 200), foods via
+  the US20 food picker and amount dialog (no scheduling), privacy hint,
+  required-name and at-least-one-food checks; backend errors (contact
+  details, revision conflicts, limits) shown through
+  `friendlyErrorMessage`. New meals send one `request_id` per form, so a
+  retried save never creates a duplicate; edits send the meal's `revision`.
+- Data layer: `LibraryMeal`/`LibraryMealDraft`/`LibraryMealList`,
+  `MealLibraryRepository`, `mealLibraryProvider` (autoDispose family on
+  status and type). Status tone `libraryMealStatusTone` (active = success,
+  archived = neutral).
+- No US20 plan editor, workflow, allergy, versioning or client-screen code
+  changed; shared US20 widgets are reused as they are.
+
+### Phase 3 (day-wise editor insert/save) summary
+
+- Only in day-wise plans (`DietPlanDaysEditor`), only when the account has
+  `manage_meal_library`. Legacy flat-format plans, and a new plan switched to
+  "Flat food list", show neither action.
+- "Insert saved meal" opens `SavedMealPicker` (active meals, search by meal
+  or food name, meal-type chips, loading/empty/error states). The chosen
+  meal is copied (`LibraryMeal.toPlanMeal`): name, note, foods, quantities,
+  units and nutrition; foods the plan already holds show the plan's own
+  details, as the server keeps them on save; a food the plan measures in
+  another unit is refused with an explanation. The copy goes after the
+  selected meal (or replaces an empty meal) and is edited like any other
+  meal; the library is never written. Allergen and nutrition checks run on
+  plan save exactly as before (the server re-resolves every food).
+- "Save meal to library" copies the selected meal's name, note, guessed
+  type and food IDs with quantities (`LibraryMealDraft.fromPlanMeal`; no
+  slots, refresh flags, plan, client or health data), checks the active
+  library first (full library → message; identical name and foods →
+  "Already in your library" confirmation), then opens the library form with
+  a review hint ("remove anything about this client"). One `request_id` per
+  form prevents double saves. Success and errors show under the editor.
+- Plan payload, validation, versioning, saving and approval are unchanged.
+
+### Phase 4 (backend exchange lists) summary
+
+Owner decisions E1–E8 (2026-12-09): limits 100 active / 100 archived, 2–30
+alternatives, name ≤ 60, required description ≤ 300; permission
+`manage_exchange_lists` (active dietitian accounts only); no per-food notes;
+each food once per list; optional `food_group` filter label; numeric amount
+≤ 10,000; Phase 1 helpers reused by export only; 404 for missing and
+foreign lists, 400 for validation, conflicts and limits.
+
+- `functions/src/exchange_lists.ts`: lists at
+  `users/{dietitianUid}/exchange_lists/{listId}` (`owner_id`, `name`,
+  `description`, `food_group` or null, `items`, `status`, `revision`,
+  `request_fingerprint`, timestamps) and a counter at
+  `users/{uid}/exchange_list_state/summary`.
+- Items use the US20 `PlanFoodItem` shape without `slot`; `name`, `unit`,
+  `nutrition` and `allergen_tags` are always resolved by the server
+  (catalogue or the caller's own custom foods via `customFoodsForPlan`).
+  Sent food details, slots, refresh flags, notes and unknown keys (client,
+  plan or equivalence fields) → 400.
+- Routes: `GET /exchange-lists` (`status`, `food_group`; counts and
+  limits), `POST /exchange-lists` (`request_id`, idempotent),
+  `PATCH /exchange-lists/:id`, `POST /exchange-lists/:id/archive|restore`
+  (all with `revision`; lost-response replay is a no-op). No delete route.
+- Contact-detail check (Phase 1 `containsContactDetails`) on name,
+  description and text quantities; the detected value is never echoed.
+- No totals, ratios, equivalence or substitution logic anywhere; the
+  public list returns only the stored choices.
+- Audit `exchange_list.created/updated/archived/restored`, target type
+  `exchange_list`, revision and status only. `firestore.rules` denies both
+  new subcollections.
+- `meal_library.ts`: `isRecord`, `parseRevision`, `parseRequestId`,
+  `readSummary`, `requireDietitian` and the `Summary` type are now exported;
+  nothing else changed. Flutter: `manage_exchange_lists` added to the
+  dietitian permission map (parity test); no screens.
+
+### Phase 5 (exchange-list UI and manual swap) summary
+
+Owner decisions F1–F8: separate route plus a Home shortcut; no nutrition
+on exchange-list screens or alternatives (no totals, comparisons or
+equivalence); one swap button per meal; only active lists containing the
+chosen food; the list portion is pre-filled and editable; one-step Undo
+until the next editor change; optional food group with "No group";
+replacement in the same position. No backend change.
+
+- Data: `lib/model/nutrition/exchange_list.dart` (`ExchangeList`,
+  `ExchangeAlternative.toPlanFood`, `ExchangeUnitConflict`,
+  `ExchangeListDraft`, `ExchangeListCollection`),
+  `lib/repo/nutrition/exchange_list_repository.dart`,
+  `lib/viewmodel/nutrition/exchange_lists.dart`
+  (`exchangeListsProvider`), `exchangeListStatusTone`.
+- Screens (`lib/view/nutrition/pages/`): `ExchangeListsPage` at
+  `/dietitian/exchange-lists` (gate `manage_exchange_lists`, Home shortcut
+  `dietitian_home_exchange_lists_shortcut`), `ExchangeListDetailsPage`
+  (archive/restore with confirmation), `ExchangeListFormPage` (non-lazy,
+  one `request_id` per form). `ExchangeFoodRow` shows name, portion,
+  "Custom" and allergens only.
+- Shared US20 picker: `FoodCataloguePicker.hideNutrition` (owner-approved,
+  default false, so every US20 screen is unchanged); the exchange-list form
+  turns it on, which shows "Measured in <unit>" instead of calories and
+  macros. Custom-food handling is unchanged and shared.
+- Swap (`lib/view/nutrition/widgets/exchange_substitution.dart`):
+  `DietPlanDaysEditor.onSwapFood` (button `plan_exchange_swap`), passed by
+  `DietPlanEditor` only for day-wise plans and `manage_exchange_lists`.
+  Steps: food in the meal → a different food from an active list holding
+  it → editable portion → review (`plan_exchange_review`, Replace
+  `plan_exchange_confirm`). Nothing changes before Replace; the lists are
+  only read. A unit clash with the plan is refused. Undo
+  (`plan_exchange_undo`) restores the original food object exactly and is
+  refused, with a message, once the plan content has changed. Existing
+  meal/day nutrition totals, validation, allergy warnings, saving,
+  versioning and approval are unchanged.
+
+### Phase 1 known limitations
+
+- Names of people in free text cannot be detected; Phase 2/3 screens will
+  show a hint. Spelled-out numbers are not detected.
+- Notes allow line breaks (plan meal notes can contain them).
+- The list is not paged (at most 400 meals per dietitian).
 
 ## Phase 5D (staff workspace) summary
 
@@ -274,6 +453,58 @@ approved names are shown until profile content is supplied).
   status. The dashboard BMI uses the setup height and weight; the wellness
   page combines the setup height with the latest intake weight.
 - Dietitian cards use initials and neutral placeholder text.
+
+## Verification (2026-12-09, US21 integrated on development `03c8a69`)
+
+- Backend unit tests: 253 passed, 0 failed. Backend typecheck clean.
+- Emulator suite (scratch ports; the demo emulator untouched): 246 passed,
+  0 failed, 1 skipped (pre-existing skip). It needs a fresh
+  `npm --prefix functions run build` after pulling: a stale `functions/lib`
+  plus a busy machine made the Functions emulator time out loading code
+  on the first run (3 trigger/auth tests failed for that reason only).
+- `flutter analyze`: no issues. `flutter test`: 590 passed.
+- `dart format` check: 376 files, 0 changed. `git diff --check`: clean.
+
+## Verification (2026-12-09, US21 Phase 5 working tree)
+
+- `flutter analyze`: no issues. `flutter test`: 562 passed (28 new: 3 in
+  `food_catalogue_picker_test.dart`, 14 in `exchange_lists_test.dart`, 11 in
+  `plan_exchange_swap_test.dart`).
+- `dart format` check: 365 files, 0 changed. `git diff --check`: clean.
+- Backend unit tests (guard, no backend change): 252 passed, 0 failed.
+
+## Verification (2026-12-09, US21 Phase 4 working tree)
+
+- Backend unit tests: 252 passed, 0 failed (14 new: 13 in
+  `exchange_lists.test.ts`, 1 HTTP policy test in `rbac_policy.test.ts`).
+- Emulator suite (separate ports, the owner's demo emulator untouched):
+  245 passed, 0 failed, 1 skipped (pre-existing skip in `rbac_emulator`);
+  10 new in `exchange_lists_emulator.test.ts`.
+- `flutter analyze`: no issues. `flutter test`: 534 passed.
+- `dart format` check: 355 files, 0 changed. `git diff --check`: clean.
+
+## Verification (2026-12-08, US21 Phase 3 working tree)
+
+- `flutter analyze`: no issues. `flutter test`: 534 passed, 0 failed
+  (16 new in `test/features/nutrition/plan_meal_library_test.dart`;
+  the existing plan-editor tests pass unchanged).
+- `dart format` check: 355 files, 0 changed. `git diff --check`: clean.
+- Backend unit tests: 238 passed, 0 failed (no backend changes in Phase 3).
+
+## Verification (2026-12-08, US21 Phase 2 working tree)
+
+- `flutter analyze`: no issues. `flutter test`: 518 passed, 0 failed
+  (15 new in `test/features/nutrition/meal_library_test.dart`).
+- `dart format` check: 352 files, 0 changed. `git diff --check`: clean.
+- Backend unit tests: 238 passed, 0 failed (no backend changes in Phase 2).
+
+## Verification (2026-12-08, US21 Phase 1 working tree)
+
+- Backend unit tests: 238 passed, 0 failed.
+- Emulator suite (separate ports, the owner's demo emulator untouched):
+  235 passed, 0 failed, 1 skipped (pre-existing skip in `rbac_emulator`).
+- `flutter analyze`: no issues. `flutter test`: 503 passed.
+- `dart format` check: 345 files, 0 changed.
 
 ## Verification baseline (2026-12-08, Phase 5D working tree)
 
