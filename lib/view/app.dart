@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../constants/app_constants.dart';
 import '../repo/shared/firebase_providers.dart';
 import '../viewmodel/authentication/authentication_controller.dart';
 import 'authentication/widgets/password_reset_session_observer.dart';
@@ -52,7 +53,7 @@ class FitNepApp extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(
-      title: 'FitNEP',
+      title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: _messengerKey,
       theme: AppTheme.light,

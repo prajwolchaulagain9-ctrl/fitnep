@@ -98,7 +98,7 @@ class _PrivacyPolicyAcceptanceState extends State<_PrivacyPolicyAcceptance> {
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         controlAffinity: ListTileControlAffinity.leading,
-                        title: const Text('I accept the FitNEP Privacy Policy'),
+                        title: const Text('I accept the FitNep Privacy Policy'),
                         value: _accepted,
                         onChanged: _reachedEnd
                             ? (value) =>
@@ -156,7 +156,7 @@ class _PolicyText extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('How FitNEP handles your data', style: textTheme.headlineSmall),
+        Text('How FitNep handles your data', style: textTheme.headlineSmall),
         const SizedBox(height: 8),
         const Text('Version $privacyPolicyVersion'),
         const SizedBox(height: 24),
@@ -175,7 +175,7 @@ const _sections = <LegalSection>[
     id: 'account',
     title: 'Account and consent',
     points: [
-      'FitNEP uses your name and email to create your account.',
+      'FitNep uses your name and email to create your account.',
       'We save the date and version of your policy and terms acceptance.',
       'Height and weight are used to calculate your BMI. If your date of birth shows you are under 18, confirm parent or guardian permission when you save it.',
     ],
@@ -190,7 +190,7 @@ const _sections = <LegalSection>[
     title: 'Photos and device activity',
     points: [
       'Meal photos, progress photos and device activity are optional.',
-      'FitNEP does not collect them unless you enable the matching choice in Privacy preferences.',
+      'FitNep does not collect them unless you enable the matching choice in Privacy preferences.',
     ],
   ),
   (

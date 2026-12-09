@@ -148,7 +148,7 @@ void main() {
     await tester.ensureVisible(policyLink);
     await tester.tap(policyLink);
     await tester.pumpAndSettle();
-    expect(find.text('How FitNEP handles your data'), findsOneWidget);
+    expect(find.text('How FitNep handles your data'), findsOneWidget);
     expect(auth.currentUser, isNull);
 
     router.pop();
@@ -289,7 +289,7 @@ void main() {
     );
 
     expect(find.text('App Under Development'), findsNothing);
-    expect(find.text('Learn about FitNEP'), findsOneWidget);
+    expect(find.text('Learn about FitNep'), findsOneWidget);
     expect(auth.signOuts, 1);
     await _close(tester, auth);
   });

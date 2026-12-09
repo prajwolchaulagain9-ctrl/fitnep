@@ -14,7 +14,7 @@ const brevoApiKey = defineSecret("BREVO_API_KEY");
 const otpHashSecret = defineSecret("SIGNUP_OTP_HASH_SECRET");
 const enabled = defineBoolean("SIGNUP_EMAIL_OTP_ENABLED", { default: true });
 const senderEmail = defineString("BREVO_SENDER_EMAIL", { default: "" });
-const senderName = defineString("BREVO_SENDER_NAME", { default: "FitNEP" });
+const senderName = defineString("BREVO_SENDER_NAME", { default: "FitNep" });
 
 class FirestoreEmailCodeStore implements EmailCodeStore {
   async mutate<T>(uid: string, change: (record: EmailCodeRecord | undefined) => {
@@ -71,8 +71,8 @@ function createService(): SignupEmailCodeService {
     new FirestoreEmailCodeStore(),
     (email, code) => new BrevoMailer({
       BREVO_API_KEY: brevoApiKey.value(), BREVO_SENDER_EMAIL: senderEmail.value(), BREVO_SENDER_NAME: senderName.value(),
-    }).send(email, "Verify your FitNEP email",
-      `Your FitNEP verification code is ${code}. It expires in 10 minutes. If you did not request this, ignore this email.`),
+    }).send(email, "Verify your FitNep email",
+      `Your FitNep verification code is ${code}. It expires in 10 minutes. If you did not request this, ignore this email.`),
     async (identity) => {
       const latest = await getAuth().getUser(identity.uid);
       if (latest.disabled || latest.email !== identity.email) {

@@ -1,22 +1,22 @@
-# FitNEP visual baseline and splash
+# FitNep visual baseline and splash
 
 The original image fill was exported from Figma node `4:994`:
 https://www.figma.com/design/LFz2aFEFAJjVBlVjrnEsFW/Untitled?node-id=4-994
 The supplied `146:2` link is a separate 100×100 vector, not the auth logo.
 The source asset is `lib/view/assets/images/fitnep_logo.png` (641×615).
-`FitNepWordmark` displays the original symbol and FitNEP name with the
-**Your Health Partner** tagline on startup, welcome, recovery, and the client
-header.
+`FitNepWordmark` displays the original symbol and typesets **FitNep** and
+**Your Health Partner** in Inter on startup, welcome, recovery, and the app
+headers.
 
 Linen & Olive pairs a linen background with olive actions and pale sage cards.
 Pine & Mint uses dark pine surfaces, ivory text, and soft mint actions.
-The FitNEP mark uses deep olive on sage in light mode and mint on pine in dark
+The FitNep mark uses deep olive on sage in light mode and mint on pine in dark
 mode.
 Inter is bundled with its OFL license, so startup does not download a font.
 `AppTheme.light` and the legacy `lightTheme` name resolve to one shared theme.
 
 The Android and iOS launch screens use the device appearance to select the
-light or dark FitNEP wordmark and matching background. Regenerate the native
+light or dark FitNep wordmark and matching background. Regenerate the native
 logo bitmaps from the Flutter wordmark with
 `flutter test scripts/prepare_branding_test.dart`. If the scaffold background
 colors change, update the Android `launch_background` colors and the iOS
@@ -25,7 +25,7 @@ colors change, update the Android `launch_background` colors and the iOS
 The text-free home-screen icon follows **Appearance** on Android and iOS.
 Light uses olive on pale linen and Dark uses mint on pine. System uses the
 platform’s automatic icon appearance where supported. iOS displays its system
-alert when FitNEP switches to an alternate icon. Android launchers control
+alert when FitNep switches to an alternate icon. Android launchers control
 when the refreshed icon appears.
 
 Run `swift scripts/prepare_launcher_icons.swift` from the repository root on

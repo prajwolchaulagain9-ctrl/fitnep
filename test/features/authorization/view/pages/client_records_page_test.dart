@@ -385,7 +385,7 @@ void main() {
 
     expect(find.textContaining('No published diet plans yet.'), findsOneWidget);
     expect(
-      find.textContaining('once the FitNEP team publishes it'),
+      find.textContaining('once the FitNep team publishes it'),
       findsOneWidget,
     );
     expect(find.byType(ClientPlanCard), findsNothing);

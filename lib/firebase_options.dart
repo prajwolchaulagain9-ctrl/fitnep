@@ -8,14 +8,14 @@ abstract final class DefaultFirebaseOptions {
   static FirebaseOptions get currentPlatform {
     if (kIsWeb) {
       throw UnsupportedError(
-        'FitNEP Firebase is configured for Android and iOS.',
+        'FitNep Firebase is configured for Android and iOS.',
       );
     }
     return switch (defaultTargetPlatform) {
       TargetPlatform.android => android,
       TargetPlatform.iOS => ios,
       _ => throw UnsupportedError(
-        'FitNEP Firebase is configured for Android and iOS.',
+        'FitNep Firebase is configured for Android and iOS.',
       ),
     };
   }

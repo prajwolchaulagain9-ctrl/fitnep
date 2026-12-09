@@ -144,7 +144,7 @@ class _SavedPlanViewState extends ConsumerState<_SavedPlanView> {
                   ],
                 ),
                 Text(
-                  'Your plan refreshes when FitNEP reconnects.',
+                  'Your plan refreshes when FitNep reconnects.',
                   style: secondary,
                 ),
                 Align(

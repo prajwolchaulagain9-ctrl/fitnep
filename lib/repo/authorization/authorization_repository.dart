@@ -73,7 +73,7 @@ class AuthorizationRepository {
   }) async {
     if (!AppConfig.hasApiBaseUrl && dio.options.baseUrl.isEmpty) {
       throw const AuthorizationFailure(
-        'FitNEP account services are not configured. Contact support.',
+        'FitNep account services are not configured. Contact support.',
       );
     }
     final submittingPlan =

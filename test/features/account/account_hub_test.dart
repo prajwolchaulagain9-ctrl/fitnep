@@ -669,7 +669,7 @@ class _FailingOnce extends _HubApi {
     if (path == 'profile/me' && !failed) {
       failed = true;
       throw const AuthorizationFailure(
-        'FitNEP could not load your account data. Please try again.',
+        'FitNep could not load your account data. Please try again.',
       );
     }
     return super.request(path, method: method, data: data, query: query);

@@ -141,7 +141,7 @@ class RoleHomePage extends ConsumerWidget {
         const Center(child: FitNepWordmark(width: 90)),
         const SizedBox(height: 20),
         Text(
-          'Welcome to FitNEP',
+          'Welcome to FitNep',
           style: Theme.of(context).textTheme.headlineMedium,
         ),
         const SizedBox(height: 8),

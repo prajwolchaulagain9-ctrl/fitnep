@@ -3,7 +3,7 @@
     <!-- Secure-storage tokens must not be restored without their device keys. -->
     <application
         android:allowBackup="false"
-        android:label="FitNEP"
+        android:label="FitNep"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher_system">
         <activity

@@ -24,11 +24,11 @@ class ClientOnboardingPage extends ConsumerWidget {
         .watch(progress)
         .when(
           loading: () => const AppPage(
-            title: 'Set up FitNEP',
+            title: 'Set up FitNep',
             child: Center(child: CircularProgressIndicator()),
           ),
           error: (error, _) => AppPage(
-            title: 'Set up FitNEP',
+            title: 'Set up FitNep',
             child: Column(
               children: [
                 Text(_onboardingError(error), textAlign: TextAlign.center),
@@ -199,7 +199,7 @@ class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
     final (title, description) = switch (_step) {
       _Step.welcome => (
         'A little about you',
-        'Start with your height and weight before you explore FitNEP packages. You can also finish later from Home.',
+        'Start with your height and weight before you explore FitNep packages. You can also finish later from Home.',
       ),
       _Step.measurements => (
         'What are your height and weight?',
@@ -209,7 +209,7 @@ class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
         'Your starting point is ready',
         _resuming
             ? 'These measurements can help you get started on your health intake.'
-            : 'You can now compare FitNEP packages and choose the support you want.',
+            : 'You can now compare FitNep packages and choose the support you want.',
       ),
     };
     final (label, next) = switch (_step) {
@@ -223,7 +223,7 @@ class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
 
     return AppPage(
       key: ValueKey(_step),
-      title: 'Set up FitNEP',
+      title: 'Set up FitNep',
       alignment: Alignment.topCenter,
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
       child: Column(

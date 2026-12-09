@@ -108,7 +108,7 @@ class _ChangeStaffPasswordPageState
       title: 'Change your temporary password',
       description: _changed
           ? 'Sign out and sign in again with your new password.'
-          : 'Choose a new password before continuing to FitNEP.',
+          : 'Choose a new password before continuing to FitNep.',
       child: Form(
         key: _form,
         child: Column(

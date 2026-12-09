@@ -33,7 +33,7 @@ void main() {
       expect(find.text('We couldn’t connect.'), findsOneWidget);
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
-      expect(find.text('Learn about FitNEP'), findsOneWidget);
+      expect(find.text('Learn about FitNep'), findsOneWidget);
       expect(attempts, 2);
     },
   );
@@ -58,10 +58,10 @@ void main() {
     final logo = tester.widget<Image>(find.byType(Image));
     expect((logo.image as AssetImage).assetName, FitNepWordmark.assetPath);
     expect(logo.width! / logo.height!, closeTo(641 / 615, 0.001));
-    expect(find.text('Learn about FitNEP'), findsNothing);
+    expect(find.text('Learn about FitNep'), findsNothing);
     ready.complete();
     await tester.pumpAndSettle();
-    expect(find.text('Learn about FitNEP'), findsOneWidget);
+    expect(find.text('Learn about FitNep'), findsOneWidget);
   });
 
   testWidgets('branded startup fits a small screen with large text', (
@@ -111,15 +111,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Learn about FitNEP'));
-    await tester.tap(find.text('Learn about FitNEP'));
+    await tester.ensureVisible(find.text('Learn about FitNep'));
+    await tester.tap(find.text('Learn about FitNep'));
     await tester.pumpAndSettle();
-    expect(find.text('About FitNEP'), findsOneWidget);
+    expect(find.text('About FitNep'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.ensureVisible(find.text('Back to welcome'));
     await tester.tap(find.text('Back to welcome'));
     await tester.pumpAndSettle();
-    expect(find.text('Learn about FitNEP'), findsOneWidget);
+    expect(find.text('Learn about FitNep'), findsOneWidget);
   });
 
   testWidgets(
@@ -187,7 +187,7 @@ void main() {
       expectSlide(
         Icons.restaurant_menu_rounded,
         'Get a plan made for you',
-        'Your FitNEP dietitian prepares a day-by-day meal plan that fits your '
+        'Your FitNep dietitian prepares a day-by-day meal plan that fits your '
             'life and can revise it as you progress.',
       );
       expect(find.text('Get started'), findsOneWidget);

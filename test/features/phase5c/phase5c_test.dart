@@ -630,7 +630,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.text('FitNEP could not load this section. Please try again.'),
+      find.text('FitNep could not load this section. Please try again.'),
       findsOneWidget,
     );
     expect(find.textContaining('FormatException'), findsNothing);

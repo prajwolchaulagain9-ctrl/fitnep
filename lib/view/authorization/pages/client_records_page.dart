@@ -644,7 +644,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                                                   theme.textTheme.titleMedium,
                                             ),
                                             Text(
-                                              'Your plan will appear here after your consultation, once the FitNEP team publishes it.',
+                                              'Your plan will appear here after your consultation, once the FitNep team publishes it.',
                                               style: theme.textTheme.bodyMedium
                                                   ?.copyWith(
                                                     color: theme

@@ -27,7 +27,7 @@ class HostedSessionGate extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    'FitNEP could not confirm your session. Check your connection and try again.',
+                    'FitNep could not confirm your session. Check your connection and try again.',
                   ),
                   TextButton(
                     onPressed: () =>

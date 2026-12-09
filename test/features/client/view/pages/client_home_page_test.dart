@@ -197,7 +197,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('FitNEP'), findsOneWidget);
+    expect(find.text('FitNep'), findsNWidgets(2));
     // The setup weight shows on the Home weight tile.
     expect(
       find.descendant(

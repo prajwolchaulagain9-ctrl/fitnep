@@ -20,7 +20,7 @@ void showConnectionBanner(
         ..showSnackBar(
           const SnackBar(
             content: Text(
-              'Connected to FitNEP again. Tap Try again on the screen to reload.',
+              'Connected to FitNep again. Tap Try again on the screen to reload.',
             ),
           ),
         );
@@ -52,8 +52,8 @@ class ConnectionBannerMessage extends ConsumerWidget {
       liveRegion: true,
       child: Text(
         checking
-            ? 'Checking the connection to FitNEP…'
-            : 'FitNEP can’t be reached right now. Check your connection, '
+            ? 'Checking the connection to FitNep…'
+            : 'FitNep can’t be reached right now. Check your connection, '
                   'then try again. The server may take up to a minute to wake up.',
       ),
     );

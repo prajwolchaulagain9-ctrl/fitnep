@@ -81,7 +81,7 @@ void main() {
     });
 
     test('technical text is never shown', () {
-      const generic = 'FitNEP could not load clients. Please try again.';
+      const generic = 'FitNep could not load clients. Please try again.';
       for (final error in <Object>[
         Exception('Client not found: 42'),
         const FormatException('Purchase id is invalid.'),
@@ -346,7 +346,7 @@ void main() {
     final notifier = container.read(connectionStatusProvider.notifier);
     final banner = find.byKey(const Key('connection_banner'));
     final retry = find.byKey(const Key('connection_banner_retry'));
-    final connectedAgain = find.textContaining('Connected to FitNEP again');
+    final connectedAgain = find.textContaining('Connected to FitNep again');
 
     // A transport failure shows one banner; a second failure adds nothing.
     notifier.reportFailure();

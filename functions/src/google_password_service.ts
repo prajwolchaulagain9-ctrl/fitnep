@@ -95,10 +95,10 @@ export class GooglePasswordService {
         credentialsUpdated = true;
         await reference.update({ status: "installed" });
       }
-      const messageId = await this.mailer.send(setup.email, "Your FitNEP temporary password",
-        `You created your FitNEP account with Google.\n\nEmail: ${setup.email}\nTemporary password: ${password}\n\n` +
+      const messageId = await this.mailer.send(setup.email, "Your FitNep temporary password",
+        `You created your FitNep account with Google.\n\nEmail: ${setup.email}\nTemporary password: ${password}\n\n` +
         "You can log in with this email and password. It expires in 24 hours; choose your own password at your first email login. " +
-        "Google sign-in continues to work. If you did not request this, contact FitNEP support.");
+        "Google sign-in continues to work. If you did not request this, contact FitNep support.");
       await reference.update({ status: "sent", leaseUntil: 0, message_id: messageId,
         sent_at: FieldValue.serverTimestamp(), ciphertext: FieldValue.delete(), iv: FieldValue.delete(), tag: FieldValue.delete() });
       return { email_sent: true, credentials_updated: credentialsUpdated };

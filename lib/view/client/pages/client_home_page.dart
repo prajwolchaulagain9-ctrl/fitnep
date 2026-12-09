@@ -275,7 +275,7 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
                 child: ListTile(
                   leading: const IconBadge(icon: Icons.groups_2_outlined),
                   title: const Text('Our dietitians'),
-                  subtitle: const Text('Meet the FitNEP nutrition team'),
+                  subtitle: const Text('Meet the FitNep nutrition team'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => context.pushNamed(AppRoutes.dietitians),
                 ),
@@ -335,7 +335,7 @@ class _ClientAppBarTitle extends StatelessWidget {
         children: [
           FitNepWordmark(width: 32),
           SizedBox(width: 9),
-          Text('FitNEP', maxLines: 1),
+          Text('FitNep', maxLines: 1),
         ],
       ),
     );

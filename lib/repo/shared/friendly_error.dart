@@ -18,7 +18,7 @@ import 'connection_failure.dart';
 /// subtype ...`) is replaced by a short generic sentence for [action], for
 /// example "load your notifications".
 String friendlyErrorMessage(Object? error, {String action = 'do that'}) {
-  final generic = 'FitNEP could not $action. Please try again.';
+  final generic = 'FitNep could not $action. Please try again.';
   switch (error) {
     case null:
       return generic;
@@ -35,10 +35,10 @@ String friendlyErrorMessage(Object? error, {String action = 'do that'}) {
     case DioException():
       return connectionFailureMessage(error, action: action);
     case FirebaseAuthException(code: 'network-request-failed'):
-      return 'FitNEP could not be reached while trying to $action. '
+      return 'FitNep could not be reached while trying to $action. '
           'Check your connection and try again.';
     case TimeoutException():
-      return 'FitNEP took too long to respond while trying to $action. '
+      return 'FitNep took too long to respond while trying to $action. '
           'Please try again.';
     case StaffAccountFailure(:final message) ||
         RecoveryFailure(:final message) ||

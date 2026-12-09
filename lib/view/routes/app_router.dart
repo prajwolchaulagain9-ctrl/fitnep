@@ -808,12 +808,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           const SizedBox(height: 16),
           const Text(
-            'This page is not available. Return to FitNEP to continue.',
+            'This page is not available. Return to FitNep to continue.',
           ),
           const SizedBox(height: 24),
           FilledButton(
             onPressed: () => context.goNamed(AppRoutes.welcome),
-            child: const Text('Back to FitNEP'),
+            child: const Text('Back to FitNep'),
           ),
         ],
       ),
