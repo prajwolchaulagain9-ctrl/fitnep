@@ -566,7 +566,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                             ),
                             FilledButton(
                               onPressed: saving ? null : _editNutritionPlan,
-                              child: const Text('Create New Plan'),
+                              child: const Text('Create new plan'),
                             ),
                           ],
                         ],

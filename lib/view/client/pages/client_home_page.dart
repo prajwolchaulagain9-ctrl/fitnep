@@ -58,6 +58,16 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
     }
   }
 
+  /// Content is at most [_maxContentWidth] wide and centred on wide screens.
+  static const _maxContentWidth = 720.0;
+
+  static EdgeInsets _contentPadding(double width) {
+    final side = width > _maxContentWidth + 32
+        ? (width - _maxContentWidth) / 2
+        : 16.0;
+    return EdgeInsets.fromLTRB(side, 12, side, 24);
+  }
+
   void _refreshDashboardRecords() {
     ref.invalidate(ownConsultationsProvider(widget.clientId));
     ref.read(membershipControllerProvider.notifier).refresh();
@@ -99,26 +109,24 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
           ),
           Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: Semantics(
-              button: true,
-              label: unreadCount > 0
+            // The tooltip carries the unread count, so screen readers and
+            // long-press both announce it.
+            child: IconButton(
+              key: ClientHomePage.notificationButtonKey,
+              tooltip: unreadCount > 0
                   ? 'Notifications, $unreadCount unread'
                   : 'Notifications',
-              child: IconButton(
-                key: ClientHomePage.notificationButtonKey,
-                tooltip: 'Notifications',
-                onPressed: () => context.push(AppRoutes.clientNotifications),
-                icon: unreadCount > 0
-                    ? Badge.count(
-                        key: ClientHomePage.notificationBadgeKey,
-                        count: unreadCount,
-                        maxCount: 99,
-                        backgroundColor: Theme.of(context).colorScheme.primary,
-                        textColor: Theme.of(context).colorScheme.onPrimary,
-                        child: const Icon(Icons.notifications_none_rounded),
-                      )
-                    : const Icon(Icons.notifications_none_rounded),
-              ),
+              onPressed: () => context.push(AppRoutes.clientNotifications),
+              icon: unreadCount > 0
+                  ? Badge.count(
+                      key: ClientHomePage.notificationBadgeKey,
+                      count: unreadCount,
+                      maxCount: 99,
+                      backgroundColor: Theme.of(context).colorScheme.primary,
+                      textColor: Theme.of(context).colorScheme.onPrimary,
+                      child: const Icon(Icons.notifications_none_rounded),
+                    )
+                  : const Icon(Icons.notifications_none_rounded),
             ),
           ),
         ],
@@ -139,7 +147,10 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
           },
           child: ListView(
             controller: _scrollController,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            // Pull-to-refresh works even when the content is shorter than
+            // the screen.
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: _contentPadding(MediaQuery.sizeOf(context).width),
             children: [
               _WelcomeCard(clientId: clientId),
               const SizedBox(height: 16),
@@ -315,15 +326,18 @@ class _ClientAppBarTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        FitNepWordmark(width: 32),
-        SizedBox(width: 9),
-        Flexible(
-          child: Text('FitNEP', maxLines: 1, overflow: TextOverflow.ellipsis),
-        ),
-      ],
+    // Scales down instead of clipping on narrow screens or large text.
+    return const FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FitNepWordmark(width: 32),
+          SizedBox(width: 9),
+          Text('FitNEP', maxLines: 1),
+        ],
+      ),
     );
   }
 }

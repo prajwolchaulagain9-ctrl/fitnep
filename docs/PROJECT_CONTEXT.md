@@ -1,16 +1,16 @@
 # FitNEP project context
 
-Last updated: 2026-12-07
+Last updated: 2026-12-08
 
 ## Repository state
 
-- Branch `barsha`, HEAD `d73c146`, 39 commits ahead of `origin/barsha`
-  (not pushed). Three stashes exist and must be kept.
-- Large uncommitted body of work (backend onboarding gate, intake UX, meal
-  types, connection handling, demo tooling) plus Phase 1–4 UI changes.
-- **No commits until all development is finished.** A verified nine-group
-  commit plan was prepared on 2026-12-07 and is kept for reference only; it
-  will be regenerated at the end.
+- Branch `barsha`. Phases 1–5C are committed and pushed (`c897706`), and
+  two `development` merges are committed (`91bd130` client dashboard and
+  15-day plan creation; `2422c1e` client daily meals). Three stashes exist
+  and must be kept.
+- Phase 5D is uncommitted in the working tree; the owner creates every
+  commit manually, one category at a time (see the change record in
+  `docs/DEVELOPMENT_LOG.md`).
 - Do not commit: `.scratch_emulators/`, the two `firebase-export-*` folders,
   `US-20-reference/`.
 
@@ -21,7 +21,7 @@ Last updated: 2026-12-07
 | Client | Sign-up and email verification, packages and manual payment proof, onboarding tracker, health intake (drafts, versions), consultations (view), diet plans, notifications, privacy preferences |
 | Dietitian | Assigned clients, client records, intake review, catalogue and 15-day plan editors, plan history, consultation scheduling |
 | Admin | Staff accounts, users and roles, client accounts, packages, payment approvals, audit logs, plan approval and publishing |
-| Staff | Generic staff workspace |
+| Staff | Staff workspace (Phase 5D): Home, Clients, Payments (with payment permission), Notifications, Profile tabs; assigned clients' contact details and onboarding; payment approvals and audit log when granted |
 
 Onboarding is strictly ordered and enforced by the backend:
 registration → package → payment verified → intake submitted →
@@ -39,7 +39,7 @@ consultation, meal plan, plan-ready notification, chat support).
 | 2 | Client interface | **Done and owner-approved** (2026-12-07, tested on an Android phone) |
 | 3 | Dietitian interface | **Done and owner-approved** (2026-12-07, tested on an Android phone) |
 | 4 | Admin interface | **Done and owner-approved** (2026-12-07, tested on an Android phone) |
-| 5 | Whole-app hardening, split into 5A–5F | 5A and 5B done and owner-approved (tested on Android). **5C done** (2026-12-08), awaiting the owner's review and phone testing. 5D starts only when approved; 5E/5F need separate scope approval |
+| 5 | Whole-app hardening, split into 5A–5F | 5A–5C done, owner-tested on Android and committed. **5D implemented** (2026-12-08), awaiting the owner's review and phone testing. 5E/5F need separate scope approval |
 
 Backend-dependent features that need separate approval (not in Phases 2–5
 unless approved): chat, steps/water/sleep tracking, client self-booking of
@@ -61,6 +61,42 @@ approved names are shown until profile content is supplied).
   endpoints or admin-wide data, B7 in-app password change, N1–N7 and any
   other new feature. No legal, privacy or medical wording written on the
   owner's behalf.
+
+## Phase 5D (staff workspace) summary
+
+- `StaffTab`, `StaffTabScaffold` and `StaffBottomNavigation` in
+  `lib/view/staff/widgets/staff_bottom_navigation.dart`, built on
+  `FitTabBar`. Tabs: Home `/staff/home`, Clients `/care/clients`, Payments
+  `/admin/package-approvals` (only when `AuthorizationService` grants
+  `verify_payments`), Notifications `/notifications`, Profile
+  `/account/profile`. The selected tab is matched by destination, so it
+  stays right when Payments appears or disappears. Notifications shows
+  the unread badge from `unreadNotificationCountProvider`.
+- `StaffHomePage` (`lib/view/staff/pages/staff_home_page.dart`):
+  "Staff dashboard" title, greeting, unread-notifications tile, pending
+  payments tile only with payment permission (the unpaged
+  `paymentReviewQueueProvider(pending)`, summarised with
+  `summarizePendingPayments`), shortcuts from `menusForRole`, the existing
+  drawer and confirmed sign-out, Home reselect scrolls to the top. It never
+  loads `clients/assigned` (paged, so no count) or audit records.
+- The router adds the staff scaffold for the staff role only;
+  `RouteAccessGate` stays outside it, so a page whose permission is
+  removed shows "Access denied" without the bar. The forced
+  password-change route stays outside every scaffold. No backend,
+  permission or Firebase changes.
+
+## Phase 5D known limitations
+
+- **Fixed:** at 320 px with 2× text the Profile hub's "Payment
+  verification" / "Audit log access" rows overflowed when the chip read
+  "Not allowed" (pre-existing since 5B). The fix is in
+  `lib/view/authorization/pages/profile_page.dart` (owner-approved
+  separately); the two Phase 5D layout tests now pass.
+- The app has no toggle for `audit_read` (the backend accepts it); audit
+  combinations are covered by widget tests, not by an in-app switch.
+- Home and the Payments tab each request the pending payment list when
+  opened (the provider is released when the page closes).
+- Not yet tested by the owner on a device.
 
 ## Phase 5C (remaining screens and status badges) summary
 
@@ -89,7 +125,7 @@ approved names are shown until profile content is supplied).
 
 ## Phase 5C known limitations
 
-- Staff have no tab bar or badge yet (5D).
+- Staff tab bar and badge were added in Phase 5D.
 - The unread badge reflects the list loaded at sign-in or the last refresh;
   with no polling, new notifications appear after a pull-to-refresh or
   opening Notifications.
@@ -131,7 +167,7 @@ approved names are shown until profile content is supplied).
   shared membership controller); full details stay on the Membership page.
 - Clients can still edit their name and date of birth in both the hub and
   Health information (both save to the same record).
-- Staff keep the plain profile layout without a tab bar until Phase 5D.
+- Staff got the Profile tab bar in Phase 5D.
 - Not yet tested by the owner on a device.
 
 ## Phase 5A (reliability) summary
@@ -239,8 +275,9 @@ approved names are shown until profile content is supplied).
   page combines the setup height with the latest intake weight.
 - Dietitian cards use initials and neutral placeholder text.
 
-## Verification baseline (2026-12-08, after Phase 5C)
+## Verification baseline (2026-12-08, Phase 5D working tree)
 
-- `flutter analyze`: no issues. `flutter test`: 440 passed, 0 failed.
-- Backend unit tests: 164 passed, 0 failed.
-- CI format check: passes (333 files, 0 changed).
+- `flutter analyze`: no issues. `flutter test`: 491 passed, 0 failed.
+- Backend unit tests: 165 passed, 0 failed.
+- CI format check: passes (343 files, 0 changed).
+- `git diff --check`: clean.

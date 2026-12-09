@@ -84,3 +84,6 @@ hs_err_pid*.log
 .firebase/
 firebase-debug.log
 firebase-debug.*.log
+
+# Local Claude instructions
+/CLAUDE.md

@@ -24,6 +24,7 @@ import 'package:fitnep/viewmodel/notifications/notification_destination_controll
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fitnep/view/staff/widgets/staff_bottom_navigation.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:intl/intl.dart';
 
@@ -213,7 +214,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Staff dashboard'), findsOneWidget);
-    await tester.tap(find.text('Notifications'));
+    // "Notifications" is both a Home shortcut and a staff tab.
+    await tester.tap(find.byKey(StaffTab.notifications.key));
     await tester.pumpAndSettle();
 
     expect(find.text(submission.message), findsOneWidget);

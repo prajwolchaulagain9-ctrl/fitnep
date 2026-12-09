@@ -506,6 +506,9 @@ void main() {
 
       repository.changeAuditRead(true);
       await tester.pumpAndSettle();
+      // The staff Home lists the shortcut below its summary tiles.
+      await tester.ensureVisible(find.text('Audit logs'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Audit logs'));
       await tester.pumpAndSettle();
       expect(find.text('Audit log'), findsOneWidget);
@@ -853,7 +856,7 @@ void main() {
           updatedAt: null,
         ),
       );
-      expect(find.text('Create New Plan'), findsOneWidget);
+      expect(find.text('Create new plan'), findsOneWidget);
       // The consultation panel sits above the record categories.
       await tester.scrollUntilVisible(
         find.text('You do not have permission to access this feature.'),
@@ -1323,18 +1326,20 @@ void main() {
         find.text('No entries yet for nutrition records.'),
         findsOneWidget,
       );
-      expect(find.text('Create New Plan'), findsNothing);
+      expect(find.text('Create new plan'), findsNothing);
       expect(find.text('Approve plan'), findsNothing);
       expect(repository.recordRequests, 1);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
   testWidgets(
-    'client dashboard shortcuts open their profile and weight history',
+    'client opens their profile from the tab and records by category',
     (tester) async {
       final repository = _Repository(FitNepRole.client)
         ..includeClientMeasurements = true;
-      await _open(tester, repository, AppRoutes.clientHome);
+      final container = await _open(tester, repository, AppRoutes.clientHome);
+      // Profile is a bottom tab; the Home app bar has no profile shortcut.
+      expect(find.byTooltip('My profile'), findsNothing);
       await tester.tap(find.widgetWithText(TextButton, 'Profile'));
       await tester.pumpAndSettle();
       expect(find.text('My profile'), findsOneWidget);
@@ -1352,6 +1357,16 @@ void main() {
         contains('clients/account/weight-history'),
       );
       expect(find.text('Weight history'), findsOneWidget);
+
+      // Records can also open on a requested category.
+      container.read(appRouterProvider).go(AppRoutes.clientWeightHistory);
+      await tester.pumpAndSettle();
+      expect(find.text('Records and diet plans'), findsOneWidget);
+      final entry = find.text('weight kg: 68.4');
+      await tester.scrollUntilVisible(entry, 200);
+      expect(entry, findsOneWidget);
+      // Let any pending read retry (ApiClient, 400 ms) finish.
+      await tester.pump(const Duration(seconds: 2));
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -1380,7 +1395,7 @@ void main() {
     await _open(tester, repository, '/care/clients/client/records');
     expect(find.text('New nutrition plan'), findsNothing);
     expect(find.text('New 15-day plan'), findsOneWidget);
-    final create = find.text('Create New Plan');
+    final create = find.text('Create new plan');
     await tester.ensureVisible(create);
     await tester.tap(create);
     await tester.pumpAndSettle();
@@ -1493,6 +1508,8 @@ void main() {
     await tester.ensureVisible(find.text('Add meal'));
     await tester.tap(find.text('Add meal'));
     await tester.pumpAndSettle();
+    // Meal times are not part of a FitNep plan (barsha rule).
+    expect(find.text('Set meal time'), findsNothing);
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Food name'),
       'Oats',
@@ -2000,7 +2017,7 @@ void main() {
           find.text('You do not have permission to access this feature.'),
           findsOneWidget,
         );
-        expect(find.text('Create New Plan'), findsNothing);
+        expect(find.text('Create new plan'), findsNothing);
         expect(repository.recordRequests, 0);
         await tester.pumpWidget(const SizedBox.shrink());
       }
@@ -2014,7 +2031,7 @@ void main() {
       container.read(appRouterProvider).go('/care/clients/asha/records');
       await tester.pumpAndSettle();
       expect(find.text('Records and diet plans'), findsOneWidget);
-      expect(find.text('Create New Plan'), findsNothing);
+      expect(find.text('Create new plan'), findsNothing);
       expect(find.text('Onboarding progress'), findsOneWidget);
       expect(find.text('3 of 6 steps completed.'), findsOneWidget);
       expect(repository.recordRequests, 1);
@@ -2046,7 +2063,7 @@ void main() {
       await tester.tap(find.text('Asha Sharma'));
       await tester.pumpAndSettle();
       expect(find.text('Records and diet plans'), findsOneWidget);
-      expect(find.text('Create New Plan'), findsNothing);
+      expect(find.text('Create new plan'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
