@@ -5,6 +5,33 @@ service cloud.firestore {
     // Profiles and roles are read through the revocation-aware backend.
     match /users/{userId} {
       allow read, write: if false;
+
+      match /preferences/notifications {
+        function isActiveClient() {
+          let account = get(/databases/$(database)/documents/users/$(userId)).data;
+          return account.role == 'client' && account.account_status == 'active';
+        }
+
+        function isActiveClientOwner() {
+          return request.auth != null && request.auth.uid == userId && isActiveClient();
+        }
+
+        function validPreferences(data) {
+          let minutes = data.get('meal_reminder_minutes_before', 15);
+          return data.keys().hasOnly([
+              'meal_reminders_enabled',
+              'weight_reminders_enabled',
+              'meal_reminder_minutes_before'
+            ])
+            && data.get('meal_reminders_enabled', false) is bool
+            && data.get('weight_reminders_enabled', false) is bool
+            && minutes is int && minutes in [5, 10, 15, 30, 60];
+        }
+
+        allow get: if isActiveClientOwner();
+        allow create, update: if isActiveClientOwner()
+          && validPreferences(request.resource.data);
+      }
     }
     // This contains only a change signal, never profile data or permissions.
     // Receiving a signal makes Flutter refetch the account through the API.

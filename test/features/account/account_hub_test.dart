@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:firebase_core/firebase_core.dart';
 import 'package:fitnep/model/authentication/privacy_preferences.dart';
 import 'package:fitnep/model/authorization/account.dart';
 import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
@@ -5,6 +8,7 @@ import 'package:fitnep/model/packages/package_models.dart';
 import 'package:fitnep/model/packages/package_purchase_entity.dart';
 import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/repo/notifications/reminder_preferences_repository.dart';
 import 'package:fitnep/repo/packages/package_repository.dart';
 import 'package:fitnep/view/account/widgets/account_header.dart';
 import 'package:fitnep/view/admin/pages/admin_home_page.dart';
@@ -121,6 +125,46 @@ class _Privacy extends PrivacyPreferencesController {
   Future<PrivacyPreferences> build() async => PrivacyPreferences.defaults;
 }
 
+class _ReminderRepository extends Fake
+    implements ReminderPreferencesRepository {
+  ReminderPreferences saved = (
+    mealEnabled: false,
+    weightEnabled: false,
+    mealMinutesBefore: 15,
+    isSaving: false,
+  );
+  final updates = StreamController<ReminderPreferences>.broadcast();
+  Object? loadError;
+  int reads = 0;
+
+  @override
+  Stream<ReminderPreferences> watch(String uid) async* {
+    expect(uid, 'user-1');
+    reads++;
+    if (loadError case final failure?) throw failure;
+    yield saved;
+    yield* updates.stream;
+  }
+
+  @override
+  Future<void> save(
+    String uid, {
+    bool? mealEnabled,
+    bool? weightEnabled,
+    int? mealMinutesBefore,
+  }) async {
+    expect(uid, 'user-1');
+    expect([?mealEnabled, ?weightEnabled, ?mealMinutesBefore], hasLength(1));
+    saved = (
+      mealEnabled: mealEnabled ?? saved.mealEnabled,
+      weightEnabled: weightEnabled ?? saved.weightEnabled,
+      mealMinutesBefore: mealMinutesBefore ?? saved.mealMinutesBefore,
+      isSaving: false,
+    );
+    updates.add(saved);
+  }
+}
+
 final _purchase = PackagePurchaseEntity(
   id: 'purchase-1',
   packageId: 'package-1',
@@ -141,8 +185,11 @@ Future<({GoRouter router, ProviderContainer container})> _open(
   double textScale = 1,
   String? signInMethod,
   PackagePurchaseEntity? purchase,
+  _ReminderRepository? reminderRepository,
 }) async {
   final account = FitNepAccount.fromJson(api.account);
+  final reminders = reminderRepository ?? _ReminderRepository();
+  if (reminderRepository == null) addTearDown(reminders.updates.close);
   final container = ProviderContainer(
     retry: (_, _) => null,
     overrides: [
@@ -158,6 +205,7 @@ Future<({GoRouter router, ProviderContainer container})> _open(
       ),
       accountSessionProvider.overrideWith((ref) => Stream.value(account)),
       authorizationRepositoryProvider.overrideWithValue(api),
+      reminderPreferencesRepositoryProvider.overrideWithValue(reminders),
       authenticationControllerProvider.overrideWith(() => auth ?? _Auth()),
       notificationRepositoryProvider.overrideWithValue(NoNotifications()),
       signInMethodProvider.overrideWith((ref) => signInMethod),
@@ -243,6 +291,108 @@ void main() {
       expect(find.byKey(const Key('account_staff_payments')), findsNothing);
     });
 
+    testWidgets('reminder settings save independently and reload', (
+      tester,
+    ) async {
+      final store = _ReminderRepository();
+      addTearDown(store.updates.close);
+      final api = _HubApi(FitNepRole.client);
+      await _open(tester, api, AppRoutes.ownProfile, reminderRepository: store);
+
+      final meal = find.widgetWithText(SwitchListTile, 'Meal Reminders');
+      final weight = find.widgetWithText(
+        SwitchListTile,
+        'Weight Update Reminders',
+      );
+      final time = find.text('Meal reminder time');
+      Future<void> tapSetting(Finder finder) async {
+        await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      bool enabled(Finder finder) =>
+          tester.widget<SwitchListTile>(finder).value;
+
+      expect(store.reads, 1);
+      await _scrollTo(tester, meal);
+      expect(find.text('Notification Settings'), findsOneWidget);
+      expect(enabled(meal), isFalse);
+      expect(enabled(weight), isFalse);
+      expect(find.text('15 minutes before'), findsOneWidget);
+
+      await tapSetting(meal);
+      expect(enabled(meal), isTrue);
+      expect(enabled(weight), isFalse);
+      await tapSetting(weight);
+      expect(enabled(meal), isTrue);
+      expect(enabled(weight), isTrue);
+      await tapSetting(time);
+      final options = tester.widgetList<RadioListTile<int>>(
+        find.byType(RadioListTile<int>),
+      );
+      expect(options.map((option) => option.value), [5, 10, 15, 30, 60]);
+      await tester.tap(find.text('60 minutes before').hitTestable());
+      await tester.pumpAndSettle();
+      await tapSetting(meal);
+      expect(enabled(meal), isFalse);
+      expect(enabled(weight), isTrue);
+      expect(find.text('60 minutes before'), findsOneWidget);
+      expect(store.saved, (
+        mealEnabled: false,
+        weightEnabled: true,
+        mealMinutesBefore: 60,
+        isSaving: false,
+      ));
+
+      await _open(tester, api, AppRoutes.ownProfile, reminderRepository: store);
+      expect(store.reads, 2);
+      await _scrollTo(tester, meal);
+      expect(enabled(meal), isFalse);
+      expect(enabled(weight), isTrue);
+      expect(find.text('60 minutes before'), findsOneWidget);
+    });
+
+    testWidgets('reminder switches stay visible if Firebase denies access', (
+      tester,
+    ) async {
+      final store = _ReminderRepository()
+        ..loadError = FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'permission-denied',
+        );
+      addTearDown(store.updates.close);
+      await _open(
+        tester,
+        _HubApi(FitNepRole.client),
+        AppRoutes.ownProfile,
+        reminderRepository: store,
+      );
+
+      final meal = find.widgetWithText(SwitchListTile, 'Meal Reminders');
+      final weight = find.widgetWithText(
+        SwitchListTile,
+        'Weight Update Reminders',
+      );
+      await _scrollTo(tester, meal);
+      expect(tester.widget<SwitchListTile>(meal).onChanged, isNull);
+      expect(tester.widget<SwitchListTile>(weight).onChanged, isNull);
+      expect(
+        find.text('Firebase denied access to your reminder settings.'),
+        findsOneWidget,
+      );
+
+      final retry = find.byKey(const Key('fit_error_retry'));
+      await Scrollable.ensureVisible(tester.element(retry), alignment: 0.5);
+      await tester.pumpAndSettle();
+      store.loadError = null;
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(meal).onChanged, isNotNull);
+      expect(tester.widget<SwitchListTile>(weight).onChanged, isNotNull);
+    });
+
     for (final role in [FitNepRole.dietitian, FitNepRole.admin]) {
       testWidgets(role.name, (tester) async {
         await _open(tester, _HubApi(role), AppRoutes.ownProfile);
@@ -252,6 +402,7 @@ void main() {
         expect(find.text('Date of birth'), findsNothing);
         expect(find.text('Contact email (optional)'), findsNothing);
         expect(find.text('Health information'), findsNothing);
+        expect(find.text('Notification Settings'), findsNothing);
         expect(find.byKey(const Key('account_membership')), findsNothing);
         expect(find.byKey(const Key('account_privacy')), findsNothing);
         expect(find.byKey(const Key('account_staff_audit')), findsNothing);
@@ -274,6 +425,7 @@ void main() {
         expect(find.text('Staff'), findsOneWidget);
         expect(find.text('Date of birth'), findsNothing);
         expect(find.byKey(const Key('account_membership')), findsNothing);
+        expect(find.text('Notification Settings'), findsNothing);
         String label(bool value) => value ? 'Allowed' : 'Not allowed';
         for (final (key, value) in [
           ('account_staff_payments', payments),

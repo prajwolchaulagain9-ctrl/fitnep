@@ -103,6 +103,54 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
     await deleteApp(firebaseApp);
   });
 
+  it("allows only active owners to read and merge valid reminder preferences", async () => {
+    await Promise.all([
+      firestore.doc("users/client-a").set({ role: "client", account_status: "active" }),
+      firestore.doc("users/dietitian-1").set({ role: "dietitian", account_status: "active" }),
+    ]);
+    const [client, otherClient, dietitian] = await Promise.all([
+      signIn("client-a@fitnep.test").then(bearer),
+      signIn("client-b@fitnep.test").then(bearer),
+      signIn("dietitian@fitnep.test").then(bearer),
+    ]);
+    const documentRoot = `http://${firestoreEmulatorHost}/v1/projects/${projectId}/databases/(default)/documents/users`;
+    const url = `${documentRoot}/client-a/preferences/notifications`;
+    const save = (fields: Record<string, unknown>, headers = client, path = url) => {
+      const target = new URL(path);
+      for (const field of Object.keys(fields)) target.searchParams.append("updateMask.fieldPaths", field);
+      return fetch(target, {
+        method: "PATCH",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ fields }),
+      });
+    };
+    const meal = { meal_reminders_enabled: { booleanValue: true } };
+    const weight = { weight_reminders_enabled: { booleanValue: false } };
+    const time = { meal_reminder_minutes_before: { integerValue: "30" } };
+
+    assert.equal((await fetch(url, { headers: client })).status, 404);
+    assert.equal((await save(meal)).status, 200);
+    assert.equal((await save(weight)).status, 200);
+    assert.equal((await save(time)).status, 200);
+    const saved = await fetch(url, { headers: client });
+    assert.equal(saved.status, 200);
+    const body = (await saved.json()) as { fields: unknown };
+    assert.deepEqual(body.fields, { ...meal, ...weight, ...time });
+
+    assert.equal((await fetch(url)).status, 403);
+    assert.equal((await fetch(url, { headers: otherClient })).status, 403);
+    assert.equal((await save(weight, otherClient)).status, 403);
+    assert.equal((await save(meal, dietitian, `${documentRoot}/dietitian-1/preferences/notifications`)).status, 403);
+    assert.equal((await fetch(`${documentRoot}/client-a`, { headers: client })).status, 403);
+    assert.equal((await save({ meal_reminder_minutes_before: { integerValue: "20" } })).status, 403);
+    assert.equal((await save({ weight_reminders_enabled: { stringValue: "true" } })).status, 403);
+    assert.equal((await save({ role: { stringValue: "admin" } })).status, 403);
+
+    await firestore.doc("users/client-a").update({ account_status: "inactive" });
+    assert.equal((await fetch(url, { headers: client })).status, 403);
+    assert.equal((await save(meal)).status, 403);
+  });
+
   it("wires staff accounts into the shared Firebase API", async () => {
     const accounts = new FirestoreAccountService(firestore, auth);
     await accounts.provision(await auth.getUser("admin-1"));

@@ -116,6 +116,7 @@ void main() {
         'repeat_meals',
         'cook_lunch_dinner_separately',
         'allergies',
+        'dietary_restrictions',
         'disliked_foods',
         'two_day_food_intake_log',
       ],
@@ -214,6 +215,36 @@ void main() {
     ]) {
       expect(field.required, isFalse, reason: field.key);
     }
+  });
+
+  test('every required field is shown in an intake step', () {
+    // Submission checks only the fields inside steps, so a required field
+    // missing from every step could never be answered and the server would
+    // reject the form.
+    final controllers = <IntakeField, TextEditingController>{
+      for (final field in IntakeField.values) field: TextEditingController(),
+    };
+    addTearDown(() {
+      for (final controller in controllers.values) {
+        controller.dispose();
+      }
+    });
+    final visible = {
+      for (final step in IntakeStep.values)
+        ...visibleIntakeStepFields(step, controllers),
+    };
+    for (final field in IntakeField.values.where((field) => field.required)) {
+      expect(
+        IntakeStep.values.any((step) => step.fields.contains(field)),
+        isTrue,
+        reason: '${field.key} is in no step',
+      );
+      expect(visible, contains(field), reason: '${field.key} is hidden');
+    }
+    expect(
+      IntakeStep.food.fields.indexOf(IntakeField.restrictions),
+      IntakeStep.food.fields.indexOf(IntakeField.allergies) + 1,
+    );
   });
 
   test('diabetes-specific questions are optional and only visible when diabetes is Yes', () {

@@ -115,6 +115,20 @@ flutter run -d <android-device-id>
 iOS builds and device validation require macOS and Xcode.
 Firebase client configuration currently supports Android and iOS.
 
+## Test customer reminder settings
+
+Run the app with the local emulators below. Sign in as a client, open **Profile**
+and scroll to **Notification Settings**. Both reminders default to off, and the
+meal reminder time defaults to 15 minutes before. Turn on each switch separately,
+choose a different meal reminder time, then turn off Meal Reminders and confirm
+the weight switch and chosen time stay unchanged. Once saving finishes, fully
+close and reopen FitNEP and check that all three choices are still set.
+
+The app stores preferences at `users/{uid}/preferences/notifications`. Deploy
+the updated Firestore rules to your Firebase project before testing against live
+Firebase; the local emulator loads the rules from this checkout. This step does
+not send or schedule notifications.
+
 ## Local emulator accounts and dietitian assignments
 
 From the repository root, use Node 22, Java 21 or newer, and the Firebase CLI to

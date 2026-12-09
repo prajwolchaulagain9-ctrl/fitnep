@@ -12,6 +12,7 @@ import '../../../model/authorization/account.dart';
 import '../../../model/authorization/profile_age.dart';
 import '../widgets/profile_guardian_consent.dart';
 import '../../../model/authorization/role_permissions.dart';
+import '../../../repo/notifications/reminder_preferences_repository.dart';
 import '../../../repo/shared/firebase_providers.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/account/own_profile.dart';
@@ -20,6 +21,7 @@ import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../account/widgets/account_header.dart';
 import '../../authentication/confirm_sign_out.dart';
+import '../../notifications/widgets/notification_settings.dart';
 
 /// How the signed-in person signs in ("Google", "Email and password"), or
 /// null when it cannot be read (for example before Firebase is ready).
@@ -274,6 +276,11 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
               _health(context, current),
               const SizedBox(height: 24),
               _membershipAndPrivacy(context),
+              const SizedBox(height: 24),
+              NotificationSettings(
+                uid: current.id,
+                preferences: ref.watch(reminderPreferencesProvider(current.id)),
+              ),
             ],
             const SizedBox(height: 24),
             _accountAndSecurity(current),
@@ -465,9 +472,22 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
   Widget _accountAndSecurity(FitNepAccount current) {
     final method = ref.watch(signInMethodProvider);
-    Widget allowed(bool value) => StatusChip(
-      label: value ? 'Allowed' : 'Not allowed',
-      tone: value ? FitTone.success : FitTone.neutral,
+    // On narrow screens with large text the chip would take the whole row,
+    // so it is capped at 40% of the screen width and scaled down to fit. It
+    // keeps its natural size whenever it already fits, and the label is
+    // never shortened.
+    Widget allowed(bool value) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerEnd,
+        child: StatusChip(
+          label: value ? 'Allowed' : 'Not allowed',
+          tone: value ? FitTone.success : FitTone.neutral,
+        ),
+      ),
     );
     return FitSettingsGroup(
       title: 'Account and security',
