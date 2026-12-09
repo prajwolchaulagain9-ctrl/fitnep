@@ -6,6 +6,21 @@ service cloud.firestore {
     match /users/{userId} {
       allow read, write: if false;
     }
+    // A dietitian's reusable meals and their counters are reached only
+    // through the backend, which scopes every request to the owner.
+    match /users/{userId}/meal_library/{mealId} {
+      allow read, write: if false;
+    }
+    match /users/{userId}/meal_library_state/{documentId} {
+      allow read, write: if false;
+    }
+    // A dietitian's exchange lists and their counters, likewise backend only.
+    match /users/{userId}/exchange_lists/{listId} {
+      allow read, write: if false;
+    }
+    match /users/{userId}/exchange_list_state/{documentId} {
+      allow read, write: if false;
+    }
     // This contains only a change signal, never profile data or permissions.
     // Receiving a signal makes Flutter refetch the account through the API.
     match /account_access/{userId} {
