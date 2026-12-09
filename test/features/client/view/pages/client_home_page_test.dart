@@ -199,7 +199,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('FitNEP'), findsOneWidget);
+    expect(find.text('FitNep'), findsNWidgets(2));
     // The setup weight shows on the Home weight tile.
     expect(
       find.descendant(
@@ -245,8 +245,7 @@ void main() {
     );
     expect(tester.takeException(), isNull);
 
-    // The Home keeps the barsha design: no preview cards, nutrition tip or
-    // extra app-bar actions; sign-out stays in the drawer and Profile tab.
+    // The dashboard excludes preview cards and the nutrition tip.
     for (final label in [
       'Today’s meals',
       'Device activity',
@@ -255,7 +254,14 @@ void main() {
     ]) {
       expect(find.text(label), findsNothing);
     }
-    expect(find.byTooltip('Logout'), findsNothing);
+    final signOut = find.byTooltip('Sign out');
+    expect(signOut.hitTestable(), findsOneWidget);
+    expect(
+      tester.getCenter(signOut).dx,
+      greaterThan(
+        tester.getCenter(find.byKey(ClientHomePage.notificationButtonKey)).dx,
+      ),
+    );
     expect(find.byTooltip('My profile'), findsNothing);
     expect(
       tester.widget<ListView>(find.byType(ListView).first).physics,

@@ -41,7 +41,7 @@ export class FirebaseAuthVerifier implements AuthVerifier {
       currentRole = account.role;
       if (identity.disabled || account.account_status !== "active") {
         throw new AuthenticationError(
-          "This account is inactive. Contact FitNEP support.", 403,
+          "This account is inactive. Contact FitNep support.", 403,
           { uid, role: account.role },
         );
       }
@@ -82,7 +82,7 @@ export class FirebaseAuthVerifier implements AuthVerifier {
       }
       const code = (error as { code?: string }).code;
       if (code === "auth/user-disabled") {
-        throw new AuthenticationError("This account is inactive. Contact FitNEP support.");
+        throw new AuthenticationError("This account is inactive. Contact FitNep support.");
       }
       if (code === "auth/argument-error" || code === "auth/invalid-id-token" ||
           code === "auth/id-token-expired" || code === "auth/id-token-revoked" || code === "auth/user-not-found") {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../constants/app_assets.dart';
+import '../constants/app_constants.dart';
 import '../view/theme/app_theme.dart';
 
 // Keep the original mark while adapting its colors and tagline to the app.
@@ -19,6 +20,12 @@ class FitNepWordmark extends StatelessWidget {
         ? AppColors.darkLogoBackground
         : AppColors.logoBackground;
     final ink = dark ? AppColors.darkLogoForeground : AppColors.logoForeground;
+    final lettering = TextStyle(
+      inherit: false,
+      color: ink,
+      fontFamily: 'Inter',
+      decoration: TextDecoration.none,
+    );
     final tint = ColorFilter.matrix([
       ..._tintChannel(background.r, ink.r),
       ..._tintChannel(background.g, ink.g),
@@ -30,7 +37,7 @@ class FitNepWordmark extends StatelessWidget {
       0,
     ]);
     return Semantics(
-      label: 'FitNEP',
+      label: AppConstants.appName,
       image: true,
       child: ExcludeSemantics(
         child: ClipRRect(
@@ -45,13 +52,17 @@ class FitNepWordmark extends StatelessWidget {
                 children: [
                   ShaderMask(
                     blendMode: BlendMode.dstIn,
-                    // Fade the original badge into the background before its
-                    // embedded lettering below the FitNEP name.
+                    // Keep the symbol from the source artwork above its old lettering.
                     shaderCallback: (bounds) => const LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [Colors.white, Colors.white, Colors.transparent],
-                      stops: [0, .782, .816],
+                      colors: [
+                        Colors.white,
+                        Colors.white,
+                        Colors.transparent,
+                        Colors.transparent,
+                      ],
+                      stops: [0, .62, .65, 1],
                     ).createShader(bounds),
                     child: ColorFiltered(
                       colorFilter: tint,
@@ -68,21 +79,32 @@ class FitNepWordmark extends StatelessWidget {
                     left: 0,
                     right: 0,
                     bottom: width * .105,
-                    child: Text(
-                      tagline,
-                      textAlign: TextAlign.center,
-                      textScaler: TextScaler.noScaling,
-                      maxLines: 1,
-                      style: TextStyle(
-                        inherit: false,
-                        color: ink,
-                        fontFamily: 'Inter',
-                        fontSize: width * .074,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: width * .001,
-                        height: 1.12,
-                        decoration: TextDecoration.none,
-                      ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          AppConstants.appName,
+                          textScaler: TextScaler.noScaling,
+                          maxLines: 1,
+                          style: lettering.copyWith(
+                            fontSize: width * .155,
+                            fontWeight: FontWeight.w800,
+                            height: 1,
+                          ),
+                        ),
+                        SizedBox(height: width * .015),
+                        Text(
+                          tagline,
+                          textScaler: TextScaler.noScaling,
+                          maxLines: 1,
+                          style: lettering.copyWith(
+                            fontSize: width * .074,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: width * .001,
+                            height: 1.12,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],

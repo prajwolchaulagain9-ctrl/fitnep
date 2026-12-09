@@ -32,7 +32,7 @@ import {
 } from "./domain";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import { CheckoutPayments } from "./checkout_payments";
-import { onboardingReady } from "./onboarding";
+import { onboardingReady } from "./client_measurement_setup";
 import {
   NotificationRepository,
   NotificationStorageNotConfiguredError,

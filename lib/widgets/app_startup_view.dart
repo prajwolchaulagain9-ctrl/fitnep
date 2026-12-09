@@ -49,7 +49,7 @@ class _AppStartupViewState extends State<AppStartupView> {
           const SizedBox(height: 32),
           if (onRetry == null) ...[
             Semantics(
-              label: 'Opening FitNEP',
+              label: 'Opening FitNep',
               child: const Center(
                 child: SizedBox(width: 120, child: LinearProgressIndicator()),
               ),
@@ -65,7 +65,7 @@ class _AppStartupViewState extends State<AppStartupView> {
               Semantics(
                 liveRegion: true,
                 child: Text(
-                  'This is taking longer than usual. The FitNEP server may be '
+                  'This is taking longer than usual. The FitNep server may be '
                   'waking up, which can take up to a minute.',
                   key: const Key('startup_slow_hint'),
                   textAlign: TextAlign.center,

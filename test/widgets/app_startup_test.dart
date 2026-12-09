@@ -2,16 +2,54 @@ import '../support/offline_hosted_session.dart';
 
 import 'dart:async';
 
+import 'package:fitnep/main.dart' as app;
 import 'package:fitnep/view/app.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/widgets/fitnep_wordmark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/signed_out_auth.dart';
 
 void main() {
+  for (final (mode, deviceBrightness, appBrightness) in [
+    (ThemeMode.dark, Brightness.light, Brightness.dark),
+    (ThemeMode.light, Brightness.dark, Brightness.light),
+  ]) {
+    testWidgets('first startup frame uses saved ${mode.name} mode', (
+      tester,
+    ) async {
+      FlutterSecureStorage.setMockInitialValues({
+        'fitnep_theme_mode': mode.name,
+      });
+      addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+      tester.platformDispatcher.platformBrightnessTestValue = deviceBrightness;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+      final ready = Completer<void>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            offlineHostedSessionOverride,
+            firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
+            firebaseInitializationProvider.overrideWith((ref) => ready.future),
+          ],
+          child: await app.prepareApp(),
+        ),
+      );
+
+      expect(
+        Theme.of(tester.element(find.byType(FitNepWordmark))).brightness,
+        appBrightness,
+      );
+      ready.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Learn about FitNep'), findsOneWidget);
+    });
+  }
+
   testWidgets(
     'startup failure stays retryable and opens the app after recovery',
     (tester) async {
@@ -33,7 +71,7 @@ void main() {
       expect(find.text('We couldn’t connect.'), findsOneWidget);
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
-      expect(find.text('Learn about FitNEP'), findsOneWidget);
+      expect(find.text('Learn about FitNep'), findsOneWidget);
       expect(attempts, 2);
     },
   );
@@ -58,10 +96,10 @@ void main() {
     final logo = tester.widget<Image>(find.byType(Image));
     expect((logo.image as AssetImage).assetName, FitNepWordmark.assetPath);
     expect(logo.width! / logo.height!, closeTo(641 / 615, 0.001));
-    expect(find.text('Learn about FitNEP'), findsNothing);
+    expect(find.text('Learn about FitNep'), findsNothing);
     ready.complete();
     await tester.pumpAndSettle();
-    expect(find.text('Learn about FitNEP'), findsOneWidget);
+    expect(find.text('Learn about FitNep'), findsOneWidget);
   });
 
   testWidgets('branded startup fits a small screen with large text', (
@@ -111,15 +149,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Learn about FitNEP'));
-    await tester.tap(find.text('Learn about FitNEP'));
+    await tester.ensureVisible(find.text('Learn about FitNep'));
+    await tester.tap(find.text('Learn about FitNep'));
     await tester.pumpAndSettle();
-    expect(find.text('About FitNEP'), findsOneWidget);
+    expect(find.text('About FitNep'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.ensureVisible(find.text('Back to welcome'));
     await tester.tap(find.text('Back to welcome'));
     await tester.pumpAndSettle();
-    expect(find.text('Learn about FitNEP'), findsOneWidget);
+    expect(find.text('Learn about FitNep'), findsOneWidget);
   });
 
   testWidgets(
@@ -187,7 +225,7 @@ void main() {
       expectSlide(
         Icons.restaurant_menu_rounded,
         'Get a plan made for you',
-        'Your FitNEP dietitian prepares a day-by-day meal plan that fits your '
+        'Your FitNep dietitian prepares a day-by-day meal plan that fits your '
             'life and can revise it as you progress.',
       );
       expect(find.text('Get started'), findsOneWidget);

@@ -100,16 +100,18 @@ void main() {
     },
   );
 
-  test('FitNEP palettes keep text and controls readable in both modes', () {
-    expect(AppTheme.light.scaffoldBackgroundColor, const Color(0xFFF5F9F6));
-    expect(AppTheme.light.colorScheme.primary, const Color(0xFF18763F));
+  test('FitNep palettes keep text and controls readable in both modes', () {
+    expect(AppTheme.light.scaffoldBackgroundColor, const Color(0xFFF7F7F0));
+    expect(AppTheme.light.colorScheme.primary, const Color(0xFF4D5D34));
     expect(AppTheme.dark.scaffoldBackgroundColor, const Color(0xFF131E19));
-    expect(AppTheme.dark.colorScheme.primary, const Color(0xFF86DCA6));
+    expect(AppTheme.dark.colorScheme.primary, const Color(0xFF88E0B8));
     expect(
       AppTheme.light.colorScheme.primaryContainer,
-      const Color(0xFFDDF2E4),
+      const Color(0xFFE7EBD7),
     );
-    expect(AppTheme.dark.colorScheme.primaryContainer, const Color(0xFF1F3B2A));
+    expect(AppTheme.dark.colorScheme.primaryContainer, const Color(0xFF263F35));
+    expect(AppTheme.light.cardTheme.color, const Color(0xFFFDFCF7));
+    expect(AppTheme.dark.cardTheme.color, const Color(0xFF192C25));
     double contrast(Color a, Color b) {
       final x = a.computeLuminance(), y = b.computeLuminance();
       return (x > y ? (x + .05) / (y + .05) : (y + .05) / (x + .05));
@@ -123,6 +125,14 @@ void main() {
         greaterThanOrEqualTo(4.5),
       );
       expect(contrast(c.onPrimary, c.primary), greaterThanOrEqualTo(4.5));
+      expect(
+        contrast(c.onInverseSurface, c.inverseSurface),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        contrast(c.onTertiaryContainer, c.tertiaryContainer),
+        greaterThanOrEqualTo(4.5),
+      );
       expect(
         contrast(c.primary, theme.scaffoldBackgroundColor),
         greaterThanOrEqualTo(4.5),
@@ -147,6 +157,18 @@ void main() {
         contrast(c.onSurfaceVariant, theme.cardTheme.color!),
         greaterThanOrEqualTo(4.5),
       );
+      for (final background
+          in theme.brightness == Brightness.light
+              ? [AppColors.heroGradientStart, AppColors.heroGradientEnd]
+              : [
+                  AppColors.darkHeroGradientStart,
+                  AppColors.darkHeroGradientEnd,
+                ]) {
+        expect(
+          contrast(c.onSurfaceVariant, background),
+          greaterThanOrEqualTo(4.5),
+        );
+      }
     }
     expect(
       contrast(AppColors.logoForeground, AppColors.logoBackground),
@@ -200,7 +222,7 @@ void main() {
     },
   );
 
-  testWidgets('the FitNEP logo follows changes to the active theme', (
+  testWidgets('the FitNep logo follows changes to the active theme', (
     tester,
   ) async {
     Future<void> render(ThemeData theme) async {
@@ -214,14 +236,20 @@ void main() {
     }
 
     final logo = find.byType(FitNepWordmark);
+    final name = find.descendant(of: logo, matching: find.text('FitNep'));
     final filter = find.descendant(
       of: logo,
       matching: find.byType(ColorFiltered),
     );
     await render(AppTheme.light);
+    expect(tester.widget<Text>(name).style?.color, AppColors.logoForeground);
     expect(find.text('Your Health Partner'), findsOneWidget);
     final light = tester.widget<ColorFiltered>(filter).colorFilter;
     await render(AppTheme.dark);
+    expect(
+      tester.widget<Text>(name).style?.color,
+      AppColors.darkLogoForeground,
+    );
     expect(find.text('Your Health Partner'), findsOneWidget);
     expect(tester.widget<ColorFiltered>(filter).colorFilter, isNot(light));
     final image = tester.widget<Image>(

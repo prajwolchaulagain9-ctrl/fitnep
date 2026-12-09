@@ -216,7 +216,7 @@ function intakeAvailableNotification(
     // Assignment and intake events may both discover the same submission.
     eventKey: `intake:${clientId}:available:${recipientId}:assignment-${assignmentVersion}:v${intakeVersion}`,
     title: "Client intake available",
-    message: "Open FitNEP for an update to your assigned client's intake.",
+    message: "Open FitNep for an update to your assigned client's intake.",
   };
 }
 

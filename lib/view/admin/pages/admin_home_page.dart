@@ -4,17 +4,18 @@ import 'package:go_router/go_router.dart';
 
 import '../../../model/packages/payment_models.dart';
 import '../../../repo/packages/package_repository.dart';
-import '../../../viewmodel/admin/admin_dashboard.dart';
+import '../../../viewmodel/admin/admin_dashboard_summary.dart';
 import '../../../viewmodel/admin/package_management_controller.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../widgets/wellness_illustration.dart';
+import '../../authentication/widgets/dashboard_sign_out_button.dart';
 import '../../authorization/pages/role_home_page.dart';
 import '../../packages/widgets/payment_widgets.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/admin_bottom_navigation.dart';
-import '../../../viewmodel/account/own_profile.dart';
+import '../../../viewmodel/account/own_profile_controller.dart';
 
 /// The admin's home screen. It only shows figures the backend returns in
 /// full: the pending payment queue and the packages on sale. It never loads
@@ -58,6 +59,7 @@ class _AdminHomePageState extends ConsumerState<AdminHomePage> {
       drawer: const RoleNavigationDrawer(),
       appBar: AppBar(
         titleSpacing: 16,
+        actions: const [DashboardSignOutButton()],
         title: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [

@@ -24,11 +24,11 @@ class ClientOnboardingPage extends ConsumerWidget {
         .watch(progress)
         .when(
           loading: () => const AppPage(
-            title: 'Set up FitNEP',
+            title: 'Set up FitNep',
             child: Center(child: CircularProgressIndicator()),
           ),
           error: (error, _) => AppPage(
-            title: 'Set up FitNEP',
+            title: 'Set up FitNep',
             child: Column(
               children: [
                 Text(_onboardingError(error), textAlign: TextAlign.center),
@@ -66,12 +66,15 @@ class _OnboardingJourney extends ConsumerStatefulWidget {
 
 class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
   final _form = GlobalKey<FormState>();
+  final _heightFeet = TextEditingController();
+  final _heightInches = TextEditingController();
   late final Map<IntakeField, TextEditingController> _measurements;
   late final bool _resuming;
   late final bool _completed;
   late _Step _step;
   bool _saving = false;
   bool _showValidation = false;
+  bool _useFeetAndInches = false;
   String? _error;
 
   @override
@@ -97,6 +100,8 @@ class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
 
   @override
   void dispose() {
+    _heightFeet.dispose();
+    _heightInches.dispose();
     for (final controller in _measurements.values) {
       controller.dispose();
     }
@@ -104,6 +109,53 @@ class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
   }
 
   String _answer(IntakeField field) => _measurements[field]!.text.trim();
+
+  void _chooseHeightUnits(bool useFeetAndInches) {
+    if (useFeetAndInches == _useFeetAndInches) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _useFeetAndInches = useFeetAndInches;
+      if (useFeetAndInches) {
+        final parts = heightInFeetAndInches(_answer(IntakeField.height));
+        _heightFeet.text = parts.feet;
+        _heightInches.text = parts.inches.replaceFirst(RegExp(r'\.0$'), '');
+      }
+      _error = null;
+    });
+  }
+
+  void _changeHeightParts() {
+    _measurements[IntakeField.height]!.text =
+        heightInCentimeters(
+          _heightFeet.text.trim(),
+          _heightInches.text.trim(),
+        ) ??
+        '';
+    setState(() => _error = null);
+  }
+
+  String? _validate(IntakeField field) {
+    final value = _answer(field);
+    if (field == IntakeField.height && _useFeetAndInches) {
+      if (value.isEmpty) {
+        return _heightFeet.text.trim().isEmpty &&
+                _heightInches.text.trim().isEmpty
+            ? 'Height is required.'
+            : 'Use whole feet and inches under 12.';
+      }
+      if (field.measurement(value) == null) {
+        final (min, max) = field.range!;
+        return 'Height must be $min–$max cm.';
+      }
+    }
+    return validateIntakeField(field, value, complete: true);
+  }
+
+  String get _heightSummary {
+    if (!_useFeetAndInches) return '${_answer(IntakeField.height)} cm';
+    final inches = _heightInches.text.trim();
+    return '${_heightFeet.text.trim()} ft ${inches.isEmpty ? '0' : inches} in';
+  }
 
   Future<ClientOnboardingStatus?> _save(ClientOnboardingStatus status) async {
     if (_saving) return null;
@@ -173,13 +225,17 @@ class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
   }
 
   Future<void> _finish(ClientOnboardingStatus status) async {
-    if (_completed || (await _save(status) != null && mounted)) _leave();
+    if (_completed || (await _save(status) != null && mounted)) {
+      _leave(skipped: status == ClientOnboardingStatus.skipped);
+    }
   }
 
-  void _leave() {
+  void _leave({bool skipped = false}) {
     final router = GoRouter.of(context);
     ref.invalidate(clientOnboardingProgressProvider(widget.clientId));
-    if (_resuming) {
+    if (skipped) {
+      router.go(AppRoutes.clientHome);
+    } else if (_resuming) {
       if (router.canPop()) {
         router.pop();
       } else {
@@ -199,7 +255,7 @@ class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
     final (title, description) = switch (_step) {
       _Step.welcome => (
         'A little about you',
-        'Start with your height and weight before you explore FitNEP packages. You can also finish later from Home.',
+        'Start with your height and weight before you explore FitNep packages. You can also finish later from Home.',
       ),
       _Step.measurements => (
         'What are your height and weight?',
@@ -209,7 +265,7 @@ class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
         'Your starting point is ready',
         _resuming
             ? 'These measurements can help you get started on your health intake.'
-            : 'You can now compare FitNEP packages and choose the support you want.',
+            : 'You can now compare FitNep packages and choose the support you want.',
       ),
     };
     final (label, next) = switch (_step) {
@@ -223,7 +279,7 @@ class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
 
     return AppPage(
       key: ValueKey(_step),
-      title: 'Set up FitNEP',
+      title: 'Set up FitNep',
       alignment: Alignment.topCenter,
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
       child: Column(
@@ -279,8 +335,18 @@ class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
                 step: IntakeStep.measurements,
                 enabled: !_saving,
                 onChanged: (_) => setState(() => _error = null),
-                validator: (field) =>
-                    validateIntakeField(field, _answer(field), complete: true),
+                validator: _validate,
+                heightInput: IntakeHeightInput(
+                  centimeters: _measurements[IntakeField.height]!,
+                  feet: _heightFeet,
+                  inches: _heightInches,
+                  useFeetAndInches: _useFeetAndInches,
+                  enabled: !_saving,
+                  onUnitsChanged: _chooseHeightUnits,
+                  onCentimetersChanged: () => setState(() => _error = null),
+                  onFeetAndInchesChanged: _changeHeightParts,
+                  validator: () => _validate(IntakeField.height),
+                ),
               ),
             ),
           if (bmi != null) ...[
@@ -288,7 +354,7 @@ class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
               spacing: 16,
               runSpacing: 4,
               children: [
-                Text('Height ${_answer(IntakeField.height)} cm'),
+                Text('Height $_heightSummary'),
                 Text('Weight ${_answer(IntakeField.weight)} kg'),
               ],
             ),

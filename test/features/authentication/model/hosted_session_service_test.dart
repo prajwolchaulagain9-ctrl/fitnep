@@ -24,6 +24,8 @@ class _Adapter implements HttpClientAdapter {
   final requests = <RequestOptions>[];
   int meStatus = 200;
   String? meCode;
+  int activityStatus = 200;
+  String? activityExpiry;
   bool offlineLogout = false;
   bool failLocal = false;
   void Function()? beforeResponse;
@@ -59,13 +61,24 @@ class _Adapter implements HttpClientAdapter {
         },
       );
     }
+    if (path == 'sessions/activity' && activityStatus != 200) {
+      return ResponseBody.fromString(
+        '{}',
+        activityStatus,
+        headers: {
+          Headers.contentTypeHeader: ['application/json'],
+        },
+      );
+    }
     return ResponseBody.fromString(
       jsonEncode({
         'data': {
           'uid': 'client-a',
           'role': 'client',
           'ready': true,
-          'expires_at': '2026-11-22T12:00:00Z',
+          'expires_at': path == 'sessions/activity' && activityExpiry != null
+              ? activityExpiry
+              : '2026-11-22T12:00:00Z',
           if (path == 'sessions/start')
             'session_id': meCode == 'session-authority-changed' ? rotated : id,
         },
@@ -151,11 +164,46 @@ void main() {
     expect(saved['uid'], 'client-a');
     expect(saved.containsKey('role'), isFalse);
     expect(saved.containsKey('token'), isFalse);
+    expect(await service.savedSessionFor('client-a', 1234), (
+      id: adapter.id,
+      expiresAt: DateTime.utc(2026, 11, 22, 12),
+    ));
     expect(
       adapter.requests.single.headers['Authorization'],
       'Bearer synthetic-token',
     );
   });
+  test('a confirmed denial removes the saved-session proof', () async {
+    await service.ensure();
+    adapter.meStatus = 403;
+
+    await expectLater(service.ensure(), throwsA(isA<DioException>()));
+
+    expect(await service.savedSessionFor('client-a', 1234), isNull);
+    expect(ended, 0);
+  });
+  test('offline access uses the expiry renewed by recent activity', () async {
+    await service.ensure();
+    adapter.activityExpiry = '2026-11-22T12:10:00Z';
+    clock = DateTime.utc(2026, 11, 22, 11, 55);
+    await service.humanActivity();
+
+    clock = DateTime.utc(2026, 11, 22, 12, 1);
+    expect(await service.savedSessionFor('client-a', 1234), (
+      id: adapter.id,
+      expiresAt: DateTime.utc(2026, 11, 22, 12, 10),
+    ));
+  });
+
+  test(
+    'activity denied by the server removes the saved-session proof',
+    () async {
+      await service.ensure();
+      adapter.activityStatus = 403;
+      await expectLater(service.humanActivity(), throwsA(isA<DioException>()));
+      expect(await service.savedSessionFor('client-a', 1234), isNull);
+    },
+  );
   test(
     'restoration verifies persisted session without starting or renewing it',
     () async {

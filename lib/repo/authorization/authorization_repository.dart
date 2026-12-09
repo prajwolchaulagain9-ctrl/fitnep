@@ -28,19 +28,31 @@ class AuthorizationRequestFailure extends AuthorizationFailure {
     required this.host,
     required this.type,
     this.statusCode,
+    this.failureKind,
   });
 
   final String host;
   final DioExceptionType type;
   final int? statusCode;
+  final ConnectionFailureKind? failureKind;
 
-  bool get isConnectionFailure => const {
-    DioExceptionType.connectionError,
-    DioExceptionType.connectionTimeout,
-    DioExceptionType.sendTimeout,
-    DioExceptionType.receiveTimeout,
-  }.contains(type);
+  bool get isAccessDenied => statusCode == 401 || statusCode == 403;
+
+  bool get isConnectionFailure =>
+      failureKind == ConnectionFailureKind.offline ||
+      failureKind == ConnectionFailureKind.timeout ||
+      const {
+        DioExceptionType.connectionError,
+        DioExceptionType.connectionTimeout,
+        DioExceptionType.sendTimeout,
+        DioExceptionType.receiveTimeout,
+      }.contains(type);
 }
+
+typedef PublishedPlanRows = ({
+  List<Map<String, dynamic>> rows,
+  String? sessionId,
+});
 
 class AuthorizationRepository {
   AuthorizationRepository(this.dio, this.firestore);
@@ -51,10 +63,18 @@ class AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+  }) => _request(path, method: method, data: data, query: query);
+
+  Future<Map<String, dynamic>> _request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? query,
+    void Function(RequestOptions)? onRead,
   }) async {
     if (!AppConfig.hasApiBaseUrl && dio.options.baseUrl.isEmpty) {
       throw const AuthorizationFailure(
-        'FitNEP account services are not configured. Contact support.',
+        'FitNep account services are not configured. Contact support.',
       );
     }
     final submittingPlan =
@@ -76,6 +96,7 @@ class AuthorizationRepository {
         }
         throw const FormatException('Invalid account response.');
       }
+      onRead?.call(response.requestOptions);
       return Map<String, dynamic>.from(result['data'] as Map);
     } on DioException catch (error) {
       final failure = error.error is DioException
@@ -128,6 +149,7 @@ class AuthorizationRepository {
         host: Uri.tryParse(failure.requestOptions.baseUrl)?.host ?? '',
         type: failure.type,
         statusCode: status,
+        failureKind: connectionFailureKind(failure),
       );
     }
   }
@@ -242,11 +264,42 @@ class AuthorizationRepository {
     String path,
     String key, {
     Map<String, dynamic>? query,
-  }) async {
+  }) =>
+      _all(key, (after) => request(path, query: {...?query, 'after': ?after}));
+
+  Future<PublishedPlanRows> publishedPlans(String clientId) async {
+    final path = 'clients/${Uri.encodeComponent(clientId)}/diet-plans';
+    final sessions = <String?>{};
+    final rows = await _all(
+      'plans',
+      (after) => _request(
+        path,
+        query: {'after': ?after},
+        onRead: (request) {
+          final id = request.headers['X-FitNEP-Session'];
+          sessions.add(
+            request.extra['account_uid'] == clientId && id is String
+                ? id
+                : null,
+          );
+        },
+      ),
+    );
+    return (
+      rows: rows,
+      // Only bind the offline copy when every page used the same session.
+      sessionId: sessions.length == 1 ? sessions.single : null,
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> _all(
+    String key,
+    Future<Map<String, dynamic>> Function(String? after) requestPage,
+  ) async {
     final result = <Map<String, dynamic>>[];
     String? after;
     do {
-      final page = await request(path, query: {...?query, 'after': ?after});
+      final page = await requestPage(after);
       result.addAll(
         (page[key] as List).map((row) => Map<String, dynamic>.from(row as Map)),
       );

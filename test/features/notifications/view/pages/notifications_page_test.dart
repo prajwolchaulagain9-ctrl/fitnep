@@ -314,7 +314,7 @@ void main() {
     expect(find.text('Mark all as read'), findsOneWidget);
     expect(
       find.text(
-        'FitNEP could not mark notifications as read. Please try again.',
+        'FitNep could not mark notifications as read. Please try again.',
       ),
       findsOneWidget,
     );

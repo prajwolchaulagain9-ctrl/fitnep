@@ -1,6 +1,6 @@
 {
-    "name": "fitnep",
-    "short_name": "fitnep",
+    "name": "FitNep",
+    "short_name": "FitNep",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#F7F7F0",

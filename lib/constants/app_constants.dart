@@ -1,6 +1,8 @@
 class AppConstants {
   AppConstants._();
 
+  static const appName = 'FitNep';
+
   static const notificationsEndpoint = 'notifications';
   static const notificationsReadAllEndpoint = '$notificationsEndpoint/read-all';
 

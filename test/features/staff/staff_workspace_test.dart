@@ -468,6 +468,7 @@ void main() {
             textScale: 2,
           );
           expect(_visibleTabs(tester), hasLength(payments ? 5 : 4));
+          expect(find.byTooltip('Sign out').hitTestable(), findsOneWidget);
           for (final path in [
             AppRoutes.staffHome,
             AppRoutes.assignedClients,

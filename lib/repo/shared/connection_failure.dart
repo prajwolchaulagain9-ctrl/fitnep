@@ -34,11 +34,11 @@ ConnectionFailureKind connectionFailureKind(DioException error) {
 String connectionFailureMessage(DioException error, {required String action}) {
   return switch (connectionFailureKind(error)) {
     ConnectionFailureKind.timeout =>
-      'FitNEP took too long to respond while trying to $action. Please try again.',
+      'FitNep took too long to respond while trying to $action. Please try again.',
     ConnectionFailureKind.offline =>
-      'FitNEP could not be reached while trying to $action. Check your connection and try again.',
-    ConnectionFailureKind.serverUnavailable => 'The FitNEP service is temporarily unavailable. Please try again in a moment.',
+      'FitNep could not be reached while trying to $action. Check your connection and try again.',
+    ConnectionFailureKind.serverUnavailable => 'The FitNep service is temporarily unavailable. Please try again in a moment.',
     ConnectionFailureKind.rejected =>
-      'FitNEP could not complete the request. Please try again.',
+      'FitNep could not complete the request. Please try again.',
   };
 }

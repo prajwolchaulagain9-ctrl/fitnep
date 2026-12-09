@@ -1,5 +1,6 @@
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
+import 'package:fitnep/view/authorization/widgets/client_plan_card.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,12 @@ class _PlansApi extends Fake implements AuthorizationRepository {
 
   final List<Map<String, dynamic>> plans;
   final actions = <String>[];
+
+  @override
+  Future<PublishedPlanRows> publishedPlans(String clientId) async {
+    expect(clientId, 'client');
+    return (rows: plans, sessionId: null);
+  }
 
   @override
   Future<Map<String, dynamic>> request(
@@ -115,7 +122,7 @@ void main() {
     expect(find.text('Publish plan'), findsNothing);
   });
 
-  testWidgets('shows a structured plan card grouped by days and meals', (
+  testWidgets('My Plan opens any day of the published 15-day schedule', (
     tester,
   ) async {
     await _pumpPage(tester, [
@@ -168,6 +175,12 @@ void main() {
               },
             ],
           },
+          for (var day = 3; day < 15; day++) {'meals': []},
+          {
+            'meals': [
+              {'title': 'Dinner', 'note': 'Use the saved portions.'},
+            ],
+          },
         ],
       },
     ]);
@@ -176,17 +189,33 @@ void main() {
     await _openMeals(tester);
     expect(find.text('15-day plan'), findsOneWidget);
     expect(find.text('Day 1'), findsOneWidget);
-    expect(find.text('Day 2'), findsOneWidget);
     expect(find.text('Early morning'), findsOneWidget);
     expect(find.text('Warm water first'), findsOneWidget);
     expect(find.text('Chiura'), findsOneWidget);
     expect(find.text('50–60 gms'), findsOneWidget);
     expect(find.text('Bhat'), findsOneWidget);
     expect(find.text('150 g'), findsOneWidget);
-    expect(find.text('Lunch'), findsOneWidget);
-    expect(find.text('1 glass'), findsOneWidget);
+    expect(find.text('Lunch'), findsNothing);
     expect(find.text('Food portions'), findsNothing);
     expect(find.text('Edit plan'), findsNothing);
+
+    await _selectDay(tester, 2);
+    expect(find.text('Lunch'), findsOneWidget);
+    expect(find.text('1 glass'), findsOneWidget);
+    expect(find.text('Breakfast'), findsNothing);
+
+    await _selectDay(tester, 3);
+    expect(find.text('No meals planned for this day.'), findsOneWidget);
+
+    await _selectDay(tester, 15);
+    expect(find.text('Dinner'), findsOneWidget);
+    expect(find.text('Use the saved portions.'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Overview'));
+    await tester.pumpAndSettle();
+    expect(find.text('15 days planned'), findsOneWidget);
+    await _openMeals(tester);
+    expect(find.text('Day 15'), findsOneWidget);
   });
 
   testWidgets('keeps the flat plan card unchanged when days are absent', (
@@ -226,9 +255,160 @@ void main() {
     expect(find.text('1 glass'), findsOneWidget);
     expect(find.text('Day 1'), findsNothing);
   });
+
+  testWidgets('My Plan orders only visible publications by their dates', (
+    tester,
+  ) async {
+    await _pumpPage(tester, [
+      {
+        'id': 'a-legacy',
+        'title': 'Legacy plan',
+        'created_at': '2026-12-02T00:00:00Z',
+      },
+      {
+        'id': 'b-older',
+        'title': 'Older publication',
+        'status': 'published',
+        'version': 6,
+        'created_at': '2026-12-01T00:00:00Z',
+        'published_at': '2026-12-04T00:00:00Z',
+      },
+      {'id': 'c-approved', 'title': 'Approved only', 'status': 'approved'},
+      {
+        'id': 'd-locked',
+        'title': 'Locked plan',
+        'status': 'published',
+        'publication_locked': true,
+      },
+      {
+        'id': 'e-current',
+        'title': 'Latest publication',
+        'status': 'published',
+        'version': 2,
+        'created_at': '2026-11-30T00:00:00Z',
+        'published_at': '2026-12-08T00:00:00Z',
+      },
+    ]);
+
+    final cards = tester.widgetList<ClientPlanCard>(
+      find.byType(ClientPlanCard),
+    );
+    expect(cards.map((card) => card.plan.id), [
+      'e-current',
+      'b-older',
+      'a-legacy',
+    ]);
+    expect(cards.first.plan.version, 2);
+    expect(cards.first.plan.publishedAt, DateTime.utc(2026, 12, 8));
+    expect(cards.last.plan.publishedAt, isNull);
+    expect(cards.last.plan.version, 1);
+  });
+
+  testWidgets('shows older structured meals without a clock time', (
+    tester,
+  ) async {
+    await _pumpPage(tester, [
+      {
+        'id': 'structured-plan',
+        'status': 'published',
+        'days': [
+          {
+            'day': 1,
+            'meals': [
+              {
+                'type': 'breakfast',
+                'foods': [
+                  {'name': 'Oats', 'portion': '1 cup'},
+                ],
+                'notes': 'Soak overnight.',
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+
+    await _openMeals(tester);
+    expect(find.text('Breakfast'), findsOneWidget);
+    expect(find.text('Oats · 1 cup\nSoak overnight.'), findsOneWidget);
+  });
+
+  testWidgets(
+    'selects older schedule days and keeps general portions visible',
+    (tester) async {
+      await _pumpPage(tester, [
+        {
+          'id': 'legacy-schedule',
+          'foods': [
+            {'id': 'rice', 'name': 'Rice'},
+          ],
+          'meal_days': [
+            {
+              'meals': [
+                {
+                  'food_ids': ['rice'],
+                },
+              ],
+            },
+            {'meals': []},
+          ],
+          'food_items': [
+            {
+              'food_id': 'oats',
+              'name': 'Oats',
+              'unit': 'g',
+              'amount_text': '1 cup',
+              'slot': {'day': 2, 'meal': 'breakfast'},
+            },
+            {'food_id': 'milk', 'name': 'Milk', 'unit': 'ml', 'amount': 200},
+          ],
+        },
+      ]);
+
+      await _openMeals(tester);
+      expect(find.text('Meal 1: Rice'), findsOneWidget);
+      expect(find.text('Oats'), findsNothing);
+      expect(find.text('200 ml'), findsOneWidget);
+
+      await _selectDay(tester, 2);
+      expect(find.text('Meal 1: Rice'), findsNothing);
+      expect(find.text('Breakfast'), findsOneWidget);
+      expect(find.text('Oats'), findsOneWidget);
+      expect(find.text('1 cup'), findsOneWidget);
+      expect(find.text('200 ml'), findsOneWidget);
+    },
+  );
+
+  testWidgets('shows a useful message before the plan is published', (
+    tester,
+  ) async {
+    await _pumpPage(tester, []);
+
+    expect(find.textContaining('No published diet plans yet.'), findsOneWidget);
+    expect(
+      find.textContaining('once the FitNep team publishes it'),
+      findsOneWidget,
+    );
+    expect(find.byType(ClientPlanCard), findsNothing);
+  });
 }
 
 Future<void> _openMeals(WidgetTester tester) async {
   await tester.tap(find.widgetWithText(ChoiceChip, 'Meals'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _selectDay(WidgetTester tester, int day) async {
+  final selector = find.byKey(const Key('client_plan_day_selector'));
+  await tester.ensureVisible(selector);
+  await tester.tap(selector);
+  await tester.pumpAndSettle();
+  final option = find.text('Day $day').hitTestable();
+  await tester.scrollUntilVisible(
+    option,
+    180,
+    scrollable: find.byType(Scrollable).last,
+  );
+  await tester.tap(option);
   await tester.pumpAndSettle();
 }

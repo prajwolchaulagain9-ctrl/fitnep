@@ -144,24 +144,21 @@ class _BirthDatePickerState extends State<_BirthDatePicker> {
                       onChanged: (value) =>
                           setState(() => _date = value.toDateTime()),
                     )
-                  : CupertinoTheme(
-                      data: CupertinoThemeData(brightness: theme.brightness),
-                      child: CupertinoDatePicker(
-                        mode: CupertinoDatePickerMode.date,
-                        dateOrder: DatePickerDateOrder.ymd,
-                        initialDateTime: _localDate(_date),
-                        minimumDate: _localDate(_first),
-                        maximumDate: _localDate(_last),
-                        minimumYear: _first.year,
-                        maximumYear: _last.year,
-                        onDateTimeChanged: (value) => setState(() {
-                          _date = DateTime.utc(
-                            value.year,
-                            value.month,
-                            value.day,
-                          );
-                        }),
-                      ),
+                  : CupertinoDatePicker(
+                      mode: CupertinoDatePickerMode.date,
+                      dateOrder: DatePickerDateOrder.ymd,
+                      initialDateTime: _localDate(_date),
+                      minimumDate: _localDate(_first),
+                      maximumDate: _localDate(_last),
+                      minimumYear: _first.year,
+                      maximumYear: _last.year,
+                      onDateTimeChanged: (value) => setState(() {
+                        _date = DateTime.utc(
+                          value.year,
+                          value.month,
+                          value.day,
+                        );
+                      }),
                     ),
             ),
             Text(

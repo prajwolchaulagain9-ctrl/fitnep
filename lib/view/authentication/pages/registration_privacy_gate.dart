@@ -179,7 +179,7 @@ class _ConsentFormState extends ConsumerState<_ConsentForm> {
             ],
           ),
           const SizedBox(height: 12),
-          const Text('Review our terms and how FitNEP handles your data.'),
+          const Text('Review our terms and how FitNep handles your data.'),
           const LegalLinks(),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,

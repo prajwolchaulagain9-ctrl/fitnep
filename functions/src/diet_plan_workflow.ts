@@ -20,6 +20,7 @@ import { hasVerifiedPackage } from "./package_membership_service";
 import { foodsMatchingReportedAllergies } from "./plan_food_allergies";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
+import { storedTimeMillis } from "./nepal_time";
 
 const transitions = {
   submit: { from: "draft", to: "submitted", role: "dietitian", event: "plan.submitted" },
@@ -136,10 +137,14 @@ export function publicDietPlan(
   const fields = owner ? published : data;
   if (!fields) return null;
   const snapshot = dietPlanSnapshot(id, fields, owner, data.created_at);
-  return owner ? { ...snapshot,
-    ...(data.published_at instanceof Timestamp
-      ? { published_at: data.published_at.toDate().toISOString() } : {}),
-  } : { ...snapshot,
+  if (owner) {
+    const publishedAt = storedTimeMillis(data.published_at);
+    const savedAt = storedTimeMillis(fields.created_at ?? data.created_at);
+    return { ...snapshot,
+      created_at: Number.isFinite(savedAt) ? new Date(savedAt).toISOString() : null,
+      ...(Number.isFinite(publishedAt) ? { published_at: new Date(publishedAt).toISOString() } : {}) };
+  }
+  return { ...snapshot,
     revision: data.revision ?? data.version ?? 1,
     ...(publicationAfter !== undefined && snapshot.status === "published" && !published
       ? { publication_locked: true } : {}),

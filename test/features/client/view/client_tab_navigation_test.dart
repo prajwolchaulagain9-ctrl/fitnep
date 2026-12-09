@@ -257,6 +257,10 @@ class _ClientApi extends Fake implements AuthorizationRepository {
     String key, {
     Map<String, dynamic>? query,
   }) async => const [];
+
+  @override
+  Future<PublishedPlanRows> publishedPlans(String clientId) async =>
+      (rows: const <Map<String, dynamic>>[], sessionId: null);
 }
 
 class _NoNotifications extends Fake implements NotificationRepository {

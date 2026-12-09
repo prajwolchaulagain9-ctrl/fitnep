@@ -337,7 +337,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
     if (workspace.profileReady == null) {
       throw const ClientIntakeException(
         ClientIntakeFailure.server,
-        'FitNEP’s server needs an update before it can save this form.',
+        'FitNep’s server needs an update before it can save this form.',
       );
     }
 
@@ -381,7 +381,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
     if (fresh.profileReady != true) {
       throw const ClientIntakeException(
         ClientIntakeFailure.server,
-        'FitNEP could not confirm your date of birth. Please try again.',
+        'FitNep could not confirm your date of birth. Please try again.',
       );
     }
     setState(() => _workspace = fresh);

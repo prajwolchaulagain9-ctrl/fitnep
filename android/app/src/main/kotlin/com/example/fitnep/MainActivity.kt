@@ -1,5 +1,6 @@
 package com.example.fitnep
 
+import android.app.UiModeManager
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Build
@@ -26,6 +27,15 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        // Android uses this persisted mode for the next system splash.
+                        val nightMode = when (call.arguments) {
+                            "light" -> UiModeManager.MODE_NIGHT_NO
+                            "dark" -> UiModeManager.MODE_NIGHT_YES
+                            else -> UiModeManager.MODE_NIGHT_AUTO
+                        }
+                        getSystemService(UiModeManager::class.java)?.setApplicationNightMode(nightMode)
+                    }
                     setLauncher(selected)
                     result.success(null)
                 } catch (error: RuntimeException) {

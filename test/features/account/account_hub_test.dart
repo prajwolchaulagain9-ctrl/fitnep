@@ -19,7 +19,7 @@ import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
-import 'package:fitnep/viewmodel/account/own_profile.dart';
+import 'package:fitnep/viewmodel/account/own_profile_controller.dart';
 import 'package:fitnep/viewmodel/admin/package_management_controller.dart';
 import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
 import 'package:fitnep/viewmodel/authentication/privacy_preferences_controller.dart';
@@ -670,7 +670,7 @@ class _FailingOnce extends _HubApi {
     if (path == 'profile/me' && !failed) {
       failed = true;
       throw const AuthorizationFailure(
-        'FitNEP could not load your account data. Please try again.',
+        'FitNep could not load your account data. Please try again.',
       );
     }
     return super.request(path, method: method, data: data, query: query);

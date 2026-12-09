@@ -40,9 +40,10 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       fetch(`http://${firestoreHost}/emulator/v1/projects/demo-fitnep/databases/(default)/documents`, { method: "DELETE" }),
     ]);
     assert(reset.every(result => result.ok));
-    for (const uid of ["dietitian", "admin", "client"]) {
+    const roles = { dietitian: "dietitian", admin: "admin", client: "client", "other-client": "client" };
+    for (const [uid, role] of Object.entries(roles)) {
       await auth.createUser({ uid, email: `${uid}@fitnep.test`, password, emailVerified: true });
-      await auth.setCustomUserClaims(uid, { role: uid === "client" ? "client" : uid === "admin" ? "admin" : "dietitian" });
+      await auth.setCustomUserClaims(uid, { role });
       await accounts.provision(await auth.getUser(uid));
       const signedIn = await fetch(`http://${authHost}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake-api-key`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -68,9 +69,12 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       scheduled_at: Timestamp.fromMillis(Date.now() - 2_700_000),
       completed_at: Timestamp.fromMillis(Date.now() - 1_800_000),
     });
-    await new FirestorePrivacyAcceptanceStore(db).recordForClient("client", {
-      age: 21, privacy_policy_accepted: true, privacy_policy_version: privacyPolicyVersion,
-    });
+    const privacy = new FirestorePrivacyAcceptanceStore(db);
+    for (const uid of ["client", "other-client"]) {
+      await privacy.recordForClient(uid, {
+        age: 21, privacy_policy_accepted: true, privacy_policy_version: privacyPolicyVersion,
+      });
+    }
     await new FirestorePrivacyPreferencesRepository(db).updateSharing("client", { shareNutritionRecords: true });
   });
   after(() => deleteApp(app));
@@ -100,10 +104,14 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   }
 
   it("creates, edits, versions and publishes a 15-day plan without losing any content", async () => {
-    const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+    const plansPath = "/clients/client/diet-plans";
+    const created = await request(api).post(plansPath).set(bearer("dietitian"))
       .send({ title: "Fifteen-day plan", description: "General dietary guidance.", draft: true,
         days: fifteenDays() }).expect(201);
     const id = created.body.data.plan.id as string;
+    const detailPath = `/diet-plans/${id}`;
+    const clientPlans = async () =>
+      (await request(api).get(plansPath).set(bearer("client")).expect(200)).body.data.plans;
     assert.deepEqual(created.body.data.plan.days[0].meals[0].items, [
       { food_id: "oatmeal-cooked-water", amount: 50, ...catalogueDetails("oatmeal-cooked-water") },
       { food_id: "dudh-cow", amount_text: "150–200 ml", ...catalogueDetails("dudh-cow") },
@@ -139,7 +147,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
     await act(id, "dietitian", "submit", 2).expect(200);
     await act(id, "admin", "approve", 2).expect(200);
-    await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(403);
+    assert.deepEqual(await clientPlans(), []);
+    await request(api).get(detailPath).set(bearer("client")).expect(403);
     await act(id, "dietitian", "publish", 2).expect(403);
     await act(id, "admin", "publish", 2).expect(200);
 
@@ -155,13 +164,52 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual(stored.published.days, saved.body.data.plan.days);
     assert.equal(stored.published.days.length, 15);
 
-    const clientView = await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200);
-    assert.deepEqual(clientView.body.data.diet_plan.days, saved.body.data.plan.days);
-    assert.equal(clientView.body.data.diet_plan.title, "Fifteen-day plan");
-    assert.equal(clientView.body.data.diet_plan.description, "General dietary guidance.");
+    const clientView = async () =>
+      (await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan;
+    const published = await clientView();
+    assert.equal(published.id, id);
+    assert.equal(published.status, "published");
+    assert.equal(published.version, 2);
+    assert.equal(published.published_at, stored.published_at.toDate().toISOString());
+    assert.deepEqual(published.days, saved.body.data.plan.days);
+    assert.equal(published.title, "Fifteen-day plan");
+    assert.equal(published.description, "General dietary guidance.");
+    assert.deepEqual(await clientPlans(), [published]);
 
-    const listed = await request(api).get("/clients/client/diet-plans").set(bearer("dietitian")).expect(200);
+    const listed = await request(api).get(plansPath).set(bearer("dietitian")).expect(200);
     assert.deepEqual(listed.body.data.plans[0].days, saved.body.data.plan.days);
+
+    await request(api).get("/clients/other-client/diet-plans").set(bearer("other-client")).expect(200);
+    await request(api).get(plansPath).set(bearer("other-client")).expect(403);
+    await request(api).get(detailPath).set(bearer("other-client")).expect(403);
+
+    edited[0]!.meals[0]!.note = "Unpublished breakfast note";
+    const revised = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Unpublished revision", draft: true, version: 2, days: edited }).expect(200);
+    assert.equal(revised.body.data.plan.status, "draft");
+    assert.equal(revised.body.data.plan.version, 3);
+    assert.equal(revised.body.data.plan.days[0].meals[0].note, "Unpublished breakfast note");
+    assert.deepEqual(await clientPlans(), [published]);
+    assert.deepEqual(await clientView(), published);
+
+    await act(id, "dietitian", "submit", 3).expect(200);
+    await act(id, "admin", "approve", 3).expect(200);
+    assert.deepEqual(await clientPlans(), [published]);
+    assert.deepEqual(await clientView(), published);
+    await act(id, "admin", "publish", 3).expect(200);
+
+    const updated = await clientView();
+    assert.equal(updated.id, id);
+    assert.equal(updated.version, 3);
+    assert.equal(updated.status, "published");
+    assert(Date.parse(updated.published_at) >= Date.parse(published.published_at));
+    assert.equal(updated.days.length, 15);
+    assert.equal(updated.days[0].meals[0].note, "Unpublished breakfast note");
+    assert.deepEqual(updated.days, revised.body.data.plan.days);
+    assert.deepEqual(await clientPlans(), [updated]);
+    const unrelated = await request(api).get("/clients/other-client/diet-plans").set(bearer("other-client")).expect(200);
+    assert.deepEqual(unrelated.body.data.plans, []);
+    await request(api).get(detailPath).set(bearer("other-client")).expect(403);
   });
 
   it("keeps legacy flat plans unchanged and refuses to convert their layout", async () => {

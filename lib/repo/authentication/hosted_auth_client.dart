@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../shared/api_client_provider.dart';
+import '../shared/connection_failure.dart';
 
 typedef HostedAuthRequest = Future<Map<String, dynamic>> Function(
   String path,
@@ -20,9 +21,16 @@ final hostedAuthRequestProvider = Provider<HostedAuthRequest>((ref) {
       throw FirebaseFunctionsException(
         code: body is Map && body['code'] is String
             ? body['code'] as String
-            : error.response?.statusCode == 404
-            ? 'unimplemented'
-            : 'unavailable',
+            : switch (error.response?.statusCode) {
+                401 => 'unauthenticated',
+                403 => 'permission-denied',
+                404 => 'unimplemented',
+                _
+                    when connectionFailureKind(error) !=
+                        ConnectionFailureKind.rejected =>
+                  'unavailable',
+                _ => 'failed-precondition',
+              },
         message: 'The account service could not complete the request.',
         details: body is Map ? body['details'] : null,
       );

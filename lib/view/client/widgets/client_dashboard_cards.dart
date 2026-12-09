@@ -5,7 +5,7 @@ import '../../../model/client/client_meals.dart';
 import '../../../viewmodel/client/client_daily_meals.dart';
 import '../../../widgets/empty_state_widget.dart';
 import '../../../widgets/loading_message.dart';
-import '../../authorization/widgets/diet_plan_meals.dart';
+import '../../authorization/widgets/diet_plan_meal_widgets.dart';
 
 class ClientActivityCard extends StatelessWidget {
   const ClientActivityCard({

@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../routes/app_routes.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../authorization/pages/role_home_page.dart';
+import '../../authentication/widgets/dashboard_sign_out_button.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../consultations/widgets/consultation_card.dart';
 import '../../../viewmodel/notifications/notification_controller.dart';
@@ -107,28 +108,26 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
             onPressed: () => context.push(AppRoutes.clientPrivacyPreferences),
             icon: const Icon(Icons.privacy_tip_outlined),
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            // The tooltip carries the unread count, so screen readers and
-            // long-press both announce it.
-            child: IconButton(
-              key: ClientHomePage.notificationButtonKey,
-              tooltip: unreadCount > 0
-                  ? 'Notifications, $unreadCount unread'
-                  : 'Notifications',
-              onPressed: () => context.push(AppRoutes.clientNotifications),
-              icon: unreadCount > 0
-                  ? Badge.count(
-                      key: ClientHomePage.notificationBadgeKey,
-                      count: unreadCount,
-                      maxCount: 99,
-                      backgroundColor: Theme.of(context).colorScheme.primary,
-                      textColor: Theme.of(context).colorScheme.onPrimary,
-                      child: const Icon(Icons.notifications_none_rounded),
-                    )
-                  : const Icon(Icons.notifications_none_rounded),
-            ),
+          // The tooltip carries the unread count, so screen readers and
+          // long-press both announce it.
+          IconButton(
+            key: ClientHomePage.notificationButtonKey,
+            tooltip: unreadCount > 0
+                ? 'Notifications, $unreadCount unread'
+                : 'Notifications',
+            onPressed: () => context.push(AppRoutes.clientNotifications),
+            icon: unreadCount > 0
+                ? Badge.count(
+                    key: ClientHomePage.notificationBadgeKey,
+                    count: unreadCount,
+                    maxCount: 99,
+                    backgroundColor: theme.colorScheme.primary,
+                    textColor: theme.colorScheme.onPrimary,
+                    child: const Icon(Icons.notifications_none_rounded),
+                  )
+                : const Icon(Icons.notifications_none_rounded),
           ),
+          const DashboardSignOutButton(),
         ],
       ),
       bottomNavigationBar: ClientBottomNavigation(onReselect: _scrollToTop),
@@ -275,7 +274,7 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
                 child: ListTile(
                   leading: const IconBadge(icon: Icons.groups_2_outlined),
                   title: const Text('Our dietitians'),
-                  subtitle: const Text('Meet the FitNEP nutrition team'),
+                  subtitle: const Text('Meet the FitNep nutrition team'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => context.pushNamed(AppRoutes.dietitians),
                 ),
@@ -335,7 +334,7 @@ class _ClientAppBarTitle extends StatelessWidget {
         children: [
           FitNepWordmark(width: 32),
           SizedBox(width: 9),
-          Text('FitNEP', maxLines: 1),
+          Text('FitNep', maxLines: 1),
         ],
       ),
     );

@@ -15,7 +15,7 @@ class AppUnderDevelopmentPage extends ConsumerWidget {
       showBackButton: false,
       title: 'App Under Development',
       description:
-          'We\u2019re building the complete FITNEP experience with care.',
+          'We\u2019re building the complete FitNep experience with care.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -48,7 +48,7 @@ class AppUnderDevelopmentPage extends ConsumerWidget {
           const SizedBox(height: 8),
           Text(
             'Your personalized nutrition and fitness workspace is on the way. '
-            'Thank you for being part of FITNEP.',
+            'Thank you for being part of FitNep.',
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Theme.of(context).colorScheme.onSurfaceVariant,

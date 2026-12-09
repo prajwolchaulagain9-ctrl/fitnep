@@ -19,7 +19,7 @@ import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
-import 'package:fitnep/viewmodel/admin/admin_dashboard.dart';
+import 'package:fitnep/viewmodel/admin/admin_dashboard_summary.dart';
 import 'package:fitnep/model/admin/client_entity.dart' show ClientEntity;
 import 'package:fitnep/viewmodel/admin/client_list_controller.dart';
 import 'package:fitnep/viewmodel/admin/package_management_controller.dart';
@@ -197,6 +197,9 @@ void main() {
       ]) {
         await _pumpRouter(tester, AdminApi(), path, mode: mode, textScale: 2);
         expect(tester.takeException(), isNull, reason: path);
+        if (path == AppRoutes.adminHome) {
+          expect(find.byTooltip('Sign out').hitTestable(), findsOneWidget);
+        }
         final scrollable = find.byType(Scrollable);
         if (scrollable.evaluate().isNotEmpty) {
           await tester.fling(scrollable.first, const Offset(0, -3000), 3000);
