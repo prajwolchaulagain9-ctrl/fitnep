@@ -15,8 +15,10 @@ mode.
 Inter is bundled with its OFL license, so startup does not download a font.
 `AppTheme.light` and the legacy `lightTheme` name resolve to one shared theme.
 
-The Android and iOS launch screens use the device appearance to select the
-light or dark FitNep wordmark and matching background. Regenerate the native
+The native splash on Android 12 and newer follows the saved app appearance
+once FitNep has applied it. Older Android releases and iOS use device
+appearance for the system launch screen. FitNep restores the saved mode before
+its first Flutter frame. Regenerate the native
 logo bitmaps from the Flutter wordmark with
 `flutter test scripts/prepare_branding_test.dart`. If the scaffold background
 colors change, update the Android `launch_background` colors and the iOS

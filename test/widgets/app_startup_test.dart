@@ -2,16 +2,54 @@ import '../support/offline_hosted_session.dart';
 
 import 'dart:async';
 
+import 'package:fitnep/main.dart' as app;
 import 'package:fitnep/view/app.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/widgets/fitnep_wordmark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/signed_out_auth.dart';
 
 void main() {
+  for (final (mode, deviceBrightness, appBrightness) in [
+    (ThemeMode.dark, Brightness.light, Brightness.dark),
+    (ThemeMode.light, Brightness.dark, Brightness.light),
+  ]) {
+    testWidgets('first startup frame uses saved ${mode.name} mode', (
+      tester,
+    ) async {
+      FlutterSecureStorage.setMockInitialValues({
+        'fitnep_theme_mode': mode.name,
+      });
+      addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+      tester.platformDispatcher.platformBrightnessTestValue = deviceBrightness;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+      final ready = Completer<void>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            offlineHostedSessionOverride,
+            firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
+            firebaseInitializationProvider.overrideWith((ref) => ready.future),
+          ],
+          child: await app.prepareApp(),
+        ),
+      );
+
+      expect(
+        Theme.of(tester.element(find.byType(FitNepWordmark))).brightness,
+        appBrightness,
+      );
+      ready.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Learn about FitNep'), findsOneWidget);
+    });
+  }
+
   testWidgets(
     'startup failure stays retryable and opens the app after recovery',
     (tester) async {

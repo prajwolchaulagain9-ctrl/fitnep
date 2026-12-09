@@ -12,19 +12,26 @@ final themeModeProvider = NotifierProvider<ThemeModeController, ThemeMode>(
 
 class ThemeModeController extends Notifier<ThemeMode>
     with WidgetsBindingObserver {
+  ThemeModeController({this.initialMode});
+
+  final ThemeMode? initialMode;
   static const _key = 'fitnep_theme_mode';
   static const _storage = FlutterSecureStorage();
   static const _launcher = MethodChannel('fitnep/launcher_icon');
-  Future<void> _iconUpdates = Future.value();
+  Future<void> _nativeUpdates = Future.value();
   Future<void> _preferenceWrites = Future.value();
   bool _selected = false;
 
   @override
   ThemeMode build() {
-    if (_supportsLauncherIcons) {
+    if (_supportsNativeAppearance) {
       final binding = WidgetsBinding.instance;
       binding.addObserver(this);
       ref.onDispose(() => binding.removeObserver(this));
+    }
+    if (initialMode case final mode?) {
+      _applyNativeAppearance(mode);
+      return mode;
     }
     unawaited(_restore());
     return ThemeMode.system;
@@ -32,22 +39,26 @@ class ThemeModeController extends Notifier<ThemeMode>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _applyIcon(this.state);
+    if (state == AppLifecycleState.resumed) _applyNativeAppearance(this.state);
   }
 
-  Future<void> _restore() async {
+  static Future<ThemeMode> readSavedMode() async {
     try {
-      final value = await _storage.read(key: _key);
-      if (!ref.mounted || _selected) return;
-      state = switch (value) {
+      return switch (await _storage.read(key: _key)) {
         'dark' => ThemeMode.dark,
         'light' => ThemeMode.light,
         _ => ThemeMode.system,
       };
-      _applyIcon(state);
     } on Exception {
-      if (ref.mounted && !_selected) _applyIcon(ThemeMode.system);
+      return ThemeMode.system;
     }
+  }
+
+  Future<void> _restore() async {
+    final mode = await readSavedMode();
+    if (!ref.mounted || _selected) return;
+    state = mode;
+    _applyNativeAppearance(mode);
   }
 
   void select(ThemeMode mode) {
@@ -56,17 +67,17 @@ class ThemeModeController extends Notifier<ThemeMode>
     _preferenceWrites = _preferenceWrites
         .then((_) => _storage.write(key: _key, value: mode.name))
         .catchError((Object _) {});
-    _applyIcon(mode);
+    _applyNativeAppearance(mode);
   }
 
-  bool get _supportsLauncherIcons =>
+  bool get _supportsNativeAppearance =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
 
-  void _applyIcon(ThemeMode mode) {
-    if (!_supportsLauncherIcons) return;
-    _iconUpdates = _iconUpdates.then((_) async {
+  void _applyNativeAppearance(ThemeMode mode) {
+    if (!_supportsNativeAppearance) return;
+    _nativeUpdates = _nativeUpdates.then((_) async {
       if (!ref.mounted || state != mode) return;
       try {
         await _launcher.invokeMethod<void>('setMode', mode.name);
