@@ -38,6 +38,8 @@ class _UserManagementPageState extends ConsumerState<UserManagementPage> {
         'Change ${user.fullName} from ${user.role.label} to ${parseRole(role)!.label}?',
       {'payments_verify': final bool enabled} =>
         '${enabled ? 'Give' : 'Remove'} payment verification access for ${user.fullName}?',
+      {'plans_review': final bool enabled} =>
+        '${enabled ? 'Give' : 'Remove'} plan review access for ${user.fullName}?',
       _ =>
         '${change['account_status'] == 'active' ? 'Activate' : 'Deactivate'} ${user.fullName}\'s account?',
     };
@@ -337,6 +339,17 @@ class _UserManagementPageState extends ConsumerState<UserManagementPage> {
                                           ? null
                                           : (enabled) => _change(user, {
                                               'payments_verify': enabled,
+                                            }),
+                                    ),
+                                  if (user.role == FitNepRole.staff)
+                                    SwitchListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      title: const Text('Can review diet plans'),
+                                      value: user.plansReview,
+                                      onChanged: saving || !user.isActive
+                                          ? null
+                                          : (enabled) => _change(user, {
+                                              'plans_review': enabled,
                                             }),
                                     ),
                                   if (user.role == FitNepRole.client)

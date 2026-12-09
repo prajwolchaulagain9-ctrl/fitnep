@@ -67,6 +67,7 @@ void main() {
               role: FitNepRole.client,
               auditRead: false,
               paymentsVerify: false,
+              plansReview: false,
             ),
           ),
           notificationRepositoryProvider.overrideWithValue(
@@ -162,6 +163,7 @@ void main() {
             role: FitNepRole.client,
             auditRead: false,
             paymentsVerify: false,
+            plansReview: false,
           ),
         ),
         notificationRepositoryProvider.overrideWithValue(repository),
@@ -523,6 +525,7 @@ void main() {
             role: FitNepRole.client,
             auditRead: false,
             paymentsVerify: false,
+            plansReview: false,
           ),
         ),
         notificationRepositoryProvider.overrideWithValue(

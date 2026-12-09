@@ -711,6 +711,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final submittedAt = submitted && plan['submitted_at'] is String
         ? DateTime.tryParse(plan['submitted_at'] as String)
         : null;
+    final canDiscuss =
+        AuthorizationService(role).hasPermission('discuss_diet_plans') &&
+        (status == AssignedClientPlanStatus.draft ||
+            status == AssignedClientPlanStatus.submitted ||
+            status == AssignedClientPlanStatus.returned ||
+            status == AssignedClientPlanStatus.approved);
     final actions = switch ((role, status)) {
       (FitNepRole.dietitian, AssignedClientPlanStatus.draft) => const {
         'edit': 'Edit plan',
@@ -748,6 +754,18 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                   style: theme.textTheme.titleMedium,
                 ),
               ),
+              if (canDiscuss)
+                IconButton(
+                  tooltip: 'Discuss plan',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: saving
+                      ? null
+                      : () => context.pushNamed(
+                          AppRoutes.planCommentsName,
+                          pathParameters: {'id': plan['id'] as String},
+                        ),
+                  icon: const Icon(Icons.forum_outlined),
+                ),
             ],
           ),
           Align(

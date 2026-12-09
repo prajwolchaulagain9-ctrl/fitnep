@@ -235,6 +235,7 @@ Future<(GoRouter, ProviderContainer)> _pumpRouter(
           role: role,
           auditRead: false,
           paymentsVerify: paymentsVerify,
+          plansReview: false,
         ),
       ),
       accountSessionProvider.overrideWith(

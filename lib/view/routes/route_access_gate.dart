@@ -21,6 +21,7 @@ typedef RouteSession = ({
   FitNepRole? role,
   bool auditRead,
   bool paymentsVerify,
+  bool plansReview,
 });
 
 extension RouteSessionAuthorization on RouteSession {
@@ -28,6 +29,7 @@ extension RouteSessionAuthorization on RouteSession {
     role,
     auditRead: auditRead,
     paymentsVerify: paymentsVerify,
+    plansReview: plansReview,
   );
 }
 
@@ -44,13 +46,20 @@ final routeSessionProvider = FutureProvider.autoDispose<RouteSession?>((
     final user = ref.read(authenticationStateProvider).value;
     return user == null
         ? null
-        : (uid: user.uid, role: null, auditRead: false, paymentsVerify: false);
+        : (
+            uid: user.uid,
+            role: null,
+            auditRead: false,
+            paymentsVerify: false,
+            plansReview: false,
+          );
   }
   return (
     uid: account.id,
     role: account.isActive ? account.role : null,
     auditRead: account.isActive && account.auditRead,
     paymentsVerify: account.isActive && account.paymentsVerify,
+    plansReview: account.isActive && account.plansReview,
   );
 }, retry: (retryCount, error) => null);
 

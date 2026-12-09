@@ -24,6 +24,7 @@ void main() {
             role: FitNepRole.admin,
             auditRead: false,
             paymentsVerify: false,
+            plansReview: false,
           ),
         ),
         staffAccountRepositoryProvider('admin-1')

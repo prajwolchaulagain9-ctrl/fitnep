@@ -48,6 +48,9 @@ import '../dietitian/pages/dietitian_client_page.dart';
 import '../dietitian/pages/dietitian_home_page.dart';
 import '../dietitian/widgets/dietitian_bottom_navigation.dart';
 import '../staff/pages/staff_home_page.dart';
+import '../staff/pages/plan_review_queue_page.dart';
+import '../staff/pages/plan_review_page.dart';
+import '../nutrition/pages/plan_comments_page.dart';
 import '../staff/widgets/staff_bottom_navigation.dart';
 import '../client/pages/client_wellness_page.dart';
 import '../client/widgets/client_bottom_navigation.dart';
@@ -431,6 +434,36 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           builder: (_) => ClientRecordsPage(
             key: ValueKey(state.pathParameters['id']),
             clientId: state.pathParameters['id']!,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.planReviews,
+        name: AppRoutes.planReviewsName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: 'review_plans',
+          builder: (_) => const PlanReviewQueuePage(),
+        ),
+        routes: [
+          GoRoute(
+            path: ':id',
+            name: AppRoutes.planReviewDetailName,
+            builder: (context, state) => RouteAccessGate(
+              requiredPermission: 'review_plans',
+              builder: (_) => PlanReviewPage(
+                planId: state.pathParameters['id']!,
+              ),
+            ),
+          ),
+        ],
+      ),
+      GoRoute(
+        path: AppRoutes.planComments,
+        name: AppRoutes.planCommentsName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: 'discuss_diet_plans',
+          builder: (_) => PlanCommentsPage(
+            planId: state.pathParameters['id']!,
           ),
         ),
       ),

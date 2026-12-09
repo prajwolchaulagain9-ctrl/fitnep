@@ -511,6 +511,12 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             title: 'Audit log access',
             trailing: allowed(current.auditRead),
           ),
+          FitSettingsTile(
+            key: const Key('account_staff_plan_reviews'),
+            icon: Icons.fact_check_outlined,
+            title: 'Plan review access',
+            trailing: allowed(current.plansReview),
+          ),
         ],
       ],
     );

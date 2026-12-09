@@ -255,6 +255,7 @@ class _Shortcuts extends ConsumerWidget {
   /// Shown in this order; paths not listed here are not shortcuts.
   static const _subtitles = {
     AppRoutes.assignedClients: 'Contact details and onboarding progress',
+    AppRoutes.planReviews: 'Submitted plans waiting for review',
     AppRoutes.adminPackageApprovals: 'Verify or reject payment proof',
     AppRoutes.auditLog: 'Sign-ins, changes and plan timelines',
     AppRoutes.notifications: 'Assignments, reviews and updates',
@@ -277,6 +278,7 @@ class _Shortcuts extends ConsumerWidget {
         session?.role,
         auditRead: session?.auditRead ?? false,
         paymentsVerify: session?.paymentsVerify ?? false,
+        plansReview: session?.plansReview ?? false,
       ))
         item.path: item,
     };

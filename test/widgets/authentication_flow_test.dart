@@ -101,6 +101,7 @@ Future<ProviderContainer> _open(
                   role: FitNepRole.client,
                   auditRead: false,
                   paymentsVerify: false,
+                  plansReview: false,
                 );
         }),
         notificationControllerProvider.overrideWith(EmptyNotifications.new),

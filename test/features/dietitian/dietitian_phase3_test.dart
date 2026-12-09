@@ -257,6 +257,7 @@ Future<GoRouter> _pumpRouter(
           role: role,
           auditRead: false,
           paymentsVerify: false,
+          plansReview: false,
         ),
       ),
       accountSessionProvider.overrideWith(

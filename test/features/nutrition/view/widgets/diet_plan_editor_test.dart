@@ -98,6 +98,7 @@ Future<void> _openEditor(
             role: FitNepRole.dietitian,
             auditRead: false,
             paymentsVerify: false,
+            plansReview: false,
           ),
         ),
         foodCatalogueRepositoryProvider.overrideWithValue(

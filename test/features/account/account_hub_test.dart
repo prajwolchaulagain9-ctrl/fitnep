@@ -154,6 +154,7 @@ Future<({GoRouter router, ProviderContainer container})> _open(
           role: account.role,
           auditRead: account.auditRead,
           paymentsVerify: account.paymentsVerify,
+          plansReview: false,
         ),
       ),
       accountSessionProvider.overrideWith((ref) => Stream.value(account)),

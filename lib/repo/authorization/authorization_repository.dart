@@ -8,6 +8,7 @@ import '../shared/connection_failure.dart';
 import '../shared/firebase_providers.dart';
 import '../../model/authorization/account.dart';
 import '../../model/authorization/assigned_client.dart';
+import '../../model/authorization/plan_review.dart';
 
 final authorizationRepositoryProvider = Provider<AuthorizationRepository>(
   (ref) => AuthorizationRepository(
@@ -182,6 +183,58 @@ class AuthorizationRepository {
           )
           .toList(),
       nextCursor: next,
+    );
+  }
+
+  Future<List<PlanReviewSummary>> planReviews() async {
+    final data = await request('admin/plan-reviews');
+    return [
+      for (final row in data['reviews'] as List? ?? const [])
+        PlanReviewSummary.fromJson(Map<String, dynamic>.from(row as Map)),
+    ];
+  }
+
+  Future<PlanReviewDetail> planReview(String planId) async {
+    final data = await request(
+      'admin/plan-reviews/${Uri.encodeComponent(planId)}',
+    );
+    return PlanReviewDetail.fromJson(data);
+  }
+
+  Future<PlanDiscussion> planComments(String planId) async {
+    final data = await request(
+      'diet-plans/${Uri.encodeComponent(planId)}/comments',
+    );
+    return PlanDiscussion.fromJson(data);
+  }
+
+  Future<PlanComment> addPlanComment(
+    String planId, {
+    required int day,
+    String? meal,
+    required String body,
+  }) async {
+    final data = await request(
+      'diet-plans/${Uri.encodeComponent(planId)}/comments',
+      method: 'POST',
+      data: {'day': day, 'meal': ?meal, 'body': body},
+    );
+    return PlanComment.fromJson(
+      Map<String, dynamic>.from(data['comment'] as Map),
+    );
+  }
+
+  Future<PlanComment> resolvePlanComment(
+    String planId,
+    String commentId,
+  ) async {
+    final data = await request(
+      'diet-plans/${Uri.encodeComponent(planId)}/comments/${Uri.encodeComponent(commentId)}',
+      method: 'PATCH',
+      data: {'resolved': true},
+    );
+    return PlanComment.fromJson(
+      Map<String, dynamic>.from(data['comment'] as Map),
     );
   }
 

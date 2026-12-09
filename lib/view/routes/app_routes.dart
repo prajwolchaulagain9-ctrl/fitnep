@@ -34,6 +34,10 @@ abstract final class AppRoutes {
   static const clientWeightHistory = '$clientRecords?category=weight-history';
   static const assignedClientRecords = '/care/clients/:id/records';
   static const assignedClientRecordsName = 'assigned-client-records';
+  static const planReviews = '/care/plan-reviews';
+  static const planReviewsName = 'plan-reviews';
+  static const planReviewDetail = '/care/plan-reviews/:id';
+  static const planReviewDetailName = 'plan-review-detail';
   static const accessDenied = '/access-denied';
 
   // Shared
@@ -41,6 +45,8 @@ abstract final class AppRoutes {
   static const consultationDetails = '/consultations/:id';
   static const consultationDetailsName = 'consultation-details';
   static const dietPlanDetails = '/diet-plans/:id';
+  static const planComments = '/diet-plans/:id/comments';
+  static const planCommentsName = 'plan-comments';
   static const messageThread = '/messages/:id';
   static const taskDetails = '/tasks/:id';
   static const paymentDetails = '/payments/:id';

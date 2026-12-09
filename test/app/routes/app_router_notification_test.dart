@@ -142,6 +142,7 @@ void main() {
             role: FitNepRole.admin,
             auditRead: false,
             paymentsVerify: true,
+            plansReview: false,
           ),
         ),
         paymentDetailsProvider.overrideWith((ref, id) async {
@@ -191,6 +192,7 @@ void main() {
             role: FitNepRole.staff,
             auditRead: false,
             paymentsVerify: false,
+            plansReview: false,
           ),
         ),
         notificationRepositoryProvider.overrideWithValue(inbox),
@@ -271,6 +273,7 @@ void main() {
               role: FitNepRole.dietitian,
               auditRead: false,
               paymentsVerify: false,
+              plansReview: false,
             ),
           ),
           notificationDestinationRepositoryProvider.overrideWithValue(
@@ -358,6 +361,7 @@ void main() {
               role: FitNepRole.dietitian,
               auditRead: false,
               paymentsVerify: false,
+              plansReview: false,
             ),
           ),
           notificationDestinationRepositoryProvider.overrideWithValue(
@@ -444,6 +448,7 @@ void main() {
               role: FitNepRole.dietitian,
               auditRead: false,
               paymentsVerify: false,
+              plansReview: false,
             ),
           ),
           notificationDestinationRepositoryProvider.overrideWithValue(
@@ -535,6 +540,7 @@ void main() {
               role: FitNepRole.dietitian,
               auditRead: false,
               paymentsVerify: false,
+              plansReview: false,
             ),
           ),
           notificationDestinationRepositoryProvider.overrideWithValue(
@@ -613,6 +619,7 @@ void main() {
                 role: parseRole((user as _RouteUser).role),
                 auditRead: false,
                 paymentsVerify: false,
+                plansReview: false,
               ),
       ),
     );

@@ -379,6 +379,7 @@ class _Shortcuts extends ConsumerWidget {
       session?.role,
       auditRead: session?.auditRead ?? false,
       paymentsVerify: session?.paymentsVerify ?? false,
+      plansReview: session?.plansReview ?? false,
     ).where((item) => _subtitles.containsKey(item.path));
     return Column(
       children: [

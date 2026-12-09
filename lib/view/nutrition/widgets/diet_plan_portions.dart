@@ -38,6 +38,7 @@ class DietPlanPortions extends StatelessWidget {
     this.onMove,
     this.enabled = true,
     this.showHeader = true,
+    this.showEmptyDays = false,
     super.key,
   });
 
@@ -54,6 +55,7 @@ class DietPlanPortions extends StatelessWidget {
 
   /// Hidden when a parent (for example a meal heading) already labels the list.
   final bool showHeader;
+  final bool showEmptyDays;
 
   @override
   Widget build(BuildContext context) {
@@ -63,7 +65,9 @@ class DietPlanPortions extends StatelessWidget {
     for (final (index, food) in foods.indexed) {
       (bySlot[food.slot] ??= []).add(index);
     }
-    final days = nutrition.byDay.keys.toList()..sort();
+    final days = showEmptyDays
+        ? List.generate(DietPlanFood.dayCount, (index) => index + 1)
+        : (nutrition.byDay.keys.toList()..sort());
     final missingNutrition = nutrition.foodsMissingNutrition.toSet();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -75,12 +79,19 @@ class DietPlanPortions extends StatelessWidget {
             child: Text('Food portions', style: theme.textTheme.titleSmall),
           ),
         for (final day in days) ...[
-          DietPlanNutritionSummary(
-            title: 'Day $day',
-            total: nutrition.byDay[day]!,
-            isDaily: true,
-            announceChanges: onEdit != null,
-          ),
+          if (nutrition.byDay[day] case final total?)
+            DietPlanNutritionSummary(
+              title: 'Day $day',
+              total: total,
+              isDaily: true,
+              announceChanges: onEdit != null,
+            )
+          else
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('Day $day'),
+              subtitle: const Text('No meals on this day.'),
+            ),
           for (final meal in DietPlanMeal.values)
             if (bySlot[(day: day, meal: meal)] case final indices?) ...[
               DietPlanNutritionSummary(

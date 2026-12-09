@@ -72,6 +72,7 @@ void main() {
                 role: FitNepRole.client,
                 auditRead: false,
                 paymentsVerify: false,
+                plansReview: false,
               );
             }),
             registrationAcceptedProvider.overrideWith(
