@@ -34,6 +34,9 @@ abstract final class AppRoutes {
   static const clientWeightHistory = '$clientRecords?category=weight-history';
   static const assignedClientRecords = '/care/clients/:id/records';
   static const assignedClientRecordsName = 'assigned-client-records';
+
+  /// Opens [assignedClientRecords] on one plan that staff were asked to review.
+  static const reviewPlanQuery = 'review_plan';
   static const accessDenied = '/access-denied';
 
   // Shared

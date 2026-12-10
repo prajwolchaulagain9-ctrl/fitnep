@@ -16,7 +16,9 @@ import { createFitnepApi, createFitnepDependencies } from "../src/api_factory";
 import { PrivateRecordsError } from "../src/private_records";
 import { listAuditEvents } from "../src/audit_reader";
 import { nepalOffsetMinutes } from "../src/nepal_time";
+import { buildPlanReturnedNotification } from "../src/plan_review_notifications";
 import { HostedWorkflowDelivery } from "../src/workflow_delivery";
+import { resetFirestoreEmulator } from "./reset_firestore_emulator";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -40,7 +42,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
   beforeEach(async () => {
     await fetch("http://" + authHost + "/emulator/v1/projects/" + project + "/accounts", { method: "DELETE" });
-    await fetch("http://" + dbHost + "/emulator/v1/projects/" + project + "/databases/(default)/documents", { method: "DELETE" });
+    await resetFirestoreEmulator(dbHost!, project);
     tokens = {};
     for (const [uid, role] of [["ceo", "admin"], ["staff", "staff"], ["dietitian", "dietitian"],
       ["client", "client"], ["other", "client"]] as [string, UserRole][]) {
@@ -777,17 +779,16 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const assignTeam = (staffIds: string[]) => request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
       .send({ dietitian_id: "dietitian", staff_ids: staffIds }).expect(200);
     await assignTeam(["staff", "ceo"]);
-    await act("ceo", "publish", created.revision).expect(400);
+    await act("staff", "publish", created.revision).expect(400);
     await edit({ ...fields, revision: created.revision }).expect(400);
     await edit(draftFields).expect(400);
     const submitted = (await act("dietitian", "submit", created.revision).expect(200)).body.data.plan;
-    await act("ceo", "publish", submitted.revision).expect(400);
-    const approved = (await act("ceo", "approve", submitted.revision).expect(200)).body.data.plan;
     denied(await detail("client"));
-    for (const uid of ["dietitian", "staff", "client"]) denied(await act(uid, "publish", approved.revision));
+    for (const uid of ["dietitian", "ceo", "client"]) denied(await act(uid, "publish", submitted.revision));
+    await act("staff", "publish", submitted.revision).expect(400);
     await seedPublicationHistory();
-    const published = await act("ceo", "publish", approved.revision).expect(200);
-    await act("ceo", "publish", approved.revision).expect(400);
+    const published = await act("staff", "publish", submitted.revision).expect(200);
+    await act("staff", "publish", submitted.revision).expect(400);
     await edit({ ...draftFields, revision: created.revision }).expect(400);
     await detail("client").expect(200);
     await assignTeam(["staff"]);
@@ -843,7 +844,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
         uid === "dietitian" ? "nutrition-sharing-required" : "permission-denied");
     }
   });
-  // US32: publishing an approved plan. Plans are stored in two layouts with
+  // US32: publishing a reviewed plan. Plans are stored in two layouts with
   // separate write paths, so each rule is checked against both.
   const publicationPlans = "/clients/client/diet-plans";
   const planLayouts = [
@@ -869,10 +870,11 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   const planAction = (layout: PlanLayout, plan: SavedPlan, uid: string, action: string, extra: object = {}) =>
     request(api).patch(`${publicationPlans}/${plan.id}`).set(bearer(uid))
       .send({ action, [layout.token]: plan.revision, ...extra });
-  async function advancePlan(layout: PlanLayout, plan: SavedPlan, ...actions: ("submit" | "approve" | "publish")[]) {
+  const planActors = { submit: "dietitian", publish: "staff" } as const;
+  async function advancePlan(layout: PlanLayout, plan: SavedPlan, ...actions: ("submit" | "publish")[]) {
     let current = plan;
     for (const action of actions) {
-      const response = await planAction(layout, current, action === "submit" ? "dietitian" : "ceo", action).expect(200);
+      const response = await planAction(layout, current, planActors[action], action).expect(200);
       current = response.body.data.plan;
     }
     return current;
@@ -899,13 +901,26 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     return [audits!.size, outbox!.size];
   }
 
+  /** Delivers queued plan events, alone or alongside the automatic trigger. */
+  async function deliverPlanEvents(id: string) {
+    const events = (await db.collection("workflow_outbox").where("target_id", "==", id).get()).docs;
+    for (const event of events) {
+      const state = async () => (await db.doc(`outbox_deliveries/${event.id}`).get()).get("state");
+      for (let attempt = 0; attempt < 50 && await state() !== "delivered"; attempt++) {
+        await new HostedWorkflowDelivery(db, () => Date.now() + 1000).drain(event.id);
+        if (await state() !== "delivered") await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      assert.equal(await state(), "delivered");
+    }
+  }
+
   for (const layout of planLayouts) {
-    it(`US32 publishes only approved ${layout.name} plans, never draft, submitted, returned or revised ones`, async () => {
+    it(`US32 publishes only submitted ${layout.name} plans, never draft, returned or revised ones`, async () => {
       await preparePublication();
       const refusePublication = async (plan: SavedPlan, status: string) => {
         const before = await storedPlan(plan.id);
         assert.equal(before.status, status);
-        const refused = await planAction(layout, plan, "ceo", "publish").expect(400);
+        const refused = await planAction(layout, plan, "staff", "publish").expect(400);
         assert.match(refused.body.error, /plan status changed/);
         assert.deepEqual(await storedPlan(plan.id), before);
         assert.deepEqual(await publicationEvents(plan.id), [0, 0]);
@@ -915,51 +930,218 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       const draft = await createPlan(layout, "Status checks");
       await refusePublication(draft, "draft");
       const submitted = await advancePlan(layout, draft, "submit");
-      await refusePublication(submitted, "submitted");
-      const returned = (await planAction(layout, submitted, "ceo", "return", { reason: "Add a snack." })
+      const returned = (await planAction(layout, submitted, "staff", "return", { reason: "Add a snack." })
         .expect(200)).body.data.plan;
       await refusePublication(returned, "returned");
-
-      const approved = await advancePlan(layout, await revisePlan(layout, returned, "Status checks"), "submit", "approve");
-      assert.equal(approved.status, "approved");
-      const revised = await revisePlan(layout, approved, "Changed after approval");
+      const revised = await revisePlan(layout, returned, "Changed after review");
       await refusePublication(revised, "draft");
-      // The earlier approval cannot be used to publish the changed content.
-      await planAction(layout, approved, "ceo", "publish").expect(400);
 
-      const published = await advancePlan(layout, revised, "submit", "approve", "publish");
+      const resubmitted = await advancePlan(layout, revised, "submit");
+      // A review opened before the changes cannot publish the new content.
+      await planAction(layout, submitted, "staff", "publish").expect(400);
+      assert.deepEqual(await publicationEvents(draft.id), [0, 0]);
+      const published = await advancePlan(layout, resubmitted, "publish");
       assert.equal(published.status, "published");
       assert.deepEqual(await publicationEvents(published.id), [1, 1]);
     });
 
-    it(`US32 lets only an assigned admin publish an approved ${layout.name} plan`, async () => {
+    it(`lets only assigned staff publish or return a submitted ${layout.name} plan`, async () => {
       await preparePublication();
-      const approved = await advancePlan(layout, await createPlan(layout, "Role checks"), "submit", "approve");
-      const before = await storedPlan(approved.id);
-      const refusePublication = async (uid: string) => {
-        denied(await planAction(layout, approved, uid, "publish"));
-        assert.deepEqual(await storedPlan(approved.id), before);
-        assert.deepEqual(await publicationEvents(approved.id), [0, 0]);
+      const reason = "Add a snack on day 2.";
+      const draft = await createPlan(layout, "Staff review");
+      const reviewEvents = async () => (await db.collection("audit_events").where("target_id", "==", draft.id).get())
+        .docs.filter(doc => ["plan.returned", "plan.approved", "plan.published"].includes(doc.get("action")))
+        .map(doc => [doc.get("action"), doc.get("actor_id"), doc.get("actor_role")]).sort();
+      denied(await planAction(layout, draft, "staff", "submit"));
+      const submitted = await advancePlan(layout, draft, "submit");
+      const detail = (uid: string) => request(api).get(`/diet-plans/${draft.id}`).set(bearer(uid));
+      const review = (await detail("staff").expect(200)).body.data.diet_plan;
+      const [key, value] = Object.entries(layout.content())[0]!;
+      assert.equal(review.status, "submitted");
+      assert.equal(review[key].length, value.length);
+      // Staff need the client to open the review screen; nobody else is sent it here.
+      assert.equal(review.client_id, "client");
+      for (const uid of ["dietitian", "ceo"]) {
+        assert.equal("client_id" in (await detail(uid).expect(200)).body.data.diet_plan, false);
+      }
+
+      const before = await storedPlan(draft.id);
+      const refuseReview = async (uid: string) => {
+        denied(await planAction(layout, submitted, uid, "publish"));
+        denied(await planAction(layout, submitted, uid, "return", { reason }));
       };
-      for (const uid of ["staff", "dietitian", "client", "other"]) await refusePublication(uid);
-      await assignCareTeam(["staff"]);
-      await refusePublication("ceo");
+      // "ceo" is an admin on this care team, and still cannot decide.
+      for (const uid of ["ceo", "dietitian", "client", "other"]) await refuseReview(uid);
+      await assignCareTeam(["ceo"]);
+      await refuseReview("staff");
       await assignCareTeam(["staff", "ceo"]);
-      const published = await advancePlan(layout, approved, "publish");
+      for (const invalid of [{}, { reason: "" }, { reason: " " }, { reason: "x".repeat(501) }]) {
+        const refused = await planAction(layout, submitted, "staff", "return", invalid).expect(400);
+        assert.match(refused.body.error, /Enter a reason/);
+      }
+      // There is no separate approval step.
+      await planAction(layout, submitted, "staff", "approve").expect(400);
+      await planAction(layout, { ...submitted, revision: submitted.revision + 1 }, "staff", "publish").expect(400);
+      assert.deepEqual(await storedPlan(draft.id), before);
+      assert.deepEqual(await reviewEvents(), []);
+
+      const returned = (await planAction(layout, submitted, "staff", "return", { reason }).expect(200)).body.data.plan;
+      assert.equal(returned.status, "returned");
+      assert.equal((await detail("dietitian").expect(200)).body.data.diet_plan.return_reason, reason);
+      denied(await detail("client"));
+
+      const resubmitted = await advancePlan(layout, await revisePlan(layout, returned, "Staff review"), "submit");
+      const published = await advancePlan(layout, resubmitted, "publish");
       assert.equal(published.status, "published");
-      assert.deepEqual(await publicationEvents(approved.id), [1, 1]);
+      assert.deepEqual(await reviewEvents(), [["plan.approved", "staff", "staff"],
+        ["plan.published", "staff", "staff"], ["plan.returned", "staff", "staff"]]);
+      assert.equal((await clientPlanList()).length, 1);
+      assert.equal("client_id" in (await detail("client").expect(200)).body.data.diet_plan, false);
+      await assignCareTeam(["ceo"]);
+      denied(await detail("staff"));
     });
 
-    it(`US32 keeps an approved ${layout.name} plan hidden until it is published separately`, async () => {
+    it(`publishes a submitted ${layout.name} plan once when two requests arrive together`, async () => {
       await preparePublication();
-      const approved = await advancePlan(layout, await createPlan(layout, "Hidden until published"), "submit", "approve");
-      const stored = await storedPlan(approved.id);
-      assert.equal(stored.status, "approved");
+      const submitted = await advancePlan(layout, await createPlan(layout, "Publish once"), "submit");
+      const responses = await Promise.all([1, 2].map(() => planAction(layout, submitted, "staff", "publish")));
+      assert.equal(responses.filter(response => response.status === 200).length, 1);
+      assert.equal((await storedPlan(submitted.id)).status, "published");
+      assert.deepEqual(await publicationEvents(submitted.id), [1, 1]);
+    });
+
+    it(`lets assigned staff publish a ${layout.name} plan approved under the earlier workflow`, async () => {
+      await preparePublication();
+      const submitted = await advancePlan(layout, await createPlan(layout, "Approved earlier"), "submit");
+      await db.doc(`diet_plans/${submitted.id}`).update({ status: "approved" });
+      denied(await planAction(layout, submitted, "ceo", "publish"));
+      await planAction(layout, submitted, "staff", "return", { reason: "Too late." }).expect(400);
+      assert.deepEqual(await clientPlanList(), []);
+      assert.equal((await advancePlan(layout, submitted, "publish")).status, "published");
+      assert.deepEqual(await publicationEvents(submitted.id), [1, 1]);
+      assert.equal((await clientPlanList()).length, 1);
+      // The earlier approval is not recorded a second time.
+      assert((await db.collection("audit_events").where("target_id", "==", submitted.id)
+        .where("action", "==", "plan.approved").get()).empty);
+    });
+
+    it(`keeps a ${layout.name} plan as a draft until the client has a staff reviewer`, async () => {
+      await preparePublication();
+      const draft = await createPlan(layout, "No reviewer");
+      const before = await storedPlan(draft.id);
+      const refuseSubmission = async () => {
+        const refused = await planAction(layout, draft, "dietitian", "submit").expect(400);
+        assert.match(refused.body.error, /no staff member to review the plan/);
+        assert.deepEqual(await storedPlan(draft.id), before);
+      };
+      for (const team of [[], ["ceo"]]) {
+        await assignCareTeam(team);
+        await refuseSubmission();
+      }
+      await assignCareTeam(["staff"]);
+      await db.doc("users/staff").update({ account_status: "inactive" });
+      await refuseSubmission();
+      await db.doc("users/staff").update({ account_status: "active" });
+      assert.equal((await advancePlan(layout, draft, "submit")).status, "submitted");
+    });
+
+    it(`keeps the latest correction note and notifies the right people once for a ${layout.name} plan`, async () => {
+      await preparePublication();
+      await request(api).patch("/admin/users/other").set(bearer("ceo")).send({ role: "staff" }).expect(200);
+      const note = "Add a snack on day 2.";
+      const newerNote = "Use less oil at dinner.";
+      const draft = await createPlan(layout, "Feedback plan");
+      const inbox = async (uid: string) => (await request(api).get("/notifications").set(bearer(uid)).expect(200))
+        .body.data.notifications.filter((row: { reference_id: string }) => row.reference_id === draft.id);
+      const planNote = async (uid: string) =>
+        (await request(api).get(`/diet-plans/${draft.id}`).set(bearer(uid)).expect(200)).body.data.diet_plan.return_reason;
+      const expectRecipients = async (expected: Record<string, number>) => {
+        await deliverPlanEvents(draft.id);
+        const counts: Record<string, number> = {};
+        for (const doc of (await db.collection("notifications").where("reference_id", "==", draft.id).get()).docs) {
+          const uid = doc.get("recipient_id") as string;
+          counts[uid] = (counts[uid] ?? 0) + 1;
+        }
+        assert.deepEqual(counts, expected);
+      };
+
+      const submitted = await advancePlan(layout, draft, "submit");
+      // The assigned admin ("ceo") and unassigned staff ("other") get nothing.
+      await expectRecipients({ staff: 1 });
+      assert.deepEqual((await inbox("staff")).map((row: { title: string }) => row.title), ["New Diet Plan Submitted"]);
+
+      const returned = (await planAction(layout, submitted, "staff", "return", { reason: note }).expect(200)).body.data.plan;
+      await expectRecipients({ staff: 1, dietitian: 1 });
+      const [notice] = await inbox("dietitian");
+      assert.equal(notice.title, "Diet plan returned for changes");
+      assert.equal(notice.type, "diet_plan");
+      assert.deepEqual(await inbox("staff"), []);
+
+      const revised = await revisePlan(layout, returned, "Feedback plan, first changes");
+      assert.equal((revised as SavedPlan & { return_reason: string }).return_reason, note);
+      const revisedAgain = await revisePlan(layout, revised, "Feedback plan, more changes");
+      assert.equal(await planNote("dietitian"), note);
+      const resubmitted = await advancePlan(layout, revisedAgain, "submit");
+      assert.equal(await planNote("staff"), note);
+      await expectRecipients({ staff: 2, dietitian: 1 });
+      assert.equal((await inbox("staff")).length, 1);
+
+      const returnedAgain = (await planAction(layout, resubmitted, "staff", "return", { reason: newerNote })
+        .expect(200)).body.data.plan;
+      await expectRecipients({ staff: 2, dietitian: 2 });
+      const final = await revisePlan(layout, returnedAgain, "Feedback plan, final");
+      assert.equal(await planNote("dietitian"), newerNote);
+      const last = await advancePlan(layout, final, "submit");
+      await expectRecipients({ staff: 3, dietitian: 2 });
+      await planAction(layout, last, "staff", "publish", { start_date: "2026-12-25" }).expect(400);
+      assert.equal(await planNote("dietitian"), newerNote);
+      await advancePlan(layout, last, "publish");
+      assert.equal(await planNote("dietitian"), null);
+      await expectRecipients({ staff: 3, dietitian: 2, client: 1 });
+      // Delivering the same events again adds nothing.
+      await expectRecipients({ staff: 3, dietitian: 2, client: 1 });
+
+      assert.equal((await clientPlanList())[0].return_reason, undefined);
+      for (const name of ["notifications", "workflow_outbox", "audit_events"]) {
+        const stored = JSON.stringify((await db.collection(name).get()).docs.map(doc => doc.data()));
+        for (const text of [note, newerNote]) assert(!stored.includes(text), `${name} contains the correction note`);
+      }
+    });
+
+    it(`sends the return notice for a ${layout.name} plan only while it applies`, async () => {
+      await preparePublication();
+      const submitted = await advancePlan(layout, await createPlan(layout, "Delayed delivery"), "submit");
+      const returned = (await planAction(layout, submitted, "staff", "return", { reason: "Add a snack." })
+        .expect(200)).body.data.plan as SavedPlan;
+      const recipients = () => db.runTransaction(async tx => (await buildPlanReturnedNotification(db, tx, {
+        id: "event", planId: returned.id, clientId: "client", version: returned.version,
+        dietitianId: "dietitian", createdAt: new Date().toISOString(),
+      })).map(notice => notice.recipientId));
+      const share = (enabled: boolean) => request(api).patch("/privacy/preferences").set(bearer("client"))
+        .send({ share_nutrition_records: enabled }).expect(200);
+      assert.deepEqual(await recipients(), ["dietitian"]);
+      await share(false);
+      assert.deepEqual(await recipients(), []);
+      await share(true);
+      await request(api).patch("/admin/users/other").set(bearer("ceo")).send({ role: "dietitian" }).expect(200);
+      await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+        .send({ dietitian_id: "other", staff_ids: ["staff"] }).expect(200);
+      assert.deepEqual(await recipients(), []);
+      await assignCareTeam(["staff"]);
+      await revisePlan(layout, returned, "Already being changed");
+      assert.deepEqual(await recipients(), []);
+    });
+
+    it(`US32 keeps a submitted ${layout.name} plan hidden until staff publish it`, async () => {
+      await preparePublication();
+      const submitted = await advancePlan(layout, await createPlan(layout, "Hidden until published"), "submit");
+      const stored = await storedPlan(submitted.id);
+      assert.equal(stored.status, "submitted");
       assert.equal(stored.published_at, undefined);
       assert.equal(stored.published, undefined);
-      assert.deepEqual(await publicationEvents(approved.id), [0, 0]);
+      assert.deepEqual(await publicationEvents(submitted.id), [0, 0]);
       assert.deepEqual(await clientPlanList(), []);
-      const hidden = await request(api).get(`/diet-plans/${approved.id}`).set(bearer("client"));
+      const hidden = await request(api).get(`/diet-plans/${submitted.id}`).set(bearer("client"));
       denied(hidden);
       assert.equal(hidden.body.data, undefined);
       assert(!JSON.stringify(hidden.body).includes("Hidden until published"));
@@ -967,24 +1149,24 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       assert.equal(meals.plan, null);
       assert.equal(meals.plan_period, null);
 
-      const published = await advancePlan(layout, approved, "publish");
-      const { published_at } = await storedPlan(approved.id);
+      const published = await advancePlan(layout, submitted, "publish");
+      const { published_at } = await storedPlan(submitted.id);
       assert(published_at instanceof Timestamp);
       const [visible, ...others] = await clientPlanList();
       assert.deepEqual(others, []);
-      assert.equal(visible.id, approved.id);
+      assert.equal(visible.id, submitted.id);
       assert.equal(visible.status, "published");
       assert.equal(visible.published_at, published_at.toDate().toISOString());
-      const detail = await request(api).get(`/diet-plans/${approved.id}`).set(bearer("client")).expect(200);
+      const detail = await request(api).get(`/diet-plans/${submitted.id}`).set(bearer("client")).expect(200);
       assert.deepEqual(detail.body.data.diet_plan, visible);
-      assert.equal((await clientMeals(nepalDay(published_at))).plan.id, approved.id);
-      await planAction(layout, published, "ceo", "publish").expect(400);
-      assert.deepEqual(await publicationEvents(approved.id), [1, 1]);
+      assert.equal((await clientMeals(nepalDay(published_at))).plan.id, submitted.id);
+      await planAction(layout, published, "staff", "publish").expect(400);
+      assert.deepEqual(await publicationEvents(submitted.id), [1, 1]);
     });
 
     it(`US32 replaces the visible ${layout.name} version only on publishing and keeps the old one in history`, async () => {
       await preparePublication();
-      const first = await advancePlan(layout, await createPlan(layout, "First version"), "submit", "approve", "publish");
+      const first = await advancePlan(layout, await createPlan(layout, "First version"), "submit", "publish");
       const firstView = await clientPlanList();
       assert.deepEqual(firstView.map((plan: { title: string }) => plan.title), ["First version"]);
       const historyPath = `/diet-plans/${first.id}/versions`;
@@ -996,10 +1178,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
       let next = await revisePlan(layout, first, "Second version");
       assert.deepEqual(await clientPlanList(), firstView);
-      for (const action of ["submit", "approve"] as const) {
-        next = await advancePlan(layout, next, action);
-        assert.deepEqual(await clientPlanList(), firstView);
-      }
+      next = await advancePlan(layout, next, "submit");
+      assert.deepEqual(await clientPlanList(), firstView);
       const second = await advancePlan(layout, next, "publish");
       assert(second.version > first.version);
       const secondView = await clientPlanList();
@@ -1017,18 +1197,18 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     it(`US32 starts a ${layout.name} plan on its publication date and restarts it for a new version`, async () => {
       const daysAgo = (days: number) => Timestamp.fromMillis(Date.now() - days * 86_400_000);
       await preparePublication(daysAgo(10).toMillis());
-      const approved = await advancePlan(layout, await createPlan(layout, "Start date"), "submit", "approve");
-      const plan = db.doc(`diet_plans/${approved.id}`);
+      const submitted = await advancePlan(layout, await createPlan(layout, "Start date"), "submit");
+      const plan = db.doc(`diet_plans/${submitted.id}`);
       const createdAt = daysAgo(5);
       await plan.update({ created_at: createdAt });
       // There is no manual start date: the server sets the publication time.
       for (const field of ["start_date", "published_at"]) {
-        const refused = await planAction(layout, approved, "ceo", "publish", { [field]: "2026-12-25" }).expect(400);
+        const refused = await planAction(layout, submitted, "staff", "publish", { [field]: "2026-12-25" }).expect(400);
         assert.match(refused.body.error, /unsupported field/);
-        assert.equal((await storedPlan(approved.id)).status, "approved");
+        assert.equal((await storedPlan(submitted.id)).status, "submitted");
       }
-      const published = await advancePlan(layout, approved, "publish");
-      const publishedAt: Timestamp = (await storedPlan(approved.id)).published_at;
+      const published = await advancePlan(layout, submitted, "publish");
+      const publishedAt: Timestamp = (await storedPlan(submitted.id)).published_at;
       const today = nepalDay(publishedAt);
       const firstDay = await clientMeals(today);
       assert.deepEqual(firstDay.plan_period, { start: today, end: nepalDay(publishedAt, 14) });
@@ -1041,11 +1221,11 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       const running = await clientMeals(today);
       assert.equal(running.plan_period.start, nepalDay(earlier));
       assert.equal(running.day, 4);
-      const next = await advancePlan(layout, await revisePlan(layout, published, "Start date again"), "submit", "approve");
+      const next = await advancePlan(layout, await revisePlan(layout, published, "Start date again"), "submit");
       assert.deepEqual((await clientMeals(today)).plan_period, running.plan_period);
 
       const replacement = await advancePlan(layout, next, "publish");
-      const republishedAt: Timestamp = (await storedPlan(approved.id)).published_at;
+      const republishedAt: Timestamp = (await storedPlan(submitted.id)).published_at;
       const restarted = await clientMeals(nepalDay(republishedAt));
       assert.deepEqual(restarted.plan_period, { start: nepalDay(republishedAt), end: nepalDay(republishedAt, 14) });
       assert.equal(restarted.day, 1);
@@ -1056,8 +1236,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   it("US32 shows the client every published plan while daily meals follow the newest", async () => {
     await preparePublication();
     const [catalogue, dayWise] = planLayouts;
-    const first = await advancePlan(catalogue, await createPlan(catalogue, "Plan A"), "submit", "approve", "publish");
-    const second = await advancePlan(dayWise, await createPlan(dayWise, "Plan B"), "submit", "approve", "publish");
+    const first = await advancePlan(catalogue, await createPlan(catalogue, "Plan A"), "submit", "publish");
+    const second = await advancePlan(dayWise, await createPlan(dayWise, "Plan B"), "submit", "publish");
     const titles = async () => (await clientPlanList()).map((plan: { title: string }) => plan.title).sort();
     const mealPlanId = async (id: string) => (await clientMeals(nepalDay((await storedPlan(id)).published_at))).plan.id;
     assert.deepEqual(await titles(), ["Plan A", "Plan B"]);
@@ -1067,7 +1247,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(await mealPlanId(second.id), second.id);
 
     const bothPlans = await clientPlanList();
-    const revised = await advancePlan(catalogue, await revisePlan(catalogue, first, "Plan A updated"), "submit", "approve");
+    const revised = await advancePlan(catalogue, await revisePlan(catalogue, first, "Plan A updated"), "submit");
     assert.deepEqual(await clientPlanList(), bothPlans);
     await advancePlan(catalogue, revised, "publish");
     assert.deepEqual(await titles(), ["Plan A updated", "Plan B"]);
@@ -1200,10 +1380,9 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
     await assignment("dietitian", ["staff", "ceo"]);
     assert.deepEqual((await detail("ceo").expect(200)).body.data.diet_plan.submission, expected);
-    const approved = (await change("ceo", "approve", saved.revision).expect(200)).body.data.plan;
-    denied(await change("dietitian", "publish", approved.revision));
+    for (const uid of ["dietitian", "ceo"]) denied(await change(uid, "publish", saved.revision));
     await seedPublicationHistory();
-    await change("ceo", "publish", approved.revision).expect(200);
+    await change("staff", "publish", saved.revision).expect(200);
     assert.deepEqual((await detail("staff").expect(200)).body.data.diet_plan.submission, expected);
     assert.equal((await detail("client").expect(200)).body.data.diet_plan.submission, undefined);
 
@@ -1362,6 +1541,14 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       if (uid !== "dietitian") denied(await request(api).get(planPath).set(headers));
     }
 
+    // A notice saved for an assigned admin before this rule is hidden as well.
+    await request(api).put(assignment).set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff", "ceo"] }).expect(200);
+    await db.doc("notifications/earlier-admin-notice").set({ ...notice.data(), recipient_id: "ceo",
+      event_key: String(notice.get("event_key")).replace(/staff$/, "ceo") });
+    assert.deepEqual((await request(api).get(inbox).set(bearer("ceo")).expect(200)).body.data.notifications, []);
+    await db.doc("notifications/earlier-admin-notice").delete();
+
     await notice.ref.update({ is_read: false });
     await request(api).patch(prefs).set(bearer("client")).send({ share_nutrition_records: false }).expect(200);
     const hidden = await request(api).get(inbox).set(staff).expect(200);
@@ -1512,14 +1699,13 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await db.doc("client_assignments/client").update({
       team_member_ids: ["staff", "ceo"], team_member_role_revisions: { staff: 0, ceo: 0 },
     });
-    const reviewKept = (action: string, revision: number) => request(api)
-      .patch(`${path}/${keptPlan.id}`).set(bearer("ceo")).send({ action, revision });
-    const approvedKept = (await reviewKept("approve", submittedKept.revision).expect(200)).body.data.plan;
+    const publishKept = () => request(api).patch(`${path}/${keptPlan.id}`).set(bearer("staff"))
+      .send({ action: "publish", revision: submittedKept.revision });
     await intake.update({ allergies: ["Peanuts"] });
-    await reviewKept("publish", approvedKept.revision).expect(400);
+    await publishKept().expect(400);
     await intake.update({ allergies: ["Peanuts", "Milk"] });
     await seedPublicationHistory();
-    const publishedKept = (await reviewKept("publish", approvedKept.revision).expect(200)).body.data.plan;
+    const publishedKept = (await publishKept().expect(200)).body.data.plan;
     assert.equal(publishedKept.status, "published");
     assert.equal(publishedKept.foods[0].acknowledgement.dietitian_id, "dietitian");
     assert.equal((await audit.get()).size, 1);

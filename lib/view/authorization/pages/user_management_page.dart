@@ -174,7 +174,7 @@ class _UserManagementPageState extends ConsumerState<UserManagementPage> {
                     ],
                     const SizedBox(height: 16),
                     const Text(
-                      'Choose additional care team members. Assigned admins can review plans when the client shares nutrition records.',
+                      'Choose additional care team members. Assigned staff review plans and publish them to the client when the client shares nutrition records.',
                     ),
                     for (final user in staff)
                       CheckboxListTile(

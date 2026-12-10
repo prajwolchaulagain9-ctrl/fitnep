@@ -28,6 +28,7 @@ import '../../../repo/packages/package_repository.dart'
 import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_editor.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
+import '../../nutrition/widgets/plan_changes_requested.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/client_plan_card.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -44,12 +45,16 @@ class ClientRecordsPage extends ConsumerStatefulWidget {
   const ClientRecordsPage({
     required this.clientId,
     this.initialCategory,
-    this.plansOnly = false,
+    bool plansOnly = false,
+    this.reviewPlanId,
     super.key,
-  });
+  }) : plansOnly = plansOnly || reviewPlanId != null;
   final String clientId;
   final String? initialCategory;
   final bool plansOnly;
+
+  /// Shows only this plan, for a reviewer who opened it from a notification.
+  final String? reviewPlanId;
   @override
   ConsumerState<ClientRecordsPage> createState() => _ClientRecordsPageState();
 }
@@ -66,7 +71,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   late Future<_WorkspaceContents> contents;
   String? error;
   bool saving = false;
-  bool _confirmingPublish = false;
+  bool _decidingOnPlan = false;
   bool _refreshing = false;
   late final AppLifecycleListener _lifecycle;
   late final Timer _refreshTimer;
@@ -279,22 +284,19 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         .showSnackBar(const SnackBar(content: Text('Draft saved.')));
   }
 
-  /// Asks before a plan becomes visible to the client. Repeated taps open
-  /// only one dialog, so they can never send more than one request.
-  Future<bool> _confirmPublish(Map<String, dynamic> plan) async {
-    if (_confirmingPublish) return false;
-    _confirmingPublish = true;
+  /// Opens a decision dialog. Repeated taps open only one, so they can never
+  /// send more than one request.
+  Future<T?> _askOnce<T>(Widget dialog) async {
+    if (_decidingOnPlan) return null;
+    _decidingOnPlan = true;
     try {
-      final confirmed = await showDialog<bool>(
+      final answer = await showDialog<T>(
         context: context,
-        builder: (_) => _PublishPlanDialog(
-          planTitle: plan['title'] as String? ?? 'Diet plan',
-          version: '${plan['version'] ?? 1}',
-        ),
+        builder: (_) => dialog,
       );
-      return mounted && confirmed == true;
+      return mounted ? answer : null;
     } finally {
-      _confirmingPublish = false;
+      _decidingOnPlan = false;
     }
   }
 
@@ -302,17 +304,26 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     if (saving) return;
     String? reason;
     if (action == 'return') {
-      reason = await showDialog<String>(
-        context: context,
-        builder: (_) => const _PlanReasonDialog(
+      reason = await _askOnce<String>(
+        const _PlanReasonDialog(
           title: 'Return for changes',
           label: 'Changes requested',
           actionLabel: 'Return plan',
         ),
       );
-      if (!mounted || reason == null) return;
+      if (reason == null) return;
     }
-    if (action == 'publish' && !await _confirmPublish(plan)) return;
+    if (action == 'publish') {
+      final confirmed = await _askOnce<bool>(
+        _PublishPlanDialog(
+          planTitle: plan['title'] as String? ?? 'Diet plan',
+          version: '${plan['version'] ?? 1}',
+          approves:
+              plan['status'] == AssignedClientPlanStatus.submitted.apiValue,
+        ),
+      );
+      if (confirmed != true) return;
+    }
     try {
       await _savePlan({
         'action': action,
@@ -374,7 +385,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(switch (submission['action']) {
-            'approve' => 'Diet plan approved. It’s ready to publish.',
+            'return' => 'Diet plan returned to the dietitian.',
             'publish' => 'Diet plan published to the client.',
             _ => 'Diet plan saved.',
           }),
@@ -498,8 +509,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         title: Text(
           isClient
               ? ClientTab.plan.label
+              : widget.reviewPlanId != null
+              ? 'Review diet plan'
               : widget.plansOnly
-              ? 'Review diet plans'
+              ? 'Diet plans'
               : 'Records and diet plans',
         ),
         actions: [
@@ -542,7 +555,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                 final sections = snapshot.data!;
                 final records = sections.records.items;
                 final recordsError = sections.records.error;
-                final managedPlans = sections.managedPlans.items;
+                final reviewPlanId = widget.reviewPlanId;
+                final managedPlans = [
+                  for (final plan in sections.managedPlans.items)
+                    if (reviewPlanId == null || plan['id'] == reviewPlanId)
+                      plan,
+                ];
                 final publishedPlans = sections.publishedPlans.items;
                 final plansError = isClient
                     ? sections.publishedPlans.error
@@ -595,7 +613,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                       if (plansError != null)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: isClient
+                          child: isClient || reviewPlanId != null
                               ? FitCard(
                                   padding: EdgeInsets.zero,
                                   child: FitErrorState(
@@ -675,8 +693,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                                             ),
                                           ],
                                         )
-                                      : const Text(
-                                          'No diet plans have been assigned.',
+                                      : Text(
+                                          reviewPlanId == null
+                                              ? 'No diet plans have been assigned.'
+                                              : 'This plan is no longer available to review.',
                                         ),
                                 ),
                               ],
@@ -815,9 +835,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         ? const <DietPlanDay>[]
         : DietPlanDay.fromJson(plan['days']);
     final days = dietPlanDaySummaries(plan);
-    final canOpenDetails = role == FitNepRole.dietitian;
+    final canOpenDetails =
+        widget.reviewPlanId == null &&
+        (role == FitNepRole.dietitian || role == FitNepRole.staff);
     final submitted =
-        canOpenDetails && status == AssignedClientPlanStatus.submitted;
+        role == FitNepRole.dietitian &&
+        status == AssignedClientPlanStatus.submitted;
     final submittedAt = submitted && plan['submitted_at'] is String
         ? DateTime.tryParse(plan['submitted_at'] as String)
         : null;
@@ -833,11 +856,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             AssignedClientPlanStatus.published,
       ) =>
         const {'edit': 'Revise plan'},
-      (FitNepRole.admin, AssignedClientPlanStatus.submitted) => const {
+      (FitNepRole.staff, AssignedClientPlanStatus.submitted) => const {
         'return': 'Return for changes',
-        'approve': 'Approve plan',
+        'publish': 'Approve and publish',
       },
-      (FitNepRole.admin, AssignedClientPlanStatus.approved) => const {
+      // Approved before staff could publish in one step.
+      (FitNepRole.staff, AssignedClientPlanStatus.approved) => const {
         'publish': 'Publish plan',
       },
       _ => const <String, String>{},
@@ -902,7 +926,9 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                 DietPlanSchedule(
                   days: structuredDays,
                   showAcknowledgements:
-                      role == FitNepRole.admin || role == FitNepRole.dietitian,
+                      role == FitNepRole.staff ||
+                      role == FitNepRole.admin ||
+                      role == FitNepRole.dietitian,
                 ),
               ],
             ),
@@ -933,6 +959,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             const SizedBox(height: 8),
             Text('Changes requested: $reason'),
           ],
+          if (widget.reviewPlanId != null && actions.isEmpty)
+            const Text('This plan is not waiting for review.'),
           if (canOpenDetails || actions.isNotEmpty)
             Wrap(
               spacing: 8,
@@ -951,19 +979,26 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                           },
                     child: const Text('View plan details'),
                   ),
-                for (final entry in actions.entries)
-                  TextButton(
-                    onPressed: saving
-                        ? null
-                        : () {
-                            if (entry.key == 'edit') {
-                              _editPlan(plan);
-                            } else {
-                              _actOnPlan(plan, entry.key);
-                            }
-                          },
-                    child: Text(entry.value),
-                  ),
+                for (final MapEntry(key: action, value: label)
+                    in actions.entries)
+                  switch (action) {
+                    'publish' => FilledButton(
+                      onPressed: saving ? null : () => _actOnPlan(plan, action),
+                      child: Text(label),
+                    ),
+                    'return' => OutlinedButton(
+                      onPressed: saving ? null : () => _actOnPlan(plan, action),
+                      child: Text(label),
+                    ),
+                    _ => TextButton(
+                      onPressed: saving
+                          ? null
+                          : () => action == 'edit'
+                                ? _editPlan(plan)
+                                : _actOnPlan(plan, action),
+                      child: Text(label),
+                    ),
+                  },
               ],
             ),
         ],
@@ -972,23 +1007,32 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   }
 }
 
+// A second tap while the dialog closes must not also close the page.
+void _closeDialog<T>(BuildContext context, [T? answer]) {
+  if (ModalRoute.of(context)?.isCurrent ?? false) {
+    Navigator.pop(context, answer);
+  }
+}
+
 class _PublishPlanDialog extends StatelessWidget {
-  const _PublishPlanDialog({required this.planTitle, required this.version});
+  const _PublishPlanDialog({
+    required this.planTitle,
+    required this.version,
+    required this.approves,
+  });
   final String planTitle;
   final String version;
 
-  // A second tap while the dialog closes must not also close the page.
-  void _close(BuildContext context, bool confirmed) {
-    if (ModalRoute.of(context)?.isCurrent ?? false) {
-      Navigator.pop(context, confirmed);
-    }
-  }
+  /// False for a plan that was already approved and only needs publishing.
+  final bool approves;
 
   @override
   Widget build(BuildContext context) => AlertDialog(
     key: const Key('publish_plan_dialog'),
     scrollable: true,
-    title: const Text('Publish this plan?'),
+    title: Text(
+      approves ? 'Approve and publish this plan?' : 'Publish this plan?',
+    ),
     content: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -1004,12 +1048,12 @@ class _PublishPlanDialog extends StatelessWidget {
     actions: [
       TextButton(
         key: const Key('publish_plan_cancel'),
-        onPressed: () => _close(context, false),
+        onPressed: () => _closeDialog(context, false),
         child: const Text('Cancel'),
       ),
       FilledButton(
         key: const Key('publish_plan_confirm'),
-        onPressed: () => _close(context, true),
+        onPressed: () => _closeDialog(context, true),
         child: const Text('Publish'),
       ),
     ],
@@ -1035,6 +1079,7 @@ class _PlanReasonDialogState extends State<_PlanReasonDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: Text(widget.title),
     content: TextField(
       autofocus: true,
@@ -1045,11 +1090,11 @@ class _PlanReasonDialogState extends State<_PlanReasonDialog> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: () => _closeDialog<String>(context),
         child: const Text('Cancel'),
       ),
       FilledButton(
-        onPressed: reason.isEmpty ? null : () => Navigator.pop(context, reason),
+        onPressed: reason.isEmpty ? null : () => _closeDialog(context, reason),
         child: Text(widget.actionLabel),
       ),
     ],
@@ -1480,6 +1525,10 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (PlanChangesRequested.isNeeded(widget.plan)) ...[
+                  PlanChangesRequested(plan: widget.plan),
+                  const SizedBox(height: 12),
+                ],
                 if (isRevision)
                   const Text(
                     'Your changes are saved as a draft. Saved versions stay unchanged.',

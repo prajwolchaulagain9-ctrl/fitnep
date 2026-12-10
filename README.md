@@ -69,7 +69,7 @@ billing change is part of this merge.
 ## Schedule food in a diet plan
 
 1. Sign in as the assigned dietitian. Open **Assigned clients**, select a client,
-   then choose **Open records and diet plans** and **New nutrition plan**.
+   then choose **Records and diet plans** and **Create new plan**.
 2. Select **Add food**, choose a food, and enter its **Assigned amount**. Set
    **Plan day** to Day 1–15 and **Meal** to Breakfast, Lunch, Dinner, or Snack.
    Select **Use amount** to add the portion.
@@ -80,9 +80,11 @@ billing change is part of this merge.
    again with **Replace food** to update that food's nutrition in the draft.
    Select **Save plan** to save the draft.
 
-Admins see meal and daily totals in **Review diet plans**. After publication,
-clients see the same totals under **View nutrition** and when they open a diet
-plan notification. These views use the nutrition saved with that plan version.
+Assigned staff see meal and daily totals when they review a plan. Admins on the
+client's care team can read them under **View diet plans** on the client's
+profile. After publication, clients see the same totals under **View nutrition**
+and when they open a diet plan notification. These views use the nutrition saved
+with that plan version.
 Existing portions can stay **Unscheduled** or be assigned a day and meal when
 edited. Meal scheduling requires the updated Flutter app and API.
 
@@ -95,10 +97,15 @@ To verify the workflow, assign **50 g of Chiura** to breakfast and **100 g of
 Bhat** to lunch on Day 1. The editor should show **309 kcal, 6.34 g protein,
 68.35 g carbs, and 1.14 g fat** for the day. Change the Bhat to **150 g** and
 check that the daily calories update to **373.5 kcal** before saving. Reopen the
-draft and submit it as the dietitian. As the assigned admin, open the client's
-profile, select **Review diet plans**, then select **Approve plan** followed by
-**Publish plan**. The client sees the plan after publication. The admin review
-and the client's published plan should show the same saved totals.
+draft and submit it as the dietitian. The client's care team must include an
+active staff member, or the submission is refused.
+
+As that staff member, open the **New Diet Plan Submitted** notification and
+select **Review this plan**, or open the client's **Records and diet plans**.
+Select **Approve and publish** and confirm. The client sees the plan straight
+away; no admin step follows. To send it back instead, select **Return for
+changes** and enter a note, which the dietitian sees while editing. The staff
+review and the client's published plan should show the same saved totals.
 
 ## Workspace and tools
 

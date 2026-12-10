@@ -11,6 +11,7 @@ import 'diet_plan_portions.dart';
 import 'exchange_substitution.dart';
 import 'food_catalogue_picker.dart';
 import 'nutrition_form_dialog.dart';
+import 'plan_changes_requested.dart';
 import 'plan_meal_library_actions.dart';
 
 class DietPlanEditor extends ConsumerStatefulWidget {
@@ -169,6 +170,8 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 12,
             children: [
+              if (PlanChangesRequested.isNeeded(widget.plan))
+                PlanChangesRequested(plan: widget.plan),
               TextFormField(
                 controller: _title,
                 enabled: !_saving,

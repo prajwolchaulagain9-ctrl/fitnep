@@ -2,7 +2,62 @@
 
 Newest entries first.
 
+## 2026-12-10 — Staff-led approve-and-publish workflow (Phases 1–4)
+
+- Owner decision: assigned staff decide on a submitted plan in one step,
+  either approving and publishing it or returning it with a note. This replaces
+  the separate approval and admin publishing in the two entries below. Rules
+  and limitations: `docs/PROJECT_CONTEXT.md`.
+- Phase 1, backend: staff publish submitted plans (and plans approved earlier);
+  `approve` and admin publishing removed; submission refused without an active
+  staff reviewer; both `plan.approved` and `plan.published` audited.
+- Phase 2, feedback and notifications: the correction note is kept until
+  publication or a newer note and shown in all three editors; day-wise
+  submissions now notify staff; admins get no review notices; dietitians are
+  told when a plan is returned, without the note's text. The emulator reset
+  helper is shared by three suites (`functions/test/reset_firestore_emulator.ts`).
+- Phase 3, app: "Approve and publish", "Return for changes" and "Review this
+  plan" for staff; admin plan actions removed and wording updated. One
+  owner-approved backend addition: `client_id` in `GET /diet-plans/:id` for
+  assigned staff.
+- Phase 4: staff now see the food warnings accepted in 15-day plans. The app
+  had a fixed role list from when admins reviewed plans; the backend and the
+  acknowledgement rules are unchanged. Documentation updated, including
+  outdated staff plan access in `docs/rbac.md`.
+- One emulator run hung, most likely because the laptop entered standby. It was
+  stopped and passed when rerun with the laptop awake.
+- Results: analyze clean; Flutter 623/623; backend unit 253/253; permissions
+  suite 66/66; full emulator suite 267 passed, 1 skipped (it passes in the
+  permissions suite). Not yet tested on a device. Not committed.
+
+## 2026-12-10 — Staff review of submitted plans
+
+_Superseded the same day: staff now approve and publish in one step._
+
+- Found on the owner's Android phone: staff could see a submitted plan but
+  not open, approve or return it. Both the backend and the app allowed only
+  admins to review.
+- Owner decision: only assigned staff approve or return plans (a reason is
+  required to return); admins no longer review and only publish approved
+  plans; dietitians only submit. This replaces the admin approval recorded
+  under US32. Publishing rules are unchanged.
+- Backend: `return` and `approve` now require the staff role. App: staff get
+  "View plan details", "Return for changes" and "Approve plan"; admins keep
+  only "Publish plan". Care-team dialog text, `README.md` and
+  `docs/free-demo.md` corrected to match.
+- Tests: 2 new emulator tests (one per plan format) and 6 new Flutter tests.
+  Existing tests that approved as an admin now approve as assigned staff.
+- Fixed an unreliable reset in `rbac_emulator.test.ts`: the Firestore
+  emulator can refuse it (409) while a trigger is still running, which left
+  old plans behind. It now retries and must succeed.
+- Results: analyze clean; Flutter 605/605; backend unit 253/253; emulator
+  259 passed, 1 pre-existing skip. Not yet retested on a device. Not
+  committed.
+
 ## 2026-12-10 — US32: publish an approved plan to the client
+
+_Admin-only publishing and the separate approval were later replaced (see the
+top entry). The confirmation and Day 1 rule remain._
 
 - Owner decisions: publishing stays admin-only and separate from approval;
   the publication date is Day 1 (no manual start date); clients see all

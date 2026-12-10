@@ -425,8 +425,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           // view_assigned_client_records.
           requiredPermission: 'view_assigned_clients',
           builder: (_) => ClientRecordsPage(
-            key: ValueKey(state.pathParameters['id']),
+            key: ValueKey((
+              state.pathParameters['id'],
+              state.uri.queryParameters[AppRoutes.reviewPlanQuery],
+            )),
             clientId: state.pathParameters['id']!,
+            reviewPlanId: state.uri.queryParameters[AppRoutes.reviewPlanQuery],
           ),
         ),
       ),

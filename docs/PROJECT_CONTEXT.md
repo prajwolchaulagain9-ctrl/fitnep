@@ -16,8 +16,10 @@ Last updated: 2026-12-10
   `0350e84` (backend meal library and exchange lists) and
   `c865185` (Flutter meal library, exchange lists and plan integration),
   both on top of `03c8a69`. The owner creates every commit manually.
-- US32 (publish confirmation and regression tests) is complete in the
-  working tree on top of `3105882`; not yet committed (2026-12-10).
+- US32 (publish confirmation and regression tests) is committed
+  (`ec9f0d4`). The staff-led approve-and-publish workflow (Phases 1–4) is
+  complete in the working tree on top of it; not yet committed and not yet
+  tested on a phone (2026-12-10).
 - Do not commit: `.scratch_emulators/`, the three `firebase-export-*` folders,
   `US-20-reference/`.
 
@@ -27,8 +29,8 @@ Last updated: 2026-12-10
 |---|---|
 | Client | Sign-up and email verification, packages and manual payment proof, onboarding tracker, health intake (drafts, versions), consultations (view), diet plans, notifications, privacy preferences |
 | Dietitian | Assigned clients, client records, intake review, catalogue and 15-day plan editors, plan history, consultation scheduling |
-| Admin | Staff accounts, users and roles, client accounts, packages, payment approvals, audit logs, plan approval and publishing |
-| Staff | Staff workspace (Phase 5D): Home, Clients, Payments (with payment permission), Notifications, Profile tabs; assigned clients' contact details and onboarding; payment approvals and audit log when granted |
+| Admin | Staff accounts, users and roles, client accounts, packages, payment approvals, audit logs, reading diet plans of clients whose care team they are on |
+| Staff | Staff workspace (Phase 5D): Home, Clients, Payments (with payment permission), Notifications, Profile tabs; assigned clients' contact details and onboarding; review of submitted plans (approve and publish, or return with a note); payment approvals and audit log when granted |
 
 Onboarding is strictly ordered and enforced by the backend:
 registration → package → payment verified → intake submitted →
@@ -243,37 +245,75 @@ replacement in the same position. No backend change.
 - Notes allow line breaks (plan meal notes can contain them).
 - The list is not paged (at most 400 meals per dietitian).
 
-## US32 publish an approved plan to the client
+## Staff plan review and publishing (US32, revised)
 
-Owner decisions (2026-12-10): A publishing stays admin-only (the story's
-"staff member" means an admin) and separate from approval; B the publication
-date is the start date, with no manual start date; C clients see all their
-published plans, not only the newest.
+Owner decisions (2026-12-10), replacing US32's separate publishing step:
 
-- Only an admin on the client's care team can approve or publish. Staff,
-  dietitians, clients and unassigned admins are refused by the backend.
-- Approval and publishing are separate actions, and only an Approved plan can
-  be published: never a draft, submitted or returned plan, or one revised
-  after approval. An approved plan stays hidden from the client.
-- Publishing makes the plan visible to the client. The server sets
-  `published_at`; its Nepal calendar date is Day 1.
-- A new version replaces the visible one only when it is published, and
-  restarts at Day 1. Earlier versions stay in the plan history, which the
-  client cannot open.
-- "Publish plan" in `ClientRecordsPage` opens a confirmation
-  (`publish_plan_dialog`) with the plan name, version and the visibility and
-  Day 1 explanation. Cancel, Back or a tap outside sends nothing; Publish
-  sends one request, and repeated presses cannot send another.
-- The backend already met these rules; US32 changed no backend code.
+1. Any staff member on the client's care team reviews a submitted plan and
+   decides alone: approve and publish, or return with a required note. There
+   is no separate approval stage and no admin step.
+2. Plans already Approved under the earlier workflow can be published by
+   assigned staff.
+3. A submission is refused if the care team has no active staff member.
+4. Changing a client's dietitian still clears the care team (unchanged).
+5. Publishing stays blocked until payment, intake and consultation are
+   complete; the plan stays Submitted.
 
-### US32 known limitations
+Kept from US32: the publication date is the start date, with no manual start
+date, and clients see all their published plans.
 
-- Offline, the client has only the newest published plan; daily meals always
-  follow the most recently published one.
+### Backend
+
+- `transitions` in `functions/src/diet_plan_workflow.ts`, for both plan
+  layouts: `submit` (dietitian, from draft), `return` (staff, from submitted)
+  and `publish` (staff, from submitted or approved). `approve` is refused
+  (400). Admins, dietitians, clients and unassigned staff cannot publish or
+  return. Assignment, consent, status and version checks still apply.
+- Publishing a submitted plan records `plan.approved` and `plan.published`.
+  The server sets `published_at`; its Nepal calendar date is Day 1. A new
+  version replaces the visible one only when it is published.
+- `return_reason` (up to 500 characters) stays on the working plan through
+  edits and resubmission until publication or a newer return.
+- Notifications: each submission or resubmission of either layout notifies
+  the active staff on the care team once, never admins. A return notifies the
+  assigned dietitian without the note's text.
+- `GET /diet-plans/:id` includes `client_id` for assigned staff only
+  (owner-approved, read-only).
+
+### App
+
+- `ClientRecordsPage`: on a submitted plan, staff see "Return for changes" and
+  "Approve and publish"; on an approved one, "Publish plan". Publishing opens
+  a confirmation (`publish_plan_dialog`) with the plan name, version, client
+  visibility and Day 1. Cancel sends nothing, and repeated presses send one
+  request. Admins have no plan actions; "View diet plans" is read-only and
+  works only when the admin is on the care team.
+- The plan details page has "Review this plan" (`review_plan_button`) for
+  staff. It opens `/care/clients/:id/records?review_plan=<planId>`, which shows
+  only that plan. Missing, outdated and inaccessible plans show a message.
+- `PlanChangesRequested` shows the note read-only in all three plan editors.
+- Staff see the food warnings a dietitian accepted in 15-day plans, with the
+  reasons, on the review and details pages. The app had shown them only to
+  admins and dietitians; the backend already sent them to assigned staff.
+
+### Staff plan review known limitations
+
+- The warnings in a 15-day plan are inside the schedule: reviewers open
+  "15-day meal schedule" and then the day. There is no summary above the
+  action buttons.
+- Changing the dietitian clears the staff too, so a plan already under review
+  waits until an admin adds staff again.
+- Day-wise plans submitted before this change sent no notification. Staff open
+  them from the client's records.
+- Notes erased by edits before this change cannot be recovered.
+- The new app and backend must be released together: the earlier app's
+  "Approve plan" and admin "Publish plan" buttons are refused.
 - For catalogue plans, publishing creates the next version number, so the
   client sees a higher number than the dialog. Day-wise plans keep theirs.
 - "Today" in the dialog means the Nepal date.
-- The dialog has not yet been checked on a device.
+- Offline, the client has only the newest published plan; daily meals always
+  follow the most recently published one.
+- Not yet tested on a device.
 
 ## Phase 5D (staff workspace) summary
 
@@ -441,9 +481,8 @@ published plans, not only the newest.
 
 ## Phase 4 known limitations
 
-- No cross-client queue of plans awaiting review (D3); admins still open
-  plan review from each client profile, or from a plan notification when
-  they are on the care team.
+- No cross-client queue of plans awaiting review (D3). Admins on the care
+  team read plans from the client profile; assigned staff review them.
 - No admin-wide consultation agenda (no backend endpoint); consultations
   are managed on each client profile.
 - The client list header still shows "x of y clients" from the existing
@@ -487,6 +526,16 @@ published plans, not only the newest.
   status. The dashboard BMI uses the setup height and weight; the wellness
   page combines the setup height with the latest intake weight.
 - Dietitian cards use initials and neutral placeholder text.
+
+## Verification (2026-12-10, staff approve-and-publish working tree)
+
+- `flutter analyze`: no issues. `flutter test`: 623 passed.
+- Backend unit tests: 253 passed, 0 failed.
+- Permissions suite without automatic delivery: 66 passed, 0 skipped.
+- Full emulator suite (scratch ports): 267 passed, 0 failed, 1 skipped. The
+  skipped test, "notifies only assigned reviewers…", delivers notifications by
+  hand, so it skips when triggers are on; it passes in the permissions suite.
+- `dart format` check: 377 files, 0 changed. `git diff --check`: clean.
 
 ## Verification (2026-12-10, US32 working tree)
 

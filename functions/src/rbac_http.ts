@@ -451,8 +451,10 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       const user = actor(response);
       const owner = user.role === "client";
       const { publicationAfter } = await readOnboardingRecords(store().firestore, clientId, transaction, true, false);
-      const visible = publicDietPlan(current.id, current.data()!, owner, publicationAfter);
-      if (!visible) throw new PermissionDeniedError("The requested plan is unavailable to this account.");
+      const plan = publicDietPlan(current.id, current.data()!, owner, publicationAfter);
+      if (!plan) throw new PermissionDeniedError("The requested plan is unavailable to this account.");
+      // Staff open the client's review screen from this plan, whichever layout it uses.
+      const visible = user.role === "staff" ? { ...plan, client_id: clientId } : plan;
       const version = current.get("latest_submission_version");
       if (user.role === "client" || !Number.isSafeInteger(version) || version < 1) return { data: visible };
       const submitted = await transaction.get(doc.ref.collection("versions").doc(String(version)));

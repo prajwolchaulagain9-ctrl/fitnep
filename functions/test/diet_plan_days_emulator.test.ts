@@ -11,6 +11,7 @@ import { createNotificationApp } from "../src/http_app";
 import { createFitnepDependencies } from "../src/api_factory";
 import { FirestorePrivacyAcceptanceStore, privacyPolicyVersion } from "../src/privacy_policy_acceptance";
 import { FirestorePrivacyPreferencesRepository } from "../src/firestore_privacy_preferences_repository";
+import { resetFirestoreEmulator } from "./reset_firestore_emulator";
 
 function catalogueDetails(foodId: string) {
   return planFoodDetails(foodCatalogueSeed.find(food => food.id === foodId)!);
@@ -35,12 +36,10 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   });
 
   beforeEach(async () => {
-    const reset = await Promise.all([
-      fetch(`http://${authHost}/emulator/v1/projects/demo-fitnep/accounts`, { method: "DELETE" }),
-      fetch(`http://${firestoreHost}/emulator/v1/projects/demo-fitnep/databases/(default)/documents`, { method: "DELETE" }),
-    ]);
-    assert(reset.every(result => result.ok));
-    const roles = { dietitian: "dietitian", admin: "admin", client: "client", "other-client": "client" };
+    const reset = await fetch(`http://${authHost}/emulator/v1/projects/demo-fitnep/accounts`, { method: "DELETE" });
+    assert(reset.ok);
+    await resetFirestoreEmulator(firestoreHost!);
+    const roles = { dietitian: "dietitian", staff: "staff", admin: "admin", client: "client", "other-client": "client" };
     for (const [uid, role] of Object.entries(roles)) {
       await auth.createUser({ uid, email: `${uid}@fitnep.test`, password, emailVerified: true });
       await auth.setCustomUserClaims(uid, { role });
@@ -54,7 +53,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await db.doc("client_assignments/client").set({
       active: true, client_id: "client", dietitian_id: "dietitian", version: 1,
       assigned_at: new Date(Date.now()).toISOString(), assigned_by_id: "admin",
-      team_member_ids: ["admin"], team_member_role_revisions: { admin: 0 },
+      team_member_ids: ["staff", "admin"], team_member_role_revisions: { staff: 0, admin: 0 },
     });
     await db.doc("client_intakes/client").set({
       client_id: "client", version: 1, status: "submitted", allergies: [],
@@ -146,11 +145,10 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(firstVersion.days[4].meals[2].note, undefined);
 
     await act(id, "dietitian", "submit", 2).expect(200);
-    await act(id, "admin", "approve", 2).expect(200);
     assert.deepEqual(await clientPlans(), []);
     await request(api).get(detailPath).set(bearer("client")).expect(403);
-    await act(id, "dietitian", "publish", 2).expect(403);
-    await act(id, "admin", "publish", 2).expect(200);
+    for (const uid of ["dietitian", "admin"]) await act(id, uid, "publish", 2).expect(403);
+    await act(id, "staff", "publish", 2).expect(200);
 
     const secondVersion = (await db.doc(`diet_plans/${id}/versions/2`).get()).data()!;
     assert.equal(secondVersion.status, "published");
@@ -193,10 +191,9 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual(await clientView(), published);
 
     await act(id, "dietitian", "submit", 3).expect(200);
-    await act(id, "admin", "approve", 3).expect(200);
     assert.deepEqual(await clientPlans(), [published]);
     assert.deepEqual(await clientView(), published);
-    await act(id, "admin", "publish", 3).expect(200);
+    await act(id, "staff", "publish", 3).expect(200);
 
     const updated = await clientView();
     assert.equal(updated.id, id);
@@ -230,8 +227,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(saved.body.data.plan.days, undefined);
 
     await act(id, "dietitian", "submit", 2).expect(200);
-    await act(id, "admin", "approve", 2).expect(200);
-    await act(id, "admin", "publish", 2).expect(200);
+    await act(id, "staff", "publish", 2).expect(200);
 
     const published = (await db.doc(`diet_plans/${id}`).get()).data()!;
     assert.equal(published.days, undefined);
@@ -284,8 +280,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
     await db.doc("client_intakes/client").update({ allergies: [] });
     await act(id, "dietitian", "submit", 1).expect(200);
-    await act(id, "admin", "approve", 1).expect(200);
-    await act(id, "admin", "publish", 1).expect(200);
+    await act(id, "staff", "publish", 1).expect(200);
     const published = await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200);
     assert.deepEqual(published.body.data.diet_plan.days[7].meals[1].items[2],
       { food_id: "dudh-cow", amount_text: "1 glass", ...catalogueDetails("dudh-cow") });
@@ -299,8 +294,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       .send({ title: "Approved plan", description: "Revise me.", draft: true, days }).expect(201);
     const id = created.body.data.plan.id as string;
     await act(id, "dietitian", "submit", 1).expect(200);
-    await act(id, "admin", "approve", 1).expect(200);
-    assert.equal((await db.doc(`diet_plans/${id}`).get()).get("status"), "approved");
+    // Approved under the earlier two-step workflow.
+    await db.doc(`diet_plans/${id}`).update({ status: "approved" });
 
     const revisedDays = [{ meals: [{ title: "Breakfast", note: "Soaked overnight", items: [
       { food_id: "chiura-taichin", amount_text: "60–70 gms" },
@@ -360,8 +355,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert(!("amount" in created.body.data.plan.days[1].meals[0].items[0]));
 
     await act(id, "dietitian", "submit", 1).expect(200);
-    await act(id, "admin", "approve", 1).expect(200);
-    await act(id, "admin", "publish", 1).expect(200);
+    await act(id, "staff", "publish", 1).expect(200);
     const retrieved = await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200);
     assert.deepEqual(retrieved.body.data.diet_plan.days, created.body.data.plan.days);
     assert.equal(retrieved.body.data.diet_plan.days[0].meals[0].items[0].amount, 175);
