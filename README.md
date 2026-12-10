@@ -62,7 +62,9 @@ Sprint 4 snapshot as of 10 December 2026.
   pending photos when the signed-in app reconnects. **Meals** also lets clients
   retry or remove queued photos. The queue holds up to six photos at a time.
   Open **Uploaded meal photos** from **Meals** to browse the upload history
-  and view a protected preview.
+  and view a protected preview. Dietitians and staff can open an assigned
+  client's **Records and diet plans** and choose **Meal photos** under
+  **Record category** when the client enables sharing.
 
 ### Create and publish a plan
 

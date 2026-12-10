@@ -21,6 +21,7 @@ import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/authorization/published_diet_plan_cache.dart';
 import '../../../repo/authorization/published_diet_plans.dart';
 import '../../../viewmodel/client/offline_published_plan.dart';
+import '../../../viewmodel/client/meal_photo_history_controller.dart';
 import '../../../model/onboarding/onboarding_journey.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../../repo/packages/package_repository.dart'
@@ -38,6 +39,7 @@ import '../../shared/status_badges.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../client/widgets/client_bottom_navigation.dart';
 import '../../client/widgets/client_plan_content.dart';
+import '../../client/widgets/meal_photo_history_section.dart';
 import '../../client/widgets/saved_plan_fallback.dart';
 
 class ClientRecordsPage extends ConsumerStatefulWidget {
@@ -109,14 +111,15 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final cache = ref.read(publishedDietPlanCacheProvider);
     final clientId = widget.clientId;
     final plansOnly = widget.plansOnly;
+    final selectedCategory = category;
     final plansPath = '$clientPath/diet-plans';
-    final recordsPath = category == 'weight-history'
+    final recordsPath = selectedCategory == 'weight-history'
         ? '$clientPath/weight-history'
-        : '$clientPath/records/$category';
+        : '$clientPath/records/$selectedCategory';
     final session = await ref.read(routeSessionProvider.future);
     final isClient = session?.role == FitNepRole.client;
     final (records, managedPlans, publishedPlans) = await (
-      plansOnly
+      plansOnly || selectedCategory == 'meal-photos'
           ? Future.value(
               const _WorkspaceSection<Map<String, dynamic>>([], null),
             )
@@ -150,6 +153,15 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     _refreshing = true;
     _invalidateOnboarding();
     ref.invalidate(clientConsultationsProvider(widget.clientId));
+    final viewerId = ref.read(routeSessionProvider).asData?.value?.uid;
+    if (category == 'meal-photos' && viewerId != null) {
+      ref.invalidate(
+        mealPhotoHistoryControllerProvider((
+          clientId: widget.clientId,
+          viewerId: viewerId,
+        )),
+      );
+    }
     setState(() {
       error = null;
       _load();
@@ -161,6 +173,21 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     } finally {
       _refreshing = false;
     }
+  }
+
+  Future<void> _openMealPhoto(
+    MealPhotoHistoryTarget target,
+    String photoId,
+  ) async {
+    if (target.clientId == target.viewerId) {
+      await context.push(AppRoutes.clientMealPhotoPreview(photoId));
+      return;
+    }
+    await context.pushNamed(
+      AppRoutes.assignedClientMealPhotoPreviewName,
+      pathParameters: {'id': target.clientId, 'photoId': photoId},
+    );
+    if (mounted) ref.invalidate(mealPhotoHistoryControllerProvider(target));
   }
 
   Future<void> _editPlan(Map<String, dynamic> plan) async {
@@ -466,7 +493,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final role = ref.watch(routeSessionProvider).value?.role;
+    final viewer = ref.watch(routeSessionProvider).value;
+    final role = viewer?.role;
+    final photoTarget = viewer == null
+        ? null
+        : (clientId: widget.clientId, viewerId: viewer.uid);
     final isClient = role == FitNepRole.client;
     final mayManage = AuthorizationService(role)
         .hasPermission('manage_diet_plans');
@@ -716,39 +747,48 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                           },
                         ),
                         const SizedBox(height: 16),
-                        if (recordsError != null) Text(recordsError),
-                        if (records.isEmpty && recordsError == null)
-                          Text(
-                            'No entries yet for ${categories[category]!.toLowerCase()}.',
-                          ),
-                        for (final record in records)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: FitCard(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                spacing: 4,
-                                children: [
-                                  Text(
-                                    _recordedAt(record['recorded_at']),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleSmall,
-                                  ),
-                                  for (final entry
-                                      in (record['details'] as Map).entries)
+                        if (category == 'meal-photos') ...[
+                          if (photoTarget != null)
+                            MealPhotoHistorySection(
+                              target: photoTarget,
+                              onOpenPhoto: (photoId) =>
+                                  _openMealPhoto(photoTarget, photoId),
+                            ),
+                        ] else ...[
+                          if (recordsError != null) Text(recordsError),
+                          if (records.isEmpty && recordsError == null)
+                            Text(
+                              'No entries yet for ${categories[category]!.toLowerCase()}.',
+                            ),
+                          for (final record in records)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: FitCard(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  spacing: 4,
+                                  children: [
                                     Text(
-                                      '${entry.key.toString().replaceAll('_', ' ')}: ${entry.value}',
+                                      _recordedAt(record['recorded_at']),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall,
                                     ),
-                                  if (category.endsWith('photos'))
-                                    _ProtectedPhoto(
-                                      path:
-                                          '$clientPath/records/$category/${Uri.encodeComponent(record['id'] as String)}/photo',
-                                    ),
-                                ],
+                                    for (final entry
+                                        in (record['details'] as Map).entries)
+                                      Text(
+                                        '${entry.key.toString().replaceAll('_', ' ')}: ${entry.value}',
+                                      ),
+                                    if (category == 'progress-photos')
+                                      _ProtectedPhoto(
+                                        path:
+                                            '$clientPath/records/$category/${Uri.encodeComponent(record['id'] as String)}/photo',
+                                      ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
+                        ],
                       ],
                     ],
                   ),

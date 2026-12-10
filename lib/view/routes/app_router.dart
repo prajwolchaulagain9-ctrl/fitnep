@@ -429,6 +429,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             clientId: state.pathParameters['id']!,
           ),
         ),
+        routes: [
+          GoRoute(
+            path: 'meal-photos/:photoId',
+            name: AppRoutes.assignedClientMealPhotoPreviewName,
+            builder: (context, state) => RouteAccessGate(
+              requiredPermission: 'view_assigned_clients',
+              builder: (_) => ClientMealPhotoPreviewPage(
+                clientId: state.pathParameters['id']!,
+                viewerId: ref.read(routeSessionProvider).requireValue!.uid,
+                photoId: state.pathParameters['photoId']!,
+              ),
+            ),
+          ),
+        ],
       ),
       GoRoute(
         path: AppRoutes.dietitianConsultations,
@@ -562,6 +576,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               requiredPermission: permissionForRoute(state.uri.path)!,
               builder: (_) => ClientMealPhotoPreviewPage(
                 clientId: ref.read(routeSessionProvider).requireValue!.uid,
+                viewerId: ref.read(routeSessionProvider).requireValue!.uid,
                 photoId: state.pathParameters['photoId']!,
               ),
             ),

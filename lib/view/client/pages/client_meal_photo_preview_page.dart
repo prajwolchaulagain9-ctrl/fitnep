@@ -1,29 +1,75 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../model/client/meal_photo.dart';
 import '../../../viewmodel/client/meal_photo_history_controller.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 
-class ClientMealPhotoPreviewPage extends ConsumerWidget {
+class ClientMealPhotoPreviewPage extends ConsumerStatefulWidget {
   const ClientMealPhotoPreviewPage({
     required this.clientId,
+    required this.viewerId,
     required this.photoId,
     super.key,
   });
 
   final String clientId;
+  final String viewerId;
   final String photoId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final provider = mealPhotoPreviewProvider((
-      clientId: clientId,
-      photoId: photoId,
-    ));
+  ConsumerState<ClientMealPhotoPreviewPage> createState() =>
+      _MealPhotoPreviewPageState();
+}
+
+class _MealPhotoPreviewPageState
+    extends ConsumerState<ClientMealPhotoPreviewPage> {
+  AppLifecycleListener? _lifecycle;
+  Timer? _timer;
+
+  bool get _assignedClient => widget.viewerId != widget.clientId;
+  MealPhotoPreviewTarget get _target => (
+    clientId: widget.clientId,
+    viewerId: widget.viewerId,
+    photoId: widget.photoId,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (_assignedClient) {
+      _lifecycle = AppLifecycleListener(onResume: _recheckAccess);
+      _timer = Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => _recheckAccess(),
+      );
+    }
+  }
+
+  void _recheckAccess() {
+    if (!_assignedClient ||
+        !(ModalRoute.isCurrentOf(context) ?? true) ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    unawaited(
+      ref.read(mealPhotoPreviewProvider(_target).notifier).recheckAccess(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = mealPhotoPreviewProvider(_target);
     void retry() => ref.invalidate(provider);
 
     return AppPage(
@@ -37,9 +83,10 @@ class ClientMealPhotoPreviewPage extends ConsumerWidget {
                 const FitLoadingState(label: 'Loading photo preview'),
             error: (error, _) => FitErrorState(
               title: 'Could not open this photo',
-              message: error is MealPhotoFailure
-                  ? error.message
-                  : 'Try again to load the preview.',
+              message: mealPhotoReadError(
+                error,
+                assignedClient: _assignedClient,
+              ),
               onRetry: retry,
             ),
             data: (bytes) => _PhotoPreview(

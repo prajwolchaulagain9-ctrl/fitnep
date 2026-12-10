@@ -116,16 +116,21 @@ void main() {
         ),
       ]);
 
-      final page = await repository.list('client-1', viewerId: 'client-1');
+      final page = await repository.list('client-1', viewerId: 'staff-1');
       final lastPage = await repository.list(
         'client-1',
         after: page.nextCursor,
+        viewerId: 'staff-1',
       );
-      final detail = await repository.get('client-1', page.records.single.id);
+      final detail = await repository.get(
+        'client-1',
+        page.records.single.id,
+        viewerId: 'staff-1',
+      );
       final preview = await repository.preview(
         'client-1',
         detail.id,
-        viewerId: 'client-1',
+        viewerId: 'staff-1',
       );
 
       expect(page.records.single.meal, _meal);
@@ -136,8 +141,10 @@ void main() {
       final requests = adapter.requests.map((request) => request.$1).toList();
       expect(requests.map((request) => request.method), everyElement('GET'));
       expect(requests[0].queryParameters, isEmpty);
-      expect(requests[0].extra[ApiClient.expectedAccountUid], 'client-1');
-      expect(requests[3].extra[ApiClient.expectedAccountUid], 'client-1');
+      expect(
+        requests.map((request) => request.extra[ApiClient.expectedAccountUid]),
+        everyElement('staff-1'),
+      );
       expect(requests[1].queryParameters, {'after': 'photo-1'});
       expect(requests[2].path, 'clients/client-1/records/meal-photos/photo-1');
       expect(

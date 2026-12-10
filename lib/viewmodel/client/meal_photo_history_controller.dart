@@ -11,17 +11,24 @@ typedef MealPhotoHistory = ({
   bool loadingMore,
   Object? moreError,
 });
+typedef MealPhotoHistoryTarget = ({String clientId, String viewerId});
+typedef MealPhotoPreviewTarget = ({
+  String clientId,
+  String viewerId,
+  String photoId,
+});
 
 final mealPhotoHistoryControllerProvider = AsyncNotifierProvider.autoDispose
-    .family<MealPhotoHistoryController, MealPhotoHistory, String>(
-      MealPhotoHistoryController.new,
-      retry: (_, _) => null,
-    );
+    .family<
+      MealPhotoHistoryController,
+      MealPhotoHistory,
+      MealPhotoHistoryTarget
+    >(MealPhotoHistoryController.new, retry: (_, _) => null);
 
 class MealPhotoHistoryController extends AsyncNotifier<MealPhotoHistory> {
-  MealPhotoHistoryController(this._clientId);
+  MealPhotoHistoryController(this._target);
 
-  final String _clientId;
+  final MealPhotoHistoryTarget _target;
   int _generation = 0;
 
   @override
@@ -29,7 +36,7 @@ class MealPhotoHistoryController extends AsyncNotifier<MealPhotoHistory> {
     _generation++;
     final page = await ref
         .watch(mealPhotoRepositoryProvider)
-        .list(_clientId, viewerId: _clientId);
+        .list(_target.clientId, viewerId: _target.viewerId);
     return (
       photos: page.records,
       nextCursor: page.nextCursor,
@@ -53,7 +60,7 @@ class MealPhotoHistoryController extends AsyncNotifier<MealPhotoHistory> {
     try {
       final page = await ref
           .read(mealPhotoRepositoryProvider)
-          .list(_clientId, after: cursor, viewerId: _clientId);
+          .list(_target.clientId, after: cursor, viewerId: _target.viewerId);
       if (!ref.mounted || generation != _generation) return;
       final seen = current.photos.map((photo) => photo.id).toSet();
       state = AsyncData((
@@ -84,10 +91,48 @@ class MealPhotoHistoryController extends AsyncNotifier<MealPhotoHistory> {
   }
 }
 
-final mealPhotoPreviewProvider = FutureProvider.autoDispose
-    .family<Uint8List, ({String clientId, String photoId})>(
-      (ref, target) => ref
-          .watch(mealPhotoRepositoryProvider)
-          .preview(target.clientId, target.photoId, viewerId: target.clientId),
+final mealPhotoPreviewProvider = AsyncNotifierProvider.autoDispose
+    .family<MealPhotoPreviewController, Uint8List, MealPhotoPreviewTarget>(
+      MealPhotoPreviewController.new,
       retry: (_, _) => null,
     );
+
+class MealPhotoPreviewController extends AsyncNotifier<Uint8List> {
+  MealPhotoPreviewController(this._target);
+
+  final MealPhotoPreviewTarget _target;
+  bool _checkingAccess = false;
+
+  @override
+  Future<Uint8List> build() => ref
+      .watch(mealPhotoRepositoryProvider)
+      .preview(_target.clientId, _target.photoId, viewerId: _target.viewerId);
+
+  Future<void> recheckAccess() async {
+    final shown = state.asData?.value;
+    if (shown == null || _checkingAccess) return;
+    _checkingAccess = true;
+    final requestRef = ref;
+    try {
+      await ref
+          .read(mealPhotoRepositoryProvider)
+          .get(_target.clientId, _target.photoId, viewerId: _target.viewerId);
+    } catch (error, stack) {
+      if (requestRef.mounted && identical(state.asData?.value, shown)) {
+        state = AsyncError(error, stack);
+      }
+    } finally {
+      _checkingAccess = false;
+    }
+  }
+}
+
+String mealPhotoReadError(Object error, {required bool assignedClient}) {
+  return switch (error) {
+    MealPhotoFailure(kind: MealPhotoFailureKind.accessDenied)
+        when assignedClient =>
+      'Meal photos are available to the assigned care team while the client has Share meal photos enabled.',
+    MealPhotoFailure(:final message) => message,
+    _ => 'Please try again to load the meal photos.',
+  };
+}

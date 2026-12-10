@@ -134,7 +134,9 @@ class MealPhotoQueueController extends AsyncNotifier<MealPhotoQueueState> {
       rethrow;
     }
     if (ref.mounted) {
-      ref.invalidate(mealPhotoHistoryControllerProvider(_uid));
+      ref.invalidate(
+        mealPhotoHistoryControllerProvider((clientId: _uid, viewerId: _uid)),
+      );
       await _change(
         (entries) => entries.where((item) => item.upload.id != id).toList(),
       );

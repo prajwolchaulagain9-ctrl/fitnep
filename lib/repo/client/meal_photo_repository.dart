@@ -67,14 +67,18 @@ class MealPhotoRepository {
     );
   }, action: 'load meal photos');
 
-  Future<MealPhoto> get(String clientId, String recordId) => _request(() async {
-    final response = await _dio.get<Object?>(_photoPath(clientId, recordId));
-    final photo = MealPhoto.fromJson(_data(response.data)['record']);
-    if (photo.id != recordId) {
-      throw const FormatException('Unexpected meal photo record.');
-    }
-    return photo;
-  }, action: 'load the meal photo details');
+  Future<MealPhoto> get(String clientId, String recordId, {String? viewerId}) =>
+      _request(() async {
+        final response = await _dio.get<Object?>(
+          _photoPath(clientId, recordId),
+          options: Options(extra: {ApiClient.expectedAccountUid: ?viewerId}),
+        );
+        final photo = MealPhoto.fromJson(_data(response.data)['record']);
+        if (photo.id != recordId) {
+          throw const FormatException('Unexpected meal photo record.');
+        }
+        return photo;
+      }, action: 'load the meal photo details');
 
   Future<Uint8List> preview(
     String clientId,
