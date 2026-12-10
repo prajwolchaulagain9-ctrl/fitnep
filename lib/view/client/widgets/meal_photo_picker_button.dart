@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../model/client/client_meals.dart';
 import '../../../model/client/meal_photo.dart';
 import '../../../repo/client/meal_photo_picker.dart';
+import '../../../viewmodel/client/meal_photo_queue_controller.dart';
 import '../../../viewmodel/client/meal_photo_upload_controller.dart';
 import '../../routes/app_routes.dart';
 
@@ -26,25 +27,40 @@ class MealPhotoPickerButton extends ConsumerWidget {
     final target = (clientId: clientId, meal: meal);
     final state = ref.watch(mealPhotoUploadControllerProvider(target));
     final hasDraft = state.draft != null;
+    final queued =
+        ref
+            .watch(mealPhotoQueueControllerProvider(clientId))
+            .value
+            ?.entries
+            .any((entry) => entry.upload.meal == meal) ??
+        false;
     return Wrap(
       spacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         TextButton.icon(
-          onPressed: () => showModalBottomSheet<void>(
-            context: context,
-            isScrollControlled: true,
-            useSafeArea: true,
-            isDismissible: false,
-            enableDrag: false,
-            constraints: const BoxConstraints(maxWidth: 480),
-            builder: (_) =>
-                _MealPhotoPickerSheet(target: target, mealName: mealName),
-          ),
+          onPressed: queued && !hasDraft
+              ? null
+              : () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  isDismissible: false,
+                  enableDrag: false,
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  builder: (_) =>
+                      _MealPhotoPickerSheet(target: target, mealName: mealName),
+                ),
           icon: Icon(
             hasDraft ? Icons.photo_outlined : Icons.add_a_photo_outlined,
           ),
-          label: Text(hasDraft ? 'Review meal photo' : 'Add meal photo'),
+          label: Text(
+            hasDraft
+                ? 'Review meal photo'
+                : queued
+                ? 'Photo in upload queue'
+                : 'Add meal photo',
+          ),
         ),
         if (state.result.value != null)
           Semantics(
@@ -97,15 +113,28 @@ class _MealPhotoPickerSheetState extends ConsumerState<_MealPhotoPickerSheet> {
   Future<void> _upload() async {
     if (_picking) return;
     setState(() => _error = null);
-    final saved = await _controller.upload();
-    if (mounted && saved != null && ModalRoute.of(context)?.isCurrent == true) {
+    final accepted = await _controller.upload(widget.mealName);
+    if (mounted && accepted && ModalRoute.of(context)?.isCurrent == true) {
       Navigator.pop(context);
     }
   }
 
-  void _remove() {
+  Future<void> _remove(MealPhotoUpload photo) async {
     setState(() => _error = null);
-    _controller.select(null);
+    try {
+      final queue = mealPhotoQueueControllerProvider(widget.target.clientId);
+      if (ref
+              .read(queue)
+              .value
+              ?.entries
+              .any((entry) => entry.upload.id == photo.id) ==
+          true) {
+        await ref.read(queue.notifier).remove(photo.id);
+      }
+      if (mounted) _controller.select(null);
+    } on MealPhotoFailure catch (failure) {
+      if (mounted) setState(() => _error = failure.message);
+    }
   }
 
   @override
@@ -116,6 +145,13 @@ class _MealPhotoPickerSheetState extends ConsumerState<_MealPhotoPickerSheet> {
     final photo = state.draft;
     final uploading = state.result.isLoading;
     final busy = uploading || _picking;
+    final queued =
+        ref
+            .watch(mealPhotoQueueControllerProvider(widget.target.clientId))
+            .value
+            ?.entries
+            .any((entry) => entry.upload.id == photo?.id) ??
+        false;
     final failure = state.result.error;
     final message =
         _error ??
@@ -201,12 +237,16 @@ class _MealPhotoPickerSheetState extends ConsumerState<_MealPhotoPickerSheet> {
                 ),
               if (ref.watch(mealPhotoPickerProvider).supportsCamera)
                 OutlinedButton.icon(
-                  onPressed: busy ? null : () => _pick(ImageSource.camera),
+                  onPressed: busy || queued
+                      ? null
+                      : () => _pick(ImageSource.camera),
                   icon: const Icon(Icons.photo_camera_outlined),
                   label: const Text('Take photo'),
                 ),
               OutlinedButton.icon(
-                onPressed: busy ? null : () => _pick(ImageSource.gallery),
+                onPressed: busy || queued
+                    ? null
+                    : () => _pick(ImageSource.gallery),
                 icon: const Icon(Icons.photo_library_outlined),
                 label: const Text('Choose from gallery'),
               ),
@@ -223,7 +263,7 @@ class _MealPhotoPickerSheetState extends ConsumerState<_MealPhotoPickerSheet> {
                   ),
                 ),
                 TextButton(
-                  onPressed: busy ? null : _remove,
+                  onPressed: busy ? null : () => _remove(photo),
                   child: const Text('Remove photo'),
                 ),
               ],

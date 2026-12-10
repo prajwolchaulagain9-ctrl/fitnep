@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../widgets/app_page.dart';
 import '../widgets/client_dashboard_cards.dart';
+import '../widgets/meal_photo_queue_card.dart';
 
 class ClientMealsPage extends StatelessWidget {
   const ClientMealsPage({required this.clientId, super.key});
@@ -13,11 +14,17 @@ class ClientMealsPage extends StatelessWidget {
     title: 'Meals',
     alignment: Alignment.topCenter,
     padding: const EdgeInsets.all(16),
-    child: Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: ClientDailyMeals(clientId: clientId),
-      ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MealPhotoQueueCard(clientId: clientId),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: ClientDailyMeals(clientId: clientId),
+          ),
+        ),
+      ],
     ),
   );
 }

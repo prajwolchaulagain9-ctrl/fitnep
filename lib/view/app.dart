@@ -15,6 +15,7 @@ import 'client/widgets/saved_plan_fallback.dart';
 import 'theme/app_theme.dart';
 import '../viewmodel/authorization/account_session.dart';
 import '../viewmodel/client/offline_published_plan.dart';
+import '../viewmodel/client/meal_photo_queue_controller.dart';
 import '../viewmodel/theme/theme_mode_controller.dart';
 import '../viewmodel/shared/connection_status.dart';
 import 'shared/connection_banner.dart';
@@ -47,6 +48,13 @@ class FitNepApp extends ConsumerWidget {
     final authenticationState = ref.watch(authenticationStateProvider);
     final passwordChange = ref.watch(staffPasswordChangeRequiredProvider);
     final signedIn = authenticationState.value != null;
+    if (signedIn && passwordChange.asData?.value == false) {
+      final session = ref.watch(routeSessionProvider).asData?.value;
+      if (session?.role == FitNepRole.client &&
+          session?.uid == authenticationState.value?.uid) {
+        ref.watch(mealPhotoQueueSyncProvider(session!.uid));
+      }
+    }
     final completingSignIn = ref
         .watch(authenticationControllerProvider)
         .isLoading;

@@ -137,6 +137,7 @@ enum MealPhotoFailureKind {
   connection,
   unavailable,
   invalidResponse,
+  queueStorage,
 }
 
 class MealPhotoFailure implements Exception {

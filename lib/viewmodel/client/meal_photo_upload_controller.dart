@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/client_meals.dart';
 import '../../model/client/meal_photo.dart';
-import '../../repo/client/meal_photo_repository.dart';
+import 'meal_photo_queue_controller.dart';
 
 typedef MealPhotoUploadTarget = ({String clientId, ScheduledMealIdentity meal});
 typedef MealPhotoUploadState = ({
@@ -33,18 +33,19 @@ class MealPhotoUploadController extends Notifier<MealPhotoUploadState> {
     state = (draft: photo, result: const AsyncData(null));
   }
 
-  Future<MealPhoto?> upload() async {
+  Future<bool> upload(String mealName) async {
     final draft = state.draft;
-    if (draft == null || state.result.isLoading) return null;
+    if (draft == null || state.result.isLoading) return false;
 
     state = (draft: draft, result: const AsyncLoading());
     final result = await AsyncValue.guard(
-      () =>
-          ref.read(mealPhotoRepositoryProvider).upload(_target.clientId, draft),
+      () => ref
+          .read(mealPhotoQueueControllerProvider(_target.clientId).notifier)
+          .submit(draft, mealName),
     );
-    if (!ref.mounted) return null;
+    if (!ref.mounted) return false;
     // The same draft carries the original upload ID for a safe retry.
     state = (draft: result.hasError ? draft : null, result: result);
-    return result.value;
+    return !result.hasError;
   }
 }

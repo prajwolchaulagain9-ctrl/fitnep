@@ -12,6 +12,7 @@ import 'package:fitnep/viewmodel/client/client_daily_meals.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -35,6 +36,7 @@ final _png = base64Decode(
 );
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     testWidgets('select and review a photo for one meal at 320 px ($mode)', (
       tester,
@@ -99,73 +101,75 @@ void main() {
     expect(find.text('Upload photo'), findsOneWidget);
   });
 
-  testWidgets(
-    'uploads the selected meal and reuses the same draft after a timeout',
-    (tester) async {
-      final picker = _Picker()..file = XFile.fromData(_png);
-      final repository = _Uploads();
-      await _openMeals(tester, picker, ThemeMode.dark, repository: repository);
+  testWidgets('queues a timed-out upload and retries it with the original ID', (
+    tester,
+  ) async {
+    final picker = _Picker()..file = XFile.fromData(_png);
+    final repository = _Uploads();
+    await _openMeals(tester, picker, ThemeMode.dark, repository: repository);
 
-      await _tap(tester, find.text('Add meal photo').last);
-      await _tap(tester, find.text('Choose from gallery'));
-      expect(repository.requests, isEmpty);
+    await _tap(tester, find.text('Add meal photo').last);
+    await _tap(tester, find.text('Choose from gallery'));
+    expect(repository.requests, isEmpty);
 
-      final upload = find.widgetWithText(FilledButton, 'Upload photo');
-      await tester.ensureVisible(upload);
-      await tester.tap(upload);
-      await tester.pump();
-      final (clientId, draft, request) = repository.requests.single;
-      expect(clientId, 'client-1');
-      expect(draft.meal, (
-        planId: _day.planId,
-        planVersion: _day.version,
-        scheduledDate: _day.date,
-        mealKey: 'meal-1',
-      ));
-      expect(draft.bytes, _png);
-      final pending = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, 'Uploading photo…'),
-      );
-      expect(pending.onPressed, isNull);
-      expect(
-        tester
-            .widget<IconButton>(
-              find.byWidgetPredicate(
-                (widget) =>
-                    widget is IconButton &&
-                    widget.tooltip == 'Close meal photo',
-              ),
-            )
-            .onPressed,
-        isNull,
-      );
+    final upload = find.widgetWithText(FilledButton, 'Upload photo');
+    await tester.ensureVisible(upload);
+    await tester.tap(upload);
+    await tester.pump();
+    final (clientId, draft, request) = repository.requests.single;
+    expect(clientId, 'client-1');
+    expect(draft.meal, (
+      planId: _day.planId,
+      planVersion: _day.version,
+      scheduledDate: _day.date,
+      mealKey: 'meal-1',
+    ));
+    expect(draft.bytes, _png);
+    final pending = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Uploading photo…'),
+    );
+    expect(pending.onPressed, isNull);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is IconButton && widget.tooltip == 'Close meal photo',
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
 
-      request.completeError(
-        const MealPhotoFailure(
-          MealPhotoFailureKind.connection,
-          'The request timed out.',
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('The request timed out.'), findsOneWidget);
-      expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
-      expect(find.text('Photo uploaded'), findsNothing);
+    request.completeError(
+      const MealPhotoFailure(
+        MealPhotoFailureKind.connection,
+        'The request timed out.',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Queued on this device'), findsOneWidget);
+    expect(find.bySemanticsLabel('Selected meal photo'), findsNothing);
+    expect(find.text('Photo uploaded'), findsNothing);
 
-      final retry = find.text('Retry upload');
-      await tester.ensureVisible(retry);
-      await tester.tap(retry);
-      await tester.pump();
-      expect(repository.requests, hasLength(2));
-      expect(repository.requests.last.$2, same(draft));
-      repository.completeUpload();
-      await tester.pumpAndSettle();
+    final retry = find.text('Retry queued photo');
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pump();
+    expect(repository.requests, hasLength(2));
+    final retried = repository.requests.last.$2;
+    expect(retried.id, draft.id);
+    expect(retried.meal, draft.meal);
+    expect(retried.bytes, draft.bytes);
+    repository.completeUpload();
+    await tester.pumpAndSettle();
 
-      expect(find.text('Photo uploaded'), findsOneWidget);
-      expect(find.text('Review meal photo'), findsNothing);
-      expect(find.text('Skipped'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    expect(find.text('Meal photo uploaded'), findsOneWidget);
+    expect(find.text('Queued on this device'), findsNothing);
+    expect(find.text('Review meal photo'), findsNothing);
+    expect(find.text('Skipped'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'opens privacy preferences when sharing is required and keeps the photo',
