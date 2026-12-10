@@ -30,7 +30,7 @@ export function isScheduledMealDate(value: unknown): value is string {
     Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 }
 
-function scheduledMealIdentity(input: Record<string, unknown>): ScheduledMealIdentity {
+export function parseScheduledMealIdentity(input: Record<string, unknown>): ScheduledMealIdentity {
   const { plan_id, plan_version, scheduled_date, meal_key } = input;
   if (typeof plan_version !== "number" || !Number.isSafeInteger(plan_version) || plan_version < 1 ||
       !isScheduledMealDate(scheduled_date) || typeof meal_key !== "string" || !meal_key) {
@@ -117,7 +117,7 @@ async function assertCurrentMealClient(db: Firestore, transaction: Transaction, 
 export async function requireClientScheduledMeal(db: Firestore, transaction: Transaction,
   actor: AuthenticatedUser, clientId: string, input: Record<string, unknown>) {
   if (actor.role !== "client" || actor.uid !== clientId) throw new PermissionDeniedError();
-  const identity = scheduledMealIdentity(input);
+  const identity = parseScheduledMealIdentity(input);
   await assertCurrentMealClient(db, transaction, actor, clientId);
   const ref = db.collection("diet_plans").doc(identity.plan_id);
   const [head, { publicationAfter }] = await Promise.all([
@@ -161,7 +161,7 @@ export async function saveDailyMealStatus(db: Firestore, actor: AuthenticatedUse
       (status !== "logged" && status !== "skipped")) {
     throw new AccountInputError("Invalid meal status request.");
   }
-  const identity = scheduledMealIdentity(input);
+  const identity = parseScheduledMealIdentity(input);
   const { scheduled_date, plan_id, plan_version, meal_key } = identity;
   const now = Date.now();
   return db.runTransaction(async transaction => {

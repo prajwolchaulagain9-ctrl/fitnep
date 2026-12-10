@@ -1,7 +1,7 @@
-import { DocumentReference, DocumentSnapshot, FieldPath, Firestore, Timestamp, Transaction } from "firebase-admin/firestore";
-import { randomUUID } from "node:crypto";
+import { DocumentReference, DocumentSnapshot, FieldPath, FieldValue, Firestore, Timestamp, Transaction } from "firebase-admin/firestore";
+import { createHash, randomUUID } from "node:crypto";
 import { ClientIntakeError } from "./client_intake_service";
-import { requireClientScheduledMeal, ScheduledMealIdentity } from "./client_daily_meals";
+import { parseScheduledMealIdentity, requireClientScheduledMeal, ScheduledMealIdentity } from "./client_daily_meals";
 
 import { AuditWriter, AuditUnavailableError, FirestoreAuditWriter } from "./audit";
 import { AuditedHealthReadService, HealthReadTarget } from "./audited_health_reads";
@@ -33,6 +33,7 @@ type PendingPhoto = {
   content_type: PhotoMimeType;
   recorded_at: Timestamp;
   meal?: ScheduledMealIdentity;
+  request_fingerprint?: string;
 };
 
 export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
@@ -78,11 +79,24 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
     return this.firestore.runTransaction(async (transaction) => {
       // Reading consent and writing the entry in one transaction makes collection
       // and consent withdrawal serialize against the same Firestore document.
-      const { record, meal } = await this.prepareRecord(transaction, actor, clientId, category, body, upload);
+      const { record, meal, fingerprint } = await this.prepareRecord(transaction, actor, clientId, category, body, upload);
       const details = { ...record.details, ...meal };
-      const reference = this.records(clientId, category).doc();
+      const records = this.records(clientId, category);
+      const reference = upload ? records.doc(mealPhotoId(clientId, upload.uploadId)) : records.doc();
+      if (meal && fingerprint) {
+        const saved = await this.readMealPhotoReplay(transaction, reference, fingerprint, details);
+        if (saved) return saved;
+        const pending = await transaction.get(this.firestore.collection("private_photo_uploads").doc(reference.id));
+        if (pending.exists) {
+          requireMatchingUpload(pending, fingerprint);
+          throw unavailablePhoto();
+        }
+        await requireClientScheduledMeal(this.firestore, transaction, actor, clientId, meal);
+      }
       const recordedAt = Timestamp.now();
-      transaction.create(reference, { ...record, details, recorded_at: recordedAt });
+      transaction.create(reference, {
+        ...record, details, recorded_at: recordedAt, ...(fingerprint ? { request_fingerprint: fingerprint } : {}),
+      });
       return {
         id: reference.id, recorded_at: recordedAt.toDate().toISOString(), details,
       };
@@ -91,21 +105,28 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
 
   private async prepareRecord(transaction: Transaction, actor: AuthenticatedUser, clientId: string,
     category: RecordCategory, body: unknown, upload?: ScheduledMealPhotoUpload) {
+    await this.assertCurrentActor(transaction, actor);
     if (!upload) {
-      await this.assertCurrentActor(transaction, actor);
       await this.access(transaction, actor).assertCanCollect(actor, clientId, recordSharingChoices[category]);
-      return { record: parseRecord(category, body), meal: undefined };
+      return { record: parseRecord(category, body), meal: undefined, fingerprint: undefined };
     }
 
     await this.access(transaction, actor).assertCanCollect(actor, clientId, "shareMealPhotos");
-    const { client_id: _owner, ...meal } = await requireClientScheduledMeal(
-      this.firestore, transaction, actor, clientId, upload.meal,
-    );
+    const meal = parseScheduledMealIdentity(upload.meal);
     const record = parseRecord(category, body);
-    if (record.details.content_type !== upload.contentType) {
+    if (!record.photo || record.details.content_type !== upload.contentType) {
       throw new PrivateRecordsError(400, "The file does not match its declared image type.");
     }
-    return { record, meal };
+    const fingerprint = createHash("sha256").update(JSON.stringify(meal)).update(record.photo).digest("hex");
+    return { record, meal, fingerprint };
+  }
+
+  private async readMealPhotoReplay(transaction: Transaction, reference: DocumentReference,
+    fingerprint: string, details: RecordDetails): Promise<PrivateRecord | undefined> {
+    const saved = await transaction.get(reference);
+    if (!saved.exists) return undefined;
+    requireMatchingUpload(saved, fingerprint);
+    return { ...this.toRecord(saved, "meal-photos"), details };
   }
 
   async readPhoto(actor: AuthenticatedUser, clientId: string, category: RecordCategory, id: string, correlationId?: string): Promise<PrivatePhoto> {
@@ -137,26 +158,54 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
     storage: PrivatePhotoStorage, actor: AuthenticatedUser, clientId: string,
     category: RecordCategory, body: unknown, upload?: ScheduledMealPhotoUpload,
   ): Promise<PrivateRecord> {
-    const ref = this.firestore.collection("private_photo_uploads").doc();
-    const { reservation, bytes } = await this.firestore.runTransaction(async transaction => {
-      const { record: photo, meal } = await this.prepareRecord(transaction, actor, clientId, category, body, upload);
+    const pending = this.firestore.collection("private_photo_uploads");
+    const ref = upload ? pending.doc(mealPhotoId(clientId, upload.uploadId)) : pending.doc();
+    const prepared = await this.firestore.runTransaction(async transaction => {
+      const { record: photo, meal, fingerprint } = await this.prepareRecord(transaction, actor, clientId, category, body, upload);
       const contentType = photo.details.content_type;
       if (!photo.photo || !isPhotoMimeType(contentType)) throw unavailablePhoto();
+      const retryAt = Timestamp.fromMillis(Date.now() + 5 * 60_000);
+      if (meal && fingerprint) {
+        const saved = await this.readMealPhotoReplay(transaction, this.records(clientId, category).doc(ref.id),
+          fingerprint, { content_type: contentType, ...meal });
+        if (saved) return { saved };
+        const prior = await transaction.get(ref);
+        if (prior.exists) {
+          requireMatchingUpload(prior, fingerprint);
+          const nextRecovery = prior.get("retry_at");
+          if (!(nextRecovery instanceof Timestamp) || nextRecovery.toMillis() <= Date.now()) {
+            transaction.update(ref, { retry_at: retryAt });
+          }
+          return { reservation: prior.data() as PendingPhoto, bytes: photo.photo, retry: true };
+        }
+        await requireClientScheduledMeal(this.firestore, transaction, actor, clientId, meal);
+      }
       const reservation: PendingPhoto = {
         client_id: clientId, category, content_type: contentType, recorded_at: Timestamp.now(),
         ...(meal ? { meal } : {}),
+        ...(fingerprint ? { request_fingerprint: fingerprint } : {}),
       };
       // The reservation is private and invisible to the record list until upload completes.
-      transaction.create(ref, {
-        ...reservation, retry_at: Timestamp.fromMillis(Date.now() + 5 * 60_000),
-      });
-      return { reservation, bytes: photo.photo };
+      transaction.create(ref, { ...reservation, retry_at: retryAt });
+      return { reservation, bytes: photo.photo, retry: false };
     });
+    if (prepared.saved) return prepared.saved;
+    const { reservation, bytes, retry } = prepared;
     try {
-      await storage.write(ref.id, bytes, reservation.content_type);
+      const alreadyStored = retry && await storage.read(ref.id, reservation.content_type).then(() => true, () => false);
+      if (!alreadyStored) {
+        try {
+          await storage.write(ref.id, bytes, reservation.content_type);
+        } catch (error) {
+          if (!upload) throw error;
+          // The Cloudinary ID is stable and overwrite is disabled, even across concurrent calls.
+          await storage.read(ref.id, reservation.content_type);
+        }
+      }
       return await this.finishPhotoUpload(ref, reservation);
     } catch (error) {
-      if (error instanceof PrivateRecordAuthorizationError) throw error;
+      if (error instanceof PrivateRecordAuthorizationError ||
+          error instanceof PrivateRecordsError && error.status === 409) throw error;
       // The host can finish a successfully uploaded photo after a crash or lost response.
       throw unavailablePhoto();
     }
@@ -178,10 +227,13 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
         await this.finishPhotoUpload(snapshot.ref, reservation);
       } catch (error) {
         await this.firestore.runTransaction(async transaction => {
-          if (!(await transaction.get(snapshot.ref)).exists) return;
+          const current = await transaction.get(snapshot.ref);
+          if (!current.updateTime?.isEqual(snapshot.updateTime!)) return;
           if (error instanceof PrivateRecordsError && error.status === 404 &&
               now - reservation.recorded_at.toMillis() > 60 * 60_000) {
-            transaction.delete(snapshot.ref);
+            // Stop polling an expired attempt while keeping the upload ID bound to its original payload.
+            if (reservation.request_fingerprint) transaction.update(snapshot.ref, { retry_at: FieldValue.delete() });
+            else transaction.delete(snapshot.ref);
           } else {
             transaction.update(snapshot.ref, { retry_at: Timestamp.fromMillis(now + 15 * 60_000) });
           }
@@ -202,12 +254,15 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
       if (!staged.exists) {
         const saved = await transaction.get(record);
         if (!saved.exists) throw unavailablePhoto();
+        if (reservation.request_fingerprint) requireMatchingUpload(saved, reservation.request_fingerprint);
         return { ...this.toRecord(saved, reservation.category), details };
       }
+      if (reservation.request_fingerprint) requireMatchingUpload(staged, reservation.request_fingerprint);
       transaction.create(record, {
         details,
         recorded_at: reservation.recorded_at,
         photo_storage: "cloudinary",
+        ...(reservation.request_fingerprint ? { request_fingerprint: reservation.request_fingerprint } : {}),
       });
       transaction.delete(pending);
       return { id: record.id, details, recorded_at: reservation.recorded_at.toDate().toISOString() };
@@ -280,4 +335,14 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
 
 function unavailablePhoto() {
   return new PrivateRecordsError(503, "Photo storage is temporarily unavailable.");
+}
+
+function mealPhotoId(clientId: string, uploadId: string) {
+  return "meal-" + createHash("sha256").update(JSON.stringify([clientId, uploadId])).digest("hex");
+}
+
+function requireMatchingUpload(snapshot: DocumentSnapshot, fingerprint: string) {
+  if (snapshot.get("request_fingerprint") !== fingerprint) {
+    throw new PrivateRecordsError(409, "This upload ID was already used for a different meal photo.");
+  }
 }

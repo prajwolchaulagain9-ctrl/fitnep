@@ -600,6 +600,10 @@ export function createNotificationApp(
     const target = recordTarget(request, response, "meal-photos");
     const contentType = request.is(photoUploadOptions.type);
     if (!contentType) throw new PrivateRecordsError(400, photoUploadMessage);
+    const uploadId = request.get("X-FitNep-Upload-Id");
+    if (!uploadId || !/^[A-Za-z0-9_-]{16,128}$/.test(uploadId)) {
+      throw new PrivateRecordsError(400, "Supply a valid meal photo upload ID.");
+    }
     const raw = request.get("X-FitNep-Scheduled-Meal");
     let meal: unknown;
     try {
@@ -609,7 +613,7 @@ export function createNotificationApp(
     }
     if (!isObject(meal)) throw new PrivateRecordsError(400, "Supply valid scheduled meal details.");
     const record = await privateRecords().collectScheduledMealPhoto(
-      currentUser(response), target.clientId, request.body, { meal, contentType },
+      currentUser(response), target.clientId, request.body, { uploadId, meal, contentType },
     );
     response.status(201).json({ data: { record } });
   }));

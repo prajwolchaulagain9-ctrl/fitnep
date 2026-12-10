@@ -117,6 +117,8 @@ Firestore access remains denied.
 `POST /clients/:clientId/records/meal-photos/scheduled` accepts the raw image
 bytes as JPEG, PNG, or WebP, up to 512 KiB. The `Content-Type` must match the
 image signature. Send the scheduled meal as JSON in `X-FitNep-Scheduled-Meal`.
+Send a unique `X-FitNep-Upload-Id` for each new photo using 16–128 letters,
+digits, underscores, or hyphens. Keep that ID when retrying the same photo.
 
 ```json
 {"plan_id":"example-plan","plan_version":2,"scheduled_date":"2026-12-10","meal_key":"meal-0"}
@@ -127,8 +129,9 @@ photos** in Privacy preferences. A successful request returns `201` with
 the private photo record and its meal association. A missing sharing
 preference returns `403` with code `meal-photo-sharing-required`. Invalid
 photos or meal details return `400`, and oversized photos return `413`.
-Each successful request creates a record. Retry deduplication is tracked
-separately in US37.
+A retry with the same ID, scheduled meal, and image bytes returns the original
+record. Reusing the ID with a different meal or image returns `409`. IDs are
+scoped to the signed-in client.
 
 ## Notification APIs
 

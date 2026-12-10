@@ -496,7 +496,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const recovered = await media.get(`${progress}/${upload.id}/photo`).set(bearer("client")).expect(200);
     assert.deepEqual(recovered.body, png);
   });
-  it("validates and saves scheduled meal photos only with owner consent", async () => {
+  async function seedMealPhotoPlan() {
     const today = new Date(Date.now() + nepalOffsetMinutes * 60_000).toISOString().slice(0, 10);
     const publishedAt = Date.parse(today) - nepalOffsetMinutes * 60_000;
     await seedPublicationHistory("client", publishedAt - 86_400_000);
@@ -504,12 +504,20 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await db.doc(`diet_plans/${meal.plan_id}`).set({
       client_id: "client", status: "published", version: 1,
       published_at: Timestamp.fromMillis(publishedAt),
-      days: [{ day: 1, meals: [{ type: "lunch", time: "12:00", foods: [{ name: "Rice", portion: "1 bowl" }] }] }],
+      days: [{ day: 1, meals: [
+        { type: "lunch", time: "12:00", foods: [{ name: "Rice", portion: "1 bowl" }] },
+        { type: "dinner", time: "18:00", foods: [{ name: "Dal", portion: "1 bowl" }] },
+      ] }],
     });
+    return meal;
+  }
+  it("validates and saves scheduled meal photos only with owner consent", async () => {
+    const meal = await seedMealPhotoPlan();
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=", "base64");
     const path = "/clients/client/records/meal-photos/scheduled";
-    const upload = (media: ReturnType<typeof request>, uid = "client", metadata = JSON.stringify(meal)) =>
-      media.post(path).set(bearer(uid)).set("X-FitNep-Scheduled-Meal", metadata);
+    const upload = (media: ReturnType<typeof request>, uid = "client", metadata = JSON.stringify(meal),
+      key = "scheduled-photo-validation-1") =>
+      media.post(path).set(bearer(uid)).set("X-FitNep-Scheduled-Meal", metadata).set("X-FitNep-Upload-Id", key);
     const records = db.collection("client_records/client/meal-photos");
     const pending = db.collection("private_photo_uploads");
     const assets = new Map<string, Buffer>();
@@ -538,7 +546,9 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true });
 
     await upload(media, "client", "not json").type("png").send(png).expect(400);
-    await upload(media, "client", JSON.stringify({ ...meal, meal_key: "meal-1" })).type("png").send(png).expect(400);
+    await upload(media, "client", JSON.stringify({ ...meal, meal_key: "meal-2" })).type("png").send(png).expect(400);
+    await upload(media).unset("X-FitNep-Upload-Id").type("png").send(png).expect(400);
+    await upload(media).set("X-FitNep-Upload-Id", "too-short").type("png").send(png).expect(400);
     await upload(media).type("gif").send(png).expect(400);
     await upload(media).type("png").send(Buffer.from("not a photo")).expect(400);
     await upload(media).type("jpeg").send(png).expect(400);
@@ -550,7 +560,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal((await pending.get()).size, 0);
 
     const details = { content_type: "image/png", ...meal };
-    const storedLocally = (await upload(request(api)).type("png").send(png).expect(201)).body.data.record;
+    const storedLocally = (await upload(request(api), "client", JSON.stringify(meal), "scheduled-photo-local-1")
+      .type("png").send(png).expect(201)).body.data.record;
     assert.deepEqual(storedLocally.details, details);
     assert.deepEqual((await records.doc(storedLocally.id).get()).get("photo"), png);
     const storedPrivately = (await upload(media).type("png").send(png).expect(201)).body.data.record;
@@ -562,13 +573,91 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual(assets.get(storedPrivately.id), png);
 
     withdrawConsent = true;
-    denied(await upload(media).type("png").send(png), "meal-photo-sharing-required");
+    denied(await upload(media, "client", JSON.stringify(meal), "scheduled-photo-revoked-1")
+      .type("png").send(png), "meal-photo-sharing-required");
     assert.equal((await records.get()).size, 2);
     const staged = (await pending.get()).docs[0]!;
     assert.deepEqual(staged.get("meal"), meal);
     await staged.ref.update({ retry_at: Timestamp.fromMillis(Date.now() - 1000) });
     await deps.privateRecordsStore.recoverPhotoUploads();
     assert.equal((await records.doc(staged.id).get()).exists, false);
+  });
+  it("replays the same scheduled photo through failures and concurrent requests", async () => {
+    const meal = await seedMealPhotoPlan();
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=", "base64");
+    const differentPng = Buffer.concat([png, Buffer.from([1])]);
+    const assets = new Map<string, Buffer>();
+    let writes = 0;
+    let failure: "before" | "after" | undefined;
+    const storage = {
+      async write(id: string, photo: Buffer) {
+        writes++;
+        if (failure === "before" || assets.has(id)) throw new Error("Upload unavailable.");
+        assets.set(id, photo);
+        if (failure === "after") throw new Error("Lost storage response.");
+      },
+      async read(id: string) {
+        if (failure === "after") throw new PrivateRecordsError(503, "Read unavailable.");
+        const photo = assets.get(id);
+        if (!photo) throw new PrivateRecordsError(404, "Photo not found.");
+        return photo;
+      },
+    };
+    const deps = createFitnepDependencies(auth, db, storage);
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true });
+    const media = request(createNotificationApp(deps));
+    const path = "/clients/client/records/meal-photos/scheduled";
+    const records = db.collection("client_records/client/meal-photos");
+    const pending = db.collection("private_photo_uploads");
+    const upload = (target: ReturnType<typeof request>, key: string, bytes = png, identity = meal) =>
+      target.post(path).set(bearer("client")).set("X-FitNep-Upload-Id", key)
+        .set("X-FitNep-Scheduled-Meal", JSON.stringify(identity)).type("png").send(bytes);
+
+    const local = request(api);
+    const localKey = "scheduled-photo-local-retry";
+    const [first, concurrent] = await Promise.all([upload(local, localKey).expect(201), upload(local, localKey).expect(201)]);
+    assert.deepEqual(first.body.data.record, concurrent.body.data.record);
+    await upload(local, localKey, differentPng).expect(409);
+    assert.deepEqual((await upload(media, localKey).expect(201)).body.data.record, first.body.data.record);
+    assert.equal(writes, 0);
+
+    const missing = "scheduled-photo-absent-first-try";
+    failure = "before";
+    await upload(media, missing).expect(503);
+    const reservation = (await pending.get()).docs[0]!;
+    await reservation.ref.update({ recorded_at: Timestamp.fromMillis(Date.now() - 3_700_000),
+      retry_at: Timestamp.fromMillis(Date.now() - 1000) });
+    await deps.privateRecordsStore.recoverPhotoUploads();
+    assert.equal((await reservation.ref.get()).get("retry_at"), undefined);
+    await upload(media, missing, differentPng).expect(409);
+    failure = undefined;
+    const restored = (await upload(media, missing).expect(201)).body.data.record;
+    assert.equal(restored.id, reservation.id);
+    assert.equal((await pending.get()).size, 0);
+
+    const lost = "scheduled-photo-lost-response";
+    failure = "after";
+    await upload(media, lost).expect(503);
+    const lostReservation = (await pending.get()).docs[0]!;
+    const priorWrites = writes;
+    failure = undefined;
+    const fresh = request(createNotificationApp(createFitnepDependencies(auth, db, storage)));
+    const [replayed, simultaneous] = await Promise.all([upload(fresh, lost).expect(201), upload(media, lost).expect(201)]);
+    assert.deepEqual(replayed.body.data.record, simultaneous.body.data.record);
+    assert.equal(replayed.body.data.record.id, lostReservation.id);
+    assert.equal(writes, priorWrites);
+    await upload(media, lost, png, { ...meal, meal_key: "meal-1" }).expect(409);
+
+    const raceKey = "scheduled-photo-concurrent-request";
+    const [hostedFirst, hostedConcurrent] = await Promise.all([
+      upload(fresh, raceKey).expect(201), upload(media, raceKey).expect(201),
+    ]);
+    assert.deepEqual(hostedFirst.body.data.record, hostedConcurrent.body.data.record);
+    assert.equal(assets.size, 3);
+    assert.equal((await records.get()).size, 4);
+    assert.equal((await pending.get()).size, 0);
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false });
+    denied(await upload(media, lost), "meal-photo-sharing-required");
   });
   it("rejects clients, staff and dietitians at administrative endpoints and logs all attempts", async () => {
     for (const uid of ["client", "staff", "dietitian"]) {

@@ -13,10 +13,10 @@ export type RecordCategory = keyof typeof recordSharingChoices;
 export type RecordDetails = Record<string, string | number>;
 export type PrivateRecord = { id: string; recorded_at: string; details: RecordDetails };
 export type PrivatePhoto = { bytes: Buffer; contentType: string };
-export type ScheduledMealPhotoUpload = { meal: Record<string, unknown>; contentType: string };
+export type ScheduledMealPhotoUpload = { uploadId: string; meal: Record<string, unknown>; contentType: string };
 
 export class PrivateRecordsError extends Error {
-  constructor(readonly status: 400 | 404 | 503, message: string) {
+  constructor(readonly status: 400 | 404 | 409 | 503, message: string) {
     super(message);
   }
 }
