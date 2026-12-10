@@ -93,9 +93,62 @@ void main() {
     );
     await queue.flush();
     expect(repository.requests, hasLength(1));
+    repository.immediateFailure = const MealPhotoFailure(
+      MealPhotoFailureKind.connection,
+      'Offline',
+    );
+    await expectLater(
+      queue.send(upload.id),
+      throwsA(same(repository.immediateFailure)),
+    );
+    expect(
+      (await MealPhotoQueueStore().read(_client)).single.blockedMessage,
+      isNull,
+    );
+    expect(repository.requests.last.$2.id, upload.id);
     await queue.remove(upload.id);
     expect(await MealPhotoQueueStore().read(_client), isEmpty);
   });
+
+  testWidgets(
+    'an explicit offline retry unblocks the original photo for automatic sync',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final upload = _photo();
+      await MealPhotoQueueStore().update(
+        _client,
+        (_) => [
+          (
+            upload: upload,
+            mealName: 'Lunch',
+            blockedMessage: 'Sharing disabled',
+          ),
+        ],
+      );
+      final repository = _Uploads();
+      final container = _container(repository);
+      try {
+        final connection = container.read(connectionStatusProvider.notifier);
+        connection.reportFailure();
+        container.listen(mealPhotoQueueSyncProvider(_client), (_, _) {});
+        await tester.pump();
+        await container.read(_provider.notifier).submit(upload, 'Lunch');
+        expect(
+          (await MealPhotoQueueStore().read(_client)).single.blockedMessage,
+          isNull,
+        );
+        expect(repository.requests, isEmpty);
+        connection.reportSuccess();
+        await tester.pump();
+        expect(repository.requests.single.$2.id, upload.id);
+        repository.succeed(upload);
+        await tester.pump();
+        expect(await MealPhotoQueueStore().read(_client), isEmpty);
+      } finally {
+        container.dispose();
+      }
+    },
+  );
 
   testWidgets(
     'reconnecting flushes waiting photos while the signed-in app is open',
@@ -148,10 +201,12 @@ class _Uploads extends Fake implements MealPhotoRepository {
   final requests = <(String, MealPhotoUpload)>[];
   final started = Completer<(String, MealPhotoUpload)>();
   final reply = Completer<MealPhoto>();
+  MealPhotoFailure? immediateFailure;
 
   @override
   Future<MealPhoto> upload(String clientId, MealPhotoUpload upload) {
     requests.add((clientId, upload));
+    if (immediateFailure case final failure?) return Future.error(failure);
     if (!started.isCompleted) started.complete((clientId, upload));
     return reply.future;
   }

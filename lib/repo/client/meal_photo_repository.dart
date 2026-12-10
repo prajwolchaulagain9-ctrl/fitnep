@@ -135,6 +135,10 @@ class MealPhotoRepository {
 
 MealPhotoFailure _photoFailure(DioException error, String action) {
   final response = error.response;
+  final cause = error.error;
+  if (response == null && cause is DioException) {
+    return _photoFailure(cause, action);
+  }
   if (response?.statusCode == 401 || error.error is ApiAccountChanged) {
     return const MealPhotoFailure(
       MealPhotoFailureKind.sessionExpired,

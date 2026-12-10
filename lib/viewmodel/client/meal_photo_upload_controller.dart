@@ -23,7 +23,28 @@ class MealPhotoUploadController extends Notifier<MealPhotoUploadState> {
   final MealPhotoUploadTarget _target;
 
   @override
-  MealPhotoUploadState build() => (draft: null, result: const AsyncData(null));
+  MealPhotoUploadState build() {
+    ref.listen(mealPhotoQueueControllerProvider(_target.clientId), (
+      previous,
+      next,
+    ) {
+      final draft = state.draft;
+      final before = previous?.asData?.value;
+      final after = next.asData?.value;
+      if (draft == null ||
+          state.result.isLoading ||
+          before == null ||
+          after == null) {
+        return;
+      }
+      if (before.entries.any((entry) => entry.upload.id == draft.id) &&
+          !after.entries.any((entry) => entry.upload.id == draft.id)) {
+        // A retry or removal from the queue also closes out the original draft.
+        select(null);
+      }
+    });
+    return (draft: null, result: const AsyncData(null));
+  }
 
   void select(MealPhotoUpload? photo) {
     if (state.result.isLoading ||

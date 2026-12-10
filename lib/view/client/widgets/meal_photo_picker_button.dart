@@ -143,15 +143,14 @@ class _MealPhotoPickerSheetState extends ConsumerState<_MealPhotoPickerSheet> {
     final colors = theme.colorScheme;
     final state = ref.watch(mealPhotoUploadControllerProvider(widget.target));
     final photo = state.draft;
-    final uploading = state.result.isLoading;
+    final queue = ref
+        .watch(mealPhotoQueueControllerProvider(widget.target.clientId))
+        .value;
+    final uploading =
+        state.result.isLoading || (queue?.sending.contains(photo?.id) ?? false);
     final busy = uploading || _picking;
     final queued =
-        ref
-            .watch(mealPhotoQueueControllerProvider(widget.target.clientId))
-            .value
-            ?.entries
-            .any((entry) => entry.upload.id == photo?.id) ??
-        false;
+        queue?.entries.any((entry) => entry.upload.id == photo?.id) ?? false;
     final failure = state.result.error;
     final message =
         _error ??

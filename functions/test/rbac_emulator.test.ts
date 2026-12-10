@@ -522,12 +522,14 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const pending = db.collection("private_photo_uploads");
     const assets = new Map<string, Buffer>();
     let withdrawConsent = false;
+    let deactivateOwner = false;
     const deps = createFitnepDependencies(auth, db, {
       async write(id, bytes) {
         assets.set(id, bytes);
         if (withdrawConsent) {
           await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false });
         }
+        if (deactivateOwner) await db.doc("users/client").update({ account_status: "inactive" });
       },
       async read(id) {
         const bytes = assets.get(id);
@@ -581,6 +583,12 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await staged.ref.update({ retry_at: Timestamp.fromMillis(Date.now() - 1000) });
     await deps.privateRecordsStore.recoverPhotoUploads();
     assert.equal((await records.doc(staged.id).get()).exists, false);
+
+    withdrawConsent = false;
+    deactivateOwner = true;
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true });
+    denied(await upload(media, "client", JSON.stringify(meal), "scheduled-photo-inactive-1").type("png").send(png));
+    assert.equal((await records.get()).size, 2);
   });
   it("replays the same scheduled photo through failures and concurrent requests", async () => {
     const meal = await seedMealPhotoPlan();
@@ -664,12 +672,14 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=", "base64");
     const assets = new Map<string, Buffer>();
     let downloads = 0;
+    let onDownload: (() => Promise<unknown>) | undefined;
     const deps = createFitnepDependencies(auth, db, {
       async write(id, bytes) { assets.set(id, bytes); },
       async read(id) {
         downloads++;
         const bytes = assets.get(id);
         if (!bytes) throw new PrivateRecordsError(404, "Photo not found.");
+        await onDownload?.();
         return bytes;
       },
     });
@@ -724,6 +734,9 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual(current.body.data.record, uploaded);
     await media.get(preview).set("Authorization", "Bearer " + replacement).expect(200);
     assert.equal(downloads, 5);
+    onDownload = () => deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false });
+    denied(await media.get(preview).set("Authorization", "Bearer " + replacement).expect("Content-Type", /json/));
+    assert.equal(downloads, 6);
   });
   it("rejects clients, staff and dietitians at administrative endpoints and logs all attempts", async () => {
     for (const uid of ["client", "staff", "dietitian"]) {

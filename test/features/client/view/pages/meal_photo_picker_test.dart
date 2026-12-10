@@ -49,7 +49,7 @@ void main() {
       final source = mode == ThemeMode.light
           ? ImageSource.camera
           : ImageSource.gallery;
-      await _tap(
+      await _pick(
         tester,
         find.text(
           source == ImageSource.camera ? 'Take photo' : 'Choose from gallery',
@@ -65,7 +65,7 @@ void main() {
       await _tap(tester, find.text('Review meal photo'));
 
       picker.file = null;
-      await _tap(tester, find.text('Choose from gallery'));
+      await _pick(tester, find.text('Choose from gallery'));
       expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
       await _tap(tester, find.text('Remove photo'));
       await _tap(tester, find.byTooltip('Close meal photo'));
@@ -85,18 +85,26 @@ void main() {
     await _openMeals(tester, picker, ThemeMode.dark);
 
     await _tap(tester, find.text('Add meal photo').first);
-    await _tap(tester, find.text('Take photo'));
+    await _pick(tester, find.text('Take photo'));
     expect(find.textContaining('Allow camera access'), findsOneWidget);
     expect(find.text('Upload photo'), findsNothing);
 
     picker.error = null;
     picker.file = XFile.fromData(Uint8List(maxMealPhotoBytes + 1));
-    await _tap(tester, find.text('Choose from gallery'));
+    await _pick(tester, find.text('Choose from gallery'));
     expect(find.text(mealPhotoFileMessage), findsOneWidget);
     expect(find.text('Upload photo'), findsNothing);
 
+    picker.file = XFile.fromData(Uint8List.fromList([0xff, 0xd8, 0xff]));
+    await _pick(tester, find.text('Choose from gallery'));
+    expect(
+      find.text('Could not read this image. Choose another photo.'),
+      findsOneWidget,
+    );
+    expect(find.text('Upload photo'), findsNothing);
+
     picker.file = XFile.fromData(_png);
-    await _tap(tester, find.text('Choose from gallery'));
+    await _pick(tester, find.text('Choose from gallery'));
     expect(find.text(mealPhotoFileMessage), findsNothing);
     expect(find.text('Upload photo'), findsOneWidget);
   });
@@ -109,7 +117,7 @@ void main() {
     await _openMeals(tester, picker, ThemeMode.dark, repository: repository);
 
     await _tap(tester, find.text('Add meal photo').last);
-    await _tap(tester, find.text('Choose from gallery'));
+    await _pick(tester, find.text('Choose from gallery'));
     expect(repository.requests, isEmpty);
 
     final upload = find.widgetWithText(FilledButton, 'Upload photo');
@@ -179,7 +187,7 @@ void main() {
       await _openMeals(tester, picker, ThemeMode.light, repository: repository);
 
       await _tap(tester, find.text('Add meal photo').first);
-      await _tap(tester, find.text('Take photo'));
+      await _pick(tester, find.text('Take photo'));
       final upload = find.text('Upload photo');
       await tester.ensureVisible(upload);
       await tester.tap(upload);
@@ -198,6 +206,18 @@ void main() {
       expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
       expect(find.text('Retry upload'), findsOneWidget);
       expect(repository.requests, hasLength(1));
+
+      await _tap(tester, find.byTooltip('Close meal photo'));
+      final queuedRetry = find.text('Retry queued photo');
+      await tester.ensureVisible(queuedRetry);
+      await tester.tap(queuedRetry);
+      await tester.pump();
+      expect(repository.requests.last.$2.id, repository.requests.first.$2.id);
+      expect(repository.requests, hasLength(2));
+      repository.completeUpload();
+      await tester.pumpAndSettle();
+      expect(find.text('Meal photo uploaded'), findsOneWidget);
+      expect(find.text('Review meal photo'), findsNothing);
     },
   );
 }
@@ -229,7 +249,7 @@ Future<void> _openMeals(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        mealPhotoPickerProvider.overrideWithValue(MealPhotoPicker(picker)),
+        mealPhotoPickerProvider.overrideWithValue(_DecodedPicker(picker)),
         mealPhotoRepositoryProvider.overrideWithValue(repository ?? _Uploads()),
         clientDailyMealsProvider.overrideWith(
           (ref, clientId) async => (
@@ -288,6 +308,34 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.tap(finder);
   await tester.pumpAndSettle();
+}
+
+Future<void> _pick(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(ClientMealsPage)),
+  );
+  final picker = container.read(mealPhotoPickerProvider) as _DecodedPicker;
+  await tester.runAsync(() async {
+    await tester.tap(finder);
+    await picker.pending!.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+  });
+  await tester.pumpAndSettle();
+}
+
+class _DecodedPicker extends MealPhotoPicker {
+  _DecodedPicker(super.picker);
+
+  Future<MealPhotoUpload?>? pending;
+
+  @override
+  Future<MealPhotoUpload?> pick(
+    ScheduledMealIdentity meal,
+    ImageSource source,
+  ) => pending = super.pick(meal, source);
 }
 
 class _Picker extends Fake implements ImagePicker {

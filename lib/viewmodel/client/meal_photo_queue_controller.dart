@@ -43,7 +43,18 @@ class MealPhotoQueueController extends AsyncNotifier<MealPhotoQueueState> {
       if (existing != null) {
         if (existing.upload.meal == upload.meal &&
             listEquals(existing.upload.bytes, upload.bytes)) {
-          return entries;
+          if (existing.blockedMessage == null) return entries;
+          return [
+            for (final item in entries)
+              if (item.upload.id == upload.id)
+                (
+                  upload: item.upload,
+                  mealName: item.mealName,
+                  blockedMessage: null,
+                )
+              else
+                item,
+          ];
         }
         throw const MealPhotoFailure(
           MealPhotoFailureKind.conflict,
@@ -114,9 +125,12 @@ class MealPhotoQueueController extends AsyncNotifier<MealPhotoQueueState> {
           .read(mealPhotoRepositoryProvider)
           .upload(_uid, entry.upload);
     } on MealPhotoFailure catch (failure) {
-      if (ref.mounted &&
-          !failure.retryable &&
-          failure.kind != MealPhotoFailureKind.sessionExpired) {
+      final blockedMessage =
+          failure.retryable ||
+              failure.kind == MealPhotoFailureKind.sessionExpired
+          ? null
+          : failure.message;
+      if (ref.mounted && blockedMessage != entry.blockedMessage) {
         await _change(
           (entries) => [
             for (final item in entries)
@@ -124,7 +138,7 @@ class MealPhotoQueueController extends AsyncNotifier<MealPhotoQueueState> {
                 (
                   upload: item.upload,
                   mealName: item.mealName,
-                  blockedMessage: failure.message,
+                  blockedMessage: blockedMessage,
                 )
               else
                 item,

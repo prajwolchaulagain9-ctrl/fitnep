@@ -48,16 +48,25 @@ class FitNepApp extends ConsumerWidget {
     final authenticationState = ref.watch(authenticationStateProvider);
     final passwordChange = ref.watch(staffPasswordChangeRequiredProvider);
     final signedIn = authenticationState.value != null;
-    if (signedIn && passwordChange.asData?.value == false) {
-      final session = ref.watch(routeSessionProvider).asData?.value;
-      if (session?.role == FitNepRole.client &&
-          session?.uid == authenticationState.value?.uid) {
-        ref.watch(mealPhotoQueueSyncProvider(session!.uid));
-      }
-    }
     final completingSignIn = ref
         .watch(authenticationControllerProvider)
         .isLoading;
+    final user = authenticationState.asData?.value;
+    final accountCheckOffline = canShowSavedPlan(passwordChange.asError?.error);
+    if (user != null &&
+        !completingSignIn &&
+        (passwordChange.asData?.value == false || accountCheckOffline)) {
+      final authority = ref.watch(routeSessionProvider);
+      final session = authority.asData?.value;
+      final verifiedClient =
+          session?.role == FitNepRole.client && session?.uid == user.uid;
+      // A restart offline can fail the account check before the Meals page mounts.
+      // Pending writes are still bound to this account and verified by the server.
+      if (verifiedClient ||
+          (user.emailVerified && canShowSavedPlan(authority.asError?.error))) {
+        ref.watch(mealPhotoQueueSyncProvider(user.uid));
+      }
+    }
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(

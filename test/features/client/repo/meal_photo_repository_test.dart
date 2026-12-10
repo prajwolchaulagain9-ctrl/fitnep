@@ -195,6 +195,34 @@ void main() {
       throwsA(_failure(MealPhotoFailureKind.invalidResponse)),
     );
   });
+
+  test(
+    'keeps hosted-session connection failures retryable before upload',
+    () async {
+      final dio = Dio(BaseOptions(baseUrl: 'https://fitnep.test/'));
+      addTearDown(() => dio.close(force: true));
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                error: DioException.connectionError(
+                  requestOptions: RequestOptions(path: 'sessions/me'),
+                  reason: 'Offline',
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      await expectLater(
+        MealPhotoRepository(dio)
+            .upload('client-1', MealPhotoUpload(meal: _meal, bytes: _png())),
+        throwsA(_failure(MealPhotoFailureKind.connection, retryable: true)),
+      );
+    },
+  );
 }
 
 Matcher _failure(MealPhotoFailureKind kind, {bool retryable = false}) =>

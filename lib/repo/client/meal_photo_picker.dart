@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -35,7 +37,31 @@ class MealPhotoPicker {
         mealPhotoFileMessage,
       );
     }
-    return MealPhotoUpload(meal: meal, bytes: await file.readAsBytes());
+    final photo = MealPhotoUpload(meal: meal, bytes: await file.readAsBytes());
+    await _validateImage(photo.bytes);
+    return photo;
+  }
+}
+
+Future<void> _validateImage(Uint8List bytes) async {
+  try {
+    final codec = await ui.instantiateImageCodec(
+      bytes,
+      targetWidth: 256,
+      targetHeight: 256,
+      allowUpscaling: false,
+    );
+    try {
+      final frame = await codec.getNextFrame();
+      frame.image.dispose();
+    } finally {
+      codec.dispose();
+    }
+  } catch (_) {
+    throw const MealPhotoFailure(
+      MealPhotoFailureKind.invalidPhoto,
+      'Could not read this image. Choose another photo.',
+    );
   }
 }
 
