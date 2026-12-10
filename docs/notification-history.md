@@ -1,8 +1,8 @@
 # Customer Notification History
 
 Open the dashboard bell or the **Notifications** tab to see the existing inbox.
-Tapping a reminder marks it read and opens Meals or the Weight History section
-of Records. **Mark All as Read** applies to both reminders and existing inbox
+Tapping a reminder marks it read and opens Meals or **BMI and weight**.
+**Mark All as Read** applies to both reminders and existing inbox
 notifications. The inbox refreshes when opened or resumed and on pull to refresh.
 
 Android records a reminder only after it confirms the matching notification is

@@ -1,11 +1,14 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../model/notifications/weight_reminder_schedule.dart';
 import '../shared/firebase_providers.dart';
 import '../authorization/authorization_repository.dart';
 
+export '../../model/notifications/weight_reminder_schedule.dart'
+    show WeightReminderSchedule;
+
 const mealReminderLeadTimes = [5, 10, 15, 30, 60];
-typedef WeightReminderSchedule = ({int everyDays, DateTime firstDueAt});
 
 typedef ReminderPreferences = ({
   bool mealEnabled,

@@ -5,8 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/client_meals.dart';
-import '../../model/shared/nepal_time.dart';
-import 'reminder_preferences_repository.dart';
+import '../../model/notifications/weight_reminder_schedule.dart';
 
 enum MealReminderAccess {
   ready,
@@ -43,17 +42,13 @@ class AndroidMealReminders {
     WeightReminderSchedule? schedule,
     DateTime? completedPeriod,
   ) {
-    final due = schedule?.firstDueAt;
-    final wall = due == null ? null : nepalWallClock(due);
     return _channel.invokeMethod<void>('replaceWeight', {
       'uid': uid,
       'schedule': schedule == null
           ? null
           : {
-              'firstDueAt': due!.millisecondsSinceEpoch,
-              'firstPeriodAt': nepalWallClockToUtc(
-                DateTime.utc(wall!.year, wall.month, wall.day),
-              ).millisecondsSinceEpoch,
+              'firstDueAt': schedule.firstDueAt.millisecondsSinceEpoch,
+              'firstPeriodAt': schedule.firstPeriodAt.millisecondsSinceEpoch,
               'everyDays': schedule.everyDays,
               'completedPeriodAt': completedPeriod?.millisecondsSinceEpoch,
             },

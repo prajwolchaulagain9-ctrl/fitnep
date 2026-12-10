@@ -321,7 +321,10 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await api.put("/intakes/me/draft").auth(owner, { type: "bearer" }).send(input).expect(200);
     assert.equal((await preferences.get()).get("weight_reminder_completed_period"), undefined);
 
-    await submit({ ...input, expected_draft_revision: 1, request_id: "submit-weight-reminder-intake" }).expect(200);
+    const operation = { ...input, expected_draft_revision: 1, request_id: "submit-weight-reminder-intake" };
+    await submit(operation).expect(200);
+    const replayed = await submit(operation).expect(200);
+    assert.equal(replayed.body.data.version, 2);
     const submitted = await db.doc("client_intakes/client/versions/2").get();
     assert.equal(submitted.get("health_information.weight_kg"), 70);
     const offset = (5 * 60 + 45) * 60_000;
@@ -330,6 +333,11 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(complete.get("weight_reminder_completed_period").toMillis(), expected);
     assert.equal(complete.get("weight_kg"), undefined);
     assert.equal((await otherPreferences.get()).get("weight_reminder_completed_period"), undefined);
+    const history = await api.get("/clients/client/weight-history").auth(owner, { type: "bearer" }).expect(200);
+    assert.deepEqual(history.body.data.records.filter((record: { id: string }) => record.id === "2"), [
+      { id: "2", details: { weight_kg: 70 }, recorded_at: submitted.get("submitted_at").toDate().toISOString() },
+    ]);
+    await api.get("/clients/client/weight-history").auth(other, { type: "bearer" }).expect(403);
 
     await save(next).expect(200);
     const rescheduled = await preferences.get();

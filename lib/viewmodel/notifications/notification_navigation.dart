@@ -33,7 +33,7 @@ class NotificationNavigationTarget {
     if (isClient) {
       final location = switch (notification.type) {
         NotificationType.mealReminder => AppRoutes.clientMeals,
-        NotificationType.weightReminder => AppRoutes.clientWeightHistory,
+        NotificationType.weightReminder => AppRoutes.clientWellness,
         _ => null,
       };
       if (location != null) {

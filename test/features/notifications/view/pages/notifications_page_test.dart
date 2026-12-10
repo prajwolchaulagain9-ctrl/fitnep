@@ -59,7 +59,7 @@ void main() {
       expect(find.text('1 unread'), findsOneWidget);
       await tester.tap(weight);
       await tester.pumpAndSettle();
-      expect(find.text('Records: weight-history'), findsOneWidget);
+      expect(find.text('BMI and weight screen'), findsOneWidget);
       expect(repository.markedIds, [
         'Upcoming meal: Lunch',
         'Weight Update Reminder',
@@ -497,10 +497,8 @@ GoRouter _buildTestRouter({bool isCustomer = false}) {
         builder: (_, _) => const Scaffold(body: Text('Meals screen')),
       ),
       GoRoute(
-        path: AppRoutes.clientRecords,
-        builder: (_, state) => Scaffold(
-          body: Text('Records: ${state.uri.queryParameters['category']}'),
-        ),
+        path: AppRoutes.clientWellness,
+        builder: (_, _) => const Scaffold(body: Text('BMI and weight screen')),
       ),
       GoRoute(
         path: AppRoutes.dietPlanDetails,
