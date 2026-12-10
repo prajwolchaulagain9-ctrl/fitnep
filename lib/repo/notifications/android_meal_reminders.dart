@@ -8,7 +8,12 @@ import '../../model/client/client_meals.dart';
 import '../../model/shared/nepal_time.dart';
 import 'reminder_preferences_repository.dart';
 
-enum MealReminderAccess { ready, notifications, exactAlarms }
+enum MealReminderAccess {
+  ready,
+  notifications,
+  notificationsBlocked,
+  exactAlarms,
+}
 
 final androidMealRemindersProvider = Provider<AndroidMealReminders>(
   (ref) => const AndroidMealReminders(),

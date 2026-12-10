@@ -34,10 +34,17 @@ class NotificationSettings extends ConsumerWidget {
             settings?.weightSchedule != null
         ? ref.watch(weightReminderSyncProvider)
         : null;
+    final mealAccess = sync?.value;
     final weightAccess = weightSync?.value;
-    final askForWeight =
-        weightAccess != null && weightAccess != MealReminderAccess.ready;
-    final missingAccess = askForWeight ? weightAccess : sync?.value;
+    final notificationsForWeight =
+        weightAccess == MealReminderAccess.notifications ||
+        weightAccess == MealReminderAccess.notificationsBlocked;
+    final notificationAccess = notificationsForWeight
+        ? weightAccess
+        : mealAccess;
+    final notificationsBlocked =
+        notificationAccess == MealReminderAccess.notificationsBlocked;
+    final exactAlarmsForWeight = weightAccess == MealReminderAccess.exactAlarms;
     return FitSettingsGroup(
       title: 'Notification Settings',
       children: [
@@ -81,18 +88,34 @@ class NotificationSettings extends ConsumerWidget {
               ? () => _chooseMealTime(context, ref, settings.mealMinutesBefore)
               : null,
         ),
-        if (missingAccess case final access?
-            when access != MealReminderAccess.ready)
+        if (notificationAccess == MealReminderAccess.notifications ||
+            notificationsBlocked)
           FitSettingsTile(
             icon: Icons.notifications_active_outlined,
-            title: access == MealReminderAccess.notifications
-                ? 'Allow notifications'
-                : 'Allow exact alarms',
-            subtitle: access == MealReminderAccess.notifications
-                ? 'Enable Android notifications for ${askForWeight ? 'weight' : 'meal'} reminders.'
-                : 'Enable Alarms & reminders to use your chosen reminder time.',
-            onTap: () =>
-                _requestAndroidAccess(context, ref, weight: askForWeight),
+            title: notificationsBlocked
+                ? 'Open Android notification settings'
+                : 'Allow notifications',
+            subtitle: notificationsBlocked
+                ? 'Meal and weight reminders may not be delivered while notifications are blocked. Enable FitNep notifications and the reminder channels you want.'
+                : 'FitNep needs notifications to deliver meal and weight reminders at the times you choose.',
+            onTap: () => _requestAndroidAccess(
+              context,
+              ref,
+              weight: notificationsForWeight,
+            ),
+          ),
+        if (exactAlarmsForWeight ||
+            mealAccess == MealReminderAccess.exactAlarms)
+          FitSettingsTile(
+            icon: Icons.notifications_active_outlined,
+            title: 'Allow exact alarms',
+            subtitle:
+                'Enable Alarms & reminders to use your chosen reminder time.',
+            onTap: () => _requestAndroidAccess(
+              context,
+              ref,
+              weight: exactAlarmsForWeight,
+            ),
           ),
         if (sync?.hasError == true)
           FitSettingsTile(
@@ -152,11 +175,8 @@ class NotificationSettings extends ConsumerWidget {
       }
     } finally {
       if (context.mounted) {
-        if (weight) {
-          ref.invalidate(weightReminderSyncProvider);
-        } else {
-          ref.invalidate(mealReminderSyncProvider);
-        }
+        ref.invalidate(mealReminderSyncProvider);
+        ref.invalidate(weightReminderSyncProvider);
       }
     }
   }

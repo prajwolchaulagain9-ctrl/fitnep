@@ -269,6 +269,12 @@ void main() {
       expect(api.loads, 0);
       expect(alarms.reminders, isEmpty);
 
+      alarms.permission = MealReminderAccess.notificationsBlocked;
+      container.invalidate(mealReminderSyncProvider);
+      expect(await sync(), MealReminderAccess.notificationsBlocked);
+      expect(api.loads, 0);
+      expect(alarms.reminders, isEmpty);
+
       alarms.permission = MealReminderAccess.exactAlarms;
       container.invalidate(mealReminderSyncProvider);
       expect(await sync(), MealReminderAccess.exactAlarms);

@@ -52,7 +52,7 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 try {
                     when (call.method) {
-                        "access" -> result.success(MealReminderAlarms.access(this, call.arguments == true))
+                        "access" -> result.success(reminderAccess(call.arguments == true))
                         "requestAccess" -> requestMealReminderAccess(result, call.arguments == true)
                         "retainOnly" -> {
                             MealReminderAlarms.retainOnly(this, call.arguments as String?)
@@ -77,30 +77,36 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    private fun reminderAccess(weight: Boolean): String {
+        val access = MealReminderAlarms.access(this, weight)
+        if (access != "notifications") return access
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        val canRequest = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED &&
+            !shouldShowRequestPermissionRationale(permission) &&
+            !getPreferences(MODE_PRIVATE).getBoolean(NOTIFICATION_PERMISSION_REQUESTED, false)
+        return if (canRequest) access else "notificationsBlocked"
+    }
+
     private fun requestMealReminderAccess(result: MethodChannel.Result, weight: Boolean) {
+        if (mealPermissionResult != null) {
+            result.success(null)
+            return
+        }
         val app = Uri.fromParts("package", packageName, null)
-        when (MealReminderAlarms.access(this, weight)) {
+        when (reminderAccess(weight)) {
             "notifications" -> {
-                val permission = Manifest.permission.POST_NOTIFICATIONS
-                val prefs = getPreferences(MODE_PRIVATE)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED &&
-                    (!prefs.getBoolean("asked_meal_notification_permission", false) || shouldShowRequestPermissionRationale(permission))
-                ) {
-                    if (mealPermissionResult == null) {
-                        prefs.edit().putBoolean("asked_meal_notification_permission", true).apply()
-                        mealPermissionResult = result
-                        try {
-                            requestPermissions(arrayOf(permission), MEAL_PERMISSION_REQUEST)
-                        } catch (error: RuntimeException) {
-                            mealPermissionResult = null
-                            throw error
-                        }
-                    } else {
-                        result.success(null)
-                    }
-                    return
+                mealPermissionResult = result
+                try {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), MEAL_PERMISSION_REQUEST)
+                    getPreferences(MODE_PRIVATE).edit().putBoolean(NOTIFICATION_PERMISSION_REQUESTED, true).apply()
+                } catch (error: RuntimeException) {
+                    mealPermissionResult = null
+                    throw error
                 }
+                return
+            }
+            "notificationsBlocked" -> {
                 val settings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
                 } else {
@@ -154,5 +160,6 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val MEAL_PERMISSION_REQUEST = 6105
+        const val NOTIFICATION_PERMISSION_REQUESTED = "asked_meal_notification_permission"
     }
 }

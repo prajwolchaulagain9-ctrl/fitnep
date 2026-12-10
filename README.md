@@ -128,6 +128,20 @@ The app stores preferences at `users/{uid}/preferences/notifications`. Deploy
 the updated Firestore rules to your Firebase project before testing against live
 Firebase; the local emulator loads the rules from this checkout.
 
+### Test Android reminder permissions
+
+On a fresh Android 13+ test install, turn on **Meal Reminders** in **Profile →
+Notification Settings**. Read the explanation, tap **Allow notifications**, and
+choose **Allow**. The notification permission tile should disappear.
+
+Repeat on a separate fresh test install and choose **Don't allow**. The settings
+should warn that meal and weight reminders may be missed. Reopen FitNep and tap
+**Open Android notification settings**: the system prompt should not repeat.
+Enable FitNep notifications there and check that both reminder channels are
+available. Return to FitNep and grant **Allow exact alarms** if it appears. On
+Android 12 and older, check notification settings instead of the Android 13
+runtime prompt.
+
 ### Test Android meal reminders
 
 1. Run the demo API and Android app from this checkout. For a hosted test, deploy

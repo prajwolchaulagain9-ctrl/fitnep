@@ -41,17 +41,19 @@ internal object MealReminderAlarms {
 
     fun access(context: Context, weight: Boolean = false): String {
         val notifications = notificationManager(context)
-        if (!notifications.areNotificationsEnabled()) return "notifications"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = if (weight) weightChannelId else channelId
-            notifications.createNotificationChannel(
-                NotificationChannel(channel, if (weight) "Weight update reminders" else "Meal reminders",
-                    NotificationManager.IMPORTANCE_DEFAULT)
+            notifications.createNotificationChannels(
+                listOf(
+                    NotificationChannel(channelId, "Meal reminders", NotificationManager.IMPORTANCE_DEFAULT),
+                    NotificationChannel(weightChannelId, "Weight update reminders", NotificationManager.IMPORTANCE_DEFAULT),
+                )
             )
             if (notifications.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) {
                 return "notifications"
             }
         }
+        if (!notifications.areNotificationsEnabled()) return "notifications"
         val alarms = alarmManager(context)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarms.canScheduleExactAlarms()) {
             "exactAlarms"
