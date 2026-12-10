@@ -33,6 +33,41 @@ typedef ClientMealDay = ({
   Map<String, ClientMealStatus> statuses,
 });
 
+typedef ScheduledMealIdentity = ({
+  String planId,
+  int planVersion,
+  String scheduledDate,
+  String mealKey,
+});
+
+ScheduledMealIdentity scheduledMealIdentityFromJson(Map<String, dynamic> json) {
+  if (json
+      case {
+        'plan_id': final String planId,
+        'plan_version': final int version,
+        'scheduled_date': final String date,
+        'meal_key': final String mealKey,
+      }
+      when planId.isNotEmpty && version > 0 && mealKey.isNotEmpty) {
+    return (
+      planId: planId,
+      planVersion: version,
+      scheduledDate: _readMealDate(date),
+      mealKey: mealKey,
+    );
+  }
+  throw const FormatException('Invalid scheduled meal details.');
+}
+
+extension ScheduledMealIdentityJson on ScheduledMealIdentity {
+  Map<String, Object> toJson() => {
+    'plan_id': planId,
+    'plan_version': planVersion,
+    'scheduled_date': scheduledDate,
+    'meal_key': mealKey,
+  };
+}
+
 typedef ClientMealSchedule = ({
   String? date,
   String? today,

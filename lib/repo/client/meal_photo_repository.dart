@@ -1,0 +1,182 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../model/client/client_meals.dart';
+import '../../model/client/meal_photo.dart';
+import '../shared/api_client_provider.dart';
+import '../shared/connection_failure.dart';
+
+final mealPhotoRepositoryProvider = Provider<MealPhotoRepository>(
+  (ref) => MealPhotoRepository(ref.watch(apiClientProvider).dio),
+);
+
+class MealPhotoRepository {
+  MealPhotoRepository(this._dio);
+
+  final Dio _dio;
+
+  /// Pass the same [upload] again to safely retry this upload.
+  Future<MealPhoto> upload(String clientId, MealPhotoUpload upload) =>
+      _request(() async {
+        final response = await _dio.post<Object?>(
+          '${_photoPath(clientId)}/scheduled',
+          data: upload.bytes,
+          options: Options(
+            contentType: upload.format.contentType,
+            headers: {
+              'X-FitNep-Upload-Id': upload.id,
+              'X-FitNep-Scheduled-Meal': jsonEncode(upload.meal.toJson()),
+            },
+          ),
+        );
+        final photo = MealPhoto.fromJson(_data(response.data)['record']);
+        if (photo.meal != upload.meal || photo.format != upload.format) {
+          throw const FormatException('Meal photo does not match the upload.');
+        }
+        return photo;
+      }, action: 'upload the meal photo');
+
+  Future<MealPhotoPage> list(String clientId, {String? after}) => _request(
+    () async {
+      final response = await _dio.get<Object?>(
+        _photoPath(clientId),
+        queryParameters: {'after': ?after},
+      );
+      final data = _data(response.data);
+      final records = data['records'];
+      final nextCursor = data['next_cursor'];
+      if (records is! List ||
+          (nextCursor != null &&
+              (nextCursor is! String ||
+                  nextCursor.isEmpty ||
+                  nextCursor == after))) {
+        throw const FormatException('Invalid meal photo page.');
+      }
+      return (
+        records: List<MealPhoto>.unmodifiable(records.map(MealPhoto.fromJson)),
+        nextCursor: nextCursor as String?,
+      );
+    },
+    action: 'load meal photos',
+  );
+
+  Future<MealPhoto> get(String clientId, String recordId) => _request(() async {
+    final response = await _dio.get<Object?>(_photoPath(clientId, recordId));
+    final photo = MealPhoto.fromJson(_data(response.data)['record']);
+    if (photo.id != recordId) {
+      throw const FormatException('Unexpected meal photo record.');
+    }
+    return photo;
+  }, action: 'load the meal photo details');
+
+  Future<Uint8List> preview(String clientId, String recordId) =>
+      _request(() async {
+        final response = await _dio.get<Uint8List>(
+          '${_photoPath(clientId, recordId)}/photo',
+          options: Options(responseType: ResponseType.bytes),
+        );
+        final bytes = response.data;
+        final contentType = response.headers
+            .value(Headers.contentTypeHeader)
+            ?.split(';')
+            .first
+            .trim()
+            .toLowerCase();
+        final format = bytes == null ? null : MealPhotoFormat.fromBytes(bytes);
+        if (bytes == null ||
+            format == null ||
+            format.contentType != contentType) {
+          throw const FormatException('Invalid meal photo preview.');
+        }
+        return bytes;
+      }, action: 'open the meal photo');
+
+  String _photoPath(String clientId, [String? recordId]) {
+    final path = 'clients/${Uri.encodeComponent(clientId)}/records/meal-photos';
+    return recordId == null ? path : '$path/${Uri.encodeComponent(recordId)}';
+  }
+
+  Map<String, dynamic> _data(Object? payload) {
+    if (payload case {'data': final Map<String, dynamic> data}) return data;
+    throw const FormatException('Missing meal photo response data.');
+  }
+
+  Future<T> _request<T>(
+    Future<T> Function() request, {
+    required String action,
+  }) async {
+    try {
+      return await request();
+    } on DioException catch (error) {
+      throw _photoFailure(error, action);
+    } on FormatException {
+      throw const MealPhotoFailure(
+        MealPhotoFailureKind.invalidResponse,
+        'FitNep returned an unreadable meal photo response.',
+      );
+    }
+  }
+}
+
+MealPhotoFailure _photoFailure(DioException error, String action) {
+  final response = error.response;
+  final payload = response?.data;
+  final code = payload is Map ? payload['code'] : null;
+  final detail = payload is Map && payload['error'] is String
+      ? payload['error'] as String
+      : null;
+  final transportFailure = connectionFailureKind(error);
+  return switch (response?.statusCode) {
+    400 => MealPhotoFailure(
+      MealPhotoFailureKind.invalidRequest,
+      detail ?? 'Check the scheduled meal and photo before trying again.',
+    ),
+    401 => const MealPhotoFailure(
+      MealPhotoFailureKind.sessionExpired,
+      'Your session ended. Please sign in again.',
+    ),
+    403 when code == 'meal-photo-sharing-required' => const MealPhotoFailure(
+      MealPhotoFailureKind.sharingRequired,
+      'Enable Share meal photos in Privacy preferences to upload a meal photo.',
+    ),
+    403 => const MealPhotoFailure(
+      MealPhotoFailureKind.accessDenied,
+      'You do not have permission to access this meal photo.',
+    ),
+    404 => MealPhotoFailure(
+      MealPhotoFailureKind.notFound,
+      detail ?? 'This meal photo is unavailable.',
+    ),
+    409 => MealPhotoFailure(
+      MealPhotoFailureKind.conflict,
+      detail ?? 'This upload conflicts with a previous upload or plan change.',
+    ),
+    413 => const MealPhotoFailure(
+      MealPhotoFailureKind.invalidPhoto,
+      mealPhotoFileMessage,
+    ),
+    408 || 429 => const MealPhotoFailure(
+      MealPhotoFailureKind.unavailable,
+      'FitNep could not complete the request. Please try again in a moment.',
+    ),
+    _ when transportFailure == ConnectionFailureKind.serverUnavailable =>
+      MealPhotoFailure(
+        MealPhotoFailureKind.unavailable,
+        connectionFailureMessage(error, action: action),
+      ),
+    _
+        when transportFailure == ConnectionFailureKind.offline ||
+            transportFailure == ConnectionFailureKind.timeout =>
+      MealPhotoFailure(
+        MealPhotoFailureKind.connection,
+        connectionFailureMessage(error, action: action),
+      ),
+    _ => MealPhotoFailure(
+      MealPhotoFailureKind.invalidResponse,
+      connectionFailureMessage(error, action: action),
+    ),
+  };
+}

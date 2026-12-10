@@ -55,7 +55,8 @@ Sprint 4 snapshot as of 10 December 2026.
   an original published revision. Reusing the upload ID prevents duplicate
   photos when retrying. Clients can read their own meal photos through the
   protected API, and the assigned care team can read them while sharing is
-  enabled. The camera and gallery flow and offline queue are upcoming work.
+  enabled. Flutter models and a repository handle uploads, metadata, and
+  previews. The camera and gallery flow and offline queue are upcoming work.
 
 ### Create and publish a plan
 
