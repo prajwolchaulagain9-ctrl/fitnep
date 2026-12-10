@@ -17,6 +17,8 @@ import { PrivateRecordsError } from "../src/private_records";
 import { listAuditEvents } from "../src/audit_reader";
 import { nepalOffsetMinutes } from "../src/nepal_time";
 import { HostedWorkflowDelivery } from "../src/workflow_delivery";
+import { requireClientScheduledMeal } from "../src/client_daily_meals";
+import { PermissionDeniedError } from "../src/authorization_policy";
 import { execFile } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -318,6 +320,57 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       assert.equal(response.body.data.scheduled_date, dateAt(length));
       assert.equal(response.body.data.day, length);
     }
+  });
+  it("validates meal photo identities against the client's original published schedule", async () => {
+    const offset = nepalOffsetMinutes * 60_000;
+    const dayMillis = 86_400_000;
+    const today = new Date(Date.now() + offset).toISOString().slice(0, 10);
+    const publishedAt = Date.parse(today) - offset - 3 * dayMillis;
+    const draftAt = publishedAt - dayMillis;
+    const dateAt = (days: number) => new Date(publishedAt + offset + days * dayMillis).toISOString().slice(0, 10);
+    await seedPublicationHistory("client", draftAt - dayMillis);
+    const ref = db.doc("diet_plans/photo-plan");
+    const breakfast = { type: "breakfast", time: "08:00", foods: [{ name: "Oats", portion: "1 bowl" }] };
+    const lunch = { type: "lunch", time: "12:00", foods: [{ name: "Rice", portion: "1 bowl" }] };
+    const originalDays = [{ day: 1, meals: [breakfast, lunch] }, { day: 2, meals: [] }];
+    const revised = { status: "published", version: 2, days: [{ day: 1, meals: [breakfast] }] };
+    const original = {
+      client_id: "client", plan_id: ref.id, version: 1, status: "published",
+      days: originalDays, created_at: Timestamp.fromMillis(draftAt), updated_at: Timestamp.fromMillis(publishedAt),
+    };
+    await Promise.all([
+      ref.set({
+        ...revised, status: "draft", version: 3, client_id: "client", published: revised,
+        created_at: Timestamp.fromMillis(draftAt), published_at: Timestamp.fromMillis(publishedAt + 2 * dayMillis),
+      }),
+      ref.collection("versions").doc("1").set(original),
+      ref.collection("versions").doc("3").set({ ...original, version: 3, status: "draft" }),
+      db.doc("diet_plans/another-clients-plan").set({ ...revised, client_id: "other", published_at: Timestamp.fromMillis(publishedAt) }),
+    ]);
+
+    const identity = { plan_id: ref.id, plan_version: 1, scheduled_date: dateAt(0), meal_key: "meal-1" };
+    const owner = { uid: "client", role: "client" } as const;
+    const resolve = (overrides: Record<string, unknown> = {}, actor: Parameters<typeof requireClientScheduledMeal>[2] = owner) =>
+      db.runTransaction(tx => requireClientScheduledMeal(db, tx, actor, owner.uid, { ...identity, ...overrides }));
+
+    assert.deepEqual(await resolve(), { client_id: owner.uid, ...identity });
+    const current = { ...identity, plan_version: 2, scheduled_date: dateAt(2), meal_key: "meal-0" };
+    assert.deepEqual(await resolve(current), { client_id: owner.uid, ...current });
+    for (const invalid of [
+      { plan_id: "another-clients-plan", plan_version: 2, meal_key: "meal-0" },
+      { plan_version: 3 },
+      { plan_version: 4 },
+      { scheduled_date: dateAt(-1), meal_key: "meal-0" },
+      { scheduled_date: dateAt(1), meal_key: "meal-0" },
+      { scheduled_date: "2026-02-30" },
+      { ...current, meal_key: "meal-1" },
+    ]) {
+      await assert.rejects(resolve(invalid), /selected meal|Invalid meal schedule/);
+    }
+    await assert.rejects(resolve({}, { uid: "other", role: "client" }), PermissionDeniedError);
+    await assert.rejects(resolve({}, { uid: "dietitian", role: "dietitian" }), PermissionDeniedError);
+    await db.doc("privacy_acceptances/client").delete();
+    await assert.rejects(resolve(), PermissionDeniedError);
   });
   async function extraDietitian(uid: string): Promise<string> {
     await auth.createUser({ uid, email: uid + "@fitnep.test", password: "Password!123", emailVerified: true });

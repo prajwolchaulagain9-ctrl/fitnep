@@ -11,7 +11,7 @@ import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
-import { readDailyMeals, saveDailyMealStatus } from "./client_daily_meals";
+import { isScheduledMealDate, readDailyMeals, saveDailyMealStatus } from "./client_daily_meals";
 import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
   updateConsultation } from "./consultation_scheduling";
 import { NotificationWorkflowService } from "./notification_service";
@@ -258,8 +258,7 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   router.get("/clients/:id/daily-meals", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
     const date = request.query.date;
-    if (date !== undefined && (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-        !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date)) {
+    if (date !== undefined && !isScheduledMealDate(date)) {
       throw new AccountInputError("Choose a valid meal date (YYYY-MM-DD).");
     }
     const data = await readHealth(response, { clientId, category: "diet-plans", ownerOnly: true }, async transaction => {
