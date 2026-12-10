@@ -12,6 +12,93 @@ import 'package:go_router/go_router.dart';
 
 void main() {
   testWidgets(
+    'customer history opens Meals and Weight Tracking and marks each read',
+    (tester) async {
+      final repository = _FakeNotificationRepository([
+        _notification(
+          title: 'Upcoming meal: Lunch',
+          isRead: false,
+          createdAt: DateTime.utc(2026, 12, 10, 6),
+          type: NotificationType.mealReminder,
+          referenceId: '2026-12-10',
+        ),
+        _notification(
+          title: 'Weight Update Reminder',
+          isRead: false,
+          createdAt: DateTime.utc(2026, 12, 10, 8),
+          type: NotificationType.weightReminder,
+          referenceId: '1796868900000',
+        ),
+      ]);
+      final router = _buildTestRouter(isCustomer: true);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            notificationRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final meal = find.text('Upcoming meal: Lunch');
+      final weight = find.text('Weight Update Reminder');
+      expect(find.text('Notification History'), findsOneWidget);
+      expect(
+        tester.getTopLeft(weight).dy,
+        lessThan(tester.getTopLeft(meal).dy),
+      );
+      await tester.tap(meal);
+      await tester.pumpAndSettle();
+      expect(find.text('Meals screen'), findsOneWidget);
+      expect(repository.markedIds, ['Upcoming meal: Lunch']);
+
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('1 unread'), findsOneWidget);
+      await tester.tap(weight);
+      await tester.pumpAndSettle();
+      expect(find.text('Records: weight-history'), findsOneWidget);
+      expect(repository.markedIds, [
+        'Upcoming meal: Lunch',
+        'Weight Update Reminder',
+      ]);
+    },
+  );
+
+  testWidgets('customer history refreshes when the app resumes', (
+    tester,
+  ) async {
+    final repository = _FakeNotificationRepository([]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          notificationRepositoryProvider.overrideWithValue(repository),
+        ],
+        child: const MaterialApp(home: NotificationsPage(isCustomer: true)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('No notifications yet'), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    repository.notifications.add(
+      _notification(
+        title: 'Upcoming meal: Lunch',
+        isRead: false,
+        createdAt: DateTime.utc(2026, 12, 10, 6),
+        type: NotificationType.mealReminder,
+        referenceId: '2026-12-10',
+      ),
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Upcoming meal: Lunch'), findsOneWidget);
+    expect(find.text('1 unread'), findsOneWidget);
+  });
+
+  testWidgets(
     'shows newest notifications first with an accurate unread count',
     (tester) async {
       await tester.pumpWidget(
@@ -393,7 +480,7 @@ NotificationEntity _notification({
   );
 }
 
-GoRouter _buildTestRouter() {
+GoRouter _buildTestRouter({bool isCustomer = false}) {
   Widget destination(String label, GoRouterState state) {
     return Scaffold(body: Text('$label:${state.pathParameters['id']}'));
   }
@@ -401,7 +488,20 @@ GoRouter _buildTestRouter() {
   return GoRouter(
     initialLocation: '/',
     routes: [
-      GoRoute(path: '/', builder: (_, _) => const NotificationsPage()),
+      GoRoute(
+        path: '/',
+        builder: (_, _) => NotificationsPage(isCustomer: isCustomer),
+      ),
+      GoRoute(
+        path: AppRoutes.clientMeals,
+        builder: (_, _) => const Scaffold(body: Text('Meals screen')),
+      ),
+      GoRoute(
+        path: AppRoutes.clientRecords,
+        builder: (_, state) => Scaffold(
+          body: Text('Records: ${state.uri.queryParameters['category']}'),
+        ),
+      ),
       GoRoute(
         path: AppRoutes.dietPlanDetails,
         name: AppRoutes.dietPlanDetailsName,

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/client_meals.dart';
@@ -15,7 +17,7 @@ import 'reminder_preferences_repository.dart';
 
 Future<void> verifyReminderDelivery(
   List<String> arguments,
-  Future<void> Function(List<String>) approve,
+  MethodChannel channel,
 ) async {
   final container = ProviderContainer();
   ApiClient? client;
@@ -26,13 +28,37 @@ Future<void> verifyReminderDelivery(
     await container.read(firebaseInitializationProvider.future);
     final auth = container.read(firebaseAuthProvider);
     if (auth.currentUser?.uid != uid) return;
+    final firestore = container.read(firestoreProvider);
+    final history = firestore.collection('users/$uid/notifications');
+    channel.setMethodCallHandler((call) async {
+      if (call.method != 'delivered') throw MissingPluginException();
+      if (auth.currentUser?.uid != uid) return;
+      final receipts = (call.arguments as List).cast<Map>();
+      await Future.wait(
+        receipts.map((receipt) {
+          final id = receipt['id'] as String;
+          return history.doc(id).set({
+            'recipient_id': uid,
+            'type': receipt['type'],
+            'reference_id': receipt['reference_id'],
+            'title': receipt['title'],
+            'message': receipt['message'],
+            'created_at': Timestamp.fromMillisecondsSinceEpoch(
+              receipt['post_time'] as int,
+            ),
+            'event_key': id,
+            'is_read': false,
+          });
+        }),
+      );
+    });
     final preferences = await container
         .read(reminderPreferencesRepositoryProvider)
         .readFromServer(uid);
 
     Future<void> report(List<String> allowed) async {
       if (auth.currentUser?.uid == uid && allowed.isNotEmpty) {
-        await approve(allowed);
+        await channel.invokeMethod<void>('approved', allowed);
       }
     }
 
@@ -44,10 +70,7 @@ Future<void> verifyReminderDelivery(
         resolveBackend: container.read(backendResolverProvider).resolve,
       );
       api.dio.options.headers['Cache-Control'] = 'no-cache';
-      final repository = AuthorizationRepository(
-        api.dio,
-        container.read(firestoreProvider),
-      );
+      final repository = AuthorizationRepository(api.dio, firestore);
       return repository.request(
         clientDailyMealsPath(uid),
         query: {'date': date},

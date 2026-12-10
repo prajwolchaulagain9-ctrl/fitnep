@@ -280,7 +280,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NotificationsPage), findsOneWidget);
-    expect(find.widgetWithText(AppBar, 'Notifications'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Notification History'), findsOneWidget);
     expect(find.byType(ClientBottomNavigation), findsOneWidget);
     expect(find.text('Intake information requested'), findsOneWidget);
     expect(find.text('Synthetic clarification note'), findsNothing);

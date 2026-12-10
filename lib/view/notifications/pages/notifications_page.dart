@@ -14,11 +14,43 @@ import '../../../viewmodel/notifications/notification_navigation.dart';
 import '../widgets/notification_tile.dart';
 import '../../../repo/shared/friendly_error.dart';
 
-class NotificationsPage extends ConsumerWidget {
-  const NotificationsPage({super.key});
+class NotificationsPage extends ConsumerStatefulWidget {
+  const NotificationsPage({this.isCustomer = false, super.key});
+
+  final bool isCustomer;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NotificationsPage> createState() => _NotificationsPageState();
+}
+
+class _NotificationsPageState extends ConsumerState<NotificationsPage> {
+  AppLifecycleListener? _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isCustomer) {
+      _lifecycle = AppLifecycleListener(onResume: _refreshHistory);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _refreshHistory());
+    }
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+
+  void _refreshHistory() {
+    if (!mounted || !(ModalRoute.isCurrentOf(context) ?? true)) return;
+    final state = ref.read(notificationControllerProvider);
+    if (!state.isLoading) {
+      unawaited(ref.read(notificationControllerProvider.notifier).refresh());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(notificationControllerProvider);
     final isMarkingAllAsRead = ref.watch(
       notificationMarkAllReadInProgressProvider,
@@ -33,7 +65,9 @@ class NotificationsPage extends ConsumerWidget {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('Notifications'),
+        title: Text(
+          widget.isCustomer ? 'Notification History' : 'Notifications',
+        ),
         actions: [
           if (unreadCount != null)
             Padding(
@@ -147,8 +181,10 @@ class NotificationsPage extends ConsumerWidget {
       target = NotificationNavigationTarget.fromNotification(
         notification,
         isClient:
-            notification.type == NotificationType.intake &&
-            ref.read(routeSessionProvider).value?.role == FitNepRole.client,
+            widget.isCustomer ||
+            (notification.type == NotificationType.intake &&
+                ref.read(routeSessionProvider).value?.role ==
+                    FitNepRole.client),
       );
     } on NotificationNavigationException catch (error) {
       _showMessage(context, error.message, isError: true);
@@ -175,14 +211,18 @@ class NotificationsPage extends ConsumerWidget {
       );
     }
 
-    unawaited(
-      context.pushNamed<void>(
-        target.routeName,
-        pathParameters: target.hasPathId
-            ? {'id': target.referenceId}
-            : const {},
-      ),
-    );
+    if (target.location case final location?) {
+      unawaited(context.push<void>(location));
+    } else {
+      unawaited(
+        context.pushNamed<void>(
+          target.routeName!,
+          pathParameters: target.hasPathId
+              ? {'id': target.referenceId}
+              : const {},
+        ),
+      );
+    }
   }
 
   void _showMessage(

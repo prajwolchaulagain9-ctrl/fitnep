@@ -2,15 +2,22 @@ import '../../view/routes/app_routes.dart';
 import '../../model/notifications/notification_entity.dart';
 
 class NotificationNavigationTarget {
-  final String routeName;
+  final String? routeName;
+  final String? location;
   final String referenceId;
   final bool hasPathId;
 
   const NotificationNavigationTarget({
-    required this.routeName,
+    required String this.routeName,
     required this.referenceId,
     this.hasPathId = true,
-  });
+  }) : location = null;
+
+  const NotificationNavigationTarget._location(
+    String this.location,
+    this.referenceId,
+  ) : routeName = null,
+      hasPathId = false;
 
   factory NotificationNavigationTarget.fromNotification(
     NotificationEntity notification, {
@@ -21,6 +28,17 @@ class NotificationNavigationTarget {
       throw const NotificationNavigationException(
         'This notification has an invalid reference and cannot be opened.',
       );
+    }
+
+    if (isClient) {
+      final location = switch (notification.type) {
+        NotificationType.mealReminder => AppRoutes.clientMeals,
+        NotificationType.weightReminder => AppRoutes.clientWeightHistory,
+        _ => null,
+      };
+      if (location != null) {
+        return NotificationNavigationTarget._location(location, referenceId);
+      }
     }
 
     final routeName = switch (notification.type) {
@@ -35,6 +53,8 @@ class NotificationNavigationTarget {
             : AppRoutes.dietitianClientIntakeName,
       NotificationType.membership => AppRoutes.clientMembershipName,
       NotificationType.consultation => AppRoutes.consultationDetailsName,
+      NotificationType.mealReminder ||
+      NotificationType.weightReminder ||
       NotificationType.other => throw const NotificationNavigationException(
         'This notification type does not have a destination yet.',
       ),

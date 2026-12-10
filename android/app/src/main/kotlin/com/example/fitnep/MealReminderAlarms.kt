@@ -10,10 +10,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
+import android.os.Bundle
 import android.text.format.DateFormat
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import java.util.Date
 
 internal object MealReminderAlarms {
@@ -158,34 +160,30 @@ internal object MealReminderAlarms {
         checking = true
         val checks = JSONArray(due.map { it.json() })
         if (weight != null) checks.put(weight.json())
-        verifyReminderDelivery(context, owner, checks.toString()) { allowed ->
+        verifyReminderDelivery(context, owner, checks.toString(), finish) { allowed ->
             try {
-                if (store.getString("owner", null) == owner) {
-                    if (due.isNotEmpty()) deliverChecked(context, due, allowed)
-                    if (weight != null) deliverWeight(context, store, weight, allowed)
-                }
+                if (store.getString("owner", null) != owner) return@verifyReminderDelivery emptyList()
+                val meals = if (due.isEmpty()) emptyList() else deliverChecked(context, due, allowed)
+                meals + listOfNotNull(weight?.let { deliverWeight(context, store, it, allowed) })
             } finally {
                 checking = false
-                try {
-                    restore(context)
-                } finally {
-                    finish()
-                }
+                restore(context)
             }
         }
     }
 
-    private fun deliverWeight(context: Context, store: SharedPreferences, weight: WeightReminder, allowed: Set<String>) {
+    private fun deliverWeight(
+        context: Context, store: SharedPreferences, weight: WeightReminder, allowed: Set<String>,
+    ): ReminderPost? {
         val now = System.currentTimeMillis()
-        if (now < weight.notifyAt || now >= weight.expiresAt || nextWeight(store, now) != weight) return
-        if (!store.edit().putLong("weightHandledAt", weight.periodAt).commit()) return
-        if (weight.id in allowed && access(context, weight = true) == "ready") {
-            post(context, weightChannelId, weightTag, "Weight Update Reminder",
-                "It's time to record your latest weight and track your progress.")
-        }
+        if (now < weight.notifyAt || now >= weight.expiresAt || nextWeight(store, now) != weight) return null
+        if (!store.edit().putLong("weightHandledAt", weight.periodAt).commit()) return null
+        if (weight.id !in allowed || access(context, weight = true) != "ready") return null
+        return post(context, weightChannelId, weightTag, weight.id, "weight_reminder", weight.periodAt.toString(),
+            "Weight Update Reminder", "It's time to record your latest weight and track your progress.")
     }
 
-    private fun deliverChecked(context: Context, checked: Set<Reminder>, allowed: Set<String>) {
+    private fun deliverChecked(context: Context, checked: Set<Reminder>, allowed: Set<String>): List<ReminderPost> {
         val store = store(context)
         val now = System.currentTimeMillis()
         val (due, future) = readQueue(store).partition { it in checked && it.notifyAt <= now }
@@ -204,15 +202,17 @@ internal object MealReminderAlarms {
         if (!store.edit().putString("pending", encode(future))
                 .putString("delivered", delivered.toString()).commit()) {
             Log.w(logTag, "Could not save meal reminder delivery state.")
-            return
+            return emptyList()
         }
-        val failed = ready.filterNot { post(context, it) }
-        if (failed.isNotEmpty()) {
-            failed.forEach { delivered.remove(it.id) }
+        val posted = ready.mapNotNull { reminder ->
+            post(context, reminder).also { if (it == null) delivered.remove(reminder.id) }
+        }
+        if (posted.size != ready.size) {
             if (!store.edit().putString("delivered", delivered.toString()).commit()) {
                 Log.w(logTag, "Could not save meal reminder posting failures.")
             }
         }
+        return posted
     }
 
     private fun store(context: Context): SharedPreferences =
@@ -265,14 +265,20 @@ internal object MealReminderAlarms {
         }
     }
 
-    private fun post(context: Context, reminder: Reminder): Boolean {
-        val tag = tagPrefix + reminder.id
-        if (notificationManager(context).activeNotifications.any { it.tag == tag && it.id == 0 }) return true
+    private fun post(context: Context, reminder: Reminder): ReminderPost? {
         val time = DateFormat.getTimeFormat(context).format(Date(reminder.mealAt))
-        return post(context, channelId, tag, "Upcoming meal: ${reminder.name}", "Scheduled for $time.")
+        return post(context, channelId, tagPrefix + reminder.id, reminder.id, "meal_reminder", reminder.date,
+            "Upcoming meal: ${reminder.name}", "Scheduled for $time.")
     }
 
-    private fun post(context: Context, channel: String, tag: String, title: String, body: String): Boolean {
+    private fun post(
+        context: Context, channel: String, tag: String, occurrence: String, type: String, referenceId: String,
+        title: String, body: String,
+    ): ReminderPost? {
+        val digest = MessageDigest.getInstance("SHA-256").digest("$type:$occurrence".toByteArray())
+        val receipt = ReminderPost(tag, "reminder-" + digest.joinToString("") { "%02x".format(it) }, type, referenceId)
+        val notifications = notificationManager(context)
+        if (channel == channelId && notifications.activeNotifications.any { it.tag == tag && it.id == 0 }) return receipt
         val openApp = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE,
@@ -286,17 +292,18 @@ internal object MealReminderAlarms {
         val notification = builder.setSmallIcon(R.drawable.ic_meal_reminder)
             .setContentTitle(title)
             .setContentText(body)
+            .setExtras(Bundle().apply { putString(reminderReceiptExtra, receipt.id) })
             .setCategory(Notification.CATEGORY_REMINDER)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(openApp)
             .setAutoCancel(true)
             .build()
         return try {
-            notificationManager(context).notify(tag, 0, notification)
-            true
+            notifications.notify(tag, 0, notification)
+            receipt
         } catch (error: RuntimeException) {
             Log.w(logTag, "Could not post reminder notification on $channel.", error)
-            false
+            null
         }
     }
 }

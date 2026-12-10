@@ -30,9 +30,6 @@ Future<Widget> prepareApp() async {
 Future<void> checkReminders(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('fitnep/reminder_delivery');
-  await verifyReminderDelivery(
-    arguments,
-    (ids) => channel.invokeMethod<void>('approved', ids),
-  );
+  await verifyReminderDelivery(arguments, channel);
   await channel.invokeMethod<void>('checked');
 }

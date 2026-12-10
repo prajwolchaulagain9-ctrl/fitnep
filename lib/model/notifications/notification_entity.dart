@@ -7,6 +7,8 @@ enum NotificationType {
   intake,
   membership,
   consultation,
+  mealReminder,
+  weightReminder,
   other,
 }
 

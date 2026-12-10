@@ -116,7 +116,9 @@ class NotificationTile extends StatelessWidget {
   }
 
   IconData get _icon => switch (notification.type) {
-    NotificationType.dietPlan => Icons.restaurant_menu_rounded,
+    NotificationType.dietPlan ||
+    NotificationType.mealReminder => Icons.restaurant_menu_rounded,
+    NotificationType.weightReminder => Icons.monitor_weight_outlined,
     NotificationType.message => Icons.chat_bubble_outline_rounded,
     NotificationType.task => Icons.task_alt_rounded,
     NotificationType.payment => Icons.payments_outlined,
@@ -128,13 +130,15 @@ class NotificationTile extends StatelessWidget {
   };
 
   FitTone get _tone => switch (notification.type) {
-    NotificationType.dietPlan => FitTone.success,
+    NotificationType.dietPlan ||
+    NotificationType.mealReminder => FitTone.success,
     NotificationType.message || NotificationType.consultation => FitTone.info,
     NotificationType.payment => FitTone.warning,
     NotificationType.task ||
     NotificationType.assignment ||
     NotificationType.intake ||
     NotificationType.membership ||
+    NotificationType.weightReminder ||
     NotificationType.other => FitTone.brand,
   };
 }
