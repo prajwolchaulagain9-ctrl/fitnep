@@ -6,6 +6,7 @@ import '../../../viewmodel/client/client_daily_meals.dart';
 import '../../../widgets/empty_state_widget.dart';
 import '../../../widgets/loading_message.dart';
 import '../../authorization/widgets/diet_plan_meal_widgets.dart';
+import 'meal_photo_picker_button.dart';
 
 class ClientActivityCard extends StatelessWidget {
   const ClientActivityCard({
@@ -345,6 +346,17 @@ class _DailyMealContentState extends State<_DailyMealContent> {
           _MealDetails(
             key: ValueKey(meal.key),
             meal: meal,
+            photoPicker: widget.isPreview
+                ? null
+                : MealPhotoPickerButton(
+                    mealName: meal.name,
+                    meal: (
+                      planId: widget.day.planId,
+                      planVersion: widget.day.version,
+                      scheduledDate: widget.day.date,
+                      mealKey: meal.key,
+                    ),
+                  ),
             readStatus: () => _statusFor(meal.key),
             onSave: save == null
                 ? null
@@ -366,12 +378,14 @@ class _DailyMealContentState extends State<_DailyMealContent> {
 class _MealDetails extends StatefulWidget {
   const _MealDetails({
     required this.meal,
+    required this.photoPicker,
     required this.readStatus,
     required this.onSave,
     super.key,
   });
 
   final ClientMeal meal;
+  final MealPhotoPickerButton? photoPicker;
   final ClientMealStatus Function() readStatus;
   final Future<ClientMealSaveResult> Function(ClientMealStatus)? onSave;
 
@@ -529,6 +543,7 @@ class _MealDetailsState extends State<_MealDetails> {
             ],
           ),
         ],
+        ?widget.photoPicker,
       ],
     );
   }
