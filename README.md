@@ -150,6 +150,11 @@ after updating the app to rebuild the queue with the meal identifiers needed for
 delivery. Android may delay alarms in Doze and does not deliver them while the
 app is force-stopped.
 
+To regression-test duplicate prevention on an emulator, let a meal reminder
+post, advance the emulator clock past the meal, and reopen FitNEP. Set the
+clock back to before the reminder and reopen again. The delivered meal should
+not be scheduled again. Restore automatic time when finished.
+
 To test logged-meal suppression, publish two timed meals and enable reminders
 before either is due. In **Meals**, log the first meal and leave the second
 pending. Background the app and check that only the second meal gets a reminder.

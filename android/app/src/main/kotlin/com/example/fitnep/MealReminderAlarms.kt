@@ -21,6 +21,7 @@ internal object MealReminderAlarms {
     private const val tagPrefix = "fitnep-meal:"
     private const val weightChannelId = "weight_reminders"
     private const val weightTag = "fitnep-weight"
+    private const val deliveredHistoryLimit = 256
     private var checking = false
 
     private data class Reminder(
@@ -77,9 +78,6 @@ internal object MealReminderAlarms {
         val now = System.currentTimeMillis()
         val delivered = JSONObject(store.getString("delivered", "{}")!!)
         val queued = readQueue(store).toSet()
-        for (id in delivered.keys().asSequence().toList()) {
-            if (delivered.getLong(id) <= now) delivered.remove(id)
-        }
         val pending = requested.map { fields ->
             Reminder(
                 fields.getValue("id") as String,
@@ -96,8 +94,7 @@ internal object MealReminderAlarms {
                 (it.notifyAt > now || it in queued)
         }.distinctBy { it.id }
 
-        check(store.edit().putString("owner", uid).putString("delivered", delivered.toString())
-            .putString("pending", encode(pending)).commit())
+        check(store.edit().putString("owner", uid).putString("pending", encode(pending)).commit())
         arm(context, pending)
     }
 
@@ -188,6 +185,11 @@ internal object MealReminderAlarms {
             emptyList()
         }
         ready.forEach { delivered.put(it.id, it.mealAt) }
+        if (delivered.length() > deliveredHistoryLimit) {
+            delivered.keys().asSequence().sortedBy { delivered.getLong(it) }
+                .take(delivered.length() - deliveredHistoryLimit).toList()
+                .forEach { delivered.remove(it) }
+        }
         if (!store.edit().putString("pending", encode(future))
                 .putString("delivered", delivered.toString()).commit()) return
         ready.forEach { post(context, it) }
