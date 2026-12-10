@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
 import android.text.format.DateFormat
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Date
@@ -22,6 +23,7 @@ internal object MealReminderAlarms {
     private const val weightChannelId = "weight_reminders"
     private const val weightTag = "fitnep-weight"
     private const val deliveredHistoryLimit = 256
+    private const val logTag = "FitNepReminders"
     private var checking = false
 
     private data class Reminder(
@@ -65,8 +67,9 @@ internal object MealReminderAlarms {
     fun retainOnly(context: Context, uid: String?) {
         val store = store(context)
         val owner = store.getString("owner", null)
-        if (owner == null || owner == uid) return
-        check(store.edit().clear().commit())
+        if (owner == uid) return
+        check(store.edit().clear().putString("owner", uid).commit())
+        if (owner == null) return
         alarmManager(context).cancel(alarm(context))
         val notifications = notificationManager(context)
         notifications.activeNotifications.filter { it.tag?.startsWith(tagPrefix) == true }
@@ -75,8 +78,8 @@ internal object MealReminderAlarms {
     }
 
     fun replace(context: Context, uid: String, requested: List<Map<String, Any>>) {
-        retainOnly(context, uid)
         val store = store(context)
+        if (store.getString("owner", null) != uid) return
         val now = System.currentTimeMillis()
         val delivered = JSONObject(store.getString("delivered", "{}")!!)
         val queued = readQueue(store).toSet()
@@ -96,17 +99,17 @@ internal object MealReminderAlarms {
                 (it.notifyAt > now || it in queued)
         }.distinctBy { it.id }
 
-        check(store.edit().putString("owner", uid).putString("pending", encode(pending)).commit())
+        check(store.edit().putString("pending", encode(pending)).commit())
         arm(context, pending)
     }
 
     fun replaceWeight(context: Context, uid: String, requested: Map<String, Any?>?) {
-        retainOnly(context, uid)
         val store = store(context)
+        if (store.getString("owner", null) != uid) return
         val fields = requested?.let { JSONObject(it) }
         val schedule = fields?.let { WeightReminderSchedule(it) }
         val previous = weightSchedule(store)
-        val edit = store.edit().putString("owner", uid).putString("weightSchedule", fields?.toString())
+        val edit = store.edit().putString("weightSchedule", fields?.toString())
         if (previous?.copy(completedPeriodAt = null) != schedule?.copy(completedPeriodAt = null)) {
             edit.putLong("weightActiveFrom", System.currentTimeMillis())
         }
@@ -124,7 +127,13 @@ internal object MealReminderAlarms {
         now, store.getLong("weightActiveFrom", 0), store.getLong("weightHandledAt", Long.MIN_VALUE),
     )
 
-    fun restore(context: Context) = arm(context, readQueue(store(context)))
+    fun restore(context: Context) {
+        try {
+            arm(context, readQueue(store(context)))
+        } catch (error: RuntimeException) {
+            Log.w(logTag, "Could not restore reminder alarm.", error)
+        }
+    }
 
     fun deliver(context: Context, finish: () -> Unit) {
         val store = store(context)
@@ -193,8 +202,17 @@ internal object MealReminderAlarms {
                 .forEach { delivered.remove(it) }
         }
         if (!store.edit().putString("pending", encode(future))
-                .putString("delivered", delivered.toString()).commit()) return
-        ready.forEach { post(context, it) }
+                .putString("delivered", delivered.toString()).commit()) {
+            Log.w(logTag, "Could not save meal reminder delivery state.")
+            return
+        }
+        val failed = ready.filterNot { post(context, it) }
+        if (failed.isNotEmpty()) {
+            failed.forEach { delivered.remove(it.id) }
+            if (!store.edit().putString("delivered", delivered.toString()).commit()) {
+                Log.w(logTag, "Could not save meal reminder posting failures.")
+            }
+        }
     }
 
     private fun store(context: Context): SharedPreferences =
@@ -241,17 +259,20 @@ internal object MealReminderAlarms {
         }
         try {
             manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, maxOf(now, next), intent)
-        } catch (_: SecurityException) {
+        } catch (error: SecurityException) {
             manager.cancel(intent)
+            throw error
         }
     }
 
-    private fun post(context: Context, reminder: Reminder) {
+    private fun post(context: Context, reminder: Reminder): Boolean {
+        val tag = tagPrefix + reminder.id
+        if (notificationManager(context).activeNotifications.any { it.tag == tag && it.id == 0 }) return true
         val time = DateFormat.getTimeFormat(context).format(Date(reminder.mealAt))
-        post(context, channelId, tagPrefix + reminder.id, "Upcoming meal: ${reminder.name}", "Scheduled for $time.")
+        return post(context, channelId, tag, "Upcoming meal: ${reminder.name}", "Scheduled for $time.")
     }
 
-    private fun post(context: Context, channel: String, tag: String, title: String, body: String) {
+    private fun post(context: Context, channel: String, tag: String, title: String, body: String): Boolean {
         val openApp = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE,
@@ -270,9 +291,12 @@ internal object MealReminderAlarms {
             .setContentIntent(openApp)
             .setAutoCancel(true)
             .build()
-        try {
+        return try {
             notificationManager(context).notify(tag, 0, notification)
-        } catch (_: SecurityException) {
+            true
+        } catch (error: RuntimeException) {
+            Log.w(logTag, "Could not post reminder notification on $channel.", error)
+            false
         }
     }
 }

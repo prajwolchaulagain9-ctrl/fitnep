@@ -67,6 +67,74 @@ void main() {
     },
   );
 
+  test('a moved meal keeps its ID when another meal is removed', () {
+    const date = '2026-12-10';
+    final original = _plan(date, date, [
+      {
+        'meals': [
+          {'title': 'Breakfast', 'reminder_id': 'meal-a', 'time': '08:00'},
+          {'title': 'Lunch', 'reminder_id': 'meal-b', 'time': '12:00'},
+          {'title': 'Dinner', 'reminder_id': 'meal-c', 'time': '18:00'},
+        ],
+      },
+    ]);
+    final revised = _plan(date, date, [
+      {
+        'meals': [
+          {'title': 'Lunch', 'reminder_id': 'meal-b', 'time': '13:00'},
+          {'title': 'Dinner', 'reminder_id': 'meal-c'},
+        ],
+      },
+    ]);
+    (revised['plan'] as Map)['version'] = 3;
+    List<MealReminder> queue(Map<String, dynamic> plan) =>
+        upcomingMealReminders(
+          plan,
+          now: DateTime.utc(2026, 12, 9),
+          minutesBefore: 15,
+        );
+
+    final before = queue(original);
+    final after = queue(revised).single;
+    expect(before.map((meal) => meal.id).toSet(), hasLength(3));
+    expect(after.id, before[1].id);
+    expect(after.mealKey, 'meal-0');
+    expect(after.planVersion, 3);
+    expect(after.notifyAt, before[1].notifyAt.add(const Duration(hours: 1)));
+    expect(queue(revised), [after]);
+  });
+
+  test('logged status removes only that meal on the recorded date', () {
+    const today = '2026-12-10';
+    const tomorrow = '2026-12-11';
+    final plan = _plan(today, tomorrow, [
+      {
+        'meals': [
+          {'title': 'Breakfast', 'time': '08:00'},
+          {'title': 'Lunch', 'time': '12:00'},
+        ],
+      },
+      {
+        'meals': [
+          {'title': 'Breakfast', 'time': '08:00'},
+        ],
+      },
+    ]);
+    final reminders = upcomingMealReminders(
+      {
+        ...plan,
+        'scheduled_date': today,
+        'statuses': {'meal-0': 'logged', 'meal-1': 'skipped'},
+      },
+      now: DateTime.utc(2026, 12, 9),
+      minutesBefore: 15,
+    );
+    expect(reminders.map((meal) => (meal.name, meal.date)), [
+      ('Lunch', today),
+      ('Breakfast', tomorrow),
+    ]);
+  });
+
   test(
     'uses the saved day number and optional times in legacy structured plans',
     () {
@@ -112,11 +180,18 @@ void main() {
     );
     final queued = reminders.map(_occurrence).toList();
     final breakfast = queued.first;
+    const hour = Duration.millisecondsPerHour;
     final candidates = [
       ...queued,
       {...breakfast, 'id': 'old-version', 'planVersion': 1},
       {...breakfast, 'id': 'old-plan', 'planId': 'another-plan'},
       {...breakfast, 'id': 'removed-meal', 'mealKey': 'meal-3'},
+      {
+        ...breakfast,
+        'id': 'old-time',
+        'mealAt': reminders.first.mealAt.millisecondsSinceEpoch + hour,
+        'notifyAt': reminders.first.notifyAt.millisecondsSinceEpoch + hour,
+      },
       {
         ...breakfast,
         'id': 'old-lead-time',
@@ -364,6 +439,22 @@ void main() {
       );
       expect(alarms.weightWrites, weightWrites);
 
+      api.mealTime = null;
+      preferences.add(
+        _preferences(
+          enabled: true,
+          minutes: 30,
+          revision: 1,
+          weightEnabled: true,
+          schedule: schedule,
+          completedPeriod: period,
+        ),
+      );
+      expect(await sync(), MealReminderAccess.ready);
+      expect(alarms.reminders, isEmpty);
+      expect(alarms.weightWrites, weightWrites);
+      api.mealTime = '09:00';
+
       final refreshedMealLoads = api.loads;
       preferences.add(
         _preferences(
@@ -432,12 +523,14 @@ Map<String, dynamic> _occurrence(MealReminder reminder) => {
 ReminderPreferences _preferences({
   required bool enabled,
   required int minutes,
+  int revision = 0,
   bool weightEnabled = false,
   WeightReminderSchedule? schedule,
   DateTime? completedPeriod,
 }) => (
   mealEnabled: enabled,
   mealMinutesBefore: minutes,
+  mealRevision: revision,
   weightEnabled: weightEnabled,
   weightSchedule: schedule,
   weightCompletedPeriod: completedPeriod,
@@ -451,7 +544,7 @@ class _Client extends Fake implements User {
 
 class _MealsApi extends Fake implements AuthorizationRepository {
   int loads = 0;
-  String mealTime = '08:00';
+  String? mealTime = '08:00';
 
   @override
   Future<Map<String, dynamic>> request(
@@ -494,7 +587,7 @@ class _Alarms extends AndroidMealReminders {
   @override
   Future<void> retainOnly(String? uid) async {
     if (owner != uid) {
-      owner = null;
+      owner = uid;
       reminders = [];
       weightSchedule = null;
       weightCompletedPeriod = null;
@@ -503,8 +596,8 @@ class _Alarms extends AndroidMealReminders {
 
   @override
   Future<void> replace(String uid, List<MealReminder> reminders) async {
+    if (owner != uid) return;
     mealWrites++;
-    owner = uid;
     this.reminders = reminders;
   }
 
@@ -514,8 +607,8 @@ class _Alarms extends AndroidMealReminders {
     WeightReminderSchedule? schedule,
     DateTime? completedPeriod,
   ) async {
+    if (owner != uid) return;
     weightWrites++;
-    owner = uid;
     weightSchedule = schedule;
     weightCompletedPeriod = completedPeriod;
   }

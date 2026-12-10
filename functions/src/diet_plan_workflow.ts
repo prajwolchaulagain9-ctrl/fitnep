@@ -15,6 +15,7 @@ import { isCataloguePlanDays, parsePlanDays, planDayFoodItems, planDaySelections
   resolvePlanDays } from "./diet_plan_days";
 import { customFoodsForPlan } from "./custom_foods";
 import { checkedPlanFoods, PlanFood, planFoodAcknowledgements, planFoodIds } from "./meal_plan_foods";
+import { advanceMealReminderRevision } from "./meal_reminder_revision";
 import { PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
 import { hasVerifiedPackage } from "./package_membership_service";
 import { foodsMatchingReportedAllergies } from "./plan_food_allergies";
@@ -358,6 +359,7 @@ async function writeCatalogueDietPlan(
         outcome: "succeeded", correlationId, foodAcknowledgement });
     }
     if (snapshot) {
+      if (status === "published") advanceMealReminderRevision(db, transaction, clientId);
       const event = status === "submitted" ? "plan.submitted" : "plan.published";
       const eventId = audit.appendWithEvent(transaction, {
         actor: scopedActor, action: event, targetType: "plan", targetId: ref.id, clientId,
@@ -614,11 +616,14 @@ async function writeStructuredDietPlan(
     else if (transition.event !== "plan.published") auditPlan(transition.event, status);
     // The immutable plan version keeps reasons inside the clinical access boundary.
     if (acknowledged) auditPlan("plan.conflict_acknowledged", status);
-    if (status === "published") audit.appendWithEvent(transaction, {
-      actor: scopedActor, action: "plan.published", targetType: "plan", targetId: ref.id, clientId,
-      dietitianId: assignment.team.dietitianId, version, status, outcome: "succeeded", correlationId,
-      operationId: `published-v${version}`,
-    }, "plan.published");
+    if (status === "published") {
+      advanceMealReminderRevision(db, transaction, clientId);
+      audit.appendWithEvent(transaction, {
+        actor: scopedActor, action: "plan.published", targetType: "plan", targetId: ref.id, clientId,
+        dietitianId: assignment.team.dietitianId, version, status, outcome: "succeeded", correlationId,
+        operationId: `published-v${version}`,
+      }, "plan.published");
+    }
   });
   return publicDietPlan(ref.id, (await ref.get()).data()!, false);
 }

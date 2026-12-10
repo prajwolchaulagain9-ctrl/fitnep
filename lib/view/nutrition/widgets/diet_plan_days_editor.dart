@@ -6,7 +6,8 @@ import '../../../model/nutrition/diet_plan_day.dart';
 import '../../../model/nutrition/diet_plan_food.dart' show DietPlanFood;
 import '../../../model/nutrition/diet_plan_nutrition.dart';
 import '../../../model/shared/nepal_time.dart';
-import '../../authorization/widgets/diet_plan_meal_widgets.dart' show dietMealTime;
+import '../../authorization/widgets/diet_plan_meal_widgets.dart'
+    show dietMealTime;
 import 'diet_plan_nutrition_summary.dart';
 import 'diet_plan_portions.dart';
 import 'food_catalogue_picker.dart';
@@ -370,7 +371,10 @@ class _DayDraft {
 
   factory _DayDraft.fromDay(DietPlanDay day) => day.meals.isEmpty
       ? _DayDraft.empty()
-      : _DayDraft(day.meals.map(_MealDraft.fromMeal).toList());
+      : _DayDraft([
+          for (final (index, meal) in day.meals.indexed)
+            _MealDraft.fromMeal(meal, index),
+        ]);
 
   final List<_MealDraft> meals;
 
@@ -386,6 +390,7 @@ class _DayDraft {
 
 class _MealDraft {
   _MealDraft({
+    required this.reminderId,
     required this.title,
     required this.note,
     required this.foods,
@@ -393,11 +398,14 @@ class _MealDraft {
   });
 
   _MealDraft.empty()
-    : title = TextEditingController(),
+    : reminderId =
+          'meal-${DateTime.now().microsecondsSinceEpoch}-${math.Random.secure().nextInt(1 << 31)}',
+      title = TextEditingController(),
       note = TextEditingController(),
       foods = [];
 
-  factory _MealDraft.fromMeal(DietPlanMeal meal) => _MealDraft(
+  factory _MealDraft.fromMeal(DietPlanMeal meal, int index) => _MealDraft(
+    reminderId: meal.reminderId ?? 'meal-$index',
     title: TextEditingController(text: meal.title),
     note: TextEditingController(text: meal.note ?? ''),
     foods: meal.foods.toList(),
@@ -405,6 +413,7 @@ class _MealDraft {
   );
 
   final TextEditingController title;
+  final String reminderId;
   final TextEditingController note;
   final List<DietPlanFood> foods;
   String? time;
@@ -413,6 +422,7 @@ class _MealDraft {
     final text = note.text.trim();
     return DietPlanMeal(
       title: title.text.trim(),
+      reminderId: reminderId,
       note: text.isEmpty ? null : text,
       time: time,
       foods: List.unmodifiable(foods),

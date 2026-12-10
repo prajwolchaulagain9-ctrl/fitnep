@@ -21,7 +21,8 @@ Future<void> verifyReminderDelivery(
   ApiClient? client;
   try {
     final [uid, pending] = arguments;
-    final reminders = (jsonDecode(pending) as List).cast<Map<String, dynamic>>();
+    final reminders = (jsonDecode(pending) as List)
+        .cast<Map<String, dynamic>>();
     await container.read(firebaseInitializationProvider.future);
     final auth = container.read(firebaseAuthProvider);
     if (auth.currentUser?.uid != uid) return;
@@ -110,11 +111,19 @@ Future<List<String>> eligibleMealReminderIds(
       try {
         final day = clientMealScheduleFromJson(await readDay(entry.key)).day;
         if (day == null || day.date != entry.key) return <String>[];
+        final mealTimes = {
+          for (final meal in day.meals)
+            if (meal.time case final time?)
+              meal.key: clientMealTimeUtc(
+                day.date,
+                time,
+              ).millisecondsSinceEpoch,
+        };
         return [
           for (final reminder in entry.value)
             if (reminder['planId'] == day.planId &&
                 reminder['planVersion'] == day.version &&
-                day.meals.any((meal) => meal.key == reminder['mealKey']) &&
+                mealTimes[reminder['mealKey']] == reminder['mealAt'] &&
                 day.statuses[reminder['mealKey']] != ClientMealStatus.logged)
               reminder['id'] as String,
         ];

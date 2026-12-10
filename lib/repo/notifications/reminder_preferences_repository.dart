@@ -11,6 +11,7 @@ typedef ReminderPreferences = ({
   bool mealEnabled,
   bool weightEnabled,
   int mealMinutesBefore,
+  int mealRevision,
   WeightReminderSchedule? weightSchedule,
   DateTime? weightCompletedPeriod,
   bool isSaving,
@@ -48,6 +49,7 @@ class ReminderPreferencesRepository {
   ReminderPreferences _read(DocumentSnapshot<Map<String, dynamic>> snapshot) {
     final fields = snapshot.data();
     final minutes = fields?[_mealMinutesBefore];
+    final mealRevision = fields?['meal_reminder_revision'];
     final schedule = switch (fields?['weight_reminder_schedule']) {
       {'every_days': final int everyDays, 'first_due_at': final Timestamp due}
           when everyDays >= 1 && everyDays <= 365 =>
@@ -62,6 +64,7 @@ class ReminderPreferencesRepository {
           minutes is int && mealReminderLeadTimes.contains(minutes)
           ? minutes
           : 15,
+      mealRevision: mealRevision is int ? mealRevision : 0,
       weightSchedule: schedule,
       weightCompletedPeriod: completed is Timestamp
           ? completed.toDate().toUtc()

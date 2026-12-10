@@ -158,11 +158,22 @@ runtime prompt.
    opening Meals refreshes the same queue; turn Meal Reminders off before a second
    meal's reminder is due to verify cancellation.
 
-Android schedules from the last published plan fetched through the existing
-Firestore-backed Meals API and restores future alarms on reboot. Reopen FitNEP
-after updating the app to rebuild the queue with the meal identifiers needed for
-delivery. Android may delay alarms in Doze and does not deliver them while the
-app is force-stopped.
+Android keeps one alarm for the next due reminder and saves the queue and
+delivery history across restarts. Within a customer's queue, a meal ID combines
+the plan, Nepal date, and meal identifier, not the time, lead, or plan version.
+The day-wise plan editor preserves meal identifiers when rows move or are
+removed. Older plans without identifiers use their existing meal keys until
+saved in that editor.
+
+Publishing a revision or logging a meal updates a server-only field on the
+customer's notification preferences document. A connected app refetches the
+published plan and reconciles the queue without opening **Meals**. Deploy the
+updated API before testing with a new app build.
+
+With the customer app open on Home, edit and republish a plan: move one future
+meal to a later time, remove another meal, and clear the time of a third. The
+moved meal should alert only at its new time; neither removed time should alert.
+Changing the lead time or restarting the app should not add a second reminder.
 
 To regression-test duplicate prevention on an emulator, let a meal reminder
 post, advance the emulator clock past the meal, and reopen FitNEP. Set the
@@ -178,8 +189,14 @@ account to verify that the reminder does not rely on local UI state.
 When an alarm fires, FitNEP verifies that Meal Reminders are still enabled in
 Firestore and that the alarm matches the saved lead time. It then fetches the
 current Meals API statuses for the scheduled Nepal date and checks the published
-plan ID, version and meal key. A `logged` meal is suppressed; `skipped` is a
-separate status. Reminders are not shown if the checks cannot be completed.
+plan ID, version, meal key and exact meal time. A `logged` meal is removed on
+sync or suppressed at delivery; `skipped` is a separate status. Reminders are
+not shown if the checks cannot be completed. If Android has stopped the app
+process, new times sync when FitNep opens; a stale alarm is skipped if it fires
+in the meantime. Android may delay alarms in Doze and does not deliver while
+the app is force-stopped. Check `adb logcat -s FitNepReminders` for native
+scheduling or posting errors; Android cannot confirm that the customer read a
+notification.
 
 ### Test Android weight update reminders
 

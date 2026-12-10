@@ -16,6 +16,7 @@ export const planDaysLimits = {
 
 export type PlanMealSelection = {
   title: string;
+  reminder_id?: string;
   note?: string;
   time?: string;
   items: PlanFoodSelection[];
@@ -35,7 +36,7 @@ function requireContentSize(value: unknown): void {
 }
 
 function parseMeal(input: unknown, label: string): PlanMealSelection {
-  const allowed = ["title", "note", "time", "items"];
+  const allowed = ["title", "reminder_id", "note", "time", "items"];
   if (!isRecord(input) || Object.keys(input).some(key => !allowed.includes(key))) {
     throw new AccountInputError(`${label} includes an unsupported field.`);
   }
@@ -43,6 +44,10 @@ function parseMeal(input: unknown, label: string): PlanMealSelection {
   const title = typeof rawTitle === "string" ? rawTitle.trim() : "";
   if (!title || title.length > planDaysLimits.mealTitleMaxLength) {
     throw new AccountInputError(`${label} needs a meal name of up to ${planDaysLimits.mealTitleMaxLength} characters.`);
+  }
+  const reminderId = input.reminder_id;
+  if (reminderId !== undefined && (typeof reminderId !== "string" || !/^meal-[A-Za-z0-9_-]{1,64}$/.test(reminderId))) {
+    throw new AccountInputError(`${label} has an invalid reminder identifier.`);
   }
   const rawNote = input.note;
   if (rawNote !== undefined && typeof rawNote !== "string") {
@@ -64,7 +69,8 @@ function parseMeal(input: unknown, label: string): PlanMealSelection {
   if (items.some(item => item.slot !== undefined)) {
     throw new AccountInputError(`${label} already determines the day and meal for its foods.`);
   }
-  return { title, ...(note ? { note } : {}), ...(time === undefined ? {} : { time }), items };
+  return { title, ...(reminderId === undefined ? {} : { reminder_id: reminderId }),
+    ...(note ? { note } : {}), ...(time === undefined ? {} : { time }), items };
 }
 
 export function parsePlanDays(input: unknown): PlanDaySelection[] {
@@ -84,9 +90,11 @@ export function parsePlanDays(input: unknown): PlanDaySelection[] {
     if (!Array.isArray(meals) || meals.length === 0 || meals.length > planDaysLimits.maxMealsPerDay) {
       throw new AccountInputError(`${dayLabel} needs between 1 and ${planDaysLimits.maxMealsPerDay} meals.`);
     }
-    return {
-      meals: meals.map((meal, mealIndex) => parseMeal(meal, `${dayLabel}, meal ${mealIndex + 1}`)),
-    };
+    const parsed = meals.map((meal, mealIndex) => parseMeal(meal, `${dayLabel}, meal ${mealIndex + 1}`));
+    if (new Set(parsed.map((meal, index) => meal.reminder_id ?? `meal-${index}`)).size !== parsed.length) {
+      throw new AccountInputError(`${dayLabel} includes duplicate meal reminder identifiers.`);
+    }
+    return { meals: parsed };
   });
 }
 

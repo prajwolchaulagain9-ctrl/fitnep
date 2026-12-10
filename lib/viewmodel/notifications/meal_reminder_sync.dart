@@ -58,6 +58,7 @@ final mealReminderSyncProvider =
                   (value) => (
                     enabled: value.mealEnabled,
                     minutes: value.mealMinutesBefore,
+                    revision: value.mealEnabled ? value.mealRevision : 0,
                   ),
                 ),
               ),

@@ -21,6 +21,7 @@ enum ClientMealStatus {
 
 typedef ClientMeal = ({
   String key,
+  String? reminderKey,
   String name,
   String? time,
   List<({String name, String? portion})> foods,
@@ -75,6 +76,8 @@ List<MealReminder> upcomingMealReminders(
   if (end.isBefore(start)) {
     throw const FormatException('Invalid meal plan period.');
   }
+  final loggedDate = json['scheduled_date'];
+  final statuses = json['statuses'] as Map<String, dynamic>?;
 
   return [
     for (final (number: dayNumber, :meals) in _structuredMealDays(days))
@@ -82,7 +85,10 @@ List<MealReminder> upcomingMealReminders(
           when dayNumber > 0 && !date.isAfter(end))
         for (final meal in meals)
           if (_mealReminder(planId, planVersion, date, meal, minutesBefore)
-              case final reminder? when reminder.mealAt.isAfter(now))
+              case final reminder?
+              when reminder.mealAt.isAfter(now) &&
+                  (reminder.date != loggedDate ||
+                      statuses?[meal.key] != 'logged'))
             reminder,
   ];
 }
@@ -97,9 +103,9 @@ MealReminder? _mealReminder(
   final time = meal.time;
   if (time == null) return null;
   final day = date.toIso8601String().split('T').first;
-  final mealAt = nepalWallClockToUtc(DateTime.parse('${day}T$time:00Z'));
+  final mealAt = clientMealTimeUtc(day, time);
   return (
-    id: '$planId:$day:${meal.key}',
+    id: '$planId:$day:${meal.reminderKey ?? meal.key}',
     name: meal.name,
     planId: planId,
     planVersion: planVersion,
@@ -109,6 +115,9 @@ MealReminder? _mealReminder(
     notifyAt: mealAt.subtract(Duration(minutes: minutesBefore)),
   );
 }
+
+DateTime clientMealTimeUtc(String date, String time) =>
+    nepalWallClockToUtc(DateTime.parse('${date}T$time:00Z'));
 
 ClientMealSchedule clientMealScheduleFromJson(Map<String, dynamic> json) {
   if (!json.containsKey('plan')) {
@@ -193,6 +202,7 @@ Iterable<({int number, List<ClientMeal> meals})> _structuredMealDays(
               'meal-$index',
               meal.title,
               meal.foods,
+              reminderKey: meal.reminderId,
               time: meal.time,
             ),
         ],
@@ -217,6 +227,7 @@ List<ClientMeal> _timedMeals(timed.DietPlanDay day) {
     for (final (index, meal) in meals)
       (
         key: 'meal-$index',
+        reminderKey: null,
         name: meal.type.label,
         time: meal.time.isEmpty ? null : meal.time,
         foods: [
@@ -250,6 +261,7 @@ List<ClientMeal> _legacyMeals(Map<String, dynamic> plan, int dayIndex) {
     for (final (index, ids) in days[dayIndex].indexed)
       (
         key: 'meal-$index',
+        reminderKey: null,
         name: 'Meal ${index + 1}',
         time: null,
         foods: [for (final id in ids) (name: names[id] ?? id, portion: null)],
@@ -261,9 +273,11 @@ ClientMeal _catalogueMeal(
   String key,
   String name,
   Iterable<catalogue.DietPlanFood> foods, {
+  String? reminderKey,
   String? time,
 }) => (
   key: key,
+  reminderKey: reminderKey,
   name: name,
   time: time,
   foods: [

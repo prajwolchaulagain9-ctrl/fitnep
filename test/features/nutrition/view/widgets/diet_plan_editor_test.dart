@@ -603,6 +603,7 @@ void main() {
             'meals': [
               {
                 'title': 'Lunch',
+                'reminder_id': startsWith('meal-'),
                 'items': [
                   {'food_id': 'chiura-taichin', 'amount': 150.5},
                 ],
@@ -708,6 +709,7 @@ void main() {
         'meals': [
           {
             'title': 'Breakfast',
+            'reminder_id': 'meal-0',
             'note': 'Warm water first',
             'items': [
               {'food_id': 'chiura-taichin', 'amount': 50.0},
@@ -715,6 +717,7 @@ void main() {
           },
           {
             'title': 'Snack',
+            'reminder_id': 'meal-1',
             'items': [
               {'food_id': 'chiura-taichin', 'amount': 25.0},
             ],
@@ -723,8 +726,16 @@ void main() {
       },
       {
         'meals': [
-          {'title': 'Lunch', 'items': <Map<String, Object>>[]},
-          {'title': 'Dinner', 'items': <Map<String, Object>>[]},
+          {
+            'title': 'Lunch',
+            'reminder_id': startsWith('meal-'),
+            'items': <Map<String, Object>>[],
+          },
+          {
+            'title': 'Dinner',
+            'reminder_id': startsWith('meal-'),
+            'items': <Map<String, Object>>[],
+          },
         ],
       },
     ]);
@@ -786,6 +797,7 @@ void main() {
         'meals': [
           {
             'title': 'Snack',
+            'reminder_id': startsWith('meal-'),
             'items': [
               {'food_id': 'chiura-taichin', 'amount_text': '2–3 pcs'},
             ],
@@ -980,14 +992,23 @@ void main() {
     expect(submissions.single['days'], [
       {
         'meals': [
-          {'title': 'Dinner', 'items': <Map<String, Object>>[]},
+          {
+            'title': 'Dinner',
+            'reminder_id': 'meal-0',
+            'items': <Map<String, Object>>[],
+          },
         ],
       },
       {
         'meals': [
-          {'title': 'Lunch', 'items': <Map<String, Object>>[]},
+          {
+            'title': 'Lunch',
+            'reminder_id': 'meal-1',
+            'items': <Map<String, Object>>[],
+          },
           {
             'title': 'Breakfast',
+            'reminder_id': 'meal-0',
             'items': [
               {'food_id': 'bhat-cooked', 'amount': 150.0},
               {'food_id': 'chiura-taichin', 'amount': 50.0},

@@ -4,6 +4,7 @@ import 'diet_plan_food.dart' show DietPlanFood;
 class DietPlanMeal {
   const DietPlanMeal({
     required this.title,
+    this.reminderId,
     this.note,
     this.time,
     this.foods = const [],
@@ -13,6 +14,7 @@ class DietPlanMeal {
   static const maxNoteLength = 200;
 
   final String title;
+  final String? reminderId;
   final String? note;
   final String? time;
   final List<DietPlanFood> foods;
@@ -42,6 +44,7 @@ class DietPlanMeal {
           }
           return DietPlanMeal(
             title: title,
+            reminderId: item['reminder_id'] as String?,
             note: note == null || note.isEmpty ? null : note,
             time: time as String?,
             foods: List.unmodifiable(DietPlanFood.readList(item['items'])),
@@ -52,6 +55,7 @@ class DietPlanMeal {
 
   Map<String, Object> toJson() => {
     'title': title,
+    'reminder_id': ?reminderId,
     'note': ?note,
     'time': ?time,
     'items': foods.map((food) => food.toSelection()).toList(),
