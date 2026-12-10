@@ -190,13 +190,37 @@ When an alarm fires, FitNEP verifies that Meal Reminders are still enabled in
 Firestore and that the alarm matches the saved lead time. It then fetches the
 current Meals API statuses for the scheduled Nepal date and checks the published
 plan ID, version, meal key and exact meal time. A `logged` meal is removed on
-sync or suppressed at delivery; `skipped` is a separate status. Reminders are
-not shown if the checks cannot be completed. If Android has stopped the app
+sync or suppressed at delivery, even when a revised plan moves that same meal
+to another row on the same date. `skipped` is a separate status. If a check or
+Android post fails temporarily, FitNep retries once after about a minute, only
+if the meal has not started or the weight due date has not ended. A failed
+check never authorizes delivery. If Android has stopped the app
 process, new times sync when FitNep opens; a stale alarm is skipped if it fires
 in the meantime. Android may delay alarms in Doze and does not deliver while
 the app is force-stopped. Check `adb logcat -s FitNepReminders` for native
 scheduling or posting errors; Android cannot confirm that the customer read a
 notification.
+
+### Test reminder timing and meal snoozes
+
+- Publish a future timed meal and enable its reminders. Sync within one minute
+  after its reminder time: expect one immediate reminder, only if the meal has
+  not started. Sync more than a minute late: no new reminder for that missed
+  time. Past meals and previous plan dates never generate a reminder.
+- Change the device timezone before a reminder. The alert still follows the
+  plan's Nepal-time schedule; the message shows the meal time in the device's
+  local timezone. Changing the clock past a meal or past the Nepal date of a
+  due weight reminder must not deliver that missed reminder.
+- For a meal at least 15 minutes away, select **Snooze 5 min** or **Snooze 10
+  min** from the notification. The original notification is dismissed and
+  one follow-up is due before the meal. Only durations that fit before the meal
+  are offered. Tapping both actions must not create two follow-ups, and the
+  follow-up does not offer another snooze.
+- Snooze a meal, then log it, disable Meal Reminders, move/remove the meal, or
+  change the lead time before the follow-up. The old snooze must not deliver.
+  An unchanged snooze should survive a restart, and neither choosing nor
+  cancelling it should change the weight reminder schedule. Notification
+  History records the follow-up only if Android actually posts it.
 
 ### Test Android weight update reminders
 

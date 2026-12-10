@@ -217,15 +217,15 @@ void main() {
       _preferences(enabled: true, minutes: 15, weightEnabled: true),
     ]) {
       expect(
-        await eligibleMealReminderIds(candidates, changed, readDay),
-        isEmpty,
+        (await mealReminderDecisions(candidates, changed, readDay)).values,
+        everyElement(isFalse),
       );
     }
     expect(requestedDates, isEmpty);
 
     final settings = _preferences(enabled: true, minutes: 5);
-    Future<List<String>> eligible() =>
-        eligibleMealReminderIds(candidates, settings, readDay);
+    Future<Iterable<String>> eligible() async =>
+        _allowed(await mealReminderDecisions(candidates, settings, readDay));
     expect(await eligible(), reminders.map((reminder) => reminder.id));
     expect(requestedDates, [today, tomorrow]);
 
@@ -235,18 +235,28 @@ void main() {
     expect(await eligible(), otherMeals);
 
     expect(
-      await eligibleMealReminderIds(
-        candidates,
-        settings,
-        (_) => readDay(tomorrow),
+      _allowed(
+        await mealReminderDecisions(
+          candidates,
+          settings,
+          (_) => readDay(tomorrow),
+        ),
       ),
       [reminders.last.id],
     );
-    expect(
-      await eligibleMealReminderIds(candidates, settings, (_) async {
+    final partial = await mealReminderDecisions(candidates, settings, (
+      date,
+    ) async {
+      if (date == tomorrow) {
         throw StateError('Meal status could not be verified.');
-      }),
-      isEmpty,
+      }
+      return readDay(date);
+    });
+    expect(partial[reminders.first.id], isFalse);
+    expect(partial.containsKey(reminders.last.id), isFalse);
+    expect(
+      _allowed(partial),
+      otherMeals.where((id) => id != reminders.last.id),
     );
   });
 
@@ -288,6 +298,69 @@ void main() {
         isTrue,
       );
       expect(allowed(plan: (everyDays: 30, firstDueAt: due)), isFalse);
+    },
+  );
+
+  test(
+    'snoozes keep the saved lead and are skipped if logged or out of date',
+    () async {
+      const date = '2026-12-10';
+      const nextDate = '2026-12-11';
+      final plan = _plan(date, date, [
+        {
+          'meals': [
+            {'title': 'Breakfast', 'time': '08:00'},
+          ],
+        },
+      ]);
+      final now = DateTime.utc(2026, 12, 9);
+      final reminder = upcomingMealReminders(
+        plan,
+        now: now,
+        minutesBefore: 15,
+      ).single;
+      expect(
+        upcomingMealReminders(
+          {...plan, 'today': nextDate},
+          now: now,
+          minutesBefore: 15,
+        ),
+        isEmpty,
+      );
+      final settings = _preferences(enabled: true, minutes: 15);
+
+      Future<Iterable<String>> check(
+        int minutes, {
+        bool logged = false,
+        String today = date,
+      }) async => _allowed(
+        await mealReminderDecisions(
+          [
+            {
+              ..._occurrence(reminder),
+              'scheduledAt': reminder.notifyAt
+                  .add(Duration(minutes: minutes))
+                  .millisecondsSinceEpoch,
+            },
+          ],
+          settings,
+          (requestedDate) async => {
+            'plan': plan['plan'],
+            'scheduled_date': requestedDate,
+            'today': today,
+            'day': 1,
+            'statuses': <String, dynamic>{
+              if (logged) reminder.mealKey: 'logged',
+            },
+          },
+        ),
+      );
+
+      expect(await check(5), [reminder.id]);
+      expect(await check(10), [reminder.id]);
+      expect(await check(15), isEmpty);
+      expect(await check(5, logged: true), isEmpty);
+      expect(await check(10, today: nextDate), isEmpty);
     },
   );
 
@@ -519,6 +592,11 @@ Map<String, dynamic> _occurrence(MealReminder reminder) => {
   'mealAt': reminder.mealAt.millisecondsSinceEpoch,
   'notifyAt': reminder.notifyAt.millisecondsSinceEpoch,
 };
+
+Iterable<String> _allowed(Map<String, bool> decisions) => [
+  for (final entry in decisions.entries)
+    if (entry.value) entry.key,
+];
 
 ReminderPreferences _preferences({
   required bool enabled,

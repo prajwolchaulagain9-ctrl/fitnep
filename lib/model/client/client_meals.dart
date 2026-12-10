@@ -78,6 +78,7 @@ List<MealReminder> upcomingMealReminders(
   }
   final loggedDate = json['scheduled_date'];
   final statuses = json['statuses'] as Map<String, dynamic>?;
+  final today = json['today'] == null ? null : _readMealDate(json['today']);
 
   return [
     for (final (number: dayNumber, :meals) in _structuredMealDays(days))
@@ -87,6 +88,7 @@ List<MealReminder> upcomingMealReminders(
           if (_mealReminder(planId, planVersion, date, meal, minutesBefore)
               case final reminder?
               when reminder.mealAt.isAfter(now) &&
+                  (today == null || reminder.date.compareTo(today) >= 0) &&
                   (reminder.date != loggedDate ||
                       statuses?[meal.key] != 'logged'))
             reminder,

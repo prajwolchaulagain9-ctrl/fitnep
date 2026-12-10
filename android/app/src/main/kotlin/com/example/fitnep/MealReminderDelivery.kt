@@ -21,7 +21,7 @@ internal fun verifyReminderDelivery(
     owner: String,
     pending: String,
     complete: () -> Unit,
-    postApproved: (Set<String>) -> List<ReminderPost>,
+    postChecked: (Map<String, Boolean>) -> List<ReminderPost>,
 ) {
     val handler = Handler(Looper.getMainLooper())
     val loader = FlutterInjector.instance().flutterLoader()
@@ -29,7 +29,7 @@ internal fun verifyReminderDelivery(
     var channel: MethodChannel? = null
     var verifying = true
     var finished = false
-    val allowed = mutableSetOf<String>()
+    val decisions = mutableMapOf<String, Boolean>()
 
     fun finish() {
         if (finished) return
@@ -47,7 +47,7 @@ internal fun verifyReminderDelivery(
         verifying = false
         handler.removeCallbacksAndMessages(null)
         try {
-            val posted = postApproved(allowed)
+            val posted = postChecked(decisions)
             val deliveryChannel = channel
             if (posted.isEmpty() || deliveryChannel == null) {
                 finish()
@@ -115,9 +115,11 @@ internal fun verifyReminderDelivery(
                     channel = MethodChannel(headless.dartExecutor.binaryMessenger, "fitnep/reminder_delivery").apply {
                         setMethodCallHandler { call, result ->
                             when (call.method) {
-                                "approved" -> {
+                                "decisions" -> {
                                     if (verifying) {
-                                        allowed.addAll((call.arguments as? List<*>)?.filterIsInstance<String>().orEmpty())
+                                        (call.arguments as? Map<*, *>)?.forEach { (id, allowed) ->
+                                            if (id is String && allowed is Boolean) decisions[id] = allowed
+                                        }
                                     }
                                     result.success(null)
                                 }

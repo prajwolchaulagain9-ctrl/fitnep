@@ -23,10 +23,11 @@ internal data class WeightReminderSchedule(
         val length = everyDays * dayMillis
         var periodAt = firstPeriodAt + maxOf(0L, now - firstPeriodAt) / length * length
         val offset = firstDueAt - firstPeriodAt
-        if (periodAt <= handledPeriod || periodAt == completedPeriodAt || periodAt + offset < activeFrom) {
+        if (periodAt <= handledPeriod || periodAt == completedPeriodAt ||
+            periodAt + offset < activeFrom - reminderGraceMillis || now >= periodAt + dayMillis) {
             periodAt += length
         }
-        return WeightReminder(firstDueAt, everyDays, periodAt, periodAt + offset, periodAt + length)
+        return WeightReminder(firstDueAt, everyDays, periodAt, periodAt + offset, periodAt + dayMillis)
     }
 }
 

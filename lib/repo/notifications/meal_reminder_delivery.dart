@@ -27,7 +27,10 @@ Future<void> verifyReminderDelivery(
         .cast<Map<String, dynamic>>();
     await container.read(firebaseInitializationProvider.future);
     final auth = container.read(firebaseAuthProvider);
-    if (auth.currentUser?.uid != uid) return;
+    if (auth.currentUser?.uid != uid) {
+      await channel.invokeMethod<void>('decisions', _reject(reminders));
+      return;
+    }
     final firestore = container.read(firestoreProvider);
     final history = firestore.collection('users/$uid/notifications');
     channel.setMethodCallHandler((call) async {
@@ -56,9 +59,9 @@ Future<void> verifyReminderDelivery(
         .read(reminderPreferencesRepositoryProvider)
         .readFromServer(uid);
 
-    Future<void> report(List<String> allowed) async {
-      if (auth.currentUser?.uid == uid && allowed.isNotEmpty) {
-        await channel.invokeMethod<void>('approved', allowed);
+    Future<void> report(Map<String, bool> decisions) async {
+      if (auth.currentUser?.uid == uid && decisions.isNotEmpty) {
+        await channel.invokeMethod<void>('decisions', decisions);
       }
     }
 
@@ -85,9 +88,14 @@ Future<void> verifyReminderDelivery(
         .firstOrNull;
     await Future.wait([
       if (meals.isNotEmpty)
-        eligibleMealReminderIds(meals, preferences, readDay).then(report),
-      if (weight != null && shouldDeliverWeightReminder(weight, preferences))
-        report([weight['id'] as String]),
+        mealReminderDecisions(meals, preferences, readDay).then(report),
+      if (weight != null)
+        report({
+          weight['id'] as String: shouldDeliverWeightReminder(
+            weight,
+            preferences,
+          ),
+        }),
     ]);
   } catch (_) {
     return;
@@ -111,29 +119,47 @@ bool shouldDeliverWeightReminder(
       preferences.weightCompletedPeriod?.millisecondsSinceEpoch != periodAt;
 }
 
-Future<List<String>> eligibleMealReminderIds(
+Map<String, bool> _reject(List<Map<String, dynamic>> reminders) => {
+  for (final reminder in reminders) reminder['id'] as String: false,
+};
+
+Future<Map<String, bool>> mealReminderDecisions(
   List<Map<String, dynamic>> reminders,
   ReminderPreferences preferences,
   Future<Map<String, dynamic>> Function(String date) readDay,
 ) async {
-  if (!preferences.mealEnabled) return [];
+  if (!preferences.mealEnabled) return _reject(reminders);
 
   final leadTime = Duration(minutes: preferences.mealMinutesBefore)
       .inMilliseconds;
   final byDate = <String, List<Map<String, dynamic>>>{};
+  final decisions = <String, bool>{};
   for (final reminder in reminders) {
     final mealAt = reminder['mealAt'];
     final notifyAt = reminder['notifyAt'];
-    if (mealAt is! int || notifyAt is! int || mealAt - notifyAt != leadTime) {
+    final scheduledAt = reminder['scheduledAt'] ?? notifyAt;
+    if (mealAt is! int ||
+        notifyAt is! int ||
+        mealAt - notifyAt != leadTime ||
+        scheduledAt is! int ||
+        scheduledAt < notifyAt ||
+        scheduledAt >= mealAt) {
+      decisions[reminder['id'] as String] = false;
       continue;
     }
     (byDate[reminder['date'] as String] ??= []).add(reminder);
   }
-  final allowed = await Future.wait(
+  final checked = await Future.wait(
     byDate.entries.map((entry) async {
       try {
-        final day = clientMealScheduleFromJson(await readDay(entry.key)).day;
-        if (day == null || day.date != entry.key) return <String>[];
+        final schedule = clientMealScheduleFromJson(await readDay(entry.key));
+        final day = schedule.day;
+        final today = schedule.today;
+        if (day == null ||
+            day.date != entry.key ||
+            (today != null && day.date.compareTo(today) < 0)) {
+          return _reject(entry.value);
+        }
         final mealTimes = {
           for (final meal in day.meals)
             if (meal.time case final time?)
@@ -142,18 +168,26 @@ Future<List<String>> eligibleMealReminderIds(
                 time,
               ).millisecondsSinceEpoch,
         };
-        return [
+        return {
           for (final reminder in entry.value)
-            if (reminder['planId'] == day.planId &&
+            reminder['id'] as String:
+                reminder['planId'] == day.planId &&
                 reminder['planVersion'] == day.version &&
                 mealTimes[reminder['mealKey']] == reminder['mealAt'] &&
-                day.statuses[reminder['mealKey']] != ClientMealStatus.logged)
-              reminder['id'] as String,
-        ];
+                day.statuses[reminder['mealKey']] != ClientMealStatus.logged,
+        };
+      } on AuthorizationRequestFailure catch (error) {
+        return switch (error.statusCode) {
+          400 || 401 || 403 || 404 => _reject(entry.value),
+          _ => <String, bool>{},
+        };
       } catch (_) {
-        return <String>[];
+        return <String, bool>{};
       }
     }),
   );
-  return allowed.expand((ids) => ids).toList();
+  for (final day in checked) {
+    decisions.addAll(day);
+  }
+  return decisions;
 }
