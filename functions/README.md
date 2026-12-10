@@ -133,6 +133,20 @@ A retry with the same ID, scheduled meal, and image bytes returns the original
 record. Reusing the ID with a different meal or image returns `409`. IDs are
 scoped to the signed-in client.
 
+### Read meal photos
+
+- `GET /clients/:clientId/records/meal-photos` lists records. Pass the returned
+  `next_cursor` as `after` to continue.
+- `GET /clients/:clientId/records/meal-photos/:recordId` returns one record.
+- `GET /clients/:clientId/records/meal-photos/:recordId/photo` streams the image
+  through the authenticated API with `Cache-Control: no-store`.
+
+List and detail responses include `content_type` and, for a scheduled photo,
+`plan_id`, `plan_version`, `scheduled_date`, and `meal_key` in `details`.
+Older unlinked photos include the content type. The client can read their own
+photos. Care-team reads require a current assignment and the client's active
+meal-photo sharing consent. Use the API preview path to display the image.
+
 ## Notification APIs
 
 - `GET /notifications`

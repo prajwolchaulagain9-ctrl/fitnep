@@ -6,7 +6,7 @@ import { parseScheduledMealIdentity, requireClientScheduledMeal, ScheduledMealId
 import { AuditWriter, AuditUnavailableError, FirestoreAuditWriter } from "./audit";
 import { AuditedHealthReadService, HealthReadTarget } from "./audited_health_reads";
 import { AuthenticatedUser } from "./domain";
-import { accountFrom, accountMatchesActor, assignmentIncludesActor, getCurrentAssignment } from "./account_service";
+import { accountFrom, AccountInputError, accountMatchesActor, assignmentIncludesActor, getCurrentAssignment } from "./account_service";
 import { PermissionDeniedError } from "./authorization_policy";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { PrivateRecordAccessService, PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
@@ -84,7 +84,7 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
       const records = this.records(clientId, category);
       const reference = upload ? records.doc(mealPhotoId(clientId, upload.uploadId)) : records.doc();
       if (meal && fingerprint) {
-        const saved = await this.readMealPhotoReplay(transaction, reference, fingerprint, details);
+        const saved = await this.readMealPhotoReplay(transaction, reference, fingerprint);
         if (saved) return saved;
         const pending = await transaction.get(this.firestore.collection("private_photo_uploads").doc(reference.id));
         if (pending.exists) {
@@ -122,11 +122,11 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
   }
 
   private async readMealPhotoReplay(transaction: Transaction, reference: DocumentReference,
-    fingerprint: string, details: RecordDetails): Promise<PrivateRecord | undefined> {
+    fingerprint: string): Promise<PrivateRecord | undefined> {
     const saved = await transaction.get(reference);
     if (!saved.exists) return undefined;
     requireMatchingUpload(saved, fingerprint);
-    return { ...this.toRecord(saved, "meal-photos"), details };
+    return this.toRecord(saved, "meal-photos");
   }
 
   async readPhoto(actor: AuthenticatedUser, clientId: string, category: RecordCategory, id: string, correlationId?: string): Promise<PrivatePhoto> {
@@ -166,8 +166,7 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
       if (!photo.photo || !isPhotoMimeType(contentType)) throw unavailablePhoto();
       const retryAt = Timestamp.fromMillis(Date.now() + 5 * 60_000);
       if (meal && fingerprint) {
-        const saved = await this.readMealPhotoReplay(transaction, this.records(clientId, category).doc(ref.id),
-          fingerprint, { content_type: contentType, ...meal });
+        const saved = await this.readMealPhotoReplay(transaction, this.records(clientId, category).doc(ref.id), fingerprint);
         if (saved) return { saved };
         const prior = await transaction.get(ref);
         if (prior.exists) {
@@ -255,7 +254,7 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
         const saved = await transaction.get(record);
         if (!saved.exists) throw unavailablePhoto();
         if (reservation.request_fingerprint) requireMatchingUpload(saved, reservation.request_fingerprint);
-        return { ...this.toRecord(saved, reservation.category), details };
+        return this.toRecord(saved, reservation.category);
       }
       if (reservation.request_fingerprint) requireMatchingUpload(staged, reservation.request_fingerprint);
       transaction.create(record, {
@@ -312,6 +311,14 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
         throw new PrivateRecordsError(503, "Private record storage is temporarily unavailable.");
       }
       safeDetails = { content_type: contentType };
+      if (category === "meal-photos" && details.plan_id !== undefined) {
+        try {
+          safeDetails = { ...safeDetails, ...parseScheduledMealIdentity(details) };
+        } catch (error) {
+          // Keep older photo records readable when their meal association is incomplete.
+          if (!(error instanceof AccountInputError)) throw error;
+        }
+      }
     } else {
       safeDetails = parseRecord(category, details).details;
     }

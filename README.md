@@ -53,8 +53,9 @@ Sprint 4 snapshot as of 10 December 2026.
   photos for scheduled meals when the client enables **Share meal photos**.
   It verifies the published plan, version, Nepal date, and meal key, including
   an original published revision. Reusing the upload ID prevents duplicate
-  photos when retrying. The camera and gallery flow and offline queue are
-  upcoming work.
+  photos when retrying. Clients can read their own meal photos through the
+  protected API, and the assigned care team can read them while sharing is
+  enabled. The camera and gallery flow and offline queue are upcoming work.
 
 ### Create and publish a plan
 
