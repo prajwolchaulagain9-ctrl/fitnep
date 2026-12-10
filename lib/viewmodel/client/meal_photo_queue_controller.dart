@@ -9,6 +9,7 @@ import '../../model/client/queued_meal_photo.dart';
 import '../../repo/client/meal_photo_queue_store.dart';
 import '../../repo/client/meal_photo_repository.dart';
 import '../shared/connection_status.dart';
+import 'meal_photo_history_controller.dart';
 
 typedef MealPhotoQueueState = ({
   List<QueuedMealPhoto> entries,
@@ -133,6 +134,7 @@ class MealPhotoQueueController extends AsyncNotifier<MealPhotoQueueState> {
       rethrow;
     }
     if (ref.mounted) {
+      ref.invalidate(mealPhotoHistoryControllerProvider(_uid));
       await _change(
         (entries) => entries.where((item) => item.upload.id != id).toList(),
       );

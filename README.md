@@ -61,6 +61,8 @@ Sprint 4 snapshot as of 10 December 2026.
   ID in an account-specific queue on the device before sending. It retries
   pending photos when the signed-in app reconnects. **Meals** also lets clients
   retry or remove queued photos. The queue holds up to six photos at a time.
+  Open **Uploaded meal photos** from **Meals** to browse the upload history
+  and view a protected preview.
 
 ### Create and publish a plan
 

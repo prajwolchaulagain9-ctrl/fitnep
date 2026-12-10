@@ -41,29 +41,31 @@ class MealPhotoRepository {
         return photo;
       }, action: 'upload the meal photo');
 
-  Future<MealPhotoPage> list(String clientId, {String? after}) => _request(
-    () async {
-      final response = await _dio.get<Object?>(
-        _photoPath(clientId),
-        queryParameters: {'after': ?after},
-      );
-      final data = _data(response.data);
-      final records = data['records'];
-      final nextCursor = data['next_cursor'];
-      if (records is! List ||
-          (nextCursor != null &&
-              (nextCursor is! String ||
-                  nextCursor.isEmpty ||
-                  nextCursor == after))) {
-        throw const FormatException('Invalid meal photo page.');
-      }
-      return (
-        records: List<MealPhoto>.unmodifiable(records.map(MealPhoto.fromJson)),
-        nextCursor: nextCursor as String?,
-      );
-    },
-    action: 'load meal photos',
-  );
+  Future<MealPhotoPage> list(
+    String clientId, {
+    String? after,
+    String? viewerId,
+  }) => _request(() async {
+    final response = await _dio.get<Object?>(
+      _photoPath(clientId),
+      queryParameters: {'after': ?after},
+      options: Options(extra: {ApiClient.expectedAccountUid: ?viewerId}),
+    );
+    final data = _data(response.data);
+    final records = data['records'];
+    final nextCursor = data['next_cursor'];
+    if (records is! List ||
+        (nextCursor != null &&
+            (nextCursor is! String ||
+                nextCursor.isEmpty ||
+                nextCursor == after))) {
+      throw const FormatException('Invalid meal photo page.');
+    }
+    return (
+      records: List<MealPhoto>.unmodifiable(records.map(MealPhoto.fromJson)),
+      nextCursor: nextCursor as String?,
+    );
+  }, action: 'load meal photos');
 
   Future<MealPhoto> get(String clientId, String recordId) => _request(() async {
     final response = await _dio.get<Object?>(_photoPath(clientId, recordId));
@@ -74,27 +76,31 @@ class MealPhotoRepository {
     return photo;
   }, action: 'load the meal photo details');
 
-  Future<Uint8List> preview(String clientId, String recordId) =>
-      _request(() async {
-        final response = await _dio.get<Uint8List>(
-          '${_photoPath(clientId, recordId)}/photo',
-          options: Options(responseType: ResponseType.bytes),
-        );
-        final bytes = response.data;
-        final contentType = response.headers
-            .value(Headers.contentTypeHeader)
-            ?.split(';')
-            .first
-            .trim()
-            .toLowerCase();
-        final format = bytes == null ? null : MealPhotoFormat.fromBytes(bytes);
-        if (bytes == null ||
-            format == null ||
-            format.contentType != contentType) {
-          throw const FormatException('Invalid meal photo preview.');
-        }
-        return bytes;
-      }, action: 'open the meal photo');
+  Future<Uint8List> preview(
+    String clientId,
+    String recordId, {
+    String? viewerId,
+  }) => _request(() async {
+    final response = await _dio.get<Uint8List>(
+      '${_photoPath(clientId, recordId)}/photo',
+      options: Options(
+        responseType: ResponseType.bytes,
+        extra: {ApiClient.expectedAccountUid: ?viewerId},
+      ),
+    );
+    final bytes = response.data;
+    final contentType = response.headers
+        .value(Headers.contentTypeHeader)
+        ?.split(';')
+        .first
+        .trim()
+        .toLowerCase();
+    final format = bytes == null ? null : MealPhotoFormat.fromBytes(bytes);
+    if (bytes == null || format == null || format.contentType != contentType) {
+      throw const FormatException('Invalid meal photo preview.');
+    }
+    return bytes;
+  }, action: 'open the meal photo');
 
   String _photoPath(String clientId, [String? recordId]) {
     final path = 'clients/${Uri.encodeComponent(clientId)}/records/meal-photos';

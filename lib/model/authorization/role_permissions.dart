@@ -125,6 +125,10 @@ String? permissionForRoute(String path) {
   }
   if (path.startsWith('/care/clients/')) return 'view_assigned_clients';
   if (path == '/client/records') return 'view_own_client_records';
+  if (path == '/client/meals/photos' ||
+      path.startsWith('/client/meals/photos/')) {
+    return 'view_own_client_records';
+  }
   if (path == '/client/wellness') return 'view_own_client_records';
   if (path == '/client/consultations') return 'view_own_consultations';
   if (path == '/client/intake' || path.startsWith('/client/intake/')) {
