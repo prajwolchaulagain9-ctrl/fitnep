@@ -2,6 +2,28 @@
 
 Newest entries first.
 
+## 2026-12-10 — US32: publish an approved plan to the client
+
+- Owner decisions: publishing stays admin-only and separate from approval;
+  the publication date is Day 1 (no manual start date); clients see all
+  their published plans. The existing backend already met these rules, so
+  no backend code changed (see `docs/PROJECT_CONTEXT.md`).
+- Phase 1A, regression tests only: 11 emulator tests in
+  `functions/test/rbac_emulator.test.ts` (catalogue and day-wise plans:
+  allowed statuses, roles, visibility, version replacement and history,
+  start date, several published plans) and 4 Flutter tests in
+  `client_records_page_test.dart`. They exposed no defects.
+- Phase 1B, publish confirmation in `client_records_page.dart`: shows the
+  plan name and version and explains that the client will see the plan and
+  today becomes Day 1. Cancel sends nothing; Publish sends one request, and
+  repeated presses cannot open a second dialog or send another request.
+- Phase 1B tests: 5 new (content, cancel, one request, 320 px / 2× text in
+  light and dark). Three existing publish tests, two of them from Phase 1A,
+  now also press Publish in the dialog; no assertion was weakened.
+- Results: analyze clean; Flutter 599/599; backend unit 253/253; emulator
+  257 passed, 1 pre-existing skip (backend suites run in Phase 1A). Not yet
+  tested by the owner on a device. Not committed.
+
 ## 2026-12-09 — US21 Phases 1–5 committed
 
 - The owner reviewed and committed US21 on `barsha` on top of the

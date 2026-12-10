@@ -1,7 +1,11 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/widgets/client_plan_card.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,11 +52,79 @@ class _PlansApi extends Fake implements AuthorizationRepository {
   }
 }
 
+/// Records exactly what is sent when a plan is published, and can refuse it.
+class _PublishApi extends _PlansApi {
+  _PublishApi(super.plans, {this.failure});
+
+  final AuthorizationRequestFailure? failure;
+  final requests = <Map<String, dynamic>>[];
+
+  @override
+  Future<Map<String, dynamic>> request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? query,
+  }) async {
+    final plan = plans.single;
+    expect(path, 'clients/client/diet-plans/${plan['id']}');
+    expect(method, 'PATCH');
+    requests.add(data!);
+    if (failure case final failure?) throw failure;
+    plan['status'] = 'published';
+    return {'plan': plan};
+  }
+}
+
+/// Holds the publish request open so taps made meanwhile can be checked.
+class _HeldPublishApi extends _PublishApi {
+  _HeldPublishApi(super.plans);
+
+  final release = Completer<void>();
+
+  @override
+  Future<Map<String, dynamic>> request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? query,
+  }) async {
+    requests.add(data!);
+    await release.future;
+    plans.single['status'] = 'published';
+    return {'plan': plans.single};
+  }
+
+  // No expect() here: it is not allowed while the tester is pumping when the
+  // button was pressed directly instead of through tester.tap.
+  @override
+  Future<List<Map<String, dynamic>>> all(
+    String path,
+    String key, {
+    Map<String, dynamic>? query,
+  }) async => plans;
+}
+
+const _publishDialog = Key('publish_plan_dialog');
+const _publishCancel = Key('publish_plan_cancel');
+const _publishConfirm = Key('publish_plan_confirm');
+
+List<Map<String, dynamic>> _approvedPlans({String title = 'Week one'}) => [
+  {
+    'id': 'approved-plan',
+    'title': title,
+    'status': 'approved',
+    'revision': 5,
+    'version': 2,
+  },
+];
+
 Future<void> _pumpPage(
   WidgetTester tester,
   List<Map<String, dynamic>> plans, {
   FitNepRole role = FitNepRole.client,
   _PlansApi? api,
+  ThemeData? theme,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -69,8 +141,9 @@ Future<void> _pumpPage(
           ),
         ),
       ],
-      child: const MaterialApp(
-        home: ClientRecordsPage(clientId: 'client', plansOnly: true),
+      child: MaterialApp(
+        theme: theme,
+        home: const ClientRecordsPage(clientId: 'client', plansOnly: true),
       ),
     ),
   );
@@ -100,6 +173,9 @@ void main() {
 
     await tester.tap(find.text('Publish plan'));
     await tester.pumpAndSettle();
+    expect(api.actions, ['approve']);
+    await tester.tap(find.byKey(_publishConfirm));
+    await tester.pumpAndSettle();
     expect(api.actions, ['approve', 'publish']);
     expect(find.text('Version 1 • Published'), findsOneWidget);
     expect(find.text('Publish plan'), findsNothing);
@@ -120,6 +196,317 @@ void main() {
     expect(find.text('Version 1 • Approved'), findsOneWidget);
     expect(find.text('Publish plan'), findsNothing);
   });
+
+  testWidgets('US32 offers publishing only to an admin on an approved plan', (
+    tester,
+  ) async {
+    for (final role in [
+      FitNepRole.admin,
+      FitNepRole.dietitian,
+      FitNepRole.staff,
+    ]) {
+      for (final (status, label) in [
+        ('draft', 'Draft'),
+        ('submitted', 'Version 1 • Submitted for review'),
+        ('returned', 'Version 1 • Returned'),
+        ('approved', 'Version 1 • Approved'),
+        ('published', 'Version 1 • Published'),
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await _pumpPage(tester, [
+          {
+            'id': 'plan-$status',
+            'title': 'Week one',
+            'status': status,
+            'revision': 1,
+            'version': 1,
+          },
+        ], role: role);
+
+        final reason = '${role.name}, $status';
+        expect(find.text(label), findsOneWidget, reason: reason);
+        expect(
+          find.text('Publish plan'),
+          role == FitNepRole.admin && status == 'approved'
+              ? findsOneWidget
+              : findsNothing,
+          reason: reason,
+        );
+      }
+    }
+  });
+
+  testWidgets('US32 publishing sends the plan revision and no start date', (
+    tester,
+  ) async {
+    for (final (content, expected) in [
+      (<String, dynamic>{}, {'action': 'publish', 'revision': 5}),
+      (
+        <String, dynamic>{
+          'days': [
+            {
+              'meals': [
+                {'title': 'Breakfast', 'note': 'Test meal'},
+              ],
+            },
+          ],
+        },
+        {'action': 'publish', 'version': 2},
+      ),
+    ]) {
+      final plans = [
+        <String, dynamic>{
+          'id': 'approved-plan',
+          'title': 'Week one',
+          'status': 'approved',
+          'revision': 5,
+          'version': 2,
+          ...content,
+        },
+      ];
+      final api = _PublishApi(plans);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _pumpPage(tester, plans, role: FitNepRole.admin, api: api);
+      await tester.ensureVisible(find.text('Publish plan'));
+      await tester.tap(find.text('Publish plan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_publishConfirm));
+      await tester.pumpAndSettle();
+
+      expect(api.requests, [expected]);
+      expect(find.text('Diet plan published to the client.'), findsOneWidget);
+    }
+  });
+
+  testWidgets('US32 a refused publication keeps the plan approved', (
+    tester,
+  ) async {
+    const message = 'This plan status changed. Refresh before continuing.';
+    final plans = [
+      <String, dynamic>{
+        'id': 'approved-plan',
+        'title': 'Week one',
+        'status': 'approved',
+        'revision': 5,
+        'version': 2,
+      },
+    ];
+    final api = _PublishApi(
+      plans,
+      failure: AuthorizationRequestFailure(
+        message,
+        host: 'api.example.test',
+        type: DioExceptionType.badResponse,
+        statusCode: 400,
+      ),
+    );
+    await _pumpPage(tester, plans, role: FitNepRole.admin, api: api);
+    await tester.tap(find.text('Publish plan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_publishConfirm));
+    await tester.pumpAndSettle();
+
+    expect(api.requests, hasLength(1));
+    expect(find.text(message), findsOneWidget);
+    expect(find.text('Version 2 • Approved'), findsOneWidget);
+    expect(find.text('Publish plan'), findsOneWidget);
+    expect(find.text('Diet plan published to the client.'), findsNothing);
+  });
+
+  testWidgets('US32 each published plan shows its version and date', (
+    tester,
+  ) async {
+    await _pumpPage(tester, [
+      {
+        'id': 'plan-a',
+        'title': 'Plan A',
+        'status': 'published',
+        'version': 3,
+        'published_at': '2026-12-04T12:00:00Z',
+      },
+      {
+        'id': 'plan-b',
+        'title': 'Plan B',
+        'status': 'published',
+        'version': 1,
+        'published_at': '2026-12-08T12:00:00Z',
+      },
+    ]);
+
+    for (final (id, title, details) in [
+      ('plan-a', 'Plan A', 'Version 3 • Published Dec 4, 2026'),
+      ('plan-b', 'Plan B', 'Version 1 • Published Dec 8, 2026'),
+    ]) {
+      final card = find.byKey(ValueKey(id));
+      expect(card, findsOneWidget);
+      for (final text in [title, details]) {
+        expect(
+          find.descendant(of: card, matching: find.text(text)),
+          findsOneWidget,
+        );
+      }
+    }
+    expect(find.text('Publish plan'), findsNothing);
+  });
+
+  testWidgets('publish confirmation explains the plan, version and Day 1', (
+    tester,
+  ) async {
+    final plans = _approvedPlans();
+    final api = _PublishApi(plans);
+    await _pumpPage(tester, plans, role: FitNepRole.admin, api: api);
+    await tester.tap(find.text('Publish plan'));
+    await tester.pumpAndSettle();
+
+    for (final text in [
+      'Publish this plan?',
+      'Week one',
+      'Version 2',
+      'The client will be able to see this plan, and today becomes Day 1.',
+      'Cancel',
+      'Publish',
+    ]) {
+      expect(
+        find.descendant(
+          of: find.byKey(_publishDialog),
+          matching: find.text(text),
+        ),
+        findsOneWidget,
+        reason: text,
+      );
+    }
+    expect(api.requests, isEmpty);
+  });
+
+  testWidgets('cancelling publication sends nothing and keeps the plan', (
+    tester,
+  ) async {
+    final plans = _approvedPlans();
+    final api = _PublishApi(plans);
+    await _pumpPage(tester, plans, role: FitNepRole.admin, api: api);
+
+    for (final dismiss in [
+      () => tester.tap(find.byKey(_publishCancel)),
+      // Tapping outside and the system back button also cancel.
+      () => tester.tapAt(const Offset(5, 5)),
+      () => tester.binding.handlePopRoute(),
+    ]) {
+      await tester.tap(find.text('Publish plan'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_publishDialog), findsOneWidget);
+      await dismiss();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(_publishDialog), findsNothing);
+      expect(api.requests, isEmpty);
+      expect(plans, _approvedPlans());
+      expect(find.text('Version 2 • Approved'), findsOneWidget);
+      expect(find.text('Publish plan'), findsOneWidget);
+    }
+  });
+
+  testWidgets('confirming publication sends one request despite fast taps', (
+    tester,
+  ) async {
+    final plans = _approvedPlans();
+    final api = _HeldPublishApi(plans);
+    await _pumpPage(tester, plans, role: FitNepRole.admin, api: api);
+
+    // Flutter drops a second touch in the same frame, but not a second
+    // keyboard or screen-reader activation, so press the buttons directly.
+    final publish = find.text('Publish plan');
+    final open = tester
+        .widget<TextButton>(find.widgetWithText(TextButton, 'Publish plan'))
+        .onPressed!;
+    open();
+    open();
+    await tester.pumpAndSettle();
+    expect(find.byKey(_publishDialog), findsOneWidget);
+    expect(api.requests, isEmpty);
+
+    final confirm = tester
+        .widget<FilledButton>(find.byKey(_publishConfirm))
+        .onPressed!;
+    confirm();
+    confirm();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byKey(_publishDialog), findsNothing);
+    expect(find.byType(ClientRecordsPage), findsOneWidget);
+    expect(api.requests, [
+      {'action': 'publish', 'revision': 5},
+    ]);
+
+    // While the request is running the action is unavailable.
+    await tester.tap(publish, warnIfMissed: false);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byKey(_publishDialog), findsNothing);
+
+    api.release.complete();
+    await tester.pumpAndSettle();
+    expect(api.requests, hasLength(1));
+    expect(find.text('Version 2 • Published'), findsOneWidget);
+    expect(find.text('Diet plan published to the client.'), findsOneWidget);
+    expect(find.text('Publish plan'), findsNothing);
+  });
+
+  for (final (name, theme) in [
+    ('light', () => AppTheme.light),
+    ('dark', () => AppTheme.dark),
+  ]) {
+    testWidgets('publish confirmation fits 320 px at 2x text in $name mode', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      final plans = _approvedPlans(
+        title: 'Fifteen-day vegetarian plan with a long descriptive name',
+      );
+      final api = _PublishApi(plans);
+      await _pumpPage(
+        tester,
+        plans,
+        role: FitNepRole.admin,
+        api: api,
+        theme: theme(),
+      );
+      await tester.scrollUntilVisible(
+        find.text('Publish plan'),
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text('Publish plan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Publish plan'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final dialog = find.byKey(_publishDialog);
+      expect(Theme.of(tester.element(dialog)).brightness.name, name);
+      for (final key in [_publishCancel, _publishConfirm]) {
+        final button = find.byKey(key);
+        expect(button.hitTestable(), findsOneWidget);
+        final bounds = tester.getRect(button);
+        expect(bounds.left, greaterThanOrEqualTo(0));
+        expect(bounds.right, lessThanOrEqualTo(320));
+        expect(bounds.bottom, lessThanOrEqualTo(568));
+      }
+      // The explanation can be scrolled into view above the buttons.
+      final explanation = find.textContaining('today becomes Day 1');
+      await tester.ensureVisible(explanation);
+      await tester.pumpAndSettle();
+      expect(explanation.hitTestable(), findsOneWidget);
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+
+      await tester.tap(find.byKey(_publishConfirm));
+      await tester.pumpAndSettle();
+      expect(api.requests, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('My Plan opens any day of the published 15-day schedule', (
     tester,

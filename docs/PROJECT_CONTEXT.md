@@ -1,6 +1,6 @@
 # FitNEP project context
 
-Last updated: 2026-12-09
+Last updated: 2026-12-10
 
 ## Repository state
 
@@ -16,7 +16,9 @@ Last updated: 2026-12-09
   `0350e84` (backend meal library and exchange lists) and
   `c865185` (Flutter meal library, exchange lists and plan integration),
   both on top of `03c8a69`. The owner creates every commit manually.
-- Do not commit: `.scratch_emulators/`, the two `firebase-export-*` folders,
+- US32 (publish confirmation and regression tests) is complete in the
+  working tree on top of `3105882`; not yet committed (2026-12-10).
+- Do not commit: `.scratch_emulators/`, the three `firebase-export-*` folders,
   `US-20-reference/`.
 
 ## Product
@@ -241,6 +243,38 @@ replacement in the same position. No backend change.
 - Notes allow line breaks (plan meal notes can contain them).
 - The list is not paged (at most 400 meals per dietitian).
 
+## US32 publish an approved plan to the client
+
+Owner decisions (2026-12-10): A publishing stays admin-only (the story's
+"staff member" means an admin) and separate from approval; B the publication
+date is the start date, with no manual start date; C clients see all their
+published plans, not only the newest.
+
+- Only an admin on the client's care team can approve or publish. Staff,
+  dietitians, clients and unassigned admins are refused by the backend.
+- Approval and publishing are separate actions, and only an Approved plan can
+  be published: never a draft, submitted or returned plan, or one revised
+  after approval. An approved plan stays hidden from the client.
+- Publishing makes the plan visible to the client. The server sets
+  `published_at`; its Nepal calendar date is Day 1.
+- A new version replaces the visible one only when it is published, and
+  restarts at Day 1. Earlier versions stay in the plan history, which the
+  client cannot open.
+- "Publish plan" in `ClientRecordsPage` opens a confirmation
+  (`publish_plan_dialog`) with the plan name, version and the visibility and
+  Day 1 explanation. Cancel, Back or a tap outside sends nothing; Publish
+  sends one request, and repeated presses cannot send another.
+- The backend already met these rules; US32 changed no backend code.
+
+### US32 known limitations
+
+- Offline, the client has only the newest published plan; daily meals always
+  follow the most recently published one.
+- For catalogue plans, publishing creates the next version number, so the
+  client sees a higher number than the dialog. Day-wise plans keep theirs.
+- "Today" in the dialog means the Nepal date.
+- The dialog has not yet been checked on a device.
+
 ## Phase 5D (staff workspace) summary
 
 - `StaffTab`, `StaffTabScaffold` and `StaffBottomNavigation` in
@@ -453,6 +487,16 @@ replacement in the same position. No backend change.
   status. The dashboard BMI uses the setup height and weight; the wellness
   page combines the setup height with the latest intake weight.
 - Dietitian cards use initials and neutral placeholder text.
+
+## Verification (2026-12-10, US32 working tree)
+
+- `flutter analyze`: no issues. `flutter test`: 599 passed (9 new, all in
+  `client_records_page_test.dart`).
+- Emulator suite (scratch ports): 257 passed, 0 failed, 1 skipped
+  (pre-existing skip); 11 new tests in `rbac_emulator.test.ts`.
+- Backend unit tests: 253 passed, 0 failed. Both backend runs were made
+  before the dialog was added; no backend file changed afterwards.
+- `dart format` check: 376 files, 0 changed. `git diff --check`: clean.
 
 ## Verification (2026-12-09, US21 integrated on development `03c8a69`)
 

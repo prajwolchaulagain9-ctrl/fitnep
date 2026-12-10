@@ -66,6 +66,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   late Future<_WorkspaceContents> contents;
   String? error;
   bool saving = false;
+  bool _confirmingPublish = false;
   bool _refreshing = false;
   late final AppLifecycleListener _lifecycle;
   late final Timer _refreshTimer;
@@ -278,6 +279,25 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         .showSnackBar(const SnackBar(content: Text('Draft saved.')));
   }
 
+  /// Asks before a plan becomes visible to the client. Repeated taps open
+  /// only one dialog, so they can never send more than one request.
+  Future<bool> _confirmPublish(Map<String, dynamic> plan) async {
+    if (_confirmingPublish) return false;
+    _confirmingPublish = true;
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (_) => _PublishPlanDialog(
+          planTitle: plan['title'] as String? ?? 'Diet plan',
+          version: '${plan['version'] ?? 1}',
+        ),
+      );
+      return mounted && confirmed == true;
+    } finally {
+      _confirmingPublish = false;
+    }
+  }
+
   Future<void> _actOnPlan(Map<String, dynamic> plan, String action) async {
     if (saving) return;
     String? reason;
@@ -292,6 +312,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       );
       if (!mounted || reason == null) return;
     }
+    if (action == 'publish' && !await _confirmPublish(plan)) return;
     try {
       await _savePlan({
         'action': action,
@@ -949,6 +970,50 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       ),
     );
   }
+}
+
+class _PublishPlanDialog extends StatelessWidget {
+  const _PublishPlanDialog({required this.planTitle, required this.version});
+  final String planTitle;
+  final String version;
+
+  // A second tap while the dialog closes must not also close the page.
+  void _close(BuildContext context, bool confirmed) {
+    if (ModalRoute.of(context)?.isCurrent ?? false) {
+      Navigator.pop(context, confirmed);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    key: const Key('publish_plan_dialog'),
+    scrollable: true,
+    title: const Text('Publish this plan?'),
+    content: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 8,
+      children: [
+        Text(planTitle, style: Theme.of(context).textTheme.titleMedium),
+        Text('Version $version'),
+        const Text(
+          'The client will be able to see this plan, and today becomes Day 1.',
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        key: const Key('publish_plan_cancel'),
+        onPressed: () => _close(context, false),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        key: const Key('publish_plan_confirm'),
+        onPressed: () => _close(context, true),
+        child: const Text('Publish'),
+      ),
+    ],
+  );
 }
 
 class _PlanReasonDialog extends StatefulWidget {
