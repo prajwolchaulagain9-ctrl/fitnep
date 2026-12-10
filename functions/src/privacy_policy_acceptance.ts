@@ -40,7 +40,7 @@ export function validatePrivacyAcceptance(input: RegistrationPrivacyInput) {
   if (input.privacy_policy_accepted !== true ||
       input.privacy_policy_version !== privacyPolicyVersion) {
     throw new PrivacyAcceptanceError(
-      "Accept the current FitNEP Privacy Policy before registering.",
+      "Accept the current FitNep Privacy Policy before registering.",
     );
   }
   if (age === undefined && (input.terms_accepted !== true || input.terms_version !== "1" ||

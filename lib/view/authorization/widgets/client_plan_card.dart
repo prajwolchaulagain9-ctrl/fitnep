@@ -1,14 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
-import '../../../model/authorization/assigned_client.dart';
-import '../../../model/authorization/diet_plan.dart';
-import '../../../model/authorization/diet_plan_meals.dart';
-import '../../../model/nutrition/diet_plan_day.dart' as named;
-import '../../../model/nutrition/diet_plan_food.dart' as nutrition;
+import '../../../model/client/published_diet_plan.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
-import 'diet_plan_meals.dart';
+import 'diet_plan_meal_widgets.dart';
 
 /// Shown above a client's published plans.
 class PlanReadyHero extends StatelessWidget {
@@ -19,9 +16,7 @@ class PlanReadyHero extends StatelessWidget {
     key: Key('client_plan_ready'),
     icon: Icons.restaurant_menu_rounded,
     title: 'Your meal plan is ready',
-    message:
-        'Your dietitian has published your plan. Open the Meals tab to see '
-        'what to eat each day.',
+    message: 'Open Meals to view your plan day by day.',
   );
 }
 
@@ -40,7 +35,7 @@ enum _PlanTab {
 class ClientPlanCard extends StatefulWidget {
   const ClientPlanCard({required this.plan, super.key});
 
-  final Map<String, dynamic> plan;
+  final PublishedDietPlan plan;
 
   @override
   State<ClientPlanCard> createState() => _ClientPlanCardState();
@@ -48,18 +43,17 @@ class ClientPlanCard extends StatefulWidget {
 
 class _ClientPlanCardState extends State<ClientPlanCard> {
   _PlanTab _tab = _PlanTab.overview;
+  int? _selectedDay;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final plan = widget.plan;
-    final status = AssignedClientPlanStatus.fromApi(
-      plan['status'] ?? 'published',
-    );
-    final statusLabel = plan['publication_locked'] == true
-        ? AssignedClientPlanStatus.locked.label
-        : status.label;
     final tab = _tab;
+    final published = plan.publishedAt;
+    final publicationLabel = published == null
+        ? 'Published'
+        : 'Published ${DateFormat.yMMMd().format(published.toLocal())}';
     return FitCard(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Column(
@@ -73,15 +67,9 @@ class _ClientPlanCardState extends State<ClientPlanCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Text(plan.title, style: theme.textTheme.titleMedium),
                     Text(
-                      plan['title'] as String? ?? 'Diet plan',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    Text(
-                      status == AssignedClientPlanStatus.draft ||
-                              status == AssignedClientPlanStatus.unavailable
-                          ? statusLabel
-                          : 'Version ${plan['version'] ?? 1} • $statusLabel',
+                      'Version ${plan.version} • $publicationLabel',
                       style: theme.textTheme.bodySmall,
                     ),
                   ],
@@ -109,7 +97,11 @@ class _ClientPlanCardState extends State<ClientPlanCard> {
           const SizedBox(height: 12),
           switch (tab) {
             _PlanTab.overview => _Overview(plan: plan),
-            _PlanTab.meals => _Meals(plan: plan),
+            _PlanTab.meals => _Meals(
+              plan: plan,
+              selectedDay: _selectedDay,
+              onSelectDay: (day) => setState(() => _selectedDay = day),
+            ),
             _PlanTab.tips => const _Tips(),
           },
           const SizedBox(height: 8),
@@ -122,13 +114,13 @@ class _ClientPlanCardState extends State<ClientPlanCard> {
 class _Overview extends StatelessWidget {
   const _Overview({required this.plan});
 
-  final Map<String, dynamic> plan;
+  final PublishedDietPlan plan;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final description = plan['description'] as String? ?? '';
-    final dayCount = _dayCount(plan);
+    final description = plan.description;
+    final dayCount = plan.scheduleDays.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
@@ -143,8 +135,8 @@ class _Overview extends StatelessWidget {
               label: dayCount == 1 ? '1 day planned' : '$dayCount days planned',
             ),
           ),
-        if (plan['foods'] case final List foods when foods.isNotEmpty)
-          Text('Foods: ${foods.map((food) => food['name']).join(', ')}'),
+        if (plan.foodNames.isNotEmpty)
+          Text('Foods: ${plan.foodNames.join(', ')}'),
         if (description.isEmpty && dayCount == 0)
           Text(
             'Open the Meals tab to see your plan.',
@@ -155,72 +147,97 @@ class _Overview extends StatelessWidget {
       ],
     );
   }
-
-  static int _dayCount(Map<String, dynamic> plan) {
-    if (named.DietPlanDay.isCatalogueDays(plan['days'])) {
-      return named.DietPlanDay.readList(plan['days']).length;
-    }
-    if (plan['days'] != null) {
-      final structured = DietPlanDay.fromJson(plan['days']);
-      if (structured.isNotEmpty) return structured.length;
-    }
-    return dietPlanDaySummaries(plan).length;
-  }
 }
 
 class _Meals extends StatelessWidget {
-  const _Meals({required this.plan});
+  const _Meals({
+    required this.plan,
+    required this.selectedDay,
+    required this.onSelectDay,
+  });
 
-  final Map<String, dynamic> plan;
+  final PublishedDietPlan plan;
+  final int? selectedDay;
+  final ValueChanged<int?> onSelectDay;
 
   @override
   Widget build(BuildContext context) {
-    final portions = nutrition.DietPlanFood.readList(plan['food_items']);
-    final hasCatalogueDays = named.DietPlanDay.isCatalogueDays(plan['days']);
-    final structuredDays = plan['days'] == null || hasCatalogueDays
-        ? const <DietPlanDay>[]
-        : DietPlanDay.fromJson(plan['days']);
-    final days = dietPlanDaySummaries(plan);
-    final empty =
-        portions.isEmpty &&
-        !hasCatalogueDays &&
-        structuredDays.isEmpty &&
-        days.isEmpty;
+    final days = plan.scheduleDays;
+    final day = days.contains(selectedDay) ? selectedDay : days.firstOrNull;
+    final catalogueDay =
+        day != null && day > 0 && day <= plan.catalogueDays.length
+        ? plan.catalogueDays[day - 1]
+        : null;
+    final hasCatalogueMeals = catalogueDay?.meals.isNotEmpty ?? false;
+    final structuredMeals =
+        plan.structuredDays
+            .where((entry) => entry.number == day)
+            .firstOrNull
+            ?.meals ??
+        const [];
+    final legacyMeals = plan.legacyDays[day];
+    final scheduledPortions = [
+      for (final food in plan.portions)
+        if (food.slot case final slot? when slot.day == day) food,
+    ];
+    final generalPortions = plan.portions
+        .where((food) => food.slot == null)
+        .toList();
+    final hasMeals =
+        hasCatalogueMeals ||
+        structuredMeals.isNotEmpty ||
+        legacyMeals != null ||
+        scheduledPortions.isNotEmpty;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
-        if (portions.isNotEmpty) DietPlanPortions(foods: portions),
-        if (hasCatalogueDays)
-          DietPlanDaysView(days: named.DietPlanDay.readList(plan['days'])),
-        if (structuredDays.isNotEmpty)
-          ExpansionTile(
-            title: const Text('15-day meal schedule'),
-            tilePadding: EdgeInsets.zero,
-            initiallyExpanded: true,
-            children: [
-              DietPlanSchedule(
-                days: structuredDays,
-                showAcknowledgements: false,
+        if (day != null) ...[
+          InputDecorator(
+            decoration: const InputDecoration(labelText: 'Plan day'),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<int>(
+                key: const Key('client_plan_day_selector'),
+                isExpanded: true,
+                isDense: true,
+                value: day,
+                items: [
+                  for (final option in days)
+                    DropdownMenuItem(value: option, child: Text('Day $option')),
+                ],
+                onChanged: onSelectDay,
               ),
-            ],
+            ),
           ),
-        if (days.isNotEmpty)
-          ExpansionTile(
-            title: const Text('Meal schedule'),
-            tilePadding: EdgeInsets.zero,
-            initiallyExpanded: true,
-            expandedCrossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final day in days.entries)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('Day ${day.key}'),
-                  subtitle: Text(day.value),
-                ),
-            ],
+          AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            child: Column(
+              key: ValueKey(day),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                if (hasCatalogueMeals) DietPlanDayView(day: catalogueDay!),
+                for (final meal in structuredMeals)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(meal.type.label),
+                    subtitle: DietPlanMealDetails(meal: meal),
+                  ),
+                if (scheduledPortions.isNotEmpty)
+                  DietPlanPortions(foods: scheduledPortions, showHeader: false),
+                if (legacyMeals != null) Text(legacyMeals),
+                if (!hasMeals) const Text('No meals planned for this day.'),
+              ],
+            ),
           ),
-        if (empty) const Text('No meals have been added to this plan.'),
+        ],
+        if (generalPortions.isNotEmpty)
+          DietPlanPortions(foods: generalPortions),
+        if (day == null && generalPortions.isEmpty)
+          const Text('No meals have been added to this plan.'),
       ],
     );
   }
@@ -241,8 +258,7 @@ class _Tips extends StatelessWidget {
     ),
     (
       Icons.update_rounded,
-      'Your dietitian may publish a new version of your plan. The latest '
-          'version always appears here.',
+      'New published versions appear here when they’re ready.',
     ),
     (
       Icons.event_note_outlined,

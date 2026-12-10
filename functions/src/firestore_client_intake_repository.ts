@@ -508,7 +508,7 @@ function submittedData(
       ...(answers.full_name ? { full_name: answers.full_name } : {}),
       ...(answers.contact_email ? { contact_email: answers.contact_email } : {}),
       ...(answers.contact_phone ? { contact_phone: answers.contact_phone } : {}),
-      food_preferences: answers.food_preferences,
+      ...(answers.food_preferences ? { food_preferences: answers.food_preferences } : {}),
     },
   };
 }

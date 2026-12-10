@@ -99,7 +99,7 @@ class ClientDetailsController {
     if (fresh.profileReady != true) {
       throw const ClientIntakeException(
         ClientIntakeFailure.server,
-        'FitNEP could not confirm your date of birth. Please try again.',
+        'FitNep could not confirm your date of birth. Please try again.',
       );
     }
     return fresh;

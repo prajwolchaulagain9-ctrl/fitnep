@@ -11,12 +11,16 @@ import '../../../model/authorization/account.dart' show AuthorizationFailure;
 import '../../../model/authorization/assigned_client.dart';
 import '../../../model/authorization/diet_plan.dart';
 import '../../../model/authorization/diet_plan_meals.dart';
+import '../../../model/client/published_diet_plan.dart';
 import '../../../model/nutrition/diet_plan_day.dart' as named;
 import '../../../model/nutrition/diet_plan_food.dart' as nutrition;
 import '../../routes/app_routes.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../consultations/widgets/consultation_card.dart';
 import '../../../repo/authorization/authorization_repository.dart';
+import '../../../repo/authorization/published_diet_plan_cache.dart';
+import '../../../repo/authorization/published_diet_plans.dart';
+import '../../../viewmodel/client/offline_published_plan.dart';
 import '../../../model/onboarding/onboarding_journey.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../../repo/packages/package_repository.dart'
@@ -27,11 +31,14 @@ import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/client_plan_card.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../widgets/diet_plan_meals.dart';
+import '../widgets/diet_plan_meal_widgets.dart';
 import 'diet_plan_editor_page.dart';
 import 'new_fifteen_day_plan_page.dart';
 import '../../shared/status_badges.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../client/widgets/client_bottom_navigation.dart';
+import '../../client/widgets/client_plan_content.dart';
+import '../../client/widgets/saved_plan_fallback.dart';
 
 class ClientRecordsPage extends ConsumerStatefulWidget {
   const ClientRecordsPage({
@@ -56,7 +63,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     'weight-history': 'Weight history',
   };
   late String category;
-  late Future<List<_WorkspaceSection>> contents;
+  late Future<_WorkspaceContents> contents;
   String? error;
   bool saving = false;
   bool _refreshing = false;
@@ -94,21 +101,42 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   }
 
   void _load() {
+    contents = _loadContents();
+  }
+
+  Future<_WorkspaceContents> _loadContents() async {
     final repo = ref.read(authorizationRepositoryProvider);
-    contents = Future.wait([
-      if (widget.plansOnly)
-        Future.value(const _WorkspaceSection([], null))
-      else
-        _WorkspaceSection.load(
-          repo.all(
-            category == 'weight-history'
-                ? '$clientPath/weight-history'
-                : '$clientPath/records/$category',
-            'records',
-          ),
-        ),
-      _WorkspaceSection.load(repo.all('$clientPath/diet-plans', 'plans')),
-    ]);
+    final cache = ref.read(publishedDietPlanCacheProvider);
+    final clientId = widget.clientId;
+    final plansOnly = widget.plansOnly;
+    final plansPath = '$clientPath/diet-plans';
+    final recordsPath = category == 'weight-history'
+        ? '$clientPath/weight-history'
+        : '$clientPath/records/$category';
+    final session = await ref.read(routeSessionProvider.future);
+    final isClient = session?.role == FitNepRole.client;
+    final (records, managedPlans, publishedPlans) = await (
+      plansOnly
+          ? Future.value(
+              const _WorkspaceSection<Map<String, dynamic>>([], null),
+            )
+          : _WorkspaceSection.load(repo.all(recordsPath, 'records')),
+      isClient
+          ? Future.value(
+              const _WorkspaceSection<Map<String, dynamic>>([], null),
+            )
+          : _WorkspaceSection.load(repo.all(plansPath, 'plans')),
+      isClient
+          ? _WorkspaceSection.load(
+              loadPublishedDietPlans(repo, clientId, cache: cache),
+            )
+          : Future.value(const _WorkspaceSection<PublishedDietPlan>([], null)),
+    ).wait;
+    return (
+      records: records,
+      managedPlans: managedPlans,
+      publishedPlans: publishedPlans,
+    );
   }
 
   void _invalidateOnboarding([String? clientId]) {
@@ -376,13 +404,14 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
 
   Future<void> _replacePlan(Map<String, dynamic> plan) async {
     final refreshedContents = contents.then(
-      (sections) => [
-        sections[0],
-        _WorkspaceSection([
-          for (final item in sections[1].items)
+      (sections) => (
+        records: sections.records,
+        managedPlans: _WorkspaceSection([
+          for (final item in sections.managedPlans.items)
             item['id'] == plan['id'] ? plan : item,
-        ], sections[1].error),
-      ],
+        ], sections.managedPlans.error),
+        publishedPlans: sections.publishedPlans,
+      ),
     );
     setState(() {
       contents = refreshedContents;
@@ -436,6 +465,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final role = ref.watch(routeSessionProvider).value?.role;
     final isClient = role == FitNepRole.client;
     final mayManage = AuthorizationService(role)
@@ -445,7 +475,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.plansOnly ? 'Review diet plans' : 'Records and diet plans',
+          isClient
+              ? ClientTab.plan.label
+              : widget.plansOnly
+              ? 'Review diet plans'
+              : 'Records and diet plans',
         ),
         actions: [
           IconButton(
@@ -484,20 +518,29 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                 if (!snapshot.hasData) {
                   return const FitLoadingState(label: 'Loading diet plans');
                 }
-                final records = snapshot.data![0].items,
-                    plans = snapshot.data![1].items;
-                final recordsError = snapshot.data![0].error,
-                    plansError = snapshot.data![1].error;
-                return RefreshIndicator(
+                final sections = snapshot.data!;
+                final records = sections.records.items;
+                final recordsError = sections.records.error;
+                final managedPlans = sections.managedPlans.items;
+                final publishedPlans = sections.publishedPlans.items;
+                final plansError = isClient
+                    ? sections.publishedPlans.error
+                    : sections.managedPlans.error;
+                final hasPlans = isClient
+                    ? publishedPlans.isNotEmpty
+                    : managedPlans.isNotEmpty;
+                final workspace = RefreshIndicator(
                   onRefresh: _refresh,
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      16,
-                      16,
-                      16 + MediaQuery.paddingOf(context).bottom,
-                    ),
+                    padding: isClient
+                        ? ClientPlanContent.padding
+                        : EdgeInsets.fromLTRB(
+                            16,
+                            16,
+                            16,
+                            16 + MediaQuery.paddingOf(context).bottom,
+                          ),
                     children: [
                       Wrap(
                         alignment: WrapAlignment.spaceBetween,
@@ -531,7 +574,16 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                       if (plansError != null)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: Text(plansError),
+                          child: isClient
+                              ? FitCard(
+                                  padding: EdgeInsets.zero,
+                                  child: FitErrorState(
+                                    title: 'Could not load diet plans',
+                                    message: plansError,
+                                    onRetry: _refresh,
+                                  ),
+                                )
+                              : Text(plansError),
                         ),
                       if (!widget.plansOnly && mayManageConsultations)
                         Padding(
@@ -545,7 +597,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                         ),
                       if (!widget.plansOnly &&
                           (role == FitNepRole.staff ||
-                              (plans.isEmpty &&
+                              (!hasPlans &&
                                   plansError == null &&
                                   (isClient || role == FitNepRole.dietitian))))
                         Padding(
@@ -567,11 +619,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                             },
                           ),
                         ),
-                      if (plans.isEmpty && plansError == null)
+                      if (!hasPlans && plansError == null)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 16),
                           child: FitCard(
                             child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const IconBadge(
                                   icon: Icons.restaurant_menu_rounded,
@@ -579,31 +632,53 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
-                                  child: Text(
-                                    isClient
-                                        ? 'No published diet plans yet. Your plan will appear here once your dietitian publishes it.'
-                                        : 'No diet plans have been assigned.',
-                                  ),
+                                  child: isClient
+                                      ? Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          spacing: 4,
+                                          children: [
+                                            Text(
+                                              'No published diet plans yet.',
+                                              style:
+                                                  theme.textTheme.titleMedium,
+                                            ),
+                                            Text(
+                                              'Your plan will appear here after your consultation, once the FitNep team publishes it.',
+                                              style: theme.textTheme.bodyMedium
+                                                  ?.copyWith(
+                                                    color: theme
+                                                        .colorScheme
+                                                        .onSurfaceVariant,
+                                                  ),
+                                            ),
+                                          ],
+                                        )
+                                      : const Text(
+                                          'No diet plans have been assigned.',
+                                        ),
                                 ),
                               ],
                             ),
                           ),
                         ),
-                      if (plans.isNotEmpty)
+                      if (hasPlans)
                         Padding(
                           padding: const EdgeInsets.only(top: 12),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             spacing: 12,
                             children: [
-                              if (isClient) const PlanReadyHero(),
-                              for (final plan in plans)
-                                isClient
-                                    ? ClientPlanCard(
-                                        key: ValueKey(plan['id']),
-                                        plan: plan,
-                                      )
-                                    : _planCard(plan, role),
+                              if (isClient) ...[
+                                const PlanReadyHero(),
+                                for (final plan in publishedPlans)
+                                  ClientPlanCard(
+                                    key: ValueKey(plan.id),
+                                    plan: plan,
+                                  ),
+                              ] else
+                                for (final plan in managedPlans)
+                                  _planCard(plan, role),
                             ],
                           ),
                         ),
@@ -616,6 +691,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                         const SizedBox(height: 8),
                         DropdownButtonFormField<String>(
                           initialValue: category,
+                          isExpanded: true,
                           decoration: const InputDecoration(
                             labelText: 'Record category',
                           ),
@@ -623,7 +699,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                             for (final entry in categories.entries)
                               DropdownMenuItem(
                                 value: entry.key,
-                                child: Text(entry.value),
+                                child: Text(
+                                  entry.value,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                           ],
                           onChanged: (value) {
@@ -673,6 +753,15 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                     ],
                   ),
                 );
+                if (!isClient) return workspace;
+                final planContent = ClientPlanContent(child: workspace);
+                return canShowSavedPlan(sections.publishedPlans.failure)
+                    ? SavedPlanFallback(
+                        embedded: true,
+                        onReconnect: _refresh,
+                        child: planContent,
+                      )
+                    : planContent;
               },
             ),
           ),
@@ -1391,19 +1480,25 @@ class _PlanWarning extends StatelessWidget {
   );
 }
 
-class _WorkspaceSection {
-  const _WorkspaceSection(this.items, this.error);
-  final List<Map<String, dynamic>> items;
+typedef _WorkspaceContents = ({
+  _WorkspaceSection<Map<String, dynamic>> records,
+  _WorkspaceSection<Map<String, dynamic>> managedPlans,
+  _WorkspaceSection<PublishedDietPlan> publishedPlans,
+});
+
+class _WorkspaceSection<T> {
+  const _WorkspaceSection(this.items, this.error, [this.failure]);
+  final List<T> items;
   final String? error;
-  static Future<_WorkspaceSection> load(
-    Future<List<Map<String, dynamic>>> request,
-  ) async {
+  final Object? failure;
+  static Future<_WorkspaceSection<T>> load<T>(Future<List<T>> request) async {
     try {
       return _WorkspaceSection(await request, null);
     } catch (error) {
       return _WorkspaceSection(
         const [],
         friendlyErrorMessage(error, action: 'load this section'),
+        error,
       );
     }
   }

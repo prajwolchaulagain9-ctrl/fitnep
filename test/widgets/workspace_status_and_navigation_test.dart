@@ -44,9 +44,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../support/offline_hosted_session.dart';
-import '../admin/admin_fakes.dart';
-import '../dietitian/dietitian_fakes.dart' show NoNotifications;
+import '../support/offline_hosted_session.dart';
+import '../features/admin/admin_fakes.dart';
+import '../features/dietitian/dietitian_fakes.dart' show NoNotifications;
 
 void main() {
   group('status mappings', () {
@@ -630,7 +630,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.text('FitNEP could not load this section. Please try again.'),
+      find.text('FitNep could not load this section. Please try again.'),
       findsOneWidget,
     );
     expect(find.textContaining('FormatException'), findsNothing);
@@ -747,11 +747,8 @@ class _BrokenPrivacy extends Fake implements PrivacyPreferencesRepository {
 
 class _BrokenPlans extends Fake implements AuthorizationRepository {
   @override
-  Future<List<Map<String, dynamic>>> all(
-    String path,
-    String key, {
-    Map<String, dynamic>? query,
-  }) async => throw const FormatException('Unexpected character at 1');
+  Future<PublishedPlanRows> publishedPlans(String clientId) async =>
+      throw const FormatException('Unexpected character at 1');
 }
 
 const _clientJson = <String, dynamic>{

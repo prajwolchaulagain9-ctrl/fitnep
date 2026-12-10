@@ -515,6 +515,26 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual(reread.body.data.answers, answers);
   });
 
+  it("submits a current intake without optional contact or lifestyle answers", async () => {
+    const { api, draft, owner, submit } = await submissionFixture();
+    await db.doc("client_intakes/client").delete();
+    await db.doc("users/client").update({ date_of_birth: "1990-01-01" });
+    const answers = {
+      full_name: draft.answers.full_name,
+      height_cm: "175", weight_kg: "70", medical_history: "None",
+      allergies: "None", dietary_restrictions: "None",
+    };
+    const input = { ...draft, answers };
+    const saved = await api.put("/intakes/me/draft")
+      .auth(owner, { type: "bearer" }).send(input).expect(200);
+    const submitted = await submit({
+      ...input, expected_draft_revision: saved.body.data.draft_revision,
+      request_id: "submit-only-required-health-answers",
+    }).expect(200);
+    assert.deepEqual(submitted.body.data.answers, answers);
+    assert.equal(submitted.body.data.draft_revision, 0);
+  });
+
   it("revokes intake history and review when consent or live account authority changes", async () => {
     const { api, draft, owner, submit } = await submissionFixture();
     const dietitian = await intakeTestToken(auth, "dietitian");

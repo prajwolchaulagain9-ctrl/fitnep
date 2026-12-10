@@ -9,7 +9,7 @@ import { canReadWorkflowRecord, permissions, PermissionDeniedError, requirePermi
 import { endpointAccess } from "./endpoint_access";
 import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
-import { onboarding, saveOnboarding } from "./onboarding";
+import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
 import { readDailyMeals, readMealReminderPlan, saveDailyMealStatus } from "./client_daily_meals";
 import { readWeightReminderSchedule, saveWeightReminderSchedule } from "./weight_reminders";

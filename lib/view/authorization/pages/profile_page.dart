@@ -15,7 +15,7 @@ import '../../../model/authorization/role_permissions.dart';
 import '../../../repo/notifications/reminder_preferences_repository.dart';
 import '../../../repo/shared/firebase_providers.dart';
 import '../../../repo/shared/friendly_error.dart';
-import '../../../viewmodel/account/own_profile.dart';
+import '../../../viewmodel/account/own_profile_controller.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -262,7 +262,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         (true, null) => const FitLoadingState(label: 'Loading your profile'),
         (_, null) => FitErrorState(
           title: 'Profile unavailable',
-          message: loadError ?? 'FitNEP could not load your profile.',
+          message: loadError ?? 'FitNep could not load your profile.',
           onRetry: _load,
         ),
         (_, final FitNepAccount current) => ListView(
@@ -538,7 +538,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         FitSettingsTile(
           key: const Key('account_about'),
           icon: Icons.info_outline_rounded,
-          title: 'About FitNEP',
+          title: 'About FitNep',
           onTap: () => context.push(AppRoutes.aboutPath),
         ),
         FitSettingsTile(

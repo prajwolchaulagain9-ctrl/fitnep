@@ -63,6 +63,13 @@ final mealReminderSyncProvider =
               ),
             )
           : null;
+      if (uid != null && preferences?.asData?.value.enabled == true) {
+        ref.listen(clientDailyMealsProvider(uid), (_, schedule) {
+          if (!schedule.isLoading && schedule.asData != null) {
+            ref.invalidateSelf();
+          }
+        }, weak: true);
+      }
       await alarms.retainOnly(owner.retainedUid);
       if (!current ||
           uid == null ||

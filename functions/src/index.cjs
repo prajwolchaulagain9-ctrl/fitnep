@@ -21,7 +21,7 @@ exports.checkSession = onCall(
       if (!(error instanceof PermissionDeniedError)) throw new HttpsError('unavailable', 'Account verification is unavailable.');
       await new FirestoreAuditStore(getFirestore()).denied({ uid: token.uid, role: account?.role ?? null,
         action: 'check_session', resource: 'session', reason: error.reason });
-      throw new HttpsError('permission-denied', 'This account cannot access FitNEP. Contact support.');
+      throw new HttpsError('permission-denied', 'This account cannot access FitNep. Contact support.');
     }
     return { uid: token.uid, role: account.role };
   },

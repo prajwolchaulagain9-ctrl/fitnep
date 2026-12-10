@@ -32,6 +32,7 @@ import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 
@@ -152,6 +153,12 @@ class _Repository extends AuthorizationRepository {
   Future<FitNepAccount> current() async => account;
   @override
   Stream<FitNepAccount?> watchAccount(String uid) => changes.stream;
+  @override
+  Future<PublishedPlanRows> publishedPlans(String clientId) async => (
+    rows: await all('clients/$clientId/diet-plans', 'plans'),
+    sessionId: null,
+  );
+
   void changeRole(FitNepRole role) {
     account = FitNepAccount.fromJson(_data(role));
     changes.add(account);
@@ -457,6 +464,7 @@ Future<ProviderContainer> _open(
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets('My profile opens saved health information without a package', (
     tester,
   ) async {
@@ -1306,7 +1314,7 @@ void main() {
       await tester.tap(nutrition);
       await tester.pumpAndSettle();
 
-      expect(find.text('Records and diet plans'), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'My Plan'), findsOneWidget);
       expect(find.text('Published diet plans'), findsOneWidget);
       expect(
         find.textContaining('No published diet plans yet.'),
@@ -1355,7 +1363,7 @@ void main() {
       // Records can also open on a requested category.
       container.read(appRouterProvider).go(AppRoutes.clientWeightHistory);
       await tester.pumpAndSettle();
-      expect(find.text('Records and diet plans'), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'My Plan'), findsOneWidget);
       final entry = find.text('weight kg: 68.4');
       await tester.scrollUntilVisible(entry, 200);
       expect(entry, findsOneWidget);

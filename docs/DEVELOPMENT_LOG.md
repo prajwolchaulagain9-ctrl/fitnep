@@ -17,12 +17,12 @@ Newest entries first.
   3. **Routing integration** — `lib/view/routes/app_router.dart` (staff
      branches for Home, Profile, Clients, Payments, Notifications) and the
      existing tests the intended change affects:
-     `test/features/admin/admin_phase4_test.dart` (expects
+     `test/features/admin/admin_workspace_test.dart` (expects
      `StaffHomePage` and the staff bar, still no admin bar),
      `test/app/routes/app_router_notification_test.dart` (taps the
      Notifications tab by key), `test/widgets/role_authorization_test.dart`
      (scrolls to the Audit logs shortcut before tapping).
-  4. **Phase 5D tests** — new `test/features/phase5d/phase5d_test.dart`
+  4. **Phase 5D tests** — new `test/features/staff/staff_workspace_test.dart`
      (four permission combinations, live revocation, badge 0/3/120 with
      semantics, Home data loading, tab navigation, Home reselect, sign-out
      confirmation, forced password change, 320 px / 2× text in light and
@@ -87,7 +87,7 @@ Newest entries first.
 - Owner approved 5B after Android testing, then the 5C plan with decisions
   D1–D6.
 - New: `lib/view/shared/status_badges.dart`,
-  `test/features/phase5c/phase5c_test.dart`.
+  `test/widgets/workspace_status_and_navigation_test.dart`.
 - Shared: `FitTabBar` badge (`badgeCount`, `fitTabBadgeKey`); client,
   dietitian and admin bars show unread counts; client bar now uses
   `FitTabBar`; `EmptyStateWidget`/`LoadingMessage` delegate to `Fit*`
@@ -125,7 +125,7 @@ Newest entries first.
 - New: `lib/widgets/ui/settings_group.dart` (`FitSettingsGroup`,
   `FitSettingsTile`), `lib/view/account/widgets/account_header.dart`,
   `lib/view/authentication/confirm_sign_out.dart`,
-  `lib/viewmodel/account/own_profile.dart`.
+  `lib/viewmodel/account/own_profile_controller.dart`.
 - `profile_page.dart` rebuilt as the hub for all four roles. Save payload,
   guardian consent and date-of-birth validation unchanged; added instant
   contact email and phone checks (server rules), a date picker, Save only
@@ -208,7 +208,7 @@ Newest entries first.
   with `FitTone` so dark mode reads correctly.
 - Layout fixes found by the new tests at 320 px with 2× text: the client
   profile payment-history row and the users-and-roles role dropdown.
-- Tests: `test/features/admin/admin_phase4_test.dart` (summary unit tests,
+- Tests: `test/features/admin/admin_workspace_test.dart` (summary unit tests,
   admin tabs, dashboard never loads client lists, staff with and without
   payment access, 320 px / 2× text light and dark layouts for seven admin
   screens). Updated `staff_accounts_page_test` for the status pills and

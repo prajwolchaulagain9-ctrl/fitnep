@@ -18,7 +18,7 @@ export class BrevoMailer {
       method: "POST",
       headers: { "api-key": this.environment.BREVO_API_KEY!.trim(), "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({
-        sender: { email: this.environment.BREVO_SENDER_EMAIL!.trim(), name: this.environment.BREVO_SENDER_NAME || "FitNEP" },
+        sender: { email: this.environment.BREVO_SENDER_EMAIL!.trim(), name: this.environment.BREVO_SENDER_NAME || "FitNep" },
         to: [{ email }], subject, textContent,
       }),
       signal: AbortSignal.timeout(15_000),

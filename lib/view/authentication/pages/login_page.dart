@@ -71,7 +71,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
     return RecoveryPage(
       title: 'Welcome back',
-      description: 'Log in to your FitNEP account.',
+      description: 'Log in to your FitNep account.',
       child: AutofillGroup(
         child: Form(
           key: _formKey,

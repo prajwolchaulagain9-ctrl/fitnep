@@ -79,7 +79,7 @@ class RouteAccessGate extends ConsumerWidget {
             title: 'Access unavailable',
             message: error is AuthorizationFailure
                 ? error.message
-                : 'FitNEP could not verify your session. Please try again.',
+                : 'FitNep could not verify your session. Please try again.',
             onRetry: () {
               ref.invalidate(accountSessionProvider);
               ref.invalidate(routeSessionProvider);
@@ -89,7 +89,7 @@ class RouteAccessGate extends ConsumerWidget {
             if (session == null) {
               return const _AccessMessage(
                 title: 'Sign in required',
-                message: 'Sign in to access this FitNEP page.',
+                message: 'Sign in to access this FitNep page.',
               );
             }
             if (!session.authorization.hasPermission(requiredPermission)) {
@@ -172,7 +172,7 @@ class _AccessMessage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: AppBar(title: const Text('FitNEP')),
+    appBar: AppBar(title: const Text('FitNep')),
     body: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
@@ -193,7 +193,7 @@ class _AccessMessage extends ConsumerWidget {
                 ),
               FilledButton(
                 onPressed: () => context.go(AppRoutes.dashboard),
-                child: const Text('Back to FitNEP'),
+                child: const Text('Back to FitNep'),
               ),
               if (ref.watch(authenticationStateProvider).value != null)
                 TextButton(

@@ -6,7 +6,7 @@ import '../../../model/nutrition/diet_plan_day.dart';
 import '../../../model/nutrition/diet_plan_food.dart' show DietPlanFood;
 import '../../../model/nutrition/diet_plan_nutrition.dart';
 import '../../../model/shared/nepal_time.dart';
-import '../../authorization/widgets/diet_plan_meals.dart' show dietMealTime;
+import '../../authorization/widgets/diet_plan_meal_widgets.dart' show dietMealTime;
 import 'diet_plan_nutrition_summary.dart';
 import 'diet_plan_portions.dart';
 import 'food_catalogue_picker.dart';

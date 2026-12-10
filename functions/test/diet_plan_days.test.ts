@@ -23,6 +23,21 @@ it("gives clients the publication date of the visible plan, not the draft", () =
   assert.equal(publicDietPlan("plan", document, true, null), null);
 });
 
+it("preserves legacy publication dates and uses the visible snapshot's saved date", () => {
+  const document = {
+    status: "draft",
+    created_at: "2026-12-01T00:00:00Z",
+    published_at: "2026-12-03T06:00:00+05:45",
+    published: { status: "published", title: "Published plan", created_at: "2026-12-02T00:00:00Z" },
+  };
+  const consultationCompletedAt = Date.parse(document.created_at);
+  const plan = publicDietPlan("plan", document, true, consultationCompletedAt);
+  assert.equal(plan && "published_at" in plan && plan.published_at, "2026-12-03T00:15:00.000Z");
+  const legacy = publicDietPlan("plan", { ...document, published_at: undefined }, true, consultationCompletedAt);
+  assert.equal(legacy?.created_at, "2026-12-02T00:00:00.000Z");
+  assert.equal(legacy && "published_at" in legacy, false);
+});
+
 const planDaySelectionFoodIds = (days: readonly PlanDaySelection[]) => planDaySelections(days).map(food => food.food_id);
 
 const riceNutrition = {

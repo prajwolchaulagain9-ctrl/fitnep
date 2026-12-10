@@ -8,7 +8,7 @@ import '../../../viewmodel/notifications/meal_reminder_sync.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/empty_state_widget.dart';
 import '../../../widgets/loading_message.dart';
-import '../../authorization/widgets/diet_plan_meals.dart';
+import '../../authorization/widgets/diet_plan_meal_widgets.dart';
 
 class ClientMealsPage extends ConsumerStatefulWidget {
   const ClientMealsPage({required this.clientId, super.key});

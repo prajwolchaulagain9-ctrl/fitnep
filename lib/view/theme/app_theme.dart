@@ -19,41 +19,41 @@ class AppColors {
         )
       : light;
 
-  // Fresh FitNEP green. Every pairing keeps WCAG AA contrast (4.5:1 for text).
-  static const primary = Color(0xFF18763F);
-  static const darkPrimary = Color(0xFF86DCA6);
-  static const primaryContainer = Color(0xFFDDF2E4);
-  static const darkPrimaryContainer = Color(0xFF1F3B2A);
+  // Linen & Olive (light) and Pine & Mint (dark).
+  static const primary = Color(0xFF4D5D34);
+  static const darkPrimary = Color(0xFF88E0B8);
+  static const primaryContainer = Color(0xFFE7EBD7);
+  static const darkPrimaryContainer = Color(0xFF263F35);
 
-  /// A brighter accent for large graphics (rings, charts, illustrations).
-  /// Not for body text: it does not meet text contrast on white.
-  static const accent = Color(0xFF2FAF62);
-  static const darkAccent = Color(0xFF5FCB8A);
+  /// Accent for large graphics such as rings and charts.
+  static const accent = Color(0xFF6C7F45);
+  static const darkAccent = Color(0xFF69CBA8);
 
-  // Reverse the light and dark tones across the complete wordmark.
-  static const logoBackground = Color(0xFFDDF2E4);
-  static const logoForeground = Color(0xFF14632F);
-  static const darkLogoBackground = Color(0xFF183526);
-  static const darkLogoForeground = Color(0xFFA6E8BE);
+  // Match the existing light and dark launcher artwork.
+  static const logoBackground = primaryContainer;
+  static const logoForeground = Color(0xFF3B4C2D);
+  static const darkLogoBackground = Color(0xFF263B31);
+  static const darkLogoForeground = Color(0xFFABE6C2);
 
   // Backgrounds
-  static const background = Color(0xFFF5F9F6);
-  static const surface = Color(0xFFFFFFFF);
-  static const surfaceVariant = Color(0xFFEEF4EF);
+  static const background = Color(0xFFF7F7F0);
+  static const darkBackground = Color(0xFF131E19);
+  static const surface = Color(0xFFFDFCF7);
+  static const surfaceVariant = Color(0xFFE9ECDF);
   static const surfaceElevated = Color(0xFFFFFFFF);
   static const cardBackground = Color(0xFFFFFFFF);
-  static const divider = Color(0xFFD5E3D9);
-  static const fieldBorder = Color(0xFF6E7D73);
+  static const divider = Color(0xFFD5D8CB);
+  static const fieldBorder = Color(0xFF727A66);
 
   /// Soft top-to-bottom wash used behind headers and hero sections.
-  static const heroGradientStart = Color(0xFFE6F6EC);
-  static const heroGradientEnd = Color(0xFFF5F9F6);
-  static const darkHeroGradientStart = Color(0xFF1A3324);
-  static const darkHeroGradientEnd = Color(0xFF131E19);
+  static const heroGradientStart = primaryContainer;
+  static const heroGradientEnd = Color(0xFFEDF0E2);
+  static const darkHeroGradientStart = darkPrimaryContainer;
+  static const darkHeroGradientEnd = Color(0xFF23382F);
 
   // Text
-  static const textPrimary = Color(0xFF16211A);
-  static const textSecondary = Color(0xFF4A5A50);
+  static const textPrimary = Color(0xFF1C2118);
+  static const textSecondary = Color(0xFF50574A);
   static const textDisabled = Color(0xFFA8AFB4);
   static const textInverse = Color(0xFFFFFFFF);
 
@@ -102,45 +102,61 @@ abstract final class AppTheme {
           brightness: brightness,
         ).copyWith(
           primary: isLight ? AppColors.primary : AppColors.darkPrimary,
-          onPrimary: isLight ? Colors.white : const Color(0xFF00391C),
+          onPrimary: isLight ? Colors.white : const Color(0xFF122B20),
           primaryContainer: isLight
               ? AppColors.primaryContainer
               : AppColors.darkPrimaryContainer,
           onPrimaryContainer: isLight
               ? AppColors.textPrimary
-              : const Color(0xFFD6F5E0),
+              : const Color(0xFFE0F4E9),
           secondary: isLight
-              ? const Color(0xFF3E6B4F)
-              : const Color(0xFFB4D8C0),
-          onSecondary: isLight ? Colors.white : const Color(0xFF14301F),
+              ? const Color(0xFF566145)
+              : const Color(0xFFBCD3C6),
+          onSecondary: isLight ? Colors.white : const Color(0xFF21362B),
           secondaryContainer: isLight
-              ? const Color(0xFFE3F0E6)
-              : const Color(0xFF2B4335),
+              ? const Color(0xFFE8ECDD)
+              : const Color(0xFF2B4036),
           onSecondaryContainer: isLight
               ? AppColors.textPrimary
-              : const Color(0xFFE1F2E6),
-          surface: isLight ? AppColors.surface : const Color(0xFF131E19),
+              : const Color(0xFFE1F1E7),
+          tertiary: isLight ? const Color(0xFF3F6859) : const Color(0xFFA6D6C5),
+          onTertiary: isLight ? Colors.white : const Color(0xFF17372C),
+          tertiaryContainer: isLight
+              ? const Color(0xFFE3EFE9)
+              : const Color(0xFF254139),
+          onTertiaryContainer: isLight
+              ? const Color(0xFF264A3D)
+              : const Color(0xFFE1F3EB),
+          surface: isLight ? AppColors.surface : AppColors.darkBackground,
           onSurface: isLight ? AppColors.textPrimary : const Color(0xFFF1F5EF),
           onSurfaceVariant: isLight
               ? AppColors.textSecondary
-              : const Color(0xFFC1CEC4),
+              : const Color(0xFFC5D2C9),
           surfaceContainerLowest: isLight
-              ? Colors.white
+              ? const Color(0xFFFFFEF9)
               : const Color(0xFF0E1713),
           surfaceContainerLow: isLight
-              ? const Color(0xFFF3F8F4)
-              : const Color(0xFF1C2A24),
+              ? const Color(0xFFF4F4EB)
+              : const Color(0xFF192C25),
           surfaceContainer: isLight
-              ? const Color(0xFFEFF5F1)
-              : const Color(0xFF23342C),
+              ? const Color(0xFFF0F1E7)
+              : const Color(0xFF21342C),
           surfaceContainerHigh: isLight
-              ? const Color(0xFFEAF2EC)
-              : const Color(0xFF293B32),
+              ? const Color(0xFFEDF0E4)
+              : const Color(0xFF293E34),
           surfaceContainerHighest: isLight
               ? AppColors.surfaceVariant
-              : const Color(0xFF32463C),
-          outline: isLight ? AppColors.fieldBorder : const Color(0xFF879D90),
-          outlineVariant: isLight ? AppColors.divider : const Color(0xFF3D5549),
+              : const Color(0xFF30463B),
+          outline: isLight ? AppColors.fieldBorder : const Color(0xFF899E92),
+          outlineVariant: isLight ? AppColors.divider : const Color(0xFF3C5348),
+          inverseSurface: isLight
+              ? const Color(0xFF30382A)
+              : const Color(0xFFE5F2E8),
+          onInverseSurface: isLight
+              ? const Color(0xFFF1F2E8)
+              : const Color(0xFF213029),
+          inversePrimary: isLight ? AppColors.darkPrimary : AppColors.primary,
+          surfaceTint: isLight ? AppColors.primary : AppColors.darkPrimary,
           error: isLight ? const Color(0xFFB3262F) : const Color(0xFFFFB4AB),
         );
     final background = isLight ? AppColors.background : scheme.surface;

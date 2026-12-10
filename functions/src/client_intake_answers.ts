@@ -120,25 +120,19 @@ export function ageRequiresGuardian(answers: IntakeAnswers, today: Date): boolea
 }
 
 export function hasLegacyIntakeDetails(answers: IntakeAnswers): boolean {
-  if (answers.age !== undefined || answers.date_of_birth !== undefined) return true;
-  if (hasCompanyIntakeDetails(answers)) return false;
-  // Older forms collected profile details in the intake itself.
-  return (["full_name", "contact_email", "contact_phone"] as const)
-    .some(field => answers[field] !== undefined);
+  return answers.age !== undefined || answers.date_of_birth !== undefined;
 }
 
 export function validateIntakeSubmission(answers: IntakeAnswers, today = new Date(), healthOnly = false): number {
-  const companyForm = hasCompanyIntakeDetails(answers);
   const required = [
-    "height_cm", "weight_kg", "medical_history", "allergies",
-    "dietary_restrictions", "food_preferences",
-    ...(companyForm ? companyFormFields : ["fitness_goals"] as const),
+    "height_cm", "weight_kg", "medical_history", "allergies", "dietary_restrictions",
+    ...(!healthOnly ? ["fitness_goals", "food_preferences"] as const : []),
   ] as const;
   for (const field of required) {
     if (!answers[field]) throw new IntakeAnswerError(`${intakeFields[field].label} is required.`);
   }
   if (!healthOnly) validateLegacyIntakeDetails(answers, today);
-  if (!healthOnly || companyForm) validateContact(answers);
+  validateContact(answers, !healthOnly);
   validateIntakeChoices(answers);
   validateIntakeMeasurements(answers);
   const bmi = Number(answers.weight_kg) / (Number(answers.height_cm) / 100) ** 2;
@@ -154,29 +148,17 @@ function validateLegacyIntakeDetails(answers: IntakeAnswers, today: Date): void 
   }
 }
 
-const companyFormFields = [
-  "full_name", "contact_email", "contact_phone", "gender", "current_country",
-  "emergency_contact_phone", "package_choice", "dietary_preference", "meal_types",
-  "daily_cooking_time", "can_cook_daily", "meal_complexity", "repeat_meals",
-  "cook_lunch_dinner_separately", "disliked_foods", "two_day_food_intake_log",
-  "daily_energy_levels", "daily_water_intake", "average_nightly_sleep_hours",
-  "daily_activity_level", "workout_frequency",
-] as const;
-
-function hasCompanyIntakeDetails(answers: IntakeAnswers) {
-  return companyFormFields.some(field => field !== "full_name" && field !== "contact_email" &&
-    field !== "contact_phone" && answers[field] !== undefined);
-}
-
-function validateContact(answers: IntakeAnswers) {
-  const { contact_email: email, contact_phone: phone } = answers;
-  if (!email && !phone) throw new IntakeAnswerError("Enter a contact email or phone number.");
+function validateContact(answers: IntakeAnswers, required: boolean) {
+  const { contact_email: email, contact_phone: phone, emergency_contact_phone: emergencyPhone } = answers;
+  if (required && !email && !phone) throw new IntakeAnswerError("Enter a contact email or phone number.");
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw new IntakeAnswerError("Enter a valid contact email.");
   }
-  if (phone && (!/^\+?[0-9 ().-]+$/.test(phone) ||
-      !/^\d{7,15}$/.test(phone.replace(/\D/g, "")))) {
-    throw new IntakeAnswerError("Enter a phone number with 7 to 15 digits.");
+  for (const value of [phone, emergencyPhone]) {
+    if (value && (!/^\+?[0-9 ().-]+$/.test(value) ||
+        !/^\d{7,15}$/.test(value.replace(/\D/g, "")))) {
+      throw new IntakeAnswerError("Enter a phone number with 7 to 15 digits.");
+    }
   }
 }
 

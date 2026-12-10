@@ -25,7 +25,7 @@ class FitNepAccount {
     if (role == null ||
         !['active', 'inactive'].contains(data['account_status'])) {
       throw const FormatException(
-        'This account has no valid FitNEP role or status.',
+        'This account has no valid FitNep role or status.',
       );
     }
     return FitNepAccount(

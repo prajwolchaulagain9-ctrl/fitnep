@@ -26,7 +26,7 @@ Future<bool> confirmAndSignOut(
       key: const Key('sign_out_dialog'),
       title: const Text('Sign out?'),
       content: const Text(
-        'You will need to sign in again to use FitNEP on this device.',
+        'You will need to sign in again to use FitNep on this device.',
       ),
       actions: [
         TextButton(

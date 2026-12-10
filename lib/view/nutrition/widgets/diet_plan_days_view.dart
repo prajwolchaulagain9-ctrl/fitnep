@@ -22,17 +22,17 @@ class DietPlanDaysView extends StatelessWidget {
       spacing: 12,
       children: [
         for (final (index, day) in days.indexed)
-          _DaySection(day: day, number: index + 1),
+          DietPlanDayView(day: day, number: index + 1),
       ],
     );
   }
 }
 
-class _DaySection extends StatelessWidget {
-  const _DaySection({required this.day, required this.number});
+class DietPlanDayView extends StatelessWidget {
+  const DietPlanDayView({required this.day, this.number, super.key});
 
   final DietPlanDay day;
-  final int number;
+  final int? number;
 
   @override
   Widget build(BuildContext context) {
@@ -48,15 +48,16 @@ class _DaySection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 14,
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Day $number',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
+          if (number case final dayNumber?)
+            Semantics(
+              header: true,
+              child: Text(
+                'Day $dayNumber',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
-          ),
           if (day.meals.any((meal) => meal.foods.isNotEmpty))
             DietPlanNutritionSummary(
               title: 'Daily nutrition',

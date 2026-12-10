@@ -51,8 +51,8 @@ enum FitTone { brand, success, warning, danger, info, neutral }
       background: bg(AppColors.error, AppColors.statusInactiveContainer),
     ),
     FitTone.info => (
-      foreground: fg(AppColors.info, AppColors.packageBasicContainer),
-      background: bg(AppColors.info, AppColors.packageBasicContainer),
+      foreground: colors.onTertiaryContainer,
+      background: colors.tertiaryContainer,
     ),
     FitTone.neutral => (
       foreground: colors.onSurfaceVariant,

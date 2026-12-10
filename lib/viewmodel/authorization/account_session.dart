@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'authorization_refresh.dart';
 import '../authentication/authentication_controller.dart';
 import '../../repo/authorization/authorization_repository.dart';
+import '../../repo/authorization/published_diet_plan_cache.dart';
 import '../../model/authorization/account.dart';
+import '../../model/authorization/role_permissions.dart';
 
 // Firebase Auth supplies identity; only live, server-owned accounts supply roles.
 final accountSessionProvider = StreamProvider<FitNepAccount?>((ref) async* {
@@ -16,14 +18,38 @@ final accountSessionProvider = StreamProvider<FitNepAccount?>((ref) async* {
     return;
   }
   final repository = ref.watch(authorizationRepositoryProvider);
-  final initial = await repository.current();
+  final planCache = ref.read(publishedDietPlanCacheProvider);
+
+  void clearForDeniedRequest(Object error) {
+    if (error is AuthorizationRequestFailure && error.isAccessDenied) {
+      unawaited(planCache.clear(identity.uid));
+    }
+  }
+
+  void clearIfClientAccessEnded(FitNepAccount? account) {
+    if (account?.id != identity.uid ||
+        account?.role != FitNepRole.client ||
+        account?.isActive != true) {
+      unawaited(planCache.clear(identity.uid));
+    }
+  }
+
+  final FitNepAccount initial;
+  try {
+    initial = await repository.current();
+  } catch (error) {
+    if (ref.mounted) clearForDeniedRequest(error);
+    rethrow;
+  }
   if (!ref.mounted) return;
+  clearIfClientAccessEnded(initial);
   FitNepAccount? published = initial;
   final updates = StreamController<FitNepAccount?>();
   bool ended = false;
   bool hadError = false;
   void publish(FitNepAccount? account) {
     if (ended) return;
+    clearIfClientAccessEnded(account);
     // A denied record request must refresh authority without recreating the same
     // screen and retrying that request indefinitely when the role is unchanged.
     final changed =
@@ -43,25 +69,21 @@ final accountSessionProvider = StreamProvider<FitNepAccount?>((ref) async* {
     }
   }
 
+  void reportFailure(Object error, StackTrace trace) {
+    if (ended) return;
+    clearForDeniedRequest(error);
+    hadError = true;
+    updates.addError(error, trace);
+  }
+
   final subscription = repository
       .watchAccount(identity.uid)
-      .listen(
-        publish,
-        onError: (Object error, StackTrace trace) {
-          if (!ended) {
-            hadError = true;
-            updates.addError(error, trace);
-          }
-        },
-      );
+      .listen(publish, onError: reportFailure);
   ref.listen(authorizationRefreshProvider, (_, _) async {
     try {
       publish(await repository.current());
     } catch (error, trace) {
-      if (!ended) {
-        hadError = true;
-        updates.addError(error, trace);
-      }
+      reportFailure(error, trace);
     }
   });
   ref.onDispose(() {

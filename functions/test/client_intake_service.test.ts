@@ -51,10 +51,13 @@ describe("US 12 client intake answers", () => {
     }, today, true), 22.9);
   });
 
-  it("validates the new company form choice and required lifestyle answers", () => {
+  it("allows optional contact and lifestyle answers and validates supplied choices", () => {
     assert.doesNotThrow(() => validateIntakeSubmission(parseIntakeAnswers(answers), today));
     assert.throws(() => validateIntakeSubmission({ ...answers, gender: "X" }, today), /Gender has an invalid value/);
-    assert.throws(() => validateIntakeSubmission({ ...answers, daily_water_intake: undefined }, today), /Daily water intake \(liters\) is required/);
+    assert.equal(validateIntakeSubmission({
+      height_cm: answers.height_cm, weight_kg: answers.weight_kg,
+      medical_history: "None", allergies: "None", dietary_restrictions: "None",
+    }, today, true), 22.9);
     assert.throws(() => validateIntakeSubmission({ ...answers, meal_types: "Snack, Pizza" }, today), /Preferred meal types has an invalid value/);
     assert.doesNotThrow(() => validateIntakeSubmission({ ...answers, diabetes: "No", dietary_preference: "Vegetarian", can_cook_daily: "Yes", meal_complexity: "Simple", repeat_meals: "Yes", cook_lunch_dinner_separately: "No", diabetes_insulin_use: "No" }, today));
   });
@@ -76,7 +79,11 @@ describe("US 12 client intake answers", () => {
   it("rejects invalid measurements and fields controlled by the server", () => {
     assert.throws(() => validateIntakeSubmission({ ...answers, height_cm: "301" }, today), /Height/);
     assert.throws(() => validateIntakeSubmission({ ...answers, waist_cm: "0" }, today), /Waist/);
-    assert.throws(() => validateIntakeSubmission({ ...answers, contact_email: undefined }, today), /Email is required/);
+    assert.doesNotThrow(() => validateIntakeSubmission({ ...answers, contact_email: undefined }, today));
+    assert.throws(
+      () => validateIntakeSubmission({ ...answers, contact_email: undefined, contact_phone: undefined }, today),
+      /contact email or phone/,
+    );
     assert.throws(() => parseIntakeAnswers({ ...answers, bmi: "2.5", client_id: "another-client" }), /only the intake/);
   });
 });

@@ -156,11 +156,11 @@ pending. Background the app and check that only the second meal gets a reminder.
 You can also log the first meal from another device signed in to the same demo
 account to verify that the reminder does not rely on local UI state.
 
-When an alarm fires, FitNEP fetches current statuses from the Meals API for the
-signed-in client and the scheduled Nepal date. It checks the published plan ID,
-version and meal key against the saved `statuses` map. Only `logged` suppresses
-that meal; `skipped` is a separate status. Reminders are not shown if the check
-cannot be completed, including when offline or when a hosted session has expired.
+When an alarm fires, FitNEP verifies that Meal Reminders are still enabled in
+Firestore and that the alarm matches the saved lead time. It then fetches the
+current Meals API statuses for the scheduled Nepal date and checks the published
+plan ID, version and meal key. A `logged` meal is suppressed; `skipped` is a
+separate status. Reminders are not shown if the checks cannot be completed.
 
 ### Test Android weight update reminders
 
@@ -190,6 +190,9 @@ it does not copy the weight. Android checks the latest settings and completion
 before posting, then advances to the next period even if the app stays closed.
 It skips the alert if it cannot verify the account and period online. Android
 does not deliver while the app is force-stopped.
+
+To verify independence, enable both reminder types with upcoming reminders, then
+turn one switch off and leave the other on. Only the enabled type should notify.
 
 ## Local emulator accounts and dietitian assignments
 

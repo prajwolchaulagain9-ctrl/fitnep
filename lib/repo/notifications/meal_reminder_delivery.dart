@@ -21,11 +21,13 @@ Future<void> verifyReminderDelivery(
   ApiClient? client;
   try {
     final [uid, pending] = arguments;
-    final reminders = (jsonDecode(pending) as List)
-        .cast<Map<String, dynamic>>();
+    final reminders = (jsonDecode(pending) as List).cast<Map<String, dynamic>>();
     await container.read(firebaseInitializationProvider.future);
     final auth = container.read(firebaseAuthProvider);
     if (auth.currentUser?.uid != uid) return;
+    final preferences = await container
+        .read(reminderPreferencesRepositoryProvider)
+        .readFromServer(uid);
 
     Future<void> report(List<String> allowed) async {
       if (auth.currentUser?.uid == uid && allowed.isNotEmpty) {
@@ -33,9 +35,9 @@ Future<void> verifyReminderDelivery(
       }
     }
 
-    Future<void> checkMeals(List<Map<String, dynamic>> meals) async {
+    Future<Map<String, dynamic>> readDay(String date) {
       final sessions = container.read(hostedSessionServiceProvider);
-      final api = client = ApiClient(
+      final api = client ??= ApiClient(
         tokenStorage: TokenStorage(auth: auth, expectedUid: uid),
         sessionId: () => sessions.readExistingFor(uid),
         resolveBackend: container.read(backendResolverProvider).resolve,
@@ -45,24 +47,10 @@ Future<void> verifyReminderDelivery(
         api.dio,
         container.read(firestoreProvider),
       );
-      await report(
-        await unloggedMealReminderIds(
-          meals,
-          (date) => repository.request(
-            clientDailyMealsPath(uid),
-            query: {'date': date},
-          ),
-        ),
+      return repository.request(
+        clientDailyMealsPath(uid),
+        query: {'date': date},
       );
-    }
-
-    Future<void> checkWeight(Map<String, dynamic> reminder) async {
-      final preferences = await container
-          .read(reminderPreferencesRepositoryProvider)
-          .readFromServer(uid);
-      if (shouldDeliverWeightReminder(reminder, preferences)) {
-        await report([reminder['id'] as String]);
-      }
     }
 
     final meals = reminders
@@ -72,8 +60,10 @@ Future<void> verifyReminderDelivery(
         .where((reminder) => reminder['kind'] == 'weight')
         .firstOrNull;
     await Future.wait([
-      if (meals.isNotEmpty) checkMeals(meals),
-      if (weight != null) checkWeight(weight),
+      if (meals.isNotEmpty)
+        eligibleMealReminderIds(meals, preferences, readDay).then(report),
+      if (weight != null && shouldDeliverWeightReminder(weight, preferences))
+        report([weight['id'] as String]),
     ]);
   } catch (_) {
     return;
@@ -97,12 +87,22 @@ bool shouldDeliverWeightReminder(
       preferences.weightCompletedPeriod?.millisecondsSinceEpoch != periodAt;
 }
 
-Future<List<String>> unloggedMealReminderIds(
+Future<List<String>> eligibleMealReminderIds(
   List<Map<String, dynamic>> reminders,
+  ReminderPreferences preferences,
   Future<Map<String, dynamic>> Function(String date) readDay,
 ) async {
+  if (!preferences.mealEnabled) return [];
+
+  final leadTime = Duration(minutes: preferences.mealMinutesBefore)
+      .inMilliseconds;
   final byDate = <String, List<Map<String, dynamic>>>{};
   for (final reminder in reminders) {
+    final mealAt = reminder['mealAt'];
+    final notifyAt = reminder['notifyAt'];
+    if (mealAt is! int || notifyAt is! int || mealAt - notifyAt != leadTime) {
+      continue;
+    }
     (byDate[reminder['date'] as String] ??= []).add(reminder);
   }
   final allowed = await Future.wait(

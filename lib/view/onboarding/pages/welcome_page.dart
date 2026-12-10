@@ -37,7 +37,7 @@ class _WelcomePageState extends State<WelcomePage> {
       icon: Icons.restaurant_menu_rounded,
       title: 'Get a plan made for you',
       description:
-          'Your FitNEP dietitian prepares a day-by-day meal plan that fits your '
+          'Your FitNep dietitian prepares a day-by-day meal plan that fits your '
           'life and can revise it as you progress.',
     ),
   ];
@@ -81,7 +81,7 @@ class _WelcomePageState extends State<WelcomePage> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'FitNEP',
+                          'FitNep',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleLarge?.copyWith(
@@ -292,7 +292,7 @@ class _WelcomePageState extends State<WelcomePage> {
                           ),
                           TextButton(
                             onPressed: () => context.pushNamed(AppRoutes.about),
-                            child: const Text('Learn about FitNEP'),
+                            child: const Text('Learn about FitNep'),
                           ),
                           TextButton(
                             key: const Key('welcome_dietitians_button'),

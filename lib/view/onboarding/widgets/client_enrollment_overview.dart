@@ -122,7 +122,7 @@ class ClientEnrollmentOverview extends ConsumerWidget {
 
     final theme = Theme.of(context);
     return AppPage(
-      title: 'Set up FitNEP',
+      title: 'Set up FitNep',
       alignment: Alignment.topCenter,
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
       child: Column(
@@ -133,7 +133,7 @@ class ClientEnrollmentOverview extends ConsumerWidget {
             icon: Icons.route_outlined,
             title: intakeComplete
                 ? 'Health intake submitted'
-                : 'Your FitNEP journey',
+                : 'Your FitNep journey',
             description: intakeComplete
                 ? 'You can update your answers anytime in My profile.'
                 : 'Choose a program, send your payment proof, and tell your care team about your health.',

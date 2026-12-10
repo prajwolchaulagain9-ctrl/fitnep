@@ -4,10 +4,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'repo/notifications/meal_reminder_delivery.dart';
 import 'view/app.dart';
+import 'viewmodel/theme/theme_mode_controller.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: FitNepApp()));
+  runApp(await prepareApp());
+}
+
+Future<Widget> prepareApp() async {
+  final mode = await ThemeModeController.readSavedMode().timeout(
+    const Duration(seconds: 2),
+    onTimeout: () => ThemeMode.system,
+  );
+  return ProviderScope(
+    overrides: [
+      themeModeProvider.overrideWith(
+        () => ThemeModeController(initialMode: mode),
+      ),
+    ],
+    child: const FitNepApp(),
+  );
 }
 
 @pragma('vm:entry-point')

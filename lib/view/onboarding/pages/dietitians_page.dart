@@ -51,7 +51,7 @@ class DietitiansPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Meet the FitNEP nutrition team. Your dietitian is assigned '
+                  'Meet the FitNep nutrition team. Your dietitian is assigned '
                   'after your package payment is verified.',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
@@ -105,7 +105,7 @@ class _DietitianCard extends StatelessWidget {
                 Text(dietitian.name, style: theme.textTheme.titleMedium),
                 const SizedBox(height: 2),
                 Text(
-                  'FitNEP dietitian',
+                  'FitNep dietitian',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colors.onSurfaceVariant,
                   ),

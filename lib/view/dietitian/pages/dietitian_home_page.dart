@@ -4,15 +4,16 @@ import 'package:go_router/go_router.dart';
 
 import '../../../model/consultations/consultation.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
-import '../../../viewmodel/dietitian/dietitian_dashboard.dart';
+import '../../../viewmodel/dietitian/dietitian_dashboard_summary.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../widgets/wellness_illustration.dart';
+import '../../authentication/widgets/dashboard_sign_out_button.dart';
 import '../../authorization/pages/role_home_page.dart';
 import '../../consultations/widgets/consultation_details_view.dart';
 import '../../routes/app_routes.dart';
 import '../widgets/dietitian_bottom_navigation.dart';
-import '../../../viewmodel/account/own_profile.dart';
+import '../../../viewmodel/account/own_profile_controller.dart';
 
 /// The dietitian's home screen. It only uses the consultation agenda, so
 /// opening it never reads client health records (no extra audit entries).
@@ -53,6 +54,7 @@ class _DietitianHomePageState extends ConsumerState<DietitianHomePage> {
       drawer: const RoleNavigationDrawer(),
       appBar: AppBar(
         titleSpacing: 16,
+        actions: const [DashboardSignOutButton()],
         title: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
