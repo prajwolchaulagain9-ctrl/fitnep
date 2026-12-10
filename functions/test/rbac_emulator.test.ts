@@ -13,7 +13,7 @@ import { AuditUnavailableError, FirestoreAuditWriter } from "../src/audit";
 import { ClientAssignmentAlreadyExistsError } from "../src/client_assignment_service";
 import { UserRole } from "../src/domain";
 import { createFitnepApi, createFitnepDependencies } from "../src/api_factory";
-import { PrivateRecordsError } from "../src/private_records";
+import { maxPhotoBytes, PrivateRecordsError } from "../src/private_records";
 import { listAuditEvents } from "../src/audit_reader";
 import { nepalOffsetMinutes } from "../src/nepal_time";
 import { HostedWorkflowDelivery } from "../src/workflow_delivery";
@@ -495,6 +495,80 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal((await upload.ref.get()).exists, false);
     const recovered = await media.get(`${progress}/${upload.id}/photo`).set(bearer("client")).expect(200);
     assert.deepEqual(recovered.body, png);
+  });
+  it("validates and saves scheduled meal photos only with owner consent", async () => {
+    const today = new Date(Date.now() + nepalOffsetMinutes * 60_000).toISOString().slice(0, 10);
+    const publishedAt = Date.parse(today) - nepalOffsetMinutes * 60_000;
+    await seedPublicationHistory("client", publishedAt - 86_400_000);
+    const meal = { plan_id: "meal-photo-plan", plan_version: 1, scheduled_date: today, meal_key: "meal-0" };
+    await db.doc(`diet_plans/${meal.plan_id}`).set({
+      client_id: "client", status: "published", version: 1,
+      published_at: Timestamp.fromMillis(publishedAt),
+      days: [{ day: 1, meals: [{ type: "lunch", time: "12:00", foods: [{ name: "Rice", portion: "1 bowl" }] }] }],
+    });
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=", "base64");
+    const path = "/clients/client/records/meal-photos/scheduled";
+    const upload = (media: ReturnType<typeof request>, uid = "client", metadata = JSON.stringify(meal)) =>
+      media.post(path).set(bearer(uid)).set("X-FitNep-Scheduled-Meal", metadata);
+    const records = db.collection("client_records/client/meal-photos");
+    const pending = db.collection("private_photo_uploads");
+    const assets = new Map<string, Buffer>();
+    let withdrawConsent = false;
+    const deps = createFitnepDependencies(auth, db, {
+      async write(id, bytes) {
+        assets.set(id, bytes);
+        if (withdrawConsent) {
+          await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false });
+        }
+      },
+      async read(id) {
+        const bytes = assets.get(id);
+        if (!bytes) throw new PrivateRecordsError(404, "Photo not found.");
+        return bytes;
+      },
+    });
+    const media = request(createNotificationApp(deps));
+
+    await media.post(path).type("png").send(png).expect(401);
+    denied(await upload(media, "dietitian").type("png").send(png));
+    denied(await upload(media, "other").type("png").send(png));
+    denied(await upload(media).type("png").send(png), "meal-photo-sharing-required");
+    assert.equal(assets.size, 0);
+    assert.equal((await pending.get()).size, 0);
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true });
+
+    await upload(media, "client", "not json").type("png").send(png).expect(400);
+    await upload(media, "client", JSON.stringify({ ...meal, meal_key: "meal-1" })).type("png").send(png).expect(400);
+    await upload(media).type("gif").send(png).expect(400);
+    await upload(media).type("png").send(Buffer.from("not a photo")).expect(400);
+    await upload(media).type("jpeg").send(png).expect(400);
+    const oversized = Buffer.alloc(maxPhotoBytes + 1);
+    png.copy(oversized);
+    assert.match((await upload(media).type("png").send(oversized).expect(413)).body.error, /512 KiB/);
+    assert.equal(assets.size, 0);
+    assert.equal((await records.get()).size, 0);
+    assert.equal((await pending.get()).size, 0);
+
+    const details = { content_type: "image/png", ...meal };
+    const storedLocally = (await upload(request(api)).type("png").send(png).expect(201)).body.data.record;
+    assert.deepEqual(storedLocally.details, details);
+    assert.deepEqual((await records.doc(storedLocally.id).get()).get("photo"), png);
+    const storedPrivately = (await upload(media).type("png").send(png).expect(201)).body.data.record;
+    const hosted = await records.doc(storedPrivately.id).get();
+    assert.deepEqual(storedPrivately.details, details);
+    assert.deepEqual(hosted.get("details"), details);
+    assert.equal(hosted.get("photo_storage"), "cloudinary");
+    assert.equal(hosted.get("photo"), undefined);
+    assert.deepEqual(assets.get(storedPrivately.id), png);
+
+    withdrawConsent = true;
+    denied(await upload(media).type("png").send(png), "meal-photo-sharing-required");
+    assert.equal((await records.get()).size, 2);
+    const staged = (await pending.get()).docs[0]!;
+    assert.deepEqual(staged.get("meal"), meal);
+    await staged.ref.update({ retry_at: Timestamp.fromMillis(Date.now() - 1000) });
+    await deps.privateRecordsStore.recoverPhotoUploads();
+    assert.equal((await records.doc(staged.id).get()).exists, false);
   });
   it("rejects clients, staff and dietitians at administrative endpoints and logs all attempts", async () => {
     for (const uid of ["client", "staff", "dietitian"]) {

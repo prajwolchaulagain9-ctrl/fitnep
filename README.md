@@ -49,11 +49,11 @@ Sprint 4 snapshot as of 10 December 2026.
 - **US35 · See today's meals.** Daily Meals displays foods, portions, and any
   scheduled times. It supports browsing plan dates and saves the client's meal
   statuses by date, plan version, and meal.
-- **US37 · Upload a photo of my meal.** The first implementation is the backend
-  validator for the client's plan, published version, Nepal date, and meal key.
-  It can resolve an earlier published revision if a queued photo syncs after a
-  plan update. The camera and gallery flow, scheduled-meal upload endpoint, and
-  offline upload queue are upcoming work.
+- **US37 · Upload a photo of my meal.** The backend accepts private, validated
+  photos for scheduled meals when the client enables **Share meal photos**.
+  It verifies the published plan, version, Nepal date, and meal key, including
+  an original published revision. The camera and gallery flow and retry-safe
+  offline queue are upcoming work.
 
 ### Create and publish a plan
 

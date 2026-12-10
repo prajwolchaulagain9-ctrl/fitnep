@@ -1,6 +1,7 @@
 import { DocumentReference, DocumentSnapshot, FieldPath, Firestore, Timestamp, Transaction } from "firebase-admin/firestore";
 import { randomUUID } from "node:crypto";
 import { ClientIntakeError } from "./client_intake_service";
+import { requireClientScheduledMeal, ScheduledMealIdentity } from "./client_daily_meals";
 
 import { AuditWriter, AuditUnavailableError, FirestoreAuditWriter } from "./audit";
 import { AuditedHealthReadService, HealthReadTarget } from "./audited_health_reads";
@@ -18,6 +19,7 @@ import {
   PrivateRecordsStore,
   RecordCategory,
   RecordDetails,
+  ScheduledMealPhotoUpload,
   isPhotoCategory,
   parseRecord,
   photoContentType,
@@ -30,6 +32,7 @@ type PendingPhoto = {
   category: RecordCategory;
   content_type: PhotoMimeType;
   recorded_at: Timestamp;
+  meal?: ScheduledMealIdentity;
 };
 
 export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
@@ -59,22 +62,50 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
   }
 
   collect(actor: AuthenticatedUser, clientId: string, category: RecordCategory, body: unknown): Promise<PrivateRecord> {
+    return this.collectRecord(actor, clientId, category, body);
+  }
+
+  collectScheduledMealPhoto(actor: AuthenticatedUser, clientId: string, body: unknown,
+    upload: ScheduledMealPhotoUpload): Promise<PrivateRecord> {
+    return this.collectRecord(actor, clientId, "meal-photos", body, upload);
+  }
+
+  private collectRecord(actor: AuthenticatedUser, clientId: string, category: RecordCategory, body: unknown,
+    upload?: ScheduledMealPhotoUpload): Promise<PrivateRecord> {
     if (this.photoStorage && isPhotoCategory(category)) {
-      return this.collectStoredPhoto(this.photoStorage, actor, clientId, category, body);
+      return this.collectStoredPhoto(this.photoStorage, actor, clientId, category, body, upload);
     }
     return this.firestore.runTransaction(async (transaction) => {
-      await this.assertCurrentActor(transaction, actor);
       // Reading consent and writing the entry in one transaction makes collection
       // and consent withdrawal serialize against the same Firestore document.
-      await this.access(transaction, actor).assertCanCollect(actor, clientId, recordSharingChoices[category]);
-      const record = parseRecord(category, body);
+      const { record, meal } = await this.prepareRecord(transaction, actor, clientId, category, body, upload);
+      const details = { ...record.details, ...meal };
       const reference = this.records(clientId, category).doc();
       const recordedAt = Timestamp.now();
-      transaction.create(reference, { ...record, recorded_at: recordedAt });
+      transaction.create(reference, { ...record, details, recorded_at: recordedAt });
       return {
-        id: reference.id, recorded_at: recordedAt.toDate().toISOString(), details: record.details,
+        id: reference.id, recorded_at: recordedAt.toDate().toISOString(), details,
       };
     });
+  }
+
+  private async prepareRecord(transaction: Transaction, actor: AuthenticatedUser, clientId: string,
+    category: RecordCategory, body: unknown, upload?: ScheduledMealPhotoUpload) {
+    if (!upload) {
+      await this.assertCurrentActor(transaction, actor);
+      await this.access(transaction, actor).assertCanCollect(actor, clientId, recordSharingChoices[category]);
+      return { record: parseRecord(category, body), meal: undefined };
+    }
+
+    await this.access(transaction, actor).assertCanCollect(actor, clientId, "shareMealPhotos");
+    const { client_id: _owner, ...meal } = await requireClientScheduledMeal(
+      this.firestore, transaction, actor, clientId, upload.meal,
+    );
+    const record = parseRecord(category, body);
+    if (record.details.content_type !== upload.contentType) {
+      throw new PrivateRecordsError(400, "The file does not match its declared image type.");
+    }
+    return { record, meal };
   }
 
   async readPhoto(actor: AuthenticatedUser, clientId: string, category: RecordCategory, id: string, correlationId?: string): Promise<PrivatePhoto> {
@@ -104,17 +135,16 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
 
   private async collectStoredPhoto(
     storage: PrivatePhotoStorage, actor: AuthenticatedUser, clientId: string,
-    category: RecordCategory, body: unknown,
+    category: RecordCategory, body: unknown, upload?: ScheduledMealPhotoUpload,
   ): Promise<PrivateRecord> {
     const ref = this.firestore.collection("private_photo_uploads").doc();
     const { reservation, bytes } = await this.firestore.runTransaction(async transaction => {
-      await this.assertCurrentActor(transaction, actor);
-      await this.access(transaction, actor).assertCanCollect(actor, clientId, recordSharingChoices[category]);
-      const photo = parseRecord(category, body);
+      const { record: photo, meal } = await this.prepareRecord(transaction, actor, clientId, category, body, upload);
       const contentType = photo.details.content_type;
       if (!photo.photo || !isPhotoMimeType(contentType)) throw unavailablePhoto();
       const reservation: PendingPhoto = {
         client_id: clientId, category, content_type: contentType, recorded_at: Timestamp.now(),
+        ...(meal ? { meal } : {}),
       };
       // The reservation is private and invisible to the record list until upload completes.
       transaction.create(ref, {
@@ -125,7 +155,8 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
     try {
       await storage.write(ref.id, bytes, reservation.content_type);
       return await this.finishPhotoUpload(ref, reservation);
-    } catch {
+    } catch (error) {
+      if (error instanceof PrivateRecordAuthorizationError) throw error;
       // The host can finish a successfully uploaded photo after a crash or lost response.
       throw unavailablePhoto();
     }
@@ -163,12 +194,16 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
     const record = this.records(reservation.client_id, reservation.category).doc(pending.id);
     return this.firestore.runTransaction(async transaction => {
       const staged = await transaction.get(pending);
+      const details = { content_type: reservation.content_type, ...reservation.meal };
+      if (reservation.meal) {
+        const owner = { uid: reservation.client_id, role: "client" } as const;
+        await this.access(transaction, owner).assertCanCollect(owner, owner.uid, "shareMealPhotos");
+      }
       if (!staged.exists) {
         const saved = await transaction.get(record);
         if (!saved.exists) throw unavailablePhoto();
-        return this.toRecord(saved, reservation.category);
+        return { ...this.toRecord(saved, reservation.category), details };
       }
-      const details = { content_type: reservation.content_type };
       transaction.create(record, {
         details,
         recorded_at: reservation.recorded_at,

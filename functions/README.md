@@ -112,6 +112,24 @@ a dietitian must be the current assignee and sharing must be enabled. Assignment
 storage is server-owned in `client_assignments/{clientId}`; direct mobile
 Firestore access remains denied.
 
+## Scheduled meal photo uploads
+
+`POST /clients/:clientId/records/meal-photos/scheduled` accepts the raw image
+bytes as JPEG, PNG, or WebP, up to 512 KiB. The `Content-Type` must match the
+image signature. Send the scheduled meal as JSON in `X-FitNep-Scheduled-Meal`.
+
+```json
+{"plan_id":"example-plan","plan_version":2,"scheduled_date":"2026-12-10","meal_key":"meal-0"}
+```
+
+The verified client must own the scheduled meal and enable **Share meal
+photos** in Privacy preferences. A successful request returns `201` with
+the private photo record and its meal association. A missing sharing
+preference returns `403` with code `meal-photo-sharing-required`. Invalid
+photos or meal details return `400`, and oversized photos return `413`.
+Each successful request creates a record. Retry deduplication is tracked
+separately in US37.
+
 ## Notification APIs
 
 - `GET /notifications`

@@ -72,7 +72,7 @@ export class PrivateRecordAccessService {
     // Manually entered nutrition logs belong to the client even when private.
     if (choice === "shareNutritionRecords") return;
     if (!(await this.preferences.getForClient(clientId))[choice]) {
-      throw new PrivateRecordAuthorizationError();
+      throw new PrivateRecordAuthorizationError(undefined, choice);
     }
   }
 }
