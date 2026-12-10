@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/client_meals.dart';
 import '../../model/client/meal_photo.dart';
+import '../shared/api_client.dart';
 import '../shared/api_client_provider.dart';
 import '../shared/connection_failure.dart';
 
@@ -26,6 +27,7 @@ class MealPhotoRepository {
           data: upload.bytes,
           options: Options(
             contentType: upload.format.contentType,
+            extra: {ApiClient.expectedAccountUid: clientId},
             headers: {
               'X-FitNep-Upload-Id': upload.id,
               'X-FitNep-Scheduled-Meal': jsonEncode(upload.meal.toJson()),
@@ -123,6 +125,12 @@ class MealPhotoRepository {
 
 MealPhotoFailure _photoFailure(DioException error, String action) {
   final response = error.response;
+  if (response?.statusCode == 401 || error.error is ApiAccountChanged) {
+    return const MealPhotoFailure(
+      MealPhotoFailureKind.sessionExpired,
+      'Your session ended. Please sign in again.',
+    );
+  }
   final payload = response?.data;
   final code = payload is Map ? payload['code'] : null;
   final detail = payload is Map && payload['error'] is String
@@ -133,10 +141,6 @@ MealPhotoFailure _photoFailure(DioException error, String action) {
     400 => MealPhotoFailure(
       MealPhotoFailureKind.invalidRequest,
       detail ?? 'Check the scheduled meal and photo before trying again.',
-    ),
-    401 => const MealPhotoFailure(
-      MealPhotoFailureKind.sessionExpired,
-      'Your session ended. Please sign in again.',
     ),
     403 when code == 'meal-photo-sharing-required' => const MealPhotoFailure(
       MealPhotoFailureKind.sharingRequired,

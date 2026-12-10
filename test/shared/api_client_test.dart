@@ -145,6 +145,34 @@ void main() {
     },
   );
 
+  test('a private upload cannot be sent under a different account', () async {
+    final auth = _Auth()..user = _User('another-token', uid: 'another-client');
+    final adapter = _Adapter();
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'))
+      ..httpClientAdapter = adapter;
+    final client = ApiClient(
+      tokenStorage: TokenStorage(auth: auth),
+      dio: dio,
+    );
+    addTearDown(() => dio.close(force: true));
+
+    await expectLater(
+      client.dio.post<void>(
+        'clients/client-1/records/meal-photos/scheduled',
+        data: Uint8List.fromList([1, 2, 3]),
+        options: Options(extra: {ApiClient.expectedAccountUid: 'client-1'}),
+      ),
+      throwsA(
+        isA<DioException>().having(
+          (error) => error.error,
+          'cause',
+          isA<ApiAccountChanged>(),
+        ),
+      ),
+    );
+    expect(adapter.headers, isEmpty);
+  });
+
   test(
     'token refresh failure rejects the API request without sending it',
     () async {

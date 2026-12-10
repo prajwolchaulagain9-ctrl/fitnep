@@ -234,6 +234,7 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
             final isToday = schedule.date == schedule.today;
             return _DailyMealContent(
               key: ValueKey((clientId, day.planId, day.version, day.date)),
+              clientId: clientId,
               day: day,
               isPreview: widget.isPreview,
               onSave: isToday
@@ -254,12 +255,14 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
 
 class _DailyMealContent extends StatefulWidget {
   const _DailyMealContent({
+    required this.clientId,
     required this.day,
     required this.isPreview,
     required this.onSave,
     super.key,
   });
 
+  final String clientId;
   final ClientMealDay day;
   final bool isPreview;
   final Future<ClientMealSaveResult> Function(String, ClientMealStatus)? onSave;
@@ -349,6 +352,7 @@ class _DailyMealContentState extends State<_DailyMealContent> {
             photoPicker: widget.isPreview
                 ? null
                 : MealPhotoPickerButton(
+                    clientId: widget.clientId,
                     mealName: meal.name,
                     meal: (
                       planId: widget.day.planId,

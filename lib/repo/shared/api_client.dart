@@ -23,7 +23,13 @@ bool isRetryableReadFailure(DioException error) {
       status == 504;
 }
 
+class ApiAccountChanged implements Exception {
+  const ApiAccountChanged();
+}
+
 class ApiClient {
+  static const expectedAccountUid = 'expected_account_uid';
+
   final Dio dio;
 
   ApiClient({
@@ -51,6 +57,10 @@ class ApiClient {
         onRequest: (options, handler) async {
           try {
             final owner = tokenStorage.currentUid;
+            final expectedOwner = options.extra[expectedAccountUid];
+            if (expectedOwner != null && expectedOwner != owner) {
+              throw const ApiAccountChanged();
+            }
             final retry = options.extra['backend_retry'] == true;
             if (retry && options.extra['account_uid'] != owner) {
               throw StateError('The signed-in account changed.');
@@ -83,6 +93,7 @@ class ApiClient {
               if (id != null) options.headers['X-FitNEP-Session'] = id;
             }
             if (tokenStorage.currentUid != owner) {
+              if (expectedOwner != null) throw const ApiAccountChanged();
               throw StateError('The signed-in account changed.');
             }
             options.extra['account_uid'] = owner;

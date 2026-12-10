@@ -1,15 +1,19 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:fitnep/model/client/client_meals.dart';
 import 'package:fitnep/model/client/meal_photo.dart';
 import 'package:fitnep/repo/client/meal_photo_picker.dart';
+import 'package:fitnep/repo/client/meal_photo_repository.dart';
 import 'package:fitnep/view/client/pages/client_meals_page.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/viewmodel/client/client_daily_meals.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 const _day = (
@@ -52,7 +56,7 @@ void main() {
       expect(picker.source, source);
       expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
       expect(find.text('Could not preview this photo.'), findsNothing);
-      await _tap(tester, find.text('Use photo'));
+      await _tap(tester, find.byTooltip('Close meal photo'));
 
       expect(find.text('Review meal photo'), findsOneWidget);
       expect(find.text('Add meal photo'), findsOneWidget);
@@ -62,6 +66,7 @@ void main() {
       await _tap(tester, find.text('Choose from gallery'));
       expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
       await _tap(tester, find.text('Remove photo'));
+      await _tap(tester, find.byTooltip('Close meal photo'));
       expect(find.text('Review meal photo'), findsNothing);
       expect(find.text('Add meal photo'), findsNWidgets(2));
       expect(find.text('Logged'), findsOneWidget);
@@ -80,34 +85,148 @@ void main() {
     await _tap(tester, find.text('Add meal photo').first);
     await _tap(tester, find.text('Take photo'));
     expect(find.textContaining('Allow camera access'), findsOneWidget);
-    expect(find.text('Use photo'), findsNothing);
+    expect(find.text('Upload photo'), findsNothing);
 
     picker.error = null;
     picker.file = XFile.fromData(Uint8List(maxMealPhotoBytes + 1));
     await _tap(tester, find.text('Choose from gallery'));
     expect(find.text(mealPhotoFileMessage), findsOneWidget);
-    expect(find.text('Use photo'), findsNothing);
+    expect(find.text('Upload photo'), findsNothing);
 
     picker.file = XFile.fromData(_png);
     await _tap(tester, find.text('Choose from gallery'));
     expect(find.text(mealPhotoFileMessage), findsNothing);
-    expect(find.text('Use photo'), findsOneWidget);
+    expect(find.text('Upload photo'), findsOneWidget);
   });
+
+  testWidgets(
+    'uploads the selected meal and reuses the same draft after a timeout',
+    (tester) async {
+      final picker = _Picker()..file = XFile.fromData(_png);
+      final repository = _Uploads();
+      await _openMeals(tester, picker, ThemeMode.dark, repository: repository);
+
+      await _tap(tester, find.text('Add meal photo').last);
+      await _tap(tester, find.text('Choose from gallery'));
+      expect(repository.requests, isEmpty);
+
+      final upload = find.widgetWithText(FilledButton, 'Upload photo');
+      await tester.ensureVisible(upload);
+      await tester.tap(upload);
+      await tester.pump();
+      final (clientId, draft, request) = repository.requests.single;
+      expect(clientId, 'client-1');
+      expect(draft.meal, (
+        planId: _day.planId,
+        planVersion: _day.version,
+        scheduledDate: _day.date,
+        mealKey: 'meal-1',
+      ));
+      expect(draft.bytes, _png);
+      final pending = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Uploading photo…'),
+      );
+      expect(pending.onPressed, isNull);
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byWidgetPredicate(
+                (widget) =>
+                    widget is IconButton &&
+                    widget.tooltip == 'Close meal photo',
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+
+      request.completeError(
+        const MealPhotoFailure(
+          MealPhotoFailureKind.connection,
+          'The request timed out.',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('The request timed out.'), findsOneWidget);
+      expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
+      expect(find.text('Photo uploaded'), findsNothing);
+
+      final retry = find.text('Retry upload');
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await tester.pump();
+      expect(repository.requests, hasLength(2));
+      expect(repository.requests.last.$2, same(draft));
+      repository.completeUpload();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Photo uploaded'), findsOneWidget);
+      expect(find.text('Review meal photo'), findsNothing);
+      expect(find.text('Skipped'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'opens privacy preferences when sharing is required and keeps the photo',
+    (tester) async {
+      final picker = _Picker()..file = XFile.fromData(_png);
+      final repository = _Uploads();
+      await _openMeals(tester, picker, ThemeMode.light, repository: repository);
+
+      await _tap(tester, find.text('Add meal photo').first);
+      await _tap(tester, find.text('Take photo'));
+      final upload = find.text('Upload photo');
+      await tester.ensureVisible(upload);
+      await tester.tap(upload);
+      await tester.pump();
+      repository.requests.single.$3.completeError(
+        const MealPhotoFailure(
+          MealPhotoFailureKind.sharingRequired,
+          'Enable Share meal photos in Privacy preferences to upload a meal photo.',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _tap(tester, find.text('Privacy preferences'));
+      expect(find.text('Share meal photos'), findsOneWidget);
+      await _tap(tester, find.byTooltip('Back'));
+      expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
+      expect(find.text('Retry upload'), findsOneWidget);
+      expect(repository.requests, hasLength(1));
+    },
+  );
 }
 
 Future<void> _openMeals(
   WidgetTester tester,
   _Picker picker,
-  ThemeMode mode,
-) async {
+  ThemeMode mode, {
+  _Uploads? repository,
+}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(320, 660);
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+  final router = GoRouter(
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, _) => const ClientMealsPage(clientId: 'client-1'),
+      ),
+      GoRoute(
+        path: AppRoutes.clientPrivacyPreferences,
+        builder: (_, _) =>
+            Scaffold(appBar: AppBar(title: const Text('Share meal photos'))),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         mealPhotoPickerProvider.overrideWithValue(MealPhotoPicker(picker)),
+        mealPhotoRepositoryProvider.overrideWithValue(repository ?? _Uploads()),
         clientDailyMealsProvider.overrideWith(
           (ref, clientId) async => (
             day: _day,
@@ -120,7 +239,7 @@ Future<void> _openMeals(
           ),
         ),
       ],
-      child: MaterialApp(
+      child: MaterialApp.router(
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
         themeMode: mode,
@@ -129,11 +248,36 @@ Future<void> _openMeals(
               .copyWith(textScaler: const TextScaler.linear(2)),
           child: child!,
         ),
-        home: const ClientMealsPage(clientId: 'client-1'),
+        routerConfig: router,
       ),
     ),
   );
   await tester.pumpAndSettle();
+}
+
+class _Uploads extends Fake implements MealPhotoRepository {
+  final requests = <(String, MealPhotoUpload, Completer<MealPhoto>)>[];
+
+  @override
+  Future<MealPhoto> upload(String clientId, MealPhotoUpload upload) {
+    final request = Completer<MealPhoto>();
+    requests.add((clientId, upload, request));
+    return request.future;
+  }
+
+  void completeUpload() {
+    final (_, draft, request) = requests.last;
+    request.complete(
+      MealPhoto.fromJson({
+        'id': 'photo-1',
+        'recorded_at': '2026-12-10T06:15:00Z',
+        'details': {
+          'content_type': draft.format.contentType,
+          ...draft.meal.toJson(),
+        },
+      }),
+    );
+  }
 }
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {

@@ -57,8 +57,8 @@ Sprint 4 snapshot as of 10 December 2026.
   protected API, and the assigned care team can read them while sharing is
   enabled. Flutter models and a repository handle uploads, metadata, and
   previews. From **Meals**, clients can take or select a photo for a scheduled
-  meal and review it on the device. Sending the selected photo and the offline
-  queue are upcoming work.
+  meal, review it, then tap **Upload photo**. A failed upload keeps the
+  selection and its upload ID for manual retry while the meal is open.
 
 ### Create and publish a plan
 

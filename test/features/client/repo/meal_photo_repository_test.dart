@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:fitnep/model/client/meal_photo.dart';
 import 'package:fitnep/repo/client/meal_photo_repository.dart';
+import 'package:fitnep/repo/shared/api_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _meal = (
@@ -71,6 +72,7 @@ void main() {
         expect(options.method, 'POST');
         expect(options.path, 'clients/client-1/records/meal-photos/scheduled');
         expect(options.contentType, 'image/png');
+        expect(options.extra[ApiClient.expectedAccountUid], 'client-1');
         expect(options.headers['X-FitNep-Upload-Id'], upload.id);
         expect(
           jsonDecode(options.headers['X-FitNep-Scheduled-Meal'] as String),
