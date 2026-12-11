@@ -158,6 +158,30 @@ class MealPhotoQueueController extends AsyncNotifier<MealPhotoQueueState> {
     return photo;
   }
 
+  Future<void> resumeSharingBlocked() async {
+    var unblocked = false;
+    await _change((entries) {
+      unblocked = entries.any((entry) => entry.requiresMealPhotoSharing);
+      if (!unblocked) return entries;
+      return [
+        for (final entry in entries)
+          if (entry.requiresMealPhotoSharing)
+            (
+              upload: entry.upload,
+              mealName: entry.mealName,
+              blockedMessage: null,
+            )
+          else
+            entry,
+      ];
+    });
+    if (unblocked &&
+        ref.mounted &&
+        ref.read(connectionStatusProvider) == ConnectionStatus.online) {
+      await flush();
+    }
+  }
+
   Future<void> flush() async {
     if (_flushing) return;
     _flushing = true;

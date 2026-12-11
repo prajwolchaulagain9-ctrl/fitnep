@@ -143,6 +143,11 @@ enum MealPhotoFailureKind {
 class MealPhotoFailure implements Exception {
   const MealPhotoFailure(this.kind, this.message);
 
+  static const sharingRequired = MealPhotoFailure(
+    MealPhotoFailureKind.sharingRequired,
+    'Enable Share meal photos in Privacy preferences to upload a meal photo.',
+  );
+
   final MealPhotoFailureKind kind;
   final String message;
 

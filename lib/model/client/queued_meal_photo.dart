@@ -30,6 +30,10 @@ QueuedMealPhoto queuedMealPhotoFromJson(Object? value) {
 }
 
 extension QueuedMealPhotoJson on QueuedMealPhoto {
+  // Existing queues persist the message rather than the failure kind.
+  bool get requiresMealPhotoSharing =>
+      blockedMessage == MealPhotoFailure.sharingRequired.message;
+
   Map<String, Object> toJson() => {
     'id': upload.id,
     'meal': upload.meal.toJson(),

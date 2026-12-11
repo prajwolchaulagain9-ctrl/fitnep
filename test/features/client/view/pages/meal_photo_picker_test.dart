@@ -1,13 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:fitnep/model/authentication/privacy_preferences.dart';
 import 'package:fitnep/model/client/client_meals.dart';
 import 'package:fitnep/model/client/meal_photo.dart';
+import 'package:fitnep/repo/authentication/privacy_preferences_repository.dart';
 import 'package:fitnep/repo/client/meal_photo_picker.dart';
 import 'package:fitnep/repo/client/meal_photo_repository.dart';
+import 'package:fitnep/view/authentication/pages/privacy_preferences_page.dart';
 import 'package:fitnep/view/client/pages/client_meals_page.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/viewmodel/authentication/privacy_preferences_controller.dart';
 import 'package:fitnep/viewmodel/client/client_daily_meals.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -185,12 +190,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'opens privacy preferences when sharing is required and keeps the photo',
-    (tester) async {
+  for (final alreadyEnabled in [false, true]) {
+    testWidgets('retries the same queued photo when sharing is confirmed '
+        '(already enabled: $alreadyEnabled)', (tester) async {
       final picker = _Picker()..file = XFile.fromData(_png);
       final repository = _Uploads();
-      await _openMeals(tester, picker, ThemeMode.light, repository: repository);
+      final privacy = _PrivacyPreferences(alreadyEnabled);
+      await _openMeals(
+        tester,
+        picker,
+        ThemeMode.light,
+        repository: repository,
+        privacy: privacy,
+      );
 
       await _tap(tester, find.text('Add meal photo').first);
       await _pick(tester, find.text('Take photo'));
@@ -198,34 +210,58 @@ void main() {
       await tester.ensureVisible(upload);
       await tester.tap(upload);
       await tester.pump();
+      final original = repository.requests.single.$2;
+      final warning = find.text(MealPhotoFailure.sharingRequired.message);
       repository.requests.single.$3.completeError(
-        const MealPhotoFailure(
-          MealPhotoFailureKind.sharingRequired,
-          'Enable Share meal photos in Privacy preferences to upload a meal photo.',
-        ),
+        MealPhotoFailure.sharingRequired,
       );
       await tester.pumpAndSettle();
-
-      await _tap(tester, find.text('Privacy preferences'));
-      expect(find.text('Share meal photos'), findsOneWidget);
-      await _tap(tester, find.byTooltip('Back'));
+      expect(warning, findsWidgets);
       expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
-      expect(find.text('Retry upload'), findsOneWidget);
-      expect(repository.requests, hasLength(1));
 
-      await _tap(tester, find.byTooltip('Close meal photo'));
-      final queuedRetry = find.text('Retry queued photo');
-      await tester.ensureVisible(queuedRetry);
-      await tester.tap(queuedRetry);
-      await tester.pump();
-      expect(repository.requests.last.$2.id, repository.requests.first.$2.id);
+      final privacyLink = find.text('Privacy preferences');
+      if (alreadyEnabled) {
+        await _tap(tester, find.byTooltip('Close meal photo'));
+        await _tap(tester, privacyLink);
+      } else {
+        await _tap(
+          tester,
+          find.descendant(of: find.byType(BottomSheet), matching: privacyLink),
+        );
+      }
+      final option = find.widgetWithText(SwitchListTile, 'Share meal photos');
+      final title = find.text('Share meal photos').hitTestable();
+      await tester.scrollUntilVisible(
+        title,
+        180,
+        scrollable: find.descendant(
+          of: find.byType(PrivacyPreferencesPage),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(tester.widget<SwitchListTile>(option).value, alreadyEnabled);
+      if (!alreadyEnabled) {
+        expect(repository.requests, hasLength(1));
+        await tester.tap(title);
+        await tester.pumpAndSettle();
+        expect(tester.widget<SwitchListTile>(option).value, isTrue);
+      }
       expect(repository.requests, hasLength(2));
+      expect(repository.requests.last.$2.id, original.id);
+      expect(repository.requests.last.$2.bytes, original.bytes);
+
       repository.completeUpload();
       await tester.pumpAndSettle();
-      expect(find.text('Meal photo uploaded'), findsOneWidget);
+      await _tap(tester, find.byTooltip('Back'));
+      expect(warning, findsNothing);
+      expect(find.text('Retry upload'), findsNothing);
+      if (!alreadyEnabled) {
+        await _tap(tester, find.byTooltip('Close meal photo'));
+      }
+      expect(find.text('Retry queued photo'), findsNothing);
       expect(find.text('Review meal photo'), findsNothing);
-    },
-  );
+    });
+  }
 }
 
 Future<void> _openMeals(
@@ -233,6 +269,7 @@ Future<void> _openMeals(
   _Picker picker,
   ThemeMode mode, {
   _Uploads? repository,
+  _PrivacyPreferences? privacy,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(320, 660);
@@ -246,8 +283,7 @@ Future<void> _openMeals(
       ),
       GoRoute(
         path: AppRoutes.clientPrivacyPreferences,
-        builder: (_, _) =>
-            Scaffold(appBar: AppBar(title: const Text('Share meal photos'))),
+        builder: (_, _) => const PrivacyPreferencesPage(),
       ),
     ],
   );
@@ -257,6 +293,18 @@ Future<void> _openMeals(
       overrides: [
         mealPhotoPickerProvider.overrideWithValue(_DecodedPicker(picker)),
         mealPhotoRepositoryProvider.overrideWithValue(repository ?? _Uploads()),
+        if (privacy != null) ...[
+          privacyPreferencesRepositoryProvider.overrideWithValue(privacy),
+          routeSessionProvider.overrideWith(
+            (_) => (
+              uid: 'client-1',
+              role: FitNepRole.client,
+              auditRead: false,
+              paymentsVerify: false,
+              plansReview: false,
+            ),
+          ),
+        ],
         clientDailyMealsProvider.overrideWith(
           (ref, clientId) async => (
             day: _day,
@@ -283,6 +331,26 @@ Future<void> _openMeals(
     ),
   );
   await tester.pumpAndSettle();
+}
+
+class _PrivacyPreferences implements PrivacyPreferencesRepository {
+  _PrivacyPreferences(this._shared);
+
+  bool _shared;
+
+  @override
+  Future<PrivacyPreferences> loadPreferences() async =>
+      PrivacyPreferences(shareMealPhotos: _shared);
+
+  @override
+  Future<PrivacyPreferences> setSharing(
+    PrivacySharingCategory category,
+    bool enabled,
+  ) async {
+    expect(category, PrivacySharingCategory.mealPhotos);
+    _shared = enabled;
+    return loadPreferences();
+  }
 }
 
 class _Uploads extends Fake implements MealPhotoRepository {

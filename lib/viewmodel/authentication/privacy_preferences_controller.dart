@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../view/routes/route_access_gate.dart';
 import '../../repo/shared/api_client_provider.dart';
 import '../../repo/authentication/privacy_preferences_repository_impl.dart';
 import '../../model/authentication/privacy_preferences.dart';
+import '../../model/client/meal_photo.dart';
 import '../../repo/authentication/privacy_preferences_repository.dart';
+import '../client/meal_photo_queue_controller.dart';
 
 final privacyPreferencesRepositoryProvider =
     Provider.autoDispose<PrivacyPreferencesRepository>((ref) {
@@ -13,7 +17,10 @@ final privacyPreferencesRepositoryProvider =
           (session.role != null && session.role != FitNepRole.client)) {
         throw StateError('Privacy preferences require a client account.');
       }
-      return PrivacyPreferencesRepositoryImpl(ref.watch(apiClientProvider));
+      return PrivacyPreferencesRepositoryImpl(
+        ref.watch(apiClientProvider),
+        session.uid,
+      );
     });
 
 final privacyPreferencesControllerProvider =
@@ -24,8 +31,15 @@ final privacyPreferencesControllerProvider =
 
 class PrivacyPreferencesController extends AsyncNotifier<PrivacyPreferences> {
   @override
-  Future<PrivacyPreferences> build() {
-    return ref.watch(privacyPreferencesRepositoryProvider).loadPreferences();
+  Future<PrivacyPreferences> build() async {
+    final repository = ref.watch(privacyPreferencesRepositoryProvider);
+    final preferences = await repository.loadPreferences();
+    if (preferences.shareMealPhotos &&
+        ref.mounted &&
+        identical(ref.read(privacyPreferencesRepositoryProvider), repository)) {
+      _resumeMealPhotoUploads();
+    }
+    return preferences;
   }
 
   Future<void> setSharing(PrivacySharingCategory category, bool enabled) async {
@@ -34,6 +48,23 @@ class PrivacyPreferencesController extends AsyncNotifier<PrivacyPreferences> {
     if (ref.mounted &&
         identical(ref.read(privacyPreferencesRepositoryProvider), repository)) {
       state = AsyncData(saved);
+      if (category == PrivacySharingCategory.mealPhotos &&
+          saved.shareMealPhotos) {
+        _resumeMealPhotoUploads();
+      }
     }
+  }
+
+  void _resumeMealPhotoUploads() {
+    final session = ref.read(routeSessionProvider).asData?.value;
+    if (session == null || session.role != FitNepRole.client) return;
+    unawaited(
+      ref
+          .read(mealPhotoQueueControllerProvider(session.uid).notifier)
+          .resumeSharingBlocked()
+          .onError<MealPhotoFailure>((_, _) {
+            // A local queue failure must not invalidate the saved setting.
+          }),
+    );
   }
 }

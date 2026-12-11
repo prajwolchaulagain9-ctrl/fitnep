@@ -532,7 +532,9 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     denied(await upload(media).type("png").send(png), "meal-photo-sharing-required");
     assert.equal(assets.size, 0);
     assert.equal((await pending.get()).size, 0);
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true });
+    const preferences = await media.patch("/privacy/preferences")
+      .set(bearer("client")).send({ share_meal_photos: true }).expect(200);
+    assert.equal(preferences.body.data.preferences.share_meal_photos, true);
 
     await upload(media, "client", "not json").type("png").send(png).expect(400);
     await upload(media, "client", JSON.stringify({ ...meal, meal_key: "meal-2" })).type("png").send(png).expect(400);

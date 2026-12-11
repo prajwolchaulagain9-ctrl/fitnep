@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../model/client/meal_photo.dart';
+import '../../../model/client/queued_meal_photo.dart';
 import '../../../viewmodel/client/meal_photo_queue_controller.dart';
+import '../../routes/app_routes.dart';
 
 class MealPhotoQueueCard extends ConsumerWidget {
   const MealPhotoQueueCard({required this.clientId, super.key});
@@ -40,6 +43,14 @@ class MealPhotoQueueCard extends ConsumerWidget {
           spacing: 12,
           children: [
             Text('Meal photo uploads', style: theme.textTheme.titleMedium),
+            if (state.entries.any((entry) => entry.requiresMealPhotoSharing) &&
+                GoRouter.maybeOf(context) != null)
+              TextButton.icon(
+                onPressed: () =>
+                    context.push(AppRoutes.clientPrivacyPreferences),
+                icon: const Icon(Icons.privacy_tip_outlined),
+                label: const Text('Privacy preferences'),
+              ),
             for (final entry in state.entries)
               Column(
                 key: ValueKey(entry.upload.id),

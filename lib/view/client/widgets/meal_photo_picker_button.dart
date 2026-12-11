@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../model/client/client_meals.dart';
 import '../../../model/client/meal_photo.dart';
+import '../../../model/client/queued_meal_photo.dart';
 import '../../../repo/client/meal_photo_picker.dart';
 import '../../../viewmodel/client/meal_photo_queue_controller.dart';
 import '../../../viewmodel/client/meal_photo_upload_controller.dart';
@@ -149,19 +150,26 @@ class _MealPhotoPickerSheetState extends ConsumerState<_MealPhotoPickerSheet> {
     final uploading =
         state.result.isLoading || (queue?.sending.contains(photo?.id) ?? false);
     final busy = uploading || _picking;
-    final queued =
-        queue?.entries.any((entry) => entry.upload.id == photo?.id) ?? false;
+    final queuedEntry = queue?.entries
+        .where((entry) => entry.upload.id == photo?.id)
+        .firstOrNull;
+    final queued = queuedEntry != null;
     final failure = state.result.error;
+    final sharingRequired =
+        queuedEntry?.requiresMealPhotoSharing ??
+        (failure is MealPhotoFailure &&
+            failure.kind == MealPhotoFailureKind.sharingRequired);
     final message =
         _error ??
+        queuedEntry?.blockedMessage ??
         switch (failure) {
+          MealPhotoFailure(kind: MealPhotoFailureKind.sharingRequired)
+              when !sharingRequired =>
+            null,
           MealPhotoFailure(:final message) => message,
           null => null,
           _ => 'Could not upload this photo. Please try again.',
         };
-    final sharingRequired =
-        failure is MealPhotoFailure &&
-        failure.kind == MealPhotoFailureKind.sharingRequired;
     final date = DateTime.parse(
       '${widget.target.meal.scheduledDate}T00:00:00Z',
     );
@@ -256,7 +264,7 @@ class _MealPhotoPickerSheetState extends ConsumerState<_MealPhotoPickerSheet> {
                   label: Text(
                     uploading
                         ? 'Uploading photo…'
-                        : failure != null
+                        : queued || failure != null
                         ? 'Retry upload'
                         : 'Upload photo',
                   ),
