@@ -12,6 +12,8 @@ export const healthSharingChoices = {
   "weight-history": "shareNutritionRecords",
   messages: "shareNutritionRecords",
   intakes: "shareNutritionRecords",
+  // Support Chat has its own consent, independent of nutrition records.
+  "support-chat": "shareSupportChat",
 } as const;
 
 export interface HealthReadTarget {

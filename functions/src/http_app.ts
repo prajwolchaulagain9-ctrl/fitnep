@@ -549,6 +549,7 @@ export function createNotificationApp(
       const preferences = await privacyPreferences.updateSharing(
         currentUser(response),
         request.body,
+        response.locals.correlationId,
       );
       response.status(200).json({
         data: { preferences: toApiPrivacyPreferences(preferences) },

@@ -156,6 +156,44 @@ photos; 5 dietitian escalation; 6 dietitian Plans tab and dashboard
 counts; 7 AI assistant after approval; 8 Workout Routine and Wellness
 Essentials once their requirements are final.
 
+## Phase B (Support Chat backend), task by task
+
+Approved structure (2026-12-11): B1 consent and consent audit; B2 meal
+photos for assigned staff only; B3 chat access rules and data model; B4
+conversation and text-message API; B5 meal photos in the chat history; B6
+chat notifications; B7 staff inbox summary; B8 Firestore rules and full
+regression. One task at a time; the owner commits each task before the next.
+Owner decisions: sticky unlock (`unlocked_at`, `unlocked_plan_id`) after the
+first valid published plan; without Support Chat consent the client can
+read but not send and staff have no access; storage in
+`conversations/{clientId}` with subcollections; no backfill of older meal
+photos; several photos per planned meal, one meal counted once, one photo
+never for two meals; at most one unread chat notification per conversation
+and recipient; contact details allowed in messages; `meal_type` optional
+until Phase C; dedicated `chat.*` audit actions including
+`chat.inbox_viewed`; messages immutable; 30 text messages per minute per
+sender. The locked-state request never creates a conversation.
+
+### B1 (Support Chat consent and consent audit) summary
+
+- New sharing choice `shareSupportChat` (`share_support_chat` in
+  `privacy_preferences/{clientId}` and the `/privacy/preferences` API), off
+  by default for new and existing clients: a missing document or field reads
+  as off. No other choice implies it, and it implies none: meal-photo uploads
+  still need only Share meal photos, and turning nutrition sharing off does
+  not affect it.
+- `FirestorePrivacyPreferencesRepository.updateSharing` saves only choices
+  whose value changes (unchanged submissions write nothing) and, given the
+  signed-in client and correlation ID, writes one `privacy.updated` audit
+  event per changed choice in the same transaction: target
+  `<clientId>/privacy/<field>`, status `enabled` or `disabled`, client ID.
+  No other data. The demo seed still writes without audit.
+- `healthSharingChoices` gains `support-chat` → `shareSupportChat` for the
+  later chat reads (B3 adds the staff-only chat rule; no route uses the
+  category yet). The old `messages` category keeps nutrition sharing.
+- The app reads only the privacy fields it knows, so the new field changes
+  nothing there; the consent screen is Phase C, with wording for approval.
+
 ## UI/UX Phase 1 (client dashboard and navigation) summary
 
 - `ClientTab`: Home, My Plan, Explore (`/client/explore`, permission

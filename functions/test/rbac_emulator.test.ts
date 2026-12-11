@@ -8,6 +8,7 @@ import { FirestoreAccountService } from "../src/account_service";
 import { createNotificationApp } from "../src/http_app";
 import { FirestorePrivateRecordsStore } from "../src/firestore_private_records_store";
 import { FirestoreNotificationRepository } from "../src/firestore_notification_repository";
+import { FirestorePrivacyPreferencesRepository } from "../src/firestore_privacy_preferences_repository";
 import { FirestorePrivacyAcceptanceStore, privacyPolicyVersion } from "../src/privacy_policy_acceptance";
 import { AuditUnavailableError, FirestoreAuditWriter } from "../src/audit";
 import { ClientAssignmentAlreadyExistsError } from "../src/client_assignment_service";
@@ -71,6 +72,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   }
   after(async () => { await deleteApp(app); });
   const bearer = (uid: string) => ({ Authorization: "Bearer " + tokens[uid] });
+  // The app's preference repository audits every change, so direct test changes name the client.
+  const clientConsent = { actor: { uid: "client", role: "client" as const }, correlationId: "test-consent-change" };
   const denied = (response: { status: number; body: { code?: string } }, code = "permission-denied") => {
     assert.equal(response.status, 403); assert.equal(response.body.code, code);
   };
@@ -448,7 +451,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const progress = "/clients/client/records/progress-photos";
     await media.post(meal).set(bearer("client")).type("png").send(png).expect(403);
     assert.equal(assets.size, 0);
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true, shareProgressPhotos: true });
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true, shareProgressPhotos: true }, clientConsent);
     await media.put("/admin/clients/client/assignment").set(bearer("ceo"))
       .send({ dietitian_id: "dietitian", staff_ids: [] }).expect(200);
     await media.post(meal).set(bearer("other")).type("png").send(png).expect(403);
@@ -467,7 +470,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const photo = await media.get(`${meal}/${id}/photo`).set(bearer("dietitian"))
       .expect("Cache-Control", "no-store").expect("Content-Type", /image\/png/).expect(200);
     assert.deepEqual(photo.body, png);
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false });
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
     await media.get(`${meal}/${id}/photo`).set(bearer("dietitian")).expect(403);
     assert.equal(reads, 1);
 
@@ -514,7 +517,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       async write(id, bytes) {
         assets.set(id, bytes);
         if (withdrawConsent) {
-          await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false });
+          await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
         }
         if (deactivateOwner) await db.doc("users/client").update({ account_status: "inactive" });
       },
@@ -532,7 +535,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     denied(await upload(media).type("png").send(png), "meal-photo-sharing-required");
     assert.equal(assets.size, 0);
     assert.equal((await pending.get()).size, 0);
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true });
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
 
     await upload(media, "client", "not json").type("png").send(png).expect(400);
     await upload(media, "client", JSON.stringify({ ...meal, meal_key: "meal-2" })).type("png").send(png).expect(400);
@@ -573,9 +576,123 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
     withdrawConsent = false;
     deactivateOwner = true;
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true });
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
     denied(await upload(media, "client", JSON.stringify(meal), "scheduled-photo-inactive-1").type("png").send(png));
     assert.equal((await records.get()).size, 2);
+  });
+  it("keeps Support Chat consent off by default, independent and audited once per actual change", async () => {
+    const path = "/privacy/preferences";
+    const preferences = async (uid: string) =>
+      (await request(api).get(path).set(bearer(uid)).expect(200)).body.data.preferences;
+    const patch = async (body: Record<string, unknown>) =>
+      (await request(api).patch(path).set(bearer("client")).send(body).expect(200)).body.data.preferences;
+    const audits = async () => (await db.collection("audit_events")
+      .where("action", "==", "privacy.updated").where("client_id", "==", "client").get()).docs
+      .map(doc => doc.data()).sort((a, b) => a.occurred_at.toMillis() - b.occurred_at.toMillis() ||
+        String(a.target_id).localeCompare(String(b.target_id)));
+
+    // New clients have no stored choices; an existing record without the field reads as off.
+    assert.equal((await preferences("client")).share_support_chat, false);
+    await db.doc("privacy_preferences/other").set({ share_nutrition_records: true, updated_at: Timestamp.now() });
+    const existing = await preferences("other");
+    assert.equal(existing.share_support_chat, false);
+    assert.equal(existing.share_nutrition_records, true);
+
+    let saved = await patch({ share_support_chat: true });
+    assert.deepEqual([saved.share_support_chat, saved.share_meal_photos, saved.share_nutrition_records,
+      saved.share_progress_photos, saved.share_activity_data], [true, false, false, false, false]);
+    let events = await audits();
+    assert.equal(events.length, 1);
+    assert.deepEqual(Object.keys(events[0]!).sort(), ["action", "actor_id", "actor_name", "actor_role", "client_id",
+      "correlation_id", "id", "occurred_at", "outcome", "status", "target_id", "target_type"]);
+    assert.equal(events[0]!.target_id, "client/privacy/share_support_chat");
+    assert.equal(events[0]!.target_type, "account");
+    assert.equal(events[0]!.status, "enabled");
+    assert.equal(events[0]!.actor_id, "client");
+
+    // Submitting current values changes nothing and writes no audit entry.
+    const before = (await db.doc("privacy_preferences/client").get()).get("updated_at");
+    saved = await patch({ share_support_chat: true, share_meal_photos: false });
+    assert.equal(saved.share_support_chat, true);
+    assert.equal((await audits()).length, 1);
+    assert.ok((await db.doc("privacy_preferences/client").get()).get("updated_at").isEqual(before));
+
+    // Each choice changes on its own; only the changed one is audited.
+    saved = await patch({ share_nutrition_records: true, share_support_chat: true });
+    assert.deepEqual([saved.share_nutrition_records, saved.share_support_chat, saved.share_meal_photos], [true, true, false]);
+    saved = await patch({ share_support_chat: false });
+    assert.deepEqual([saved.share_nutrition_records, saved.share_support_chat, saved.share_meal_photos], [true, false, false]);
+    saved = await patch({ share_meal_photos: true });
+    assert.deepEqual([saved.share_nutrition_records, saved.share_support_chat, saved.share_meal_photos], [true, false, true]);
+    saved = await patch({ share_nutrition_records: false });
+    assert.deepEqual([saved.share_nutrition_records, saved.share_support_chat, saved.share_meal_photos], [false, false, true]);
+    events = await audits();
+    assert.deepEqual(events.map(event => [event.target_id, event.status]), [
+      ["client/privacy/share_support_chat", "enabled"],
+      ["client/privacy/share_nutrition_records", "enabled"],
+      ["client/privacy/share_support_chat", "disabled"],
+      ["client/privacy/share_meal_photos", "enabled"],
+      ["client/privacy/share_nutrition_records", "disabled"],
+    ]);
+    assert.equal(new Set(events.map(event => event.correlation_id)).size, events.length);
+    assert.equal((await db.collection("audit_events").where("action", "==", "privacy.updated")
+      .where("client_id", "==", "other").get()).size, 0);
+  });
+  it("stores a consent change and its audit entry together or not at all", async () => {
+    const failing = new FirestorePrivacyPreferencesRepository(db, {
+      appendInTransaction() { throw new Error("Audit storage unavailable."); },
+    });
+    await assert.rejects(failing.updateSharing("client", { shareSupportChat: true, shareMealPhotos: true },
+      { actor: { uid: "client", role: "client" }, correlationId: "consent-atomic-1" }), /Audit storage unavailable/);
+    assert.equal((await db.doc("privacy_preferences/client").get()).exists, false);
+    const audited = new FirestorePrivacyPreferencesRepository(db, new FirestoreAuditWriter(db));
+    const saved = await audited.updateSharing("client", { shareSupportChat: true, shareMealPhotos: true },
+      { actor: { uid: "client", role: "client" }, correlationId: "consent-atomic-2" });
+    assert.equal(saved.shareSupportChat, true);
+    assert.equal(saved.shareMealPhotos, true);
+    const events = await db.collection("audit_events").where("correlation_id", "==", "consent-atomic-2").get();
+    assert.deepEqual(events.docs.map(doc => doc.get("target_id")).sort(),
+      ["client/privacy/share_meal_photos", "client/privacy/share_support_chat"]);
+    assert.equal((await db.collection("audit_events").where("correlation_id", "==", "consent-atomic-1").get()).size, 0);
+  });
+  it("refuses an unaudited consent change when an audit writer is configured", async () => {
+    const audited = new FirestorePrivacyPreferencesRepository(db, new FirestoreAuditWriter(db));
+    await assert.rejects(audited.updateSharing("client", { shareSupportChat: true, shareMealPhotos: true }),
+      /requires its audit context/);
+    await assert.rejects(audited.updateSharing("client", { shareSupportChat: true },
+      { actor: { uid: "", role: "client" }, correlationId: "consent-missing-1" }), /requires its audit context/);
+    await assert.rejects(audited.updateSharing("client", { shareSupportChat: true },
+      { actor: { uid: "client", role: "client" }, correlationId: "" }), /requires its audit context/);
+    assert.equal((await db.doc("privacy_preferences/client").get()).exists, false);
+    assert.equal((await db.collection("audit_events").where("action", "==", "privacy.updated").get()).size, 0);
+    // Without an audit writer (demo seeding), changes are still saved, unaudited.
+    const seeding = new FirestorePrivacyPreferencesRepository(db);
+    assert.equal((await seeding.updateSharing("client", { shareMealPhotos: true })).shareMealPhotos, true);
+    assert.equal((await db.doc("privacy_preferences/client").get()).get("share_meal_photos"), true);
+    assert.equal((await db.collection("audit_events").where("action", "==", "privacy.updated").get()).size, 0);
+  });
+  it("uploads scheduled meal photos with Share meal photos while Support Chat consent is off", async () => {
+    const meal = await seedMealPhotoPlan();
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=", "base64");
+    const upload = (key: string) => request(api).post("/clients/client/records/meal-photos/scheduled")
+      .set(bearer("client")).set("X-FitNep-Scheduled-Meal", JSON.stringify(meal)).set("X-FitNep-Upload-Id", key)
+      .type("png").send(png);
+    const patch = (body: Record<string, unknown>) =>
+      request(api).patch("/privacy/preferences").set(bearer("client")).send(body).expect(200);
+
+    // Support Chat consent alone never allows a meal photo.
+    await patch({ share_support_chat: true });
+    denied(await upload("chat-consent-photo-0001"), "meal-photo-sharing-required");
+    // Share meal photos allows it, with Support Chat consent on or off.
+    await patch({ share_meal_photos: true });
+    await upload("chat-consent-photo-0002").expect(201);
+    await patch({ share_support_chat: false });
+    const saved = (await upload("chat-consent-photo-0003").expect(201)).body.data.record;
+    assert.deepEqual(saved.details, { content_type: "image/png", ...meal });
+    assert.equal((await db.collection("client_records/client/meal-photos").get()).size, 2);
+    const stored = (await request(api).get("/privacy/preferences").set(bearer("client")).expect(200)).body.data.preferences;
+    assert.equal(stored.share_meal_photos, true);
+    assert.equal(stored.share_support_chat, false);
   });
   it("replays the same scheduled photo through failures and concurrent requests", async () => {
     const meal = await seedMealPhotoPlan();
@@ -599,7 +716,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       },
     };
     const deps = createFitnepDependencies(auth, db, storage);
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true });
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
     const media = request(createNotificationApp(deps));
     const path = "/clients/client/records/meal-photos/scheduled";
     const records = db.collection("client_records/client/meal-photos");
@@ -651,7 +768,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(assets.size, 3);
     assert.equal((await records.get()).size, 4);
     assert.equal((await pending.get()).size, 0);
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false });
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
     denied(await upload(media, lost), "meal-photo-sharing-required");
   });
   it("protects scheduled meal photo metadata and previews after sharing and assignment change", async () => {
@@ -675,7 +792,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const assignment = "/admin/clients/client/assignment";
     await media.put(assignment).set(bearer("ceo"))
       .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true });
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
 
     const uploaded = (await media.post(`${path}/scheduled`).set(bearer("client"))
       .set("X-FitNep-Upload-Id", "scheduled-photo-read-check")
@@ -701,7 +818,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     for (const uid of ["other", "ceo"]) {
       for (const url of [path, detail, preview]) denied(await get(url, uid));
     }
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false });
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
     for (const uid of ["dietitian", "staff"]) {
       for (const url of [path, detail, preview]) denied(await get(url, uid));
     }
@@ -709,7 +826,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await get(preview, "client").expect(200);
 
     const replacement = await extraDietitian("replacement-photo-dietitian");
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true });
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
     await media.put(assignment).set(bearer("ceo"))
       .send({ dietitian_id: "replacement-photo-dietitian", staff_ids: [] }).expect(200);
     for (const url of [path, detail, preview]) {
@@ -721,7 +838,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual(current.body.data.record, uploaded);
     await media.get(preview).set("Authorization", "Bearer " + replacement).expect(200);
     assert.equal(downloads, 5);
-    onDownload = () => deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false });
+    onDownload = () => deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
     denied(await media.get(preview).set("Authorization", "Bearer " + replacement).expect("Content-Type", /json/));
     assert.equal(downloads, 6);
   });

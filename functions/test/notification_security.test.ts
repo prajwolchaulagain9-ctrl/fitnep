@@ -289,6 +289,7 @@ describe("recipient-based notification security", () => {
 
 it("stores privacy choices for the authenticated client only", async () => {
   const stored = new Map<string, PrivacyPreferences>();
+  const contexts: { actor: string; correlationId: string }[] = [];
   const app = createNotificationApp({
     authVerifier: new FakeAuthVerifier({
       "token-client-a": clientA,
@@ -300,7 +301,8 @@ it("stores privacy choices for the authenticated client only", async () => {
       async getForClient(uid) {
         return stored.get(uid) ?? { ...defaultSharingChoices, updatedAt: null };
       },
-      async updateSharing(uid, changes) {
+      async updateSharing(uid, changes, context) {
+        contexts.push({ actor: context!.actor.uid, correlationId: context!.correlationId });
         const preference = { ...await this.getForClient(uid), ...changes };
         stored.set(uid, preference);
         return preference;
@@ -325,6 +327,7 @@ it("stores privacy choices for the authenticated client only", async () => {
   assert.equal(enabled.body.data.preferences.share_progress_photos, true);
   assert.equal(enabled.body.data.preferences.share_meal_photos, false);
   assert.equal(enabled.body.data.preferences.share_activity_data, false);
+  assert.equal(enabled.body.data.preferences.share_support_chat, false);
 
   const other = await request(app)
     .get(path)
@@ -340,6 +343,15 @@ it("stores privacy choices for the authenticated client only", async () => {
   assert.equal(disabled.body.data.preferences.share_nutrition_records, false);
   assert.equal(disabled.body.data.preferences.share_progress_photos, true);
   assert.equal(stored.get(clientA.uid)?.shareNutritionRecords, false);
+  const chat = await request(app).patch(path).set(firstClient).send({ share_support_chat: true }).expect(200);
+  assert.equal(chat.body.data.preferences.share_support_chat, true);
+  assert.equal(chat.body.data.preferences.share_meal_photos, false);
+  assert.equal(chat.body.data.preferences.share_nutrition_records, false);
+  assert.equal(stored.get(clientB.uid), undefined);
+  // Each change carries the signed-in client and the request's correlation ID for its audit entry.
+  assert.ok(contexts.length >= 3 && contexts.every(entry =>
+    entry.actor === clientA.uid && /^[0-9a-f-]{36}$/.test(entry.correlationId)));
+  await request(app).patch(path).set(firstClient).send({ share_support_chat: "yes" }).expect(400);
   await request(app).patch(path).set(firstClient).send({ share_activity_data: "true" }).expect(400);
   await request(app).patch(path).set(firstClient).send({ role: "admin" }).expect(400);
 });

@@ -1,8 +1,15 @@
+import { AuthenticatedUser } from "./domain";
+
+/**
+ * Each choice is independent: none implies another. `shareSupportChat` covers
+ * Support Chat text communication only; meal photos keep `shareMealPhotos`.
+ */
 export const sharingFields = {
   shareNutritionRecords: "share_nutrition_records",
   shareMealPhotos: "share_meal_photos",
   shareProgressPhotos: "share_progress_photos",
   shareActivityData: "share_activity_data",
+  shareSupportChat: "share_support_chat",
 } as const;
 
 export type SharingChoice = keyof typeof sharingFields;
@@ -14,10 +21,17 @@ export const defaultSharingChoices: Readonly<SharingChoices> = Object.freeze({
   shareMealPhotos: false,
   shareProgressPhotos: false,
   shareActivityData: false,
+  shareSupportChat: false,
 });
 
 export interface PrivacyPreferences extends SharingChoices {
   updatedAt: string | null;
+}
+
+/** Who changed the choices, for the `privacy.updated` audit events. */
+export interface SharingChangeContext {
+  actor: AuthenticatedUser;
+  correlationId: string;
 }
 
 export interface PrivacyPreferencesRepository {
@@ -26,6 +40,7 @@ export interface PrivacyPreferencesRepository {
   updateSharing(
     clientId: string,
     changes: Partial<SharingChoices>,
+    context?: SharingChangeContext,
   ): Promise<PrivacyPreferences>;
 }
 

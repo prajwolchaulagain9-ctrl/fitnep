@@ -2,6 +2,21 @@
 
 Newest entries first.
 
+## 2026-12-11 — Phase B1: Support Chat consent and consent audit
+
+- Owner approved the Phase B plan (B1–B8, one task and one owner commit at a
+  time) and its decisions (`docs/PROJECT_CONTEXT.md`, "Phase B").
+- New `share_support_chat` privacy choice, off by default, independent of
+  Share meal photos and Share nutrition records.
+- Privacy changes are now audited (`privacy.updated`, one event per changed
+  choice, same transaction, no extra data); unchanged submissions write
+  nothing.
+- `support-chat` health-read category added for later tasks.
+- Tests: defaults for new and existing clients, independence of the three
+  choices, audit only on real changes, atomic save and audit, and meal-photo
+  uploads with Support Chat consent off. Emulator runs used separate ports
+  (Auth 9098, Firestore 18090), never the demo emulator.
+
 ## 2026-12-11 — UI/UX Phase A: Explore card and stories page
 
 - After phone testing, the owner approved a revised A–F plan (Support Chat,

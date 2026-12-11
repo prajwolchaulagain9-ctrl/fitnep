@@ -22,7 +22,7 @@ function fixture() {
   }, {
     async getForClient() {
       return { ...defaultSharingChoices, shareNutritionRecords: state.shared, shareMealPhotos: state.shared,
-        shareProgressPhotos: state.shared, shareActivityData: state.shared, updatedAt: null };
+        shareProgressPhotos: state.shared, shareActivityData: state.shared, shareSupportChat: state.shared, updatedAt: null };
     },
   }, { async hasCurrentAcceptance() { return state.accepted; } });
   return { state, access };
@@ -36,6 +36,35 @@ it("uses one owner/current-team policy for current reads and future plan, weight
       await assert.rejects(access.assertCanRead(actor, client.uid, choice), PrivateRecordAuthorizationError);
     }
   }
+});
+
+it("keeps Support Chat, meal-photo and nutrition-record consent independent", async () => {
+  assert.equal(defaultSharingChoices.shareSupportChat, false);
+  assert.equal(healthSharingChoices["support-chat"], "shareSupportChat");
+  assert.equal(healthSharingChoices["meal-photos"], "shareMealPhotos");
+  const choices = { ...defaultSharingChoices };
+  const access = new PrivateRecordAccessService({
+    async getCurrentTeam() {
+      return currentAssignedTeam({ active: true, dietitian_id: dietitian.uid, team_member_ids: [staff.uid] });
+    },
+  }, { async getForClient() { return { ...choices, updatedAt: null }; } },
+  { async hasCurrentAcceptance() { return true; } });
+
+  // Meal-photo uploads follow Share meal photos only, never Support Chat consent.
+  choices.shareMealPhotos = true;
+  await access.assertCanCollect(client, client.uid, "shareMealPhotos");
+  choices.shareSupportChat = true;
+  choices.shareMealPhotos = false;
+  await assert.rejects(access.assertCanCollect(client, client.uid, "shareMealPhotos"), PrivateRecordAuthorizationError);
+
+  // Turning nutrition sharing off leaves Support Chat consent in force, and the reverse.
+  choices.shareNutritionRecords = false;
+  await access.assertCanRead(staff, client.uid, "shareSupportChat");
+  await assert.rejects(access.assertCanRead(staff, client.uid, "shareNutritionRecords"), PrivateRecordAuthorizationError);
+  choices.shareSupportChat = false;
+  choices.shareNutritionRecords = true;
+  await assert.rejects(access.assertCanRead(staff, client.uid, "shareSupportChat"), PrivateRecordAuthorizationError);
+  await access.assertCanRead(staff, client.uid, "shareNutritionRecords");
 });
 
 it("rechecks assignment and sharing on every request and leaves owner-only drafts private", async () => {
