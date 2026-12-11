@@ -40,6 +40,9 @@ abstract final class AppRoutes {
   static const planReviewsName = 'plan-reviews';
   static const planReviewDetail = '/care/plan-reviews/:id';
   static const planReviewDetailName = 'plan-review-detail';
+
+  /// Opens [assignedClientRecords] on one plan that staff were asked to review.
+  static const reviewPlanQuery = 'review_plan';
   static const accessDenied = '/access-denied';
 
   // Shared
@@ -56,6 +59,10 @@ abstract final class AppRoutes {
   static const dietitianClientIntake = '/dietitian/assigned-clients/:id/intake';
   static const dietitianConsultations = '/dietitian/consultations';
   static const dietitianConsultationsName = 'dietitian-consultations';
+  static const dietitianMealLibrary = '/dietitian/meal-library';
+  static const dietitianMealLibraryName = 'dietitian-meal-library';
+  static const dietitianExchangeLists = '/dietitian/exchange-lists';
+  static const dietitianExchangeListsName = 'dietitian-exchange-lists';
 
   // Client
   static const clientHome = '/client/home';

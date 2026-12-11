@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../model/authorization/diet_plan.dart';
 import '../../../model/authorization/diet_plan_conflicts.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';
+import '../../nutrition/widgets/plan_changes_requested.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/diet_plan_client_context.dart';
 import '../widgets/diet_plan_meal_dialog.dart';
@@ -191,6 +192,10 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (PlanChangesRequested.isNeeded(widget.plan)) ...[
+                            PlanChangesRequested(plan: widget.plan),
+                            const SizedBox(height: 16),
+                          ],
                           TextFormField(
                             controller: _title,
                             maxLength: 120,

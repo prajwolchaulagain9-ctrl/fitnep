@@ -18,7 +18,10 @@ import 'package:fitnep/model/notifications/notification_destination_record_model
 import 'package:fitnep/model/notifications/notification_entity.dart';
 import 'package:fitnep/model/notifications/notification_model.dart';
 import 'package:fitnep/repo/notifications/notification_destination_repository.dart';
+import 'package:fitnep/repo/notifications/notification_destination_remote_datasource.dart';
 import 'package:fitnep/repo/notifications/notification_repository.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:go_router/go_router.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
 import 'package:flutter/material.dart';
@@ -29,6 +32,82 @@ import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:intl/intl.dart';
 
 import '../../support/denied_permission_repository.dart';
+
+/// The review screen's plan list and the decision sent from it.
+class _ReviewApi extends Fake implements AuthorizationRepository {
+  _ReviewApi(this.details, this.plan);
+
+  final _FakeDestinationRepository details;
+  final Map<String, dynamic> plan;
+  final saved = <Map<String, dynamic>>[];
+
+  @override
+  Future<List<Map<String, dynamic>>> all(
+    String path,
+    String key, {
+    Map<String, dynamic>? query,
+  }) async {
+    expect(path, 'clients/client-1/diet-plans');
+    return [
+      {...plan, 'id': 'other', 'title': 'Other plan'},
+      plan,
+    ];
+  }
+
+  @override
+  Future<Map<String, dynamic>> request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? query,
+  }) async {
+    expect(path, 'clients/client-1/diet-plans/record-99');
+    expect(method, 'PATCH');
+    saved.add(data!);
+    plan['status'] = 'published';
+    details.planStatus = 'published';
+    return {'plan': plan};
+  }
+}
+
+Future<GoRouter> _openPlanDetails(
+  WidgetTester tester,
+  _FakeDestinationRepository destination, {
+  FitNepRole role = FitNepRole.staff,
+  AuthorizationRepository? api,
+  ThemeData? theme,
+}) async {
+  final container = ProviderContainer(
+    overrides: [
+      offlineHostedSessionOverride,
+      routeSessionProvider.overrideWith(
+        (ref) async => (
+          uid: 'viewer',
+          role: role,
+          auditRead: false,
+          paymentsVerify: false,
+          plansReview: false,
+        ),
+      ),
+      notificationDestinationRepositoryProvider.overrideWithValue(destination),
+      authorizationRepositoryProvider.overrideWithValue(api ?? _DietPlanApi()),
+    ],
+  );
+  addTearDown(container.dispose);
+  final router = container.read(appRouterProvider);
+  router.goNamed(
+    AppRoutes.dietPlanDetailsName,
+    pathParameters: const {'id': 'record-99'},
+  );
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(theme: theme, routerConfig: router),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return router;
+}
 
 class _DietPlanApi extends Fake implements AuthorizationRepository {
   int? unavailableVersion;
@@ -256,6 +335,227 @@ void main() {
       DateFormat.yMMMMd().add_jm().format(submission.createdAt.toLocal()),
     ]) {
       expect(find.text(text), findsOneWidget);
+    }
+  });
+
+  final dayWisePlan = {
+    'days': [
+      {
+        'meals': [
+          {'title': 'Breakfast', 'items': <Object>[]},
+        ],
+      },
+    ],
+  };
+  for (final (layout, content, token) in [
+    ('catalogue', <String, dynamic>{}, {'revision': 7}),
+    ('day-wise', dayWisePlan, {'version': 2}),
+  ]) {
+    for (final dark in [false, true]) {
+      testWidgets('staff review a $layout plan from its notification at '
+          '320 px and 2x text in ${dark ? 'dark' : 'light'} mode', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(320, 568);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        final destination = _FakeDestinationRepository(
+          clientId: 'client-1',
+          content: content,
+        );
+        final api = _ReviewApi(destination, {
+          'id': 'record-99',
+          'title': 'Submitted lunch plan',
+          'status': 'submitted',
+          'revision': 7,
+          'version': 2,
+          ...content,
+        });
+        final router = await _openPlanDetails(
+          tester,
+          destination,
+          api: api,
+          theme: dark ? AppTheme.dark : AppTheme.light,
+        );
+        final review = find.byKey(const Key('review_plan_button'));
+        await tester.ensureVisible(review);
+        await tester.pumpAndSettle();
+        final bounds = tester.getRect(review);
+        expect(bounds.left, greaterThanOrEqualTo(0));
+        expect(bounds.right, lessThanOrEqualTo(320));
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+
+        final open = tester.widget<ButtonStyleButton>(review).onPressed!;
+        open();
+        open();
+        await tester.pumpAndSettle();
+        expect(
+          router.state.uri.toString(),
+          '/care/clients/client-1/records?review_plan=record-99',
+        );
+        expect(find.text('Review diet plan'), findsOneWidget);
+        expect(find.text('Other plan'), findsNothing);
+        final publish = find.text('Approve and publish');
+        await tester.scrollUntilVisible(
+          publish,
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(publish);
+        await tester.pumpAndSettle();
+        await tester.tap(publish);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('publish_plan_confirm')));
+        await tester.pumpAndSettle();
+        expect(api.saved, [
+          {'action': 'publish', ...token},
+        ]);
+
+        // One back step returns to the details, which now show the result.
+        final loads = destination.requests;
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.text('Diet Plan Details'), findsOneWidget);
+        expect(destination.requests, loads + 1);
+        expect(review, findsNothing);
+        expect(
+          find.text('This plan is not waiting for review.'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+  }
+
+  testWidgets('only staff get a review action, and only while it applies', (
+    tester,
+  ) async {
+    for (final role in [
+      FitNepRole.staff,
+      FitNepRole.admin,
+      FitNepRole.dietitian,
+    ]) {
+      for (final status in [
+        'draft',
+        'submitted',
+        'returned',
+        'approved',
+        'published',
+      ]) {
+        await _openPlanDetails(
+          tester,
+          _FakeDestinationRepository(clientId: 'client-1', planStatus: status),
+          role: role,
+        );
+        final reason = '${role.name}, $status';
+        final staff = role == FitNepRole.staff;
+        final waiting = status == 'submitted' || status == 'approved';
+        expect(find.text('Diet Plan Details'), findsOneWidget, reason: reason);
+        expect(
+          find.text('Review this plan'),
+          staff && waiting ? findsOneWidget : findsNothing,
+          reason: reason,
+        );
+        expect(
+          find.text('This plan is not waiting for review.'),
+          staff && !waiting ? findsOneWidget : findsNothing,
+          reason: reason,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    }
+  });
+
+  testWidgets('plan details show accepted food warnings to the reviewer', (
+    tester,
+  ) async {
+    for (final role in [FitNepRole.staff, FitNepRole.dietitian]) {
+      await _openPlanDetails(
+        tester,
+        _FakeDestinationRepository(
+          clientId: 'client-1',
+          content: {
+            'days': [
+              {
+                'day': 1,
+                'meals': [
+                  {
+                    'type': 'lunch',
+                    'time': '',
+                    'notes': '',
+                    'foods': [
+                      {
+                        'name': 'Test lunch',
+                        'portion': '1 serving',
+                        'acknowledgements': [
+                          {
+                            'conflict': 'allergy:peanut',
+                            'reason': 'Checked with the care team.',
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ),
+        role: role,
+      );
+      final day = find.text('1 meal');
+      await tester.scrollUntilVisible(
+        day,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(day);
+      await tester.pumpAndSettle();
+      await tester.tap(day);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Test lunch'), findsWidgets);
+      expect(
+        find.textContaining(
+          'Allergy conflict: peanut acknowledged. Checked with the care team.',
+        ),
+        role == FitNepRole.staff ? findsOneWidget : findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
+  testWidgets('staff get directions when the plan client is not known', (
+    tester,
+  ) async {
+    await _openPlanDetails(tester, _FakeDestinationRepository());
+    expect(find.text('Review this plan'), findsNothing);
+    expect(
+      find.text('To review this plan, open the client from your Clients tab.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('missing and inaccessible plans offer no review action', (
+    tester,
+  ) async {
+    for (final (failure, title) in [
+      (NotificationDestinationFailure.notFound, 'Record not found'),
+      (NotificationDestinationFailure.forbidden, 'Access denied'),
+    ]) {
+      await _openPlanDetails(
+        tester,
+        _FakeDestinationRepository(
+          clientId: 'client-1',
+          failure: NotificationDestinationException(failure, 'Unavailable.'),
+        ),
+      );
+      expect(find.text(title), findsOneWidget);
+      expect(find.text('Go back'), findsOneWidget);
+      expect(find.text('Review this plan'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
     }
   });
 
@@ -765,10 +1065,18 @@ class _FakeDestinationRepository implements NotificationDestinationRepository {
   _FakeDestinationRepository({
     this.includeSubmission = false,
     this.planStatus = 'submitted',
+    this.clientId,
+    this.content,
+    this.failure,
   });
 
+  final String? clientId;
+  final Map<String, dynamic>? content;
+  final NotificationDestinationException? failure;
+  int requests = 0;
+
   final bool includeSubmission;
-  final String planStatus;
+  String planStatus;
   NotificationType? lastType;
   String? lastReferenceId;
 
@@ -778,6 +1086,8 @@ class _FakeDestinationRepository implements NotificationDestinationRepository {
     String referenceId,
   ) async {
     lastType = type;
+    requests++;
+    if (failure case final failure?) throw failure;
     lastReferenceId = referenceId;
     if (type == NotificationType.dietPlan) {
       return NotificationDestinationRecordModel.fromJson(
@@ -786,6 +1096,8 @@ class _FakeDestinationRepository implements NotificationDestinationRepository {
           'title': 'Submitted lunch plan',
           'status': planStatus,
           'revision': 7,
+          'client_id': ?clientId,
+          ...?content,
           if (includeSubmission)
             'submission': {
               'submission_id': 'submission-1',

@@ -7,7 +7,7 @@ import { NewNotification } from "./domain";
 import { FirestoreNotificationRepository } from "./firestore_notification_repository";
 import { Auth } from "firebase-admin/auth";
 import { reconcileAccountAuth } from "./account_auth_recovery";
-import { buildPlanReturnNotification, buildPlanReviewNotifications } from "./plan_review_notifications";
+import { buildPlanReturnedNotification, buildPlanReviewNotifications } from "./plan_review_notifications";
 
 type IntakeWorkflowEventType = Extract<WorkflowEventType, `intake.${string}`>;
 
@@ -160,11 +160,10 @@ export class HostedWorkflowDelivery {
             version: event.version, dietitianName: event.actor_name,
           }));
         } else if (event.event_type === "plan.returned") {
-          const notification = await buildPlanReturnNotification(this.db, tx, {
+          notifications.push(...await buildPlanReturnedNotification(this.db, tx, {
             ...base, planId: event.target_id, clientId: event.client_id,
-            dietitianId: event.dietitian_id, version: event.version,
-          });
-          if (notification) notifications.push(notification);
+            version: event.version, dietitianId: event.dietitian_id,
+          }));
         } else if (event.event_type === "plan.published") {
           const plan = await tx.get(this.db.doc(`diet_plans/${event.target_id}`));
           const version = plan.get("published.version");

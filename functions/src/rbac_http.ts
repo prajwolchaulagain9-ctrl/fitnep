@@ -24,6 +24,10 @@ import { parseIntake } from "./firestore_client_intake_repository";
 import { clientFoodRestrictions, foodCatalog, foodOption } from "./meal_plan_foods";
 import { searchFoodCatalogue } from "./food_catalogue";
 import { createCustomFood, listCustomFoods } from "./custom_foods";
+import { createLibraryMeal, listLibraryMeals, parseMealId, setLibraryMealStatus,
+  updateLibraryMeal } from "./meal_library";
+import { createExchangeList, listExchangeLists, parseExchangeListId, setExchangeListStatus,
+  updateExchangeList } from "./exchange_lists";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import type { CheckoutPayments } from "./checkout_payments";
 
@@ -233,6 +237,49 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     const food = await createCustomFood(store().firestore, actor(response), body(request));
     response.status(201).json({ data: { food } });
   }));
+  // A dietitian's own reusable meals. Every path is scoped to the caller.
+  router.get("/meal-library", wrap(async (request, response) => {
+    const data = await listLibraryMeals(store().firestore, actor(response), request.query);
+    response.json({ data });
+  }));
+  router.post("/meal-library", wrap(async (request, response) => {
+    const meal = await createLibraryMeal(store().firestore, actor(response), body(request), response.locals.correlationId);
+    response.status(201).json({ data: { meal } });
+  }));
+  router.patch("/meal-library/:id", wrap(async (request, response) => {
+    const meal = await updateLibraryMeal(store().firestore, actor(response), parseMealId(request.params.id),
+      body(request), response.locals.correlationId);
+    response.json({ data: { meal } });
+  }));
+  for (const [path, status] of [["archive", "archived"], ["restore", "active"]] as const) {
+    router.post(`/meal-library/:id/${path}`, wrap(async (request, response) => {
+      const meal = await setLibraryMealStatus(store().firestore, actor(response), parseMealId(request.params.id),
+        status, body(request), response.locals.correlationId);
+      response.json({ data: { meal } });
+    }));
+  }
+  // A dietitian's own exchange lists (dietitian-chosen alternatives only).
+  router.get("/exchange-lists", wrap(async (request, response) => {
+    const data = await listExchangeLists(store().firestore, actor(response), request.query);
+    response.json({ data });
+  }));
+  router.post("/exchange-lists", wrap(async (request, response) => {
+    const list = await createExchangeList(store().firestore, actor(response), body(request),
+      response.locals.correlationId);
+    response.status(201).json({ data: { list } });
+  }));
+  router.patch("/exchange-lists/:id", wrap(async (request, response) => {
+    const list = await updateExchangeList(store().firestore, actor(response), parseExchangeListId(request.params.id),
+      body(request), response.locals.correlationId);
+    response.json({ data: { list } });
+  }));
+  for (const [path, status] of [["archive", "archived"], ["restore", "active"]] as const) {
+    router.post(`/exchange-lists/:id/${path}`, wrap(async (request, response) => {
+      const list = await setExchangeListStatus(store().firestore, actor(response),
+        parseExchangeListId(request.params.id), status, body(request), response.locals.correlationId);
+      response.json({ data: { list } });
+    }));
+  }
   router.get("/clients/:id/diet-plans", wrap(async (request, response) => {
     const id = identifier(request.params.id);
     const after = cursor(request);
@@ -347,7 +394,7 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       await assertCurrentReviewer(db, transaction, user);
       const assignment = await getCurrentAssignment(db, clientId, transaction);
       if (!current.exists || current.get("client_id") !== clientId ||
-          !["submitted", "returned", "approved"].includes(current.get("status")) || !assignment ||
+          !["submitted", "returned", "approved", "published"].includes(current.get("status")) || !assignment ||
           !assignmentIncludesActor(user, assignment)) {
         throw new PermissionDeniedError("The requested plan is unavailable for review.");
       }
@@ -474,8 +521,10 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       const user = actor(response);
       const owner = user.role === "client";
       const { publicationAfter } = await readOnboardingRecords(store().firestore, clientId, transaction, true, false);
-      const visible = publicDietPlan(current.id, current.data()!, owner, publicationAfter);
-      if (!visible) throw new PermissionDeniedError("The requested plan is unavailable to this account.");
+      const plan = publicDietPlan(current.id, current.data()!, owner, publicationAfter);
+      if (!plan) throw new PermissionDeniedError("The requested plan is unavailable to this account.");
+      // Staff open the client's review screen from this plan, whichever layout it uses.
+      const visible = user.role === "staff" ? { ...plan, client_id: clientId } : plan;
       const version = current.get("latest_submission_version");
       if (user.role === "client" || !Number.isSafeInteger(version) || version < 1) return { data: visible };
       const submitted = await transaction.get(doc.ref.collection("versions").doc(String(version)));

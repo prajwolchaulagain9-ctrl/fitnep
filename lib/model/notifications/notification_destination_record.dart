@@ -1,3 +1,4 @@
+import '../authorization/assigned_client.dart';
 import '../authorization/diet_plan.dart';
 import '../nutrition/diet_plan_day.dart' as named;
 import '../nutrition/diet_plan_food.dart' as nutrition;
@@ -34,6 +35,10 @@ class NotificationDestinationRecord {
   final bool readOnly;
   final bool usesStructuredPlan;
   final int? revision;
+  final AssignedClientPlanStatus? planStatus;
+
+  /// The plan's client. Only sent to staff, to open the review screen.
+  final String? planClientId;
 
   const NotificationDestinationRecord({
     required this.id,
@@ -46,6 +51,8 @@ class NotificationDestinationRecord {
     this.readOnly = false,
     this.usesStructuredPlan = false,
     this.revision,
+    this.planStatus,
+    this.planClientId,
   });
 }
 

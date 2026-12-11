@@ -81,12 +81,9 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
-      final reviewPlans = find.widgetWithText(
-        FilledButton,
-        'Review diet plans',
-      );
-      expect(reviewPlans.hitTestable(), findsOneWidget);
-      expect(tester.widget<FilledButton>(reviewPlans).onPressed, isNull);
+      final viewPlans = find.widgetWithText(FilledButton, 'View diet plans');
+      expect(viewPlans.hitTestable(), findsOneWidget);
+      expect(tester.widget<FilledButton>(viewPlans).onPressed, isNull);
       final button = find.widgetWithText(OutlinedButton, 'Assign dietitian');
 
       await tester.scrollUntilVisible(
@@ -111,12 +108,12 @@ void main() {
       expect(find.text('Dietitian assignment saved.'), findsOneWidget);
       expect(find.text('Dr. Alexandrina Long Dietitian Name'), findsOneWidget);
       await tester.scrollUntilVisible(
-        reviewPlans,
+        viewPlans,
         -150,
         scrollable: find.byType(Scrollable).first,
       );
       expect(
-        tester.widget<FilledButton>(reviewPlans).onPressed,
+        tester.widget<FilledButton>(viewPlans).onPressed,
         isActive ? isNotNull : isNull,
       );
 

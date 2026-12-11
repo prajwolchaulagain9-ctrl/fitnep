@@ -106,15 +106,15 @@ class ClientProfilePage extends ConsumerWidget {
                                     pathParameters: {'id': client.id},
                                   )
                                 : null,
-                            icon: const Icon(Icons.fact_check_outlined),
-                            label: const Text('Review diet plans'),
+                            icon: const Icon(Icons.restaurant_menu_rounded),
+                            label: const Text('View diet plans'),
                           ),
                           if (!client.isActive ||
                               client.assignedDietitianId.isEmpty)
                             Text(
                               !client.isActive
-                                  ? 'Reactivate this client to review diet plans.'
-                                  : 'Assign a dietitian to review diet plans.',
+                                  ? 'Reactivate this client to view diet plans.'
+                                  : 'Assign a dietitian to view diet plans.',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           const SizedBox(height: 16),

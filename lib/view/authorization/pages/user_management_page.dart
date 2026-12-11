@@ -39,7 +39,7 @@ class _UserManagementPageState extends ConsumerState<UserManagementPage> {
       {'payments_verify': final bool enabled} =>
         '${enabled ? 'Give' : 'Remove'} payment verification access for ${user.fullName}?',
       {'plans_review': final bool enabled} =>
-        '${enabled ? 'Give' : 'Remove'} plan review access for ${user.fullName}?',
+        '${enabled ? 'Give' : 'Remove'} plan review queue access for ${user.fullName}?',
       _ =>
         '${change['account_status'] == 'active' ? 'Activate' : 'Deactivate'} ${user.fullName}\'s account?',
     };
@@ -176,7 +176,7 @@ class _UserManagementPageState extends ConsumerState<UserManagementPage> {
                     ],
                     const SizedBox(height: 16),
                     const Text(
-                      'Choose additional care team members. Assigned admins can review plans when the client shares nutrition records.',
+                      'Choose additional care team members. Assigned staff review plans and publish them to the client when the client shares nutrition records.',
                     ),
                     for (final user in staff)
                       CheckboxListTile(
@@ -344,7 +344,9 @@ class _UserManagementPageState extends ConsumerState<UserManagementPage> {
                                   if (user.role == FitNepRole.staff)
                                     SwitchListTile(
                                       contentPadding: EdgeInsets.zero,
-                                      title: const Text('Can review diet plans'),
+                                      title: const Text(
+                                        'Plan review queue access',
+                                      ),
                                       value: user.plansReview,
                                       onChanged: saving || !user.isActive
                                           ? null

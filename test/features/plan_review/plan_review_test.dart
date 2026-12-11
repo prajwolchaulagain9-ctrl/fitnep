@@ -88,7 +88,7 @@ void main() {
 
   group('plan review detail', () {
     testWidgets(
-      'shows days, nutrition, allergies and warnings, then approves',
+      'shows days, nutrition, allergies and warnings, then publishes',
       (tester) async {
         _useTallSurface(tester);
         final api = _ReviewApi(
@@ -149,17 +149,14 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.tap(find.byKey(const Key('approve_plan')));
+        await tester.tap(find.byKey(const Key('publish_plan')));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('confirm_approve_plan')));
+        await tester.tap(find.byKey(const Key('confirm_publish_plan')));
         await tester.pumpAndSettle();
-        expect(api.lastAction, 'approve');
+        expect(api.lastAction, 'publish');
         expect(api.lastPath, 'clients/c1/diet-plans/p1');
         expect(api.lastVersion, 1);
-        expect(
-          find.text('Plan approved. It is ready to publish.'),
-          findsOneWidget,
-        );
+        expect(find.text('Plan published.'), findsOneWidget);
       },
     );
 
@@ -198,25 +195,45 @@ void main() {
         _app(api, const PlanReviewPage(planId: 'p1'), plansReview: true),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('approve_plan')));
+      await tester.tap(find.byKey(const Key('publish_plan')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('confirm_approve_plan')));
+      await tester.tap(find.byKey(const Key('confirm_publish_plan')));
       await tester.pumpAndSettle();
+      expect(api.lastAction, 'publish');
       expect(api.lastRevision, 4);
       expect(api.lastVersion, isNull);
     });
 
-    testWidgets('an approved plan has no review actions', (tester) async {
+    testWidgets('staff can publish an already approved plan', (tester) async {
+      _useTallSurface(tester);
+      final api = _ReviewApi(detail: _detail('approved'));
+      await tester.pumpWidget(
+        _app(api, const PlanReviewPage(planId: 'p1'), plansReview: true),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('return_plan')), findsNothing);
+      await tester.tap(find.text('Publish plan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Publish this plan?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('confirm_publish_plan')));
+      await tester.pumpAndSettle();
+      expect(api.lastAction, 'publish');
+    });
+
+    testWidgets('admins can read a submitted plan without decision buttons', (
+      tester,
+    ) async {
       _useTallSurface(tester);
       await tester.pumpWidget(
         _app(
-          _ReviewApi(detail: _detail('approved')),
+          _ReviewApi(detail: _detail('submitted')),
           const PlanReviewPage(planId: 'p1'),
           plansReview: true,
+          staff: false,
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('approve_plan')), findsNothing);
+      expect(find.byKey(const Key('publish_plan')), findsNothing);
       expect(find.byKey(const Key('return_plan')), findsNothing);
     });
   });

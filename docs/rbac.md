@@ -58,7 +58,7 @@ controls menus/actions, and `permissionForRoute` supplies reusable route guards.
 | Role | Dashboard and permitted work |
 | --- | --- |
 | Client | Existing Client home, own profile, notifications, membership/packages, privacy preferences, own records and assigned diet plans |
-| Staff | Staff home, own profile/notifications/workflow records, assigned client contact details |
+| Staff | Staff home, own profile/notifications/workflow records, assigned client contact details, reading assigned clients' shared diet plans and publishing or returning submitted ones |
 | Dietitian | Dietitian home, own profile/notifications, assigned client details, consented private records, create/edit plans for assigned active clients |
 | Admin/CEO | Admin home, user/role/status/care-team management, existing client management, packages/payment approvals/history and audit logs |
 
@@ -108,8 +108,10 @@ Permission matching follows Express's case-insensitive routes, optional trailing
 slash and implicit `HEAD` handling. Captured record IDs retain their original
 case. Each registered RBAC handler also checks its server-owned route policy;
 an unconfigured handler fails closed before reading storage. Diet-plan reads
-require the existing diet-plan permission before owner/assignment checks, so a
-Staff contact assignment does not grant access to plans.
+require the existing diet-plan permission before owner/assignment checks. Staff
+need a current care-team assignment and the client's nutrition-record sharing to
+read, publish or return a plan. Admins meet the same conditions to read a plan,
+and can never publish or return one.
 Dio consumers show a clear message and refresh current authority. Record denials
 remain visible while other authorized panels, such as diet-plan tools, remain
 usable.

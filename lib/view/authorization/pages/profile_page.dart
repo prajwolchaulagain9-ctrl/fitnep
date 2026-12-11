@@ -514,7 +514,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           FitSettingsTile(
             key: const Key('account_staff_plan_reviews'),
             icon: Icons.fact_check_outlined,
-            title: 'Plan review access',
+            title: 'Plan review queue access',
             trailing: allowed(current.plansReview),
           ),
         ],

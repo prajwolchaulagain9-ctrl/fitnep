@@ -14,9 +14,9 @@ Sprint 4 snapshot as of 10 December 2026.
 | Role | Available workflows |
 | --- | --- |
 | Client | Email and Google sign-in, email verification, password recovery, program selection, payment proof, onboarding progress, health intake, consultation details, My Plan, daily meal tracking, notifications, and privacy preferences |
-| Dietitian | Assigned clients, consent-protected intake and records, consultation scheduling and agenda, catalogue-based nutrition plans, 15-day meal plans, plan submission, and plan version history |
-| Admin | User roles and staff accounts, client assignments, package catalogue and history, manual payment verification, diet plan review and publication, and audit logs |
-| Staff | Dedicated dashboard, assigned clients and onboarding progress, notifications, and profile. Payment verification and audit access depend on the permissions granted to the staff account. |
+| Dietitian | Assigned clients, consent-protected intake and records, consultation scheduling and agenda, catalogue-based nutrition plans, 15-day meal plans, meal library, exchange lists, plan submission, and plan version history |
+| Admin | User roles and staff accounts, client assignments, package catalogue and history, manual payment verification, and audit logs |
+| Staff | Dedicated dashboard, assigned clients and onboarding progress, diet plan review and publication, notifications, and profile. Payment verification and audit access depend on the permissions granted to the staff account. |
 
 ### Client journey
 
@@ -33,9 +33,9 @@ Sprint 4 snapshot as of 10 December 2026.
    and guardian consent, where applicable, are checked before submission.
 4. The assigned dietitian reviews the intake and schedules a consultation.
    The client can open consultation details from **Consultations**.
-5. After intake and consultation are complete, a dietitian can submit the plan
-   for review. An authorized admin can request changes, approve the plan, and
-   publish it for the client.
+5. The dietitian submits the plan for review. Assigned staff can return it for
+   changes or approve and publish it once payment is verified, health intake is
+   submitted, and the consultation is complete.
 6. **My Plan** shows the published schedule, portions, version, and publication
    date. A previously loaded plan can be opened offline on the same device.
    The **Meals** card uses Nepal dates and shows the selected day's meals and
@@ -72,27 +72,41 @@ Sprint 4 snapshot as of 10 December 2026.
    choose **Open records and diet plans**.
 2. Choose **Create new plan** to use the food catalogue and nutrition editor, or
    **New 15-day plan** to work from the assigned-client and previous-plan view.
-   In the catalogue editor, select a food, enter its assigned amount, and choose
-   its plan day and meal.
-3. Review the calorie and macronutrient totals by meal and day. Portions with
-   missing nutrition are flagged and excluded from the totals. Resolve any
-   allergy or dietary restriction warnings before submitting.
-4. Save the draft and submit it. As an authorized admin, open the client's
-   **Review diet plans** page and select **Approve plan**, then **Publish plan**.
-   The client sees the published version in **My Plan**.
+   In the catalogue editor, select **Add food**, enter the **Assigned amount**,
+   choose a **Plan day** and **Meal**, then select **Use amount**.
+3. Tap a portion to change its amount, day, or meal, or select **Replace food**.
+   Review the calories, protein, carbs, and fat by meal and day. The editor flags
+   portions with missing nutrition and excludes them from the totals. Choose a
+   catalogue entry again with **Replace food** to refresh its nutrition in the
+   draft. Resolve allergy or dietary restriction warnings before submitting.
+4. Select **Save plan**, then submit it. The client's care team needs at least
+   one active staff member to receive the submission.
+5. As assigned staff, open **New Diet Plan Submitted** and select **Review this
+   plan**, or open the client's **Records and diet plans**. Select **Approve and
+   publish** or **Return for changes**. The dietitian sees the return note when
+   editing. After publication, the client sees the plan in **My Plan**.
 
-The catalogue and nutrition workflows from US19 and US23 are available in this
-editor. Saved portions retain the nutrition reference used in that plan version.
-For a quick catalogue check, 50 g of Chiura and 100 g of Bhat on the same day
-should total 309 kcal using the seeded references.
+Dietitians can reuse portions from their **Meal library** and make substitutions
+using **Exchange lists**. Saved portions keep the nutrition values and reference
+sizes for their plan version. Older portions can remain **Unscheduled** or be
+assigned a day and meal. Staff see the saved totals when reviewing, admins on
+the care team can see them under **View diet plans**, and clients can see them
+after publication under **View nutrition** or from a diet plan notification.
+
+For a catalogue check, assign **50 g of Chiura** to breakfast and **100 g of
+Bhat** to lunch on Day 1. The daily totals should be **309 kcal, 6.34 g protein,
+68.35 g carbs, and 1.14 g fat**. Change the Bhat to **150 g** and check that the
+total becomes **373.5 kcal**. Save and submit the plan, then check that the staff
+review and the client's published plan show the same saved totals.
 
 ## Run the app
 
 Use Flutter **3.47.5** and Dart **3.13.4**, matching CI and the project's SDK
 constraint. Android requires the Android SDK. iOS builds require macOS and Xcode.
-Run these commands from the repository root.
+On the Windows workspace, the SDK is at `D:\flutter`. Run these commands from
+the repository root.
 
-```bash
+```powershell
 flutter pub get
 flutter devices
 flutter run -d <device-id>
@@ -141,9 +155,9 @@ with a verified demo membership and is assigned to the dietitian in the same row
 
 - Use `demo-client@fitnep.test` to try package selection from the start,
   including the goal-based Transformation Program.
-- Use `demo-admin@fitnep.test` for payment review, client assignment, and plan
-  publication. Staff and unassigned dietitian accounts are available as
-  `demo-staff@fitnep.test` and `demo-dietitian@fitnep.test`.
+- Use `demo-admin@fitnep.test` for payment review and client assignment. Add
+  `demo-staff@fitnep.test` to the client's care team to review and publish plans.
+  The unassigned dietitian account is `demo-dietitian@fitnep.test`.
 - For an end-to-end My Plan or Daily Meals check, complete the client's intake
   and consultation, then publish a plan with meals scheduled for the selected
   date. The demo seeds sample nutrition records and descriptive plan versions.

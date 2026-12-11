@@ -15,12 +15,13 @@ import '../../authorization/widgets/diet_plan_meal_widgets.dart';
 import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../nutrition/widgets/plan_comments_section.dart';
+import '../../routes/route_access_gate.dart';
 import '../../shared/status_badges.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 
 /// Reviewer view of one submitted plan. It shows every plan day, the nutrition
 /// totals that were stored with the plan, the client's allergies and every
-/// acknowledged food warning before the reviewer returns or approves it.
+/// acknowledged food warning before the reviewer returns or publishes it.
 class PlanReviewPage extends ConsumerStatefulWidget {
   const PlanReviewPage({required this.planId, super.key});
 
@@ -46,13 +47,15 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
       );
       if (!mounted || reason == null) return;
     } else {
-      final approved = await showDialog<bool>(
+      final approves = detail.plan['status'] == 'submitted';
+      final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Approve this plan?'),
+          title: Text(
+            approves ? 'Approve and publish this plan?' : 'Publish this plan?',
+          ),
           content: const Text(
-            'The plan becomes ready to publish. The client still cannot see '
-            'it until it is published.',
+            'The client will be able to see this plan, and today becomes Day 1.',
           ),
           actions: [
             TextButton(
@@ -60,14 +63,14 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              key: const Key('confirm_approve_plan'),
+              key: const Key('confirm_publish_plan'),
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Approve plan'),
+              child: const Text('Publish'),
             ),
           ],
         ),
       );
-      if (!mounted || approved != true) return;
+      if (!mounted || confirmed != true) return;
     }
     setState(() {
       _saving = true;
@@ -97,8 +100,8 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              action == 'approve'
-                  ? 'Plan approved. It is ready to publish.'
+              action == 'publish'
+                  ? 'Plan published.'
                   : 'Plan returned to the dietitian with your reason.',
             ),
           ),
@@ -109,8 +112,8 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
         setState(
           () => _error = friendlyErrorMessage(
             failure,
-            action: action == 'approve'
-                ? 'approve the plan'
+            action: action == 'publish'
+                ? 'publish the plan'
                 : 'return the plan',
           ),
         );
@@ -168,6 +171,11 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
     final plan = review.plan;
     final status = AssignedClientPlanStatus.fromApi(plan['status']);
     final submitted = status == AssignedClientPlanStatus.submitted;
+    final approved = status == AssignedClientPlanStatus.approved;
+    final isStaff =
+        ref.watch(routeSessionProvider).value?.role == FitNepRole.staff;
+    final canPublish = isStaff && (submitted || approved);
+    final isAuthor = submitted && review.isAuthor;
     final theme = Theme.of(context);
     final submittedAt = review.submittedAt;
     return ListView(
@@ -204,7 +212,7 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
                   when status == AssignedClientPlanStatus.returned)
                 Text('Changes requested: $reason'),
               if (plan['reviewed_by_name'] case final String reviewer
-                  when status == AssignedClientPlanStatus.approved)
+                  when approved || status == AssignedClientPlanStatus.published)
                 Text(
                   'Approved by $reviewer'
                   '${_localDate(plan['reviewed_at'])}',
@@ -231,30 +239,35 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
               ),
             ),
           ),
-        if (submitted)
+        if (canPublish)
           Wrap(
             spacing: 12,
             runSpacing: 12,
             alignment: WrapAlignment.end,
             children: [
-              OutlinedButton.icon(
-                key: const Key('return_plan'),
-                onPressed: _saving ? null : () => _act('return'),
-                icon: const Icon(Icons.undo_rounded),
-                label: const Text('Return for changes'),
-              ),
+              if (submitted)
+                OutlinedButton.icon(
+                  key: const Key('return_plan'),
+                  onPressed: _saving ? null : () => _act('return'),
+                  icon: const Icon(Icons.undo_rounded),
+                  label: const Text('Return for changes'),
+                ),
               FilledButton.icon(
-                key: const Key('approve_plan'),
-                onPressed: _saving || review.isAuthor
-                    ? null
-                    : () => _act('approve'),
+                key: const Key('publish_plan'),
+                onPressed: _saving || isAuthor ? null : () => _act('publish'),
                 icon: const Icon(Icons.check_circle_outline),
-                label: Text(_saving ? 'Saving…' : 'Approve plan'),
+                label: Text(
+                  _saving
+                      ? 'Saving…'
+                      : approved
+                      ? 'Publish plan'
+                      : 'Approve and publish',
+                ),
               ),
             ],
           ),
-        if (submitted && review.isAuthor)
-          const Text('A different reviewer must approve this plan.'),
+        if (canPublish && isAuthor)
+          const Text('A different staff member must publish this plan.'),
         const SizedBox(height: 16),
         Text('Plan days', style: theme.textTheme.titleLarge),
         const SizedBox(height: 8),

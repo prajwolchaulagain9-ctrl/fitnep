@@ -185,7 +185,7 @@ class _Greeting extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Payments, clients, staff, packages and plan approvals.',
+                  'Payments, clients, staff and packages.',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colors.onSurfaceVariant,
                     height: 1.45,
@@ -360,7 +360,7 @@ class _Shortcuts extends ConsumerWidget {
   const _Shortcuts();
 
   static const _subtitles = {
-    AppRoutes.adminClients: 'Profiles, care teams and plan review',
+    AppRoutes.adminClients: 'Profiles, care teams and diet plans',
     AppRoutes.adminUsers: 'Roles, account status and care teams',
     AppRoutes.adminStaffAccounts: 'Create and manage staff accounts',
     AppRoutes.adminPackages: 'Prices, durations and history',
