@@ -453,7 +453,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(assets.size, 0);
     await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true, shareProgressPhotos: true }, clientConsent);
     await media.put("/admin/clients/client/assignment").set(bearer("ceo"))
-      .send({ dietitian_id: "dietitian", staff_ids: [] }).expect(200);
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
     await media.post(meal).set(bearer("other")).type("png").send(png).expect(403);
     await media.post(meal).set(bearer("client")).type("png").send(Buffer.from("not an image")).expect(400);
     assert.equal(assets.size, 0);
@@ -466,12 +466,14 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(stored.get("photo"), undefined);
     assert.deepEqual(assets.get(id), png);
     await media.get(`${meal}/${id}/photo`).set(bearer("other")).expect(403);
+    // Routine meal photos are for assigned staff, not the assigned dietitian.
+    await media.get(`${meal}/${id}/photo`).set(bearer("dietitian")).expect(403);
     assert.equal(reads, 0);
-    const photo = await media.get(`${meal}/${id}/photo`).set(bearer("dietitian"))
+    const photo = await media.get(`${meal}/${id}/photo`).set(bearer("staff"))
       .expect("Cache-Control", "no-store").expect("Content-Type", /image\/png/).expect(200);
     assert.deepEqual(photo.body, png);
     await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
-    await media.get(`${meal}/${id}/photo`).set(bearer("dietitian")).expect(403);
+    await media.get(`${meal}/${id}/photo`).set(bearer("staff")).expect(403);
     assert.equal(reads, 1);
 
     loseResponse = true;
@@ -790,8 +792,10 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const media = request(createNotificationApp(deps));
     const path = "/clients/client/records/meal-photos";
     const assignment = "/admin/clients/client/assignment";
+    // The admin is on the care team too, but routine meal photos stay staff-only.
     await media.put(assignment).set(bearer("ceo"))
-      .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff", "ceo"] }).expect(200);
+    assert.deepEqual((await db.doc("client_assignments/client").get()).get("team_member_ids"), ["staff", "ceo"]);
     await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
 
     const uploaded = (await media.post(`${path}/scheduled`).set(bearer("client"))
@@ -805,7 +809,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const preview = `${detail}/photo`;
     const get = (url: string, uid: string) => media.get(url).set(bearer(uid));
 
-    for (const uid of ["client", "dietitian", "staff"]) {
+    for (const uid of ["client", "staff"]) {
       const list = (await get(path, uid).expect("Cache-Control", "no-store").expect(200)).body.data.records;
       assert.deepEqual(list.find((record: { id: string }) => record.id === uploaded.id), uploaded);
       assert.deepEqual(list.find((record: { id: string }) => record.id === legacy.id), legacy);
@@ -815,32 +819,41 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       assert.deepEqual(photo.body, png);
       assert.equal(photo.headers.location, undefined);
     }
-    for (const uid of ["other", "ceo"]) {
+    // Neither the assigned dietitian nor an admin on the team can list, open or preview them.
+    for (const uid of ["other", "dietitian", "ceo"]) {
       for (const url of [path, detail, preview]) denied(await get(url, uid));
     }
+    assert.equal(downloads, 2);
     await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
-    for (const uid of ["dietitian", "staff"]) {
-      for (const url of [path, detail, preview]) denied(await get(url, uid));
-    }
-    assert.equal(downloads, 3);
+    for (const url of [path, detail, preview]) denied(await get(url, "staff"));
+    assert.equal(downloads, 2);
     await get(preview, "client").expect(200);
+    assert.equal(downloads, 3);
 
-    const replacement = await extraDietitian("replacement-photo-dietitian");
+    // Removing staff from the current assignment revokes access at once.
     await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
     await media.put(assignment).set(bearer("ceo"))
-      .send({ dietitian_id: "replacement-photo-dietitian", staff_ids: [] }).expect(200);
+      .send({ dietitian_id: "dietitian", staff_ids: [] }).expect(200);
     for (const url of [path, detail, preview]) {
       denied(await get(url, "dietitian"));
       denied(await get(url, "staff"));
     }
-    assert.equal(downloads, 4);
-    const current = await media.get(detail).set("Authorization", "Bearer " + replacement).expect(200);
+    assert.equal(downloads, 3);
+
+    // A replacement dietitian is refused too; staff added back can read again.
+    const replacement = await extraDietitian("replacement-photo-dietitian");
+    await media.put(assignment).set(bearer("ceo"))
+      .send({ dietitian_id: "replacement-photo-dietitian", staff_ids: ["staff"] }).expect(200);
+    for (const url of [path, detail, preview]) {
+      denied(await media.get(url).set("Authorization", "Bearer " + replacement));
+    }
+    const current = await get(detail, "staff").expect(200);
     assert.deepEqual(current.body.data.record, uploaded);
-    await media.get(preview).set("Authorization", "Bearer " + replacement).expect(200);
-    assert.equal(downloads, 5);
+    await get(preview, "staff").expect(200);
+    assert.equal(downloads, 4);
     onDownload = () => deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
-    denied(await media.get(preview).set("Authorization", "Bearer " + replacement).expect("Content-Type", /json/));
-    assert.equal(downloads, 6);
+    denied(await get(preview, "staff").expect("Content-Type", /json/));
+    assert.equal(downloads, 5);
   });
   it("rejects clients, staff and dietitians at administrative endpoints and logs all attempts", async () => {
     for (const uid of ["client", "staff", "dietitian"]) {

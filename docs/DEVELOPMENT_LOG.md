@@ -2,6 +2,25 @@
 
 Newest entries first.
 
+## 2026-12-11 — Phase B2: meal photos for assigned staff only
+
+- Routine meal photos (list, record and preview) are now readable only by
+  the client and active staff on the current care team; the dietitian and
+  admins (even on the team) get 403. Other record categories unchanged.
+- Rule: `staffOnlyHealthCategories` → `assertCanRead(..., staffOnly)`, used
+  by all record reads and the post-download recheck. Uploads unchanged and
+  still independent of Support Chat consent.
+- App: Meal photos hidden from the records page category list for
+  dietitians and admins.
+- Tests: unit (staff/client allowed, dietitian/admin refused for list and
+  record, removal and inactive assignment, other categories unchanged),
+  emulator (dietitian and an admin on the team refused for list, record and
+  preview; removed staff refused; Day 2 access test updated), Flutter
+  (category hidden for dietitian and admin, staff flow kept).
+  Results: backend unit 257/257; emulator suite 281 passed, 0 failed,
+  2 skipped (test ports 9098/18090/5001, never the demo emulator);
+  role-access emulator 76/76; Flutter 686/686, analyze and format clean.
+
 ## 2026-12-11 — Phase B1: Support Chat consent and consent audit
 
 - Owner approved the Phase B plan (B1–B8, one task and one owner commit at a

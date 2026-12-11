@@ -194,6 +194,31 @@ sender. The locked-state request never creates a conversation.
 - The app reads only the privacy fields it knows, so the new field changes
   nothing there; the consent screen is Phase C, with wording for approval.
 
+### B2 (meal photos for assigned staff only) summary
+
+- Routine meal photos (`meal-photos` records: list, single record and photo
+  preview) can be read only by the client and active staff on the client's
+  current care team. The assigned dietitian and admins are refused with the
+  existing 403, even when an admin is in `team_member_ids`; there is no
+  admin override. Other categories (nutrition records, progress photos,
+  device activity, weight history, plans, intakes) keep their earlier
+  care-team access.
+- One rule: `staffOnlyHealthCategories` (`meal-photos` only) in
+  `audited_health_reads.ts` sets the new `staffOnly` flag of
+  `PrivateRecordAccessService.assertCanRead`, used by every record read and
+  by the post-download recheck in `readPhoto`. Account status, role
+  revision, current assignment, privacy acceptance and Share meal photos are
+  still checked on every read, so removal from the team revokes access at
+  once.
+- Uploads are unchanged: they still need only Share meal photos, never
+  Support Chat consent.
+- App: the client records page (`ClientRecordsPage`) offers the Meal photos
+  category only to clients and staff; dietitians and admins no longer see
+  it. Other categories and navigation are unchanged.
+- Firestore rules unchanged (B8).
+- Tests (2026-12-11): backend unit 257/257, emulator suite 281 passed and
+  2 skipped, role-access emulator 76/76, Flutter 686/686.
+
 ## UI/UX Phase 1 (client dashboard and navigation) summary
 
 - `ClientTab`: Home, My Plan, Explore (`/client/explore`, permission

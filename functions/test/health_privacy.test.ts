@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { Transaction } from "firebase-admin/firestore";
 
 import { AuditEventInput, AuditUnavailableError } from "../src/audit";
-import { AuditedHealthReadService, healthSharingChoices } from "../src/audited_health_reads";
+import { AuditedHealthReadService, healthSharingChoices, staffOnlyHealthCategories } from "../src/audited_health_reads";
 import { AuthenticatedUser } from "../src/domain";
 import { currentAssignedTeam, PrivateRecordAccessService, PrivateRecordAuthorizationError } from "../src/nutrition_record_access_service";
 import { defaultSharingChoices } from "../src/privacy_preferences_repository";
@@ -65,6 +65,48 @@ it("keeps Support Chat, meal-photo and nutrition-record consent independent", as
   choices.shareNutritionRecords = true;
   await assert.rejects(access.assertCanRead(staff, client.uid, "shareSupportChat"), PrivateRecordAuthorizationError);
   await access.assertCanRead(staff, client.uid, "shareNutritionRecords");
+});
+
+it("lets only the client and current assigned staff read routine meal photos, not the dietitian or admins", async () => {
+  const { state, access } = fixture();
+  assert.deepEqual([...staffOnlyHealthCategories], ["meal-photos"]);
+  const events: AuditEventInput[] = [];
+  const reader = new AuditedHealthReadService(access, {
+    appendInTransaction(_transaction, event) { events.push(event); return "audit-id"; },
+  });
+  const read = async (actor: AuthenticatedUser, category: keyof typeof healthSharingChoices, recordId?: string) => {
+    let loaded = false;
+    const result = reader.read({} as Transaction, actor, { clientId: client.uid, category, recordId }, "request-1",
+      async () => { loaded = true; return { data: "record" }; });
+    return { result, wasLoaded: () => loaded };
+  };
+  // List (no record ID) and single-record reads use the same rule.
+  for (const recordId of [undefined, "meal-1"]) {
+    for (const actor of [client, staff]) assert.equal(await (await read(actor, "meal-photos", recordId)).result, "record");
+    for (const actor of [dietitian, admin]) {
+      const attempt = await read(actor, "meal-photos", recordId);
+      await assert.rejects(attempt.result, PrivateRecordAuthorizationError);
+      assert.equal(attempt.wasLoaded(), false);
+    }
+  }
+  assert.equal(events.length, 4);
+  // Every other category keeps its earlier care-team access.
+  for (const category of Object.keys(healthSharingChoices) as (keyof typeof healthSharingChoices)[]) {
+    if (category === "meal-photos") continue;
+    for (const actor of [client, dietitian, staff, admin]) assert.equal(await (await read(actor, category)).result, "record");
+  }
+  // Staff removed from the current assignment, or inactive on it, lose access at once.
+  state.assignment = { active: true, dietitian_id: dietitian.uid, team_member_ids: [admin.uid] };
+  await assert.rejects((await read(staff, "meal-photos")).result, PrivateRecordAuthorizationError);
+  state.assignment = { active: false, dietitian_id: dietitian.uid, team_member_ids: [staff.uid] };
+  await assert.rejects((await read(staff, "meal-photos")).result, PrivateRecordAuthorizationError);
+  // Share meal photos still governs staff reads; the client keeps their own.
+  state.assignment = { active: true, dietitian_id: dietitian.uid, team_member_ids: [staff.uid] };
+  state.shared = false;
+  await assert.rejects((await read(staff, "meal-photos")).result, PrivateRecordAuthorizationError);
+  assert.equal(await (await read(client, "meal-photos")).result, "record");
+  // The flag is ignored for the owner and never widens access for other clients.
+  await assert.rejects(access.assertCanRead(otherClient, client.uid, "shareMealPhotos", false, true), PrivateRecordAuthorizationError);
 });
 
 it("rechecks assignment and sharing on every request and leaves owner-only drafts private", async () => {

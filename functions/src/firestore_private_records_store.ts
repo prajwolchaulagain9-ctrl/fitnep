@@ -4,7 +4,7 @@ import { ClientIntakeError } from "./client_intake_service";
 import { parseScheduledMealIdentity, requireClientScheduledMeal, ScheduledMealIdentity } from "./client_daily_meals";
 
 import { AuditWriter, AuditUnavailableError, FirestoreAuditWriter } from "./audit";
-import { AuditedHealthReadService, HealthReadTarget } from "./audited_health_reads";
+import { AuditedHealthReadService, HealthReadTarget, staffOnlyHealthCategories } from "./audited_health_reads";
 import { AuthenticatedUser } from "./domain";
 import { accountFrom, AccountInputError, accountMatchesActor, assignmentIncludesActor, getCurrentAssignment } from "./account_service";
 import { PermissionDeniedError } from "./authorization_policy";
@@ -154,7 +154,8 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
     if (category === "meal-photos" && actor.uid !== clientId) {
       // Sharing or assignment may change while the private download is in flight.
       await this.withCurrentActor(actor, transaction =>
-        this.access(transaction, actor).assertCanRead(actor, clientId, recordSharingChoices[category]));
+        this.access(transaction, actor).assertCanRead(actor, clientId, recordSharingChoices[category], false,
+          staffOnlyHealthCategories.has(category)));
     }
     return { bytes, contentType: photo.contentType };
   }
