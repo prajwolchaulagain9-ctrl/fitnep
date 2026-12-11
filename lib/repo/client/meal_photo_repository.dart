@@ -156,10 +156,8 @@ MealPhotoFailure _photoFailure(DioException error, String action) {
       MealPhotoFailureKind.invalidRequest,
       detail ?? 'Check the scheduled meal and photo before trying again.',
     ),
-    403 when code == 'meal-photo-sharing-required' => const MealPhotoFailure(
-      MealPhotoFailureKind.sharingRequired,
-      'Enable Share meal photos in Privacy preferences to upload a meal photo.',
-    ),
+    403 when code == 'meal-photo-sharing-required' =>
+      MealPhotoFailure.sharingRequired,
     403 => const MealPhotoFailure(
       MealPhotoFailureKind.accessDenied,
       'You do not have permission to access this meal photo.',

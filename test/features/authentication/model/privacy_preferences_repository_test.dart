@@ -13,9 +13,10 @@ void main() {
     addTearDown(dio.close);
     final repository = PrivacyPreferencesRepositoryImpl(
       ApiClient(
-        tokenStorage: TokenStorage(auth: auth, expectedUid: 'first'),
+        tokenStorage: TokenStorage(auth: auth),
         dio: dio,
       ),
+      'first',
     );
     final requests = <RequestOptions>[];
     var enabled = false;
@@ -61,6 +62,10 @@ void main() {
     expect((await repository.loadPreferences()).shareProgressPhotos, isTrue);
 
     auth.user = _User('second');
+    await expectLater(
+      repository.loadPreferences(),
+      throwsA(isA<DioException>()),
+    );
     await expectLater(
       repository.setSharing(PrivacySharingCategory.progressPhotos, false),
       throwsA(isA<DioException>()),

@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart';
+
 import '../shared/api_client.dart';
 import '../../model/authentication/privacy_preferences.dart';
 import 'privacy_preferences_repository.dart';
@@ -11,13 +13,20 @@ class PrivacyPreferencesRepositoryImpl implements PrivacyPreferencesRepository {
     PrivacySharingCategory.activityData: 'share_activity_data',
   };
   final ApiClient _apiClient;
+  final String _clientId;
 
-  const PrivacyPreferencesRepositoryImpl(this._apiClient);
+  const PrivacyPreferencesRepositoryImpl(this._apiClient, this._clientId);
+
+  Options get _accountOptions =>
+      Options(extra: {ApiClient.expectedAccountUid: _clientId});
 
   @override
   Future<PrivacyPreferences> loadPreferences() async {
     _ensureConfigured();
-    final response = await _apiClient.dio.get<Object?>(_endpoint);
+    final response = await _apiClient.dio.get<Object?>(
+      _endpoint,
+      options: _accountOptions,
+    );
     return _decodePreferences(response.data);
   }
 
@@ -30,6 +39,7 @@ class PrivacyPreferencesRepositoryImpl implements PrivacyPreferencesRepository {
     final response = await _apiClient.dio.patch<Object?>(
       _endpoint,
       data: {_fields[category]!: enabled},
+      options: _accountOptions,
     );
     return _decodePreferences(response.data);
   }
