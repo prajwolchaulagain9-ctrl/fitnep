@@ -103,6 +103,67 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
     await deleteApp(firebaseApp);
   });
 
+  it("allows only active owners to read and merge valid reminder preferences", async () => {
+    await Promise.all([
+      firestore.doc("users/client-a").set({ role: "client", account_status: "active" }),
+      firestore.doc("users/dietitian-1").set({ role: "dietitian", account_status: "active" }),
+    ]);
+    const [client, otherClient, dietitian] = await Promise.all([
+      signIn("client-a@fitnep.test").then(bearer),
+      signIn("client-b@fitnep.test").then(bearer),
+      signIn("dietitian@fitnep.test").then(bearer),
+    ]);
+    const documentRoot = `http://${firestoreEmulatorHost}/v1/projects/${projectId}/databases/(default)/documents/users`;
+    const url = `${documentRoot}/client-a/preferences/notifications`;
+    const save = (fields: Record<string, unknown>, headers = client, path = url) => {
+      const target = new URL(path);
+      for (const field of Object.keys(fields)) target.searchParams.append("updateMask.fieldPaths", field);
+      return fetch(target, {
+        method: "PATCH",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ fields }),
+      });
+    };
+    const meal = { meal_reminders_enabled: { booleanValue: true } };
+    const weight = { weight_reminders_enabled: { booleanValue: false } };
+    const time = { meal_reminder_minutes_before: { integerValue: "30" } };
+
+    assert.equal((await fetch(url, { headers: client })).status, 404);
+    assert.equal((await save(meal)).status, 200);
+    assert.equal((await save(weight)).status, 200);
+    assert.equal((await save(time)).status, 200);
+    const saved = await fetch(url, { headers: client });
+    assert.equal(saved.status, 200);
+    const body = (await saved.json()) as { fields: unknown };
+    assert.deepEqual(body.fields, { ...meal, ...weight, ...time });
+
+    assert.equal((await fetch(url)).status, 403);
+    assert.equal((await fetch(url, { headers: otherClient })).status, 403);
+    assert.equal((await save(weight, otherClient)).status, 403);
+    assert.equal((await save(meal, dietitian, `${documentRoot}/dietitian-1/preferences/notifications`)).status, 403);
+    assert.equal((await fetch(`${documentRoot}/client-a`, { headers: client })).status, 403);
+    assert.equal((await save({ meal_reminder_minutes_before: { integerValue: "20" } })).status, 403);
+    assert.equal((await save({ weight_reminders_enabled: { stringValue: "true" } })).status, 403);
+    assert.equal((await save({ role: { stringValue: "admin" } })).status, 403);
+
+    await firestore.doc("users/client-a/preferences/notifications").set({
+      weight_reminder_schedule: { every_days: 7, first_due_at: new Date("2026-12-20T02:00:00Z") },
+      weight_reminder_completed_period: new Date("2026-12-19T18:15:00Z"),
+      meal_reminder_revision: 2,
+    }, { merge: true });
+    assert.equal((await save({ weight_reminder_completed_period: { timestampValue: "2026-12-26T18:15:00Z" } })).status, 403);
+    assert.equal((await save({ weight_reminder_schedule: { mapValue: { fields: weight } } })).status, 403);
+    assert.equal((await save({ weight_reminders_enabled: { booleanValue: true } })).status, 200);
+    assert.equal((await save({ meal_reminder_revision: { integerValue: "3" } })).status, 403);
+    const revision = await firestore.doc("users/client-a/preferences/notifications").get();
+    assert.equal(revision.get("meal_reminder_revision"), 2);
+    assert.equal((await fetch(url, { headers: otherClient })).status, 403);
+
+    await firestore.doc("users/client-a").update({ account_status: "inactive" });
+    assert.equal((await fetch(url, { headers: client })).status, 403);
+    assert.equal((await save(meal)).status, 403);
+  });
+
   it("wires staff accounts into the shared Firebase API", async () => {
     const accounts = new FirestoreAccountService(firestore, auth);
     await accounts.provision(await auth.getUser("admin-1"));
@@ -905,6 +966,93 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
     const events = await firestore.collection("audit_events").where("action", "==", "health.read").get();
     assert.equal(events.size, 2);
     for (const ids of expected) assert(events.docs.some(event => JSON.stringify(event.get("record_ids")) === JSON.stringify(ids)));
+  });
+
+  it("shows only the owner's delivered reminder receipts and preserves read state on replay", async () => {
+    const [client, otherClient, staff] = await Promise.all([
+      signIn("client-a@fitnep.test").then(bearer),
+      signIn("client-b@fitnep.test").then(bearer),
+      signIn("dietitian@fitnep.test").then(bearer),
+    ]);
+    await Promise.all([client, otherClient, staff].map(headers =>
+      request(api).get("/notifications").set(headers).expect(200)));
+    const workflow = (await workflows.messageReceived({
+      messageId: "history-message", conversationId: "history-thread", recipientId: "client-a",
+    })).notification;
+    const mealId = `reminder-${"a".repeat(64)}`;
+    const weightId = `reminder-${"b".repeat(64)}`;
+    const receiptUrl = (owner: string, id: string) =>
+      `http://${firestoreEmulatorHost}/v1/projects/${projectId}/databases/(default)/documents/users/${owner}/notifications/${id}`;
+    const meal = {
+      recipient_id: { stringValue: "client-a" },
+      type: { stringValue: "meal_reminder" },
+      reference_id: { stringValue: "2026-12-10" },
+      title: { stringValue: "Upcoming meal: Lunch" },
+      message: { stringValue: "Scheduled for 12:30 PM." },
+      event_key: { stringValue: mealId },
+      is_read: { booleanValue: false },
+      created_at: { timestampValue: new Date(Date.parse(workflow.createdAt) - 60_000).toISOString() },
+    };
+    const weight = {
+      ...meal,
+      type: { stringValue: "weight_reminder" },
+      reference_id: { stringValue: "1796868900000" },
+      title: { stringValue: "Weight Update Reminder" },
+      message: { stringValue: "It's time to record your latest weight and track your progress." },
+      event_key: { stringValue: weightId },
+      created_at: { timestampValue: new Date(Date.parse(workflow.createdAt) + 60_000).toISOString() },
+    };
+    const save = (url: string, fields: Record<string, unknown>, headers = client) => fetch(url, {
+      method: "PATCH",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ fields }),
+    });
+    const mealUrl = receiptUrl("client-a", mealId);
+    const weightUrl = receiptUrl("client-a", weightId);
+
+    assert.equal((await save(mealUrl, meal, otherClient)).status, 403);
+    assert.equal((await save(mealUrl, { ...meal, recipient_id: { stringValue: "client-b" } })).status, 403);
+    assert.equal((await save(mealUrl, { ...meal, type: { stringValue: "payment" } })).status, 403);
+    assert.equal((await save(mealUrl, { ...meal, created_at: { stringValue: workflow.createdAt } })).status, 403);
+    assert.equal((await save(receiptUrl("dietitian-1", mealId), {
+      ...meal, recipient_id: { stringValue: "dietitian-1" },
+    }, staff)).status, 403);
+    assert.equal((await save(mealUrl, meal)).status, 200);
+    assert.equal((await save(weightUrl, weight)).status, 200);
+    assert.equal((await save(receiptUrl("client-b", weightId), {
+      ...weight, recipient_id: { stringValue: "client-b" },
+    }, otherClient)).status, 200);
+    assert.equal((await fetch(mealUrl, { headers: client })).status, 403);
+    assert.equal((await fetch(mealUrl, { headers: otherClient })).status, 403);
+
+    const inbox = await request(api).get("/notifications").set(client).expect(200);
+    assert.deepEqual(inbox.body.data.notifications.map((notification: { id: string }) => notification.id), [
+      weightId, workflow.id, mealId,
+    ]);
+    assert.equal(inbox.body.data.notifications[0].type, "weight_reminder");
+    assert.equal(inbox.body.data.notifications[2].type, "meal_reminder");
+    assert.equal(inbox.body.data.notifications[2].created_at, meal.created_at.timestampValue);
+    await request(api).get(`/notifications/${mealId}`).set(otherClient).expect(403);
+    await request(api).patch(`/notifications/${mealId}/read`).set(otherClient).expect(403);
+    await request(api).patch(`/notifications/${mealId}/read`).set(client).expect(200);
+    assert.equal((await save(mealUrl, meal)).status, 403);
+    assert.equal((await firestore.doc(`users/client-a/notifications/${mealId}`).get()).get("is_read"), true);
+
+    const markAll = await request(api).patch("/notifications/read-all").set(client).expect(200);
+    assert.equal(markAll.body.data.updated_count, 2);
+    const refreshed = await request(api).get("/notifications").set(client).expect(200);
+    assert.equal(refreshed.body.data.notifications.length, 3);
+    assert.ok(refreshed.body.data.notifications.every((notification: { is_read: boolean }) => notification.is_read));
+    const otherInbox = await request(api).get("/notifications").set(otherClient).expect(200);
+    assert.equal(otherInbox.body.data.notifications.length, 1);
+    assert.equal(otherInbox.body.data.notifications[0].id, weightId);
+    assert.equal(otherInbox.body.data.notifications[0].is_read, false);
+
+    await firestore.doc("users/client-b").update({ account_status: "inactive" });
+    assert.equal((await save(receiptUrl("client-b", mealId), {
+      ...meal, recipient_id: { stringValue: "client-b" },
+    }, otherClient)).status, 403);
+    await request(api).get("/notifications").set(otherClient).expect(403);
   });
 
   it("enforces ownership with real emulator ID tokens and persisted records", async () => {

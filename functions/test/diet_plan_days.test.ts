@@ -92,6 +92,25 @@ describe("plan food quantities", () => {
 });
 
 describe("day-wise plan content", () => {
+  it("preserves meal reminder IDs and rejects duplicates within a day", () => {
+    const breakfast = { title: "Breakfast", reminder_id: "meal-breakfast", items: [] };
+    const lunch = { title: "Lunch", items: [] };
+    const days = [{ meals: [breakfast, lunch] }];
+    assert.deepEqual(resolvePlanDays(parsePlanDays(days)), days);
+    assert.throws(() => parsePlanDays([{ meals: [breakfast, { ...lunch, reminder_id: breakfast.reminder_id }] }]),
+      /duplicate meal reminder identifiers/);
+    assert.throws(() => parsePlanDays([{ meals: [{ ...breakfast, reminder_id: "meal-1" }, lunch] }]),
+      /duplicate meal reminder identifiers/);
+  });
+
+  it("preserves explicit meal times and rejects invalid clock values", () => {
+    const days = parsePlanDays([{ meals: [{ title: "Breakfast", time: "08:10", items: [] }] }]);
+    assert.equal(resolvePlanDays(days)[0]?.meals[0]?.time, "08:10");
+    for (const time of ["24:00", "09:60", "8:10", "", null]) {
+      assert.throws(() => parsePlanDays([{ meals: [{ title: "Breakfast", time, items: [] }] }]), AccountInputError);
+    }
+  });
+
   const sample = [
     { meals: [
       { title: "Early morning", note: "Oat porridge", items: [{ food_id: "oatmeal-cooked-water", amount: 50 }] },

@@ -19,6 +19,7 @@ import { FirestorePrivateRecordsStore } from "./firestore_private_records_store"
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { FirestorePackageService, hasVerifiedPackage } from "./package_membership_service";
 import { hasValidPrivacyAcceptance } from "./privacy_policy_acceptance";
+import { completedWeightPeriod, weightReminderPreferences } from "./weight_reminders";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
@@ -209,9 +210,11 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
         throw error;
       }
       const versions = intake.ref.collection("versions");
-      const [previous, assignment] = await Promise.all([
+      const reminderRef = weightReminderPreferences(this.firestore, actor.uid);
+      const [previous, assignment, reminderPreferences] = await Promise.all([
         workspace.version === 0 ? null : transaction.get(versions.doc(String(workspace.version))),
         getCurrentAssignment(this.firestore, actor.uid, transaction),
+        transaction.get(reminderRef),
       ]);
       const guardianConfirmed = healthOnly ? workspace.guardianConfirmed
         : this.confirmGuardian(transaction, actor, acceptance, input, correlationId, profile.get("date_of_birth"));
@@ -236,6 +239,8 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
       }
       transaction.create(versions.doc(String(version)), submitted);
       transaction.set(intake.ref, submitted);
+      const period = completedWeightPeriod(reminderPreferences.get("weight_reminder_schedule"), now);
+      if (period) transaction.update(reminderRef, { weight_reminder_completed_period: period });
       if (draft.exists) transaction.delete(draft.ref);
       transaction.create(receiptRef, { version, fingerprint });
       const action = workspace.version === 0 ? "intake.submitted" : "intake.revised";

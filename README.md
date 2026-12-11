@@ -164,6 +164,145 @@ with a verified demo membership and is assigned to the dietitian in the same row
 - For a physical Android phone or the Windows startup script, see the
   [local demo guide](docs/free-demo.md).
 
+## Test customer reminder settings
+
+Run the app with the seeded local demo above. Sign in as a client, open **Profile**
+and scroll to **Notification Settings**. Both reminders default to off, and the
+meal reminder time defaults to 15 minutes before. Turn on each switch separately,
+choose a different meal reminder time, then turn off Meal Reminders and confirm
+the weight switch and chosen time stay unchanged. Once saving finishes, fully
+close and reopen FitNEP and check that all three choices are still set.
+
+The app stores preferences at `users/{uid}/preferences/notifications`. Deploy
+the updated Firestore rules to your Firebase project before testing against live
+Firebase; the local emulator loads the rules from this checkout.
+
+### Test Android reminder permissions
+
+On a fresh Android 13+ test install, turn on **Meal Reminders** in **Profile →
+Notification Settings**. Read the explanation, tap **Allow notifications**, and
+choose **Allow**. The notification permission tile should disappear.
+
+Repeat on a separate fresh test install and choose **Don't allow**. The settings
+should warn that meal and weight reminders may be missed. Reopen FitNep and tap
+**Open Android notification settings**: the system prompt should not repeat.
+Enable FitNep notifications there and check that both reminder channels are
+available. Return to FitNep and grant **Allow exact alarms** if it appears. On
+Android 12 and older, check notification settings instead of the Android 13
+runtime prompt.
+
+### Test Android meal reminders
+
+1. Run the demo API and Android app from this checkout. For a hosted test, deploy
+   the updated API that serves `GET /clients/:id/daily-meals?scope=plan` first.
+2. As the dietitian, use **Set optional meal time (NPT)** on a meal in the existing
+   plan editor. For a quick test, set a Day 1 meal 8–10 minutes ahead in Nepal time,
+   then submit the plan for review. Have the assigned staff reviewer publish it
+   before the reminder is due. Untimed meals never receive reminders.
+3. Sign in as the client and verify the meal and time in **Meals**. In **Profile →
+   Notification Settings**, turn on **Meal Reminders**, select **5 minutes before**,
+   and follow **Allow notifications** and **Allow exact alarms** if shown.
+4. Background FitNEP before the reminder is due. Expect one notification with the
+   meal name and scheduled time in the device's timezone. Reopening the app or
+   opening Meals refreshes the same queue; turn Meal Reminders off before a second
+   meal's reminder is due to verify cancellation.
+
+Android keeps one alarm for the next due reminder and saves the queue and
+delivery history across restarts. Within a customer's queue, a meal ID combines
+the plan, Nepal date, and meal identifier, not the time, lead, or plan version.
+The day-wise plan editor preserves meal identifiers when rows move or are
+removed. Older plans without identifiers use their existing meal keys until
+saved in that editor.
+
+Publishing a revision or logging a meal updates a server-only field on the
+customer's notification preferences document. A connected app refetches the
+published plan and reconciles the queue without opening **Meals**. Deploy the
+updated API before testing with a new app build.
+
+With the customer app open on Home, edit and republish a plan: move one future
+meal to a later time, remove another meal, and clear the time of a third. The
+moved meal should alert only at its new time; neither removed time should alert.
+Changing the lead time or restarting the app should not add a second reminder.
+
+To regression-test duplicate prevention on an emulator, let a meal reminder
+post, advance the emulator clock past the meal, and reopen FitNEP. Set the
+clock back to before the reminder and reopen again. The delivered meal should
+not be scheduled again. Restore automatic time when finished.
+
+To test logged-meal suppression, publish two timed meals and enable reminders
+before either is due. In **Meals**, log the first meal and leave the second
+pending. Background the app and check that only the second meal gets a reminder.
+You can also log the first meal from another device signed in to the same demo
+account to verify that the reminder does not rely on local UI state.
+
+When an alarm fires, FitNEP verifies that Meal Reminders are still enabled in
+Firestore and that the alarm matches the saved lead time. It then fetches the
+current Meals API statuses for the scheduled Nepal date and checks the published
+plan ID, version, meal key and exact meal time. A `logged` meal is removed on
+sync or suppressed at delivery, even when a revised plan moves that same meal
+to another row on the same date. `skipped` is a separate status. If a check or
+Android post fails temporarily, FitNep retries once after about a minute, only
+if the meal has not started or the weight due date has not ended. A failed
+check never authorizes delivery. If Android has stopped the app
+process, new times sync when FitNep opens; a stale alarm is skipped if it fires
+in the meantime. Android may delay alarms in Doze and does not deliver while
+the app is force-stopped. Check `adb logcat -s FitNepReminders` for native
+scheduling or posting errors; Android cannot confirm that the customer read a
+notification.
+
+### Test reminder timing and meal snoozes
+
+- Publish a future timed meal and enable its reminders. Sync within one minute
+  after its reminder time: expect one immediate reminder, only if the meal has
+  not started. Sync more than a minute late: no new reminder for that missed
+  time. Past meals and previous plan dates never generate a reminder.
+- Change the device timezone before a reminder. The alert still follows the
+  plan's Nepal-time schedule; the message shows the meal time in the device's
+  local timezone. Changing the clock past a meal or past the Nepal date of a
+  due weight reminder must not deliver that missed reminder.
+- For a meal at least 15 minutes away, select **Snooze 5 min** or **Snooze 10
+  min** from the notification. The original notification is dismissed and
+  one follow-up is due before the meal. Only durations that fit before the meal
+  are offered. Tapping both actions must not create two follow-ups, and the
+  follow-up does not offer another snooze.
+- Snooze a meal, then log it, disable Meal Reminders, move/remove the meal, or
+  change the lead time before the follow-up. The old snooze must not deliver.
+  An unchanged snooze should survive a restart, and neither choosing nor
+  cancelling it should change the weight reminder schedule. Notification
+  History records the follow-up only if Android actually posts it.
+
+### Test Android weight update reminders
+
+Weight history comes from submitted **Health information** (Health Intake)
+versions, not from saved drafts. There was no existing weight update cadence.
+FitNEP schedules nothing until the customer both enables **Weight Update
+Reminders** and configures a schedule.
+
+1. Run the updated demo API and Android app. For live Firebase, deploy the
+   updated API and Firestore rules before testing.
+2. In **Profile → Notification Settings → Weight update schedule**, enter your
+   own repeat interval in days and choose a first due date and time in Nepal
+   time. Turn on **Weight Update Reminders** and grant Android notification and
+   exact alarm permissions if prompted.
+3. For an uncompleted period, set the first due time a few minutes ahead and
+   background the app. Expect one **Weight Update Reminder**. Reopening FitNEP
+   must not repeat it for that period.
+4. For a different due period, submit your weight through **Profile → Health
+   information** before the reminder time. Expect no reminder for that period,
+   but another reminder at the next scheduled interval if no weight is submitted
+   then. Saving a draft alone must not suppress a reminder.
+
+Each period starts at midnight Nepal time on its due date and runs until the next
+period starts. A submitted weight completes only its own period. The backend
+keeps that period's completion marker with the customer's notification settings;
+it does not copy the weight. Android checks the latest settings and completion
+before posting, then advances to the next period even if the app stays closed.
+It skips the alert if it cannot verify the account and period online. Android
+does not deliver while the app is force-stopped.
+
+To verify independence, enable both reminder types with upcoming reminders, then
+turn one switch off and leave the other on. Only the enabled type should notify.
+
 ## Shared backend and configuration
 
 The shared Firebase project is `fitnep-88908`. The Flutter client uses the

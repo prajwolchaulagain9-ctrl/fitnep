@@ -256,6 +256,25 @@ void main() {
     },
   );
   test(
+    'background reads only use an existing session for this sign-in',
+    () async {
+      await expectLater(service.readExistingFor('client-a'), throwsStateError);
+      expect(adapter.requests, isEmpty);
+      await service.ensure();
+      adapter.requests.clear();
+
+      expect(await service.readExistingFor('client-a'), adapter.id);
+      await expectLater(service.readExistingFor('client-b'), throwsStateError);
+      await store.write(HostedSessionService.logoutKey, '{}');
+      await expectLater(service.readExistingFor('client-a'), throwsStateError);
+      await store.write(HostedSessionService.logoutKey, null);
+
+      actor = (uid: 'client-a', token: 'another-token', authTime: 1235);
+      await expectLater(service.readExistingFor('client-a'), throwsStateError);
+      expect(adapter.requests, isEmpty);
+    },
+  );
+  test(
     'cold-start health checks are shared and never report activity',
     () async {
       await Future.wait([service.wake(), service.wake(), service.wake()]);

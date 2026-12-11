@@ -297,6 +297,55 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     return { api, draft, owner, submit };
   }
 
+  it("keeps the weight reminder schedule owner-only and completes only the submitted period", async () => {
+    const { api, draft, owner, submit } = await submissionFixture();
+    const other = await intakeTestToken(auth, "other-client");
+    const preferences = db.doc("users/client/preferences/notifications");
+    const otherPreferences = db.doc("users/other-client/preferences/notifications");
+    await preferences.set({ weight_reminders_enabled: true, meal_reminders_enabled: false });
+    const save = (payload: object, token = owner) => api.put("/clients/client/weight-reminder-schedule")
+      .auth(token, { type: "bearer" }).send(payload);
+    const next = { every_days: 14, first_due_at: new Date(Date.now() + 2 * 86_400_000).toISOString() };
+    await save(next, other).expect(403);
+    await save({ first_due_at: next.first_due_at }).expect(400);
+    await save({ ...next, every_days: 0 }).expect(400);
+    await save({ ...next, first_due_at: "2020-01-01T00:00:00Z" }).expect(400);
+    await save(next).expect(200, { data: { saved: true } });
+    assert.equal((await preferences.get()).get("weight_reminder_schedule.every_days"), 14);
+    assert.equal((await preferences.get()).get("weight_reminder_completed_period"), undefined);
+
+    const activeSchedule = { every_days: 1, first_due_at: Timestamp.fromMillis(Date.now() - 86_400_000) };
+    await preferences.update({ weight_reminder_schedule: activeSchedule });
+    await otherPreferences.set({ weight_reminders_enabled: true, weight_reminder_schedule: activeSchedule });
+    const input = { ...draft, expected_version: 1 };
+    await api.put("/intakes/me/draft").auth(owner, { type: "bearer" }).send(input).expect(200);
+    assert.equal((await preferences.get()).get("weight_reminder_completed_period"), undefined);
+
+    const operation = { ...input, expected_draft_revision: 1, request_id: "submit-weight-reminder-intake" };
+    await submit(operation).expect(200);
+    const replayed = await submit(operation).expect(200);
+    assert.equal(replayed.body.data.version, 2);
+    const submitted = await db.doc("client_intakes/client/versions/2").get();
+    assert.equal(submitted.get("health_information.weight_kg"), 70);
+    const offset = (5 * 60 + 45) * 60_000;
+    const expected = Math.floor((submitted.get("submitted_at").toMillis() + offset) / 86_400_000) * 86_400_000 - offset;
+    const complete = await preferences.get();
+    assert.equal(complete.get("weight_reminder_completed_period").toMillis(), expected);
+    assert.equal(complete.get("weight_kg"), undefined);
+    assert.equal((await otherPreferences.get()).get("weight_reminder_completed_period"), undefined);
+    const history = await api.get("/clients/client/weight-history").auth(owner, { type: "bearer" }).expect(200);
+    assert.deepEqual(history.body.data.records.filter((record: { id: string }) => record.id === "2"), [
+      { id: "2", details: { weight_kg: 70 }, recorded_at: submitted.get("submitted_at").toDate().toISOString() },
+    ]);
+    await api.get("/clients/client/weight-history").auth(other, { type: "bearer" }).expect(403);
+
+    await save(next).expect(200);
+    const rescheduled = await preferences.get();
+    assert.equal(rescheduled.get("weight_reminder_completed_period"), undefined);
+    assert.equal(rescheduled.get("weight_reminders_enabled"), true);
+    assert.equal(rescheduled.get("meal_reminders_enabled"), false);
+  });
+
   it("submits one version per operation, preserves history, and blocks stale review", async () => {
     const { api, draft, owner, submit } = await submissionFixture();
     const dietitian = await intakeTestToken(auth, "dietitian");

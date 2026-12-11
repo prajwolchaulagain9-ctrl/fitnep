@@ -39,6 +39,8 @@ class NotificationModel extends NotificationEntity {
       NotificationType.intake => 'intake',
       NotificationType.membership => 'membership',
       NotificationType.consultation => 'consultation',
+      NotificationType.mealReminder => 'meal_reminder',
+      NotificationType.weightReminder => 'weight_reminder',
       NotificationType.other => 'other',
     },
     'reference_id': referenceId,
@@ -98,6 +100,8 @@ class NotificationModel extends NotificationEntity {
       'intake' => NotificationType.intake,
       'membership' => NotificationType.membership,
       'consultation' || 'appointment' => NotificationType.consultation,
+      'meal_reminder' => NotificationType.mealReminder,
+      'weight_reminder' => NotificationType.weightReminder,
       _ => NotificationType.other,
     };
   }

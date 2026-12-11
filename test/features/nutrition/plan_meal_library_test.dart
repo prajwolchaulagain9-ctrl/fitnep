@@ -391,8 +391,10 @@ void main() {
     final meals = _meals(saved.single);
     expect(meals, hasLength(2));
     expect(meals.first['title'], 'Breakfast');
+    expect(meals.first['reminder_id'], 'meal-0');
     expect(meals.last, {
       'title': 'Test oats breakfast',
+      'reminder_id': allOf(startsWith('meal-'), isNot('meal-0')),
       'note': 'Soak overnight',
       'items': [
         {'food_id': 'chiura-taichin', 'amount': 100.0},
@@ -426,6 +428,7 @@ void main() {
 
     expect(_meals(saved.single).last, {
       'title': 'Changed breakfast',
+      'reminder_id': startsWith('meal-'),
       'note': 'Changed note',
       'items': [
         {'food_id': 'dudh-cow', 'amount_text': '1 cup / 250 ml'},
@@ -504,6 +507,7 @@ void main() {
     expect(_meals(saved.single), [
       {
         'title': 'Breakfast',
+        'reminder_id': 'meal-0',
         'note': 'Eat slowly',
         'items': [
           {'food_id': 'chiura-taichin', 'amount': 80.0},

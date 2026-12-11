@@ -31,7 +31,6 @@ abstract final class AppRoutes {
   static const adminStaffHistory = '/admin/staff-accounts/history';
   static const assignedClients = '/care/clients';
   static const clientRecords = '/client/records';
-  static const clientWeightHistory = '$clientRecords?category=weight-history';
   static const assignedClientRecords = '/care/clients/:id/records';
   static const assignedClientRecordsName = 'assigned-client-records';
   static const assignedClientMealPhotoPreviewName =

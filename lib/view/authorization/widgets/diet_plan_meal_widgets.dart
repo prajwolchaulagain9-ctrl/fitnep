@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../model/authorization/diet_plan.dart';
 import '../../../model/authorization/diet_plan_conflicts.dart';
 
-/// Older plans store a clock time. New plans leave it empty.
+/// Reads a saved meal clock time, when one was set.
 TimeOfDay? dietMealTime(String value) {
   final match = RegExp(r'^([01][0-9]|2[0-3]):([0-5][0-9])$').firstMatch(value);
   if (match == null) return null;

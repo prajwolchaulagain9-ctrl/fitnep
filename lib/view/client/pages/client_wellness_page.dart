@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../model/health_assessment/client_intake_form.dart';
+import '../../../model/notifications/weight_reminder_schedule.dart';
 import '../../../model/shared/nepal_time.dart';
+import '../../../repo/notifications/reminder_preferences_repository.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../routes/app_routes.dart';
 
 /// BMI and weight history. Read-only: weights come from submitted health
 /// intake versions, so there is deliberately no "update weight" action here.
@@ -21,6 +25,7 @@ class ClientWellnessPage extends ConsumerWidget {
     Future<void> refresh() async {
       ref.invalidate(clientHealthSnapshotProvider(clientId));
       ref.invalidate(clientWeightHistoryProvider(clientId));
+      ref.invalidate(reminderPreferencesProvider(clientId));
       await Future.wait<Object?>([
         ref.read(clientHealthSnapshotProvider(clientId).future),
         ref.read(clientWeightHistoryProvider(clientId).future),
@@ -57,6 +62,8 @@ class ClientWellnessPage extends ConsumerWidget {
                     const _NoMeasurements()
                   else
                     _BmiCard(assessment: bmi),
+                  const SizedBox(height: 16),
+                  _WeightUpdateCard(clientId: clientId),
                   const SizedBox(height: 20),
                   const SectionHeader(title: 'Weight history'),
                   const SizedBox(height: 12),
@@ -255,6 +262,7 @@ class _WeightHistory extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text('Latest recorded weight', style: theme.textTheme.labelLarge),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -305,6 +313,81 @@ class _WeightHistory extends StatelessWidget {
   }
 }
 
+class _WeightUpdateCard extends ConsumerWidget {
+  const _WeightUpdateCard({required this.clientId});
+
+  final String clientId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final preferences = ref.watch(reminderPreferencesProvider(clientId));
+    final schedule = preferences.value?.weightSchedule;
+    final update = schedule?.periodAt(
+      DateTime.now(),
+      completedPeriod: preferences.value?.weightCompletedPeriod,
+    );
+    final localizations = MaterialLocalizations.of(context);
+    String formatDate(DateTime at) =>
+        localizations.formatShortDate(nepalWallClock(at));
+
+    return FitCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Text(
+            'Weight update schedule',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          if (preferences.hasError) ...[
+            const Text('Could not load your weight update schedule.'),
+            TextButton(
+              onPressed: () =>
+                  ref.invalidate(reminderPreferencesProvider(clientId)),
+              child: const Text('Try again'),
+            ),
+          ] else if (preferences.isLoading && !preferences.hasValue)
+            const Text('Loading weight update schedule…')
+          else if (schedule == null || update == null) ...[
+            const Text('No weight update schedule set.'),
+            TextButton(
+              onPressed: () => context.push(AppRoutes.ownProfile),
+              child: const Text('Set a schedule in Notification Settings'),
+            ),
+          ] else ...[
+            switch (update.status) {
+              WeightUpdateStatus.upcoming => const StatusChip(
+                label: 'Upcoming',
+                tone: FitTone.info,
+              ),
+              WeightUpdateStatus.due => const StatusChip(
+                label: 'Due today',
+                tone: FitTone.warning,
+              ),
+              WeightUpdateStatus.completed => const StatusChip(
+                label: 'Completed',
+                tone: FitTone.success,
+              ),
+              WeightUpdateStatus.overdue => const StatusChip(
+                label: 'Overdue',
+                tone: FitTone.danger,
+              ),
+            },
+            if (update.status == WeightUpdateStatus.overdue)
+              Text('Current update was due ${formatDate(update.dueAt)}.'),
+            Text('Next scheduled update: ${formatDate(update.nextDueAt)}'),
+            Text(
+              schedule.everyDays == 1
+                  ? 'Daily'
+                  : 'Every ${schedule.everyDays} days',
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _HowWeightUpdates extends StatelessWidget {
   const _HowWeightUpdates();
 
@@ -323,7 +406,8 @@ class _HowWeightUpdates extends StatelessWidget {
         Expanded(
           child: Text(
             'A new weight is added each time a health intake version is '
-            'submitted. Ask your dietitian if your measurements have changed.',
+            'submitted. To record a new weight, open Health information in '
+            'Profile, update your weight and submit the intake.',
             style: theme.textTheme.bodySmall,
           ),
         ),

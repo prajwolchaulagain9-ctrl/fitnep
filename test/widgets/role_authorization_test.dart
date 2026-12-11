@@ -1439,17 +1439,17 @@ void main() {
     },
   );
   testWidgets(
-    'client opens their profile from the tab and records by category',
+    'client opens their profile and reaches weight history from Home',
     (tester) async {
       final repository = _Repository(FitNepRole.client)
         ..includeClientMeasurements = true;
       final container = await _open(tester, repository, AppRoutes.clientHome);
       // Profile is a bottom tab; the Home app bar has no profile shortcut.
       expect(find.byTooltip('My profile'), findsNothing);
-      await tester.tap(find.widgetWithText(TextButton, 'Profile'));
+      await tester.tap(find.byKey(const ValueKey('client_tab_profile')));
       await tester.pumpAndSettle();
       expect(find.text('My profile'), findsOneWidget);
-      await tester.tap(find.widgetWithText(TextButton, 'Home'));
+      await tester.tap(find.byKey(const ValueKey('client_tab_home')));
       await tester.pumpAndSettle();
 
       final weight = find.byKey(const Key('client_home_weight_tile'));
@@ -1464,16 +1464,11 @@ void main() {
       );
       expect(find.text('Weight history'), findsOneWidget);
 
-      // Records can also open on a requested category.
-      container.read(appRouterProvider).go(AppRoutes.clientWeightHistory);
-      await tester.pumpAndSettle();
-      expect(find.widgetWithText(AppBar, 'My Plan'), findsOneWidget);
-      final entry = find.text('weight kg: 68.4');
+      final entry = find.widgetWithText(ListTile, '68.4 kg');
       await tester.scrollUntilVisible(entry, 200);
       expect(entry, findsOneWidget);
-      // Let any pending read retry (ApiClient, 400 ms) finish.
-      await tester.pump(const Duration(seconds: 2));
       await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
     },
   );
 
@@ -1523,18 +1518,16 @@ void main() {
     );
     await tester.tap(find.text('Save plan'));
     await tester.pumpAndSettle();
+    final payload = repository.updates.single;
+    expect(payload, allOf(containsPair('draft', true), contains('request_id')));
+    final days = payload['days'] as List;
+    final meals = (days.single as Map)['meals'] as List;
     expect(
-      repository.updates.single,
+      meals.single,
       allOf(
-        containsPair('days', [
-          {
-            'meals': [
-              {'title': 'Breakfast', 'items': []},
-            ],
-          },
-        ]),
-        containsPair('draft', true),
-        contains('request_id'),
+        containsPair('title', 'Breakfast'),
+        containsPair('items', isEmpty),
+        containsPair('reminder_id', matches(r'^meal-[A-Za-z0-9_-]{1,64}$')),
       ),
     );
     await tester.pumpWidget(const SizedBox.shrink());

@@ -656,7 +656,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           requiredPermission: permissionForRoute(state.uri.path)!,
           builder: (_) => const ClientTabScaffold(
             current: ClientTab.notifications,
-            child: NotificationsPage(),
+            child: NotificationsPage(isCustomer: true),
           ),
         ),
       ),

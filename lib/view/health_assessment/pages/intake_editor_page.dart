@@ -16,6 +16,7 @@ import '../../../repo/health_assessment/intake_workspace_repository.dart';
 import '../../../repo/health_assessment/intake_draft_checkpoint_store.dart';
 import '../../../model/health_assessment/client_intake.dart';
 import '../../../model/health_assessment/client_intake_form.dart';
+import '../../../viewmodel/client/client_dashboard_providers.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';
 import '../../../viewmodel/health_assessment/client_details_controller.dart';
 import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
@@ -454,6 +455,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
       setState(() => _applyWorkspace(saved));
       ref.invalidate(clientOnboardingJourneyProvider(widget.clientId));
       ref.invalidate(ownClientIntakeProvider(widget.clientId));
+      ref.invalidate(clientWeightHistoryProvider(widget.clientId));
       final router = GoRouter.maybeOf(context);
       _announce(
         'Health intake submitted.',

@@ -5,6 +5,55 @@ service cloud.firestore {
     // Profiles and roles are read through the revocation-aware backend.
     match /users/{userId} {
       allow read, write: if false;
+
+      function isActiveClient() {
+        let account = get(/databases/$(database)/documents/users/$(userId)).data;
+        return account.role == 'client' && account.account_status == 'active';
+      }
+
+      function isActiveClientOwner() {
+        return request.auth != null && request.auth.uid == userId && isActiveClient();
+      }
+
+      match /preferences/notifications {
+        function editablePreferences() {
+          return ['meal_reminders_enabled', 'weight_reminders_enabled', 'meal_reminder_minutes_before'];
+        }
+
+        function validPreferences(data) {
+          let minutes = data.get('meal_reminder_minutes_before', 15);
+          return data.get('meal_reminders_enabled', false) is bool
+            && data.get('weight_reminders_enabled', false) is bool
+            && minutes is int && minutes in [5, 10, 15, 30, 60];
+        }
+
+        allow get: if isActiveClientOwner();
+        allow create: if isActiveClientOwner() && request.resource.data.keys().hasOnly(editablePreferences())
+          && validPreferences(request.resource.data);
+        allow update: if isActiveClientOwner()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(editablePreferences())
+          && validPreferences(request.resource.data);
+      }
+
+      match /notifications/{notificationId} {
+        function validReceipt(data) {
+          return notificationId.matches('reminder-[a-f0-9]{64}')
+            && data.keys().hasOnly([
+              'recipient_id', 'type', 'reference_id', 'title', 'message',
+              'created_at', 'event_key', 'is_read'
+            ])
+            && data.recipient_id == userId && data.event_key == notificationId
+            && data.is_read == false && data.created_at is timestamp
+            && data.title is string && data.title.size() <= 1024 && data.title.matches('(?s).*\\S.*')
+            && data.message is string && data.message.size() <= 1024 && data.message.matches('(?s).*\\S.*')
+            && data.reference_id is string
+            && ((data.type == 'meal_reminder' && data.reference_id.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'))
+              || (data.type == 'weight_reminder' && data.reference_id.matches('[0-9]{1,16}')));
+        }
+
+        allow create: if isActiveClientOwner() && validReceipt(request.resource.data);
+        allow read, update, delete: if false;
+      }
     }
     // A dietitian's reusable meals and their counters are reached only
     // through the backend, which scopes every request to the owner.

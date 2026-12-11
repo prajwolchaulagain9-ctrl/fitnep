@@ -11,7 +11,8 @@ import { listAssignedDietitianClients } from "./assigned_clients";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
-import { isScheduledMealDate, readDailyMeals, saveDailyMealStatus } from "./client_daily_meals";
+import { isScheduledMealDate, readDailyMeals, readMealReminderPlan, saveDailyMealStatus } from "./client_daily_meals";
+import { readWeightReminderSchedule, saveWeightReminderSchedule } from "./weight_reminders";
 import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
   updateConsultation } from "./consultation_scheduling";
 import { NotificationWorkflowService } from "./notification_service";
@@ -313,8 +314,11 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       throw new AccountInputError("Choose a valid meal date (YYYY-MM-DD).");
     }
     const data = await readHealth(response, { clientId, category: "diet-plans", ownerOnly: true }, async transaction => {
-      const daily = await readDailyMeals(store().firestore, transaction, clientId, date);
-      return { data: daily, recordIds: daily.plan ? [daily.plan.id] : [] };
+      const db = store().firestore;
+      const schedule = request.query.scope === "plan"
+        ? await readMealReminderPlan(db, transaction, clientId)
+        : await readDailyMeals(db, transaction, clientId, date);
+      return { data: schedule, recordIds: schedule.plan ? [schedule.plan.id] : [] };
     });
     response.json({ data });
   }));
@@ -359,6 +363,15 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       });
       return { data: { records, next_cursor: rows.size === 50 ? rows.docs.at(-1)!.id : null },
         recordIds: records.map(record => record.id) };
+    });
+    response.json({ data });
+  }));
+  router.put("/clients/:id/weight-reminder-schedule", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const schedule = readWeightReminderSchedule(body(request));
+    const data = await readHealth(response, { clientId, category: "weight-history", ownerOnly: true }, async transaction => {
+      await saveWeightReminderSchedule(store().firestore, transaction, clientId, schedule);
+      return { data: { saved: true } };
     });
     response.json({ data });
   }));

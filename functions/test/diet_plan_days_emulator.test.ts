@@ -6,6 +6,7 @@ import { Firestore, getFirestore, Timestamp } from "firebase-admin/firestore";
 import request from "supertest";
 import { planFoodDetails } from "../src/food_catalogue";
 import { foodCatalogueSeed } from "../src/food_catalogue_seed";
+import type { PlanDaySelection } from "../src/diet_plan_days";
 import { FirestoreAccountService } from "../src/account_service";
 import { createNotificationApp } from "../src/http_app";
 import { createFitnepDependencies } from "../src/api_factory";
@@ -83,10 +84,11 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   const act = (id: string, uid: string, action: string, version: number) =>
     request(api).patch(planPath(id)).set(bearer(uid)).send({ action, version });
 
-  function fifteenDays() {
+  function fifteenDays(): PlanDaySelection[] {
     return Array.from({ length: 15 }, (_, index) => ({
       meals: [
-        { title: "Breakfast", ...(index === 3 ? { note: "Oat porridge with milk" } : {}), items: [
+        { title: "Breakfast", time: "07:30", ...(index === 0 ? { reminder_id: "meal-breakfast" } : {}),
+          ...(index === 3 ? { note: "Oat porridge with milk" } : {}), items: [
           { food_id: "oatmeal-cooked-water", amount: 50 },
           { food_id: "dudh-cow", amount_text: "150–200 ml" },
         ] },
@@ -104,6 +106,10 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
   it("creates, edits, versions and publishes a 15-day plan without losing any content", async () => {
     const plansPath = "/clients/client/diet-plans";
+    const mealsPath = "/clients/client/daily-meals";
+    const reminderPath = `${mealsPath}?scope=plan`;
+    const revision = async (uid: string) =>
+      (await db.doc(`users/${uid}/preferences/notifications`).get()).get("meal_reminder_revision");
     const created = await request(api).post(plansPath).set(bearer("dietitian"))
       .send({ title: "Fifteen-day plan", description: "General dietary guidance.", draft: true,
         days: fifteenDays() }).expect(201);
@@ -147,8 +153,14 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await act(id, "dietitian", "submit", 2).expect(200);
     assert.deepEqual(await clientPlans(), []);
     await request(api).get(detailPath).set(bearer("client")).expect(403);
+    const unpublished = await request(api).get(reminderPath).set(bearer("client")).expect(200);
+    const { today } = (await request(api).get(mealsPath).set(bearer("client")).expect(200)).body.data;
+    assert.match(today, /^\d{4}-\d{2}-\d{2}$/);
+    assert.deepEqual(unpublished.body.data, { scope: "plan", today, plan: null, plan_period: null });
+    assert.equal(await revision("client"), undefined);
     for (const uid of ["dietitian", "admin"]) await act(id, uid, "publish", 2).expect(403);
     await act(id, "staff", "publish", 2).expect(200);
+    assert.equal(await revision("client"), 1);
 
     const secondVersion = (await db.doc(`diet_plans/${id}/versions/2`).get()).data()!;
     assert.equal(secondVersion.status, "published");
@@ -174,6 +186,26 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(published.description, "General dietary guidance.");
     assert.deepEqual(await clientPlans(), [published]);
 
+    await request(api).get(reminderPath).set(bearer("dietitian")).expect(403);
+    const reminders = (await request(api).get(reminderPath).set(bearer("client")).expect(200)).body.data;
+    assert.equal(reminders.scope, "plan");
+    assert.equal(reminders.plan.id, id);
+    assert.equal(reminders.plan.days[14].meals[0].time, "07:30");
+    assert.equal(Date.parse(reminders.plan_period.end) - Date.parse(reminders.plan_period.start), 14 * 86_400_000);
+    assert(!("statuses" in reminders) && !("scheduled_date" in reminders));
+    const daily = (await request(api).get(mealsPath).set(bearer("client")).expect(200)).body.data;
+    assert.equal(reminders.today, daily.today);
+    const logMeal = async () => (await request(api).put(mealsPath).set(bearer("client")).send({
+      plan_id: id, plan_version: 2, scheduled_date: daily.scheduled_date, meal_key: "meal-0", status: "logged",
+    }).expect(200)).body.data;
+    assert.deepEqual(await logMeal(), { status: "logged", already_recorded: false });
+    assert.deepEqual(await logMeal(), { status: "logged", already_recorded: true });
+    assert.equal(await revision("client"), 2);
+    const logged = (await request(api).get(reminderPath).set(bearer("client")).expect(200)).body.data;
+    assert.equal(logged.today, daily.today);
+    assert.equal(logged.scheduled_date, daily.scheduled_date);
+    assert.deepEqual(logged.statuses, { "meal-0": "logged" });
+
     const listed = await request(api).get(plansPath).set(bearer("dietitian")).expect(200);
     assert.deepEqual(listed.body.data.plans[0].days, saved.body.data.plan.days);
 
@@ -182,18 +214,24 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await request(api).get(detailPath).set(bearer("other-client")).expect(403);
 
     edited[0]!.meals[0]!.note = "Unpublished breakfast note";
+    edited[0]!.meals[0]!.time = "08:30";
+    edited[0]!.meals.pop();
+    edited[0]!.meals.reverse();
     const revised = await request(api).patch(planPath(id)).set(bearer("dietitian"))
       .send({ title: "Unpublished revision", draft: true, version: 2, days: edited }).expect(200);
     assert.equal(revised.body.data.plan.status, "draft");
     assert.equal(revised.body.data.plan.version, 3);
-    assert.equal(revised.body.data.plan.days[0].meals[0].note, "Unpublished breakfast note");
+    assert.equal(revised.body.data.plan.days[0].meals[1].note, "Unpublished breakfast note");
     assert.deepEqual(await clientPlans(), [published]);
     assert.deepEqual(await clientView(), published);
 
     await act(id, "dietitian", "submit", 3).expect(200);
     assert.deepEqual(await clientPlans(), [published]);
     assert.deepEqual(await clientView(), published);
+    assert.equal(await revision("client"), 2);
     await act(id, "staff", "publish", 3).expect(200);
+    assert.equal(await revision("client"), 3);
+    assert.equal(await revision("other-client"), undefined);
 
     const updated = await clientView();
     assert.equal(updated.id, id);
@@ -201,9 +239,20 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(updated.status, "published");
     assert(Date.parse(updated.published_at) >= Date.parse(published.published_at));
     assert.equal(updated.days.length, 15);
-    assert.equal(updated.days[0].meals[0].note, "Unpublished breakfast note");
+    assert.equal(updated.days[0].meals[1].note, "Unpublished breakfast note");
     assert.deepEqual(updated.days, revised.body.data.plan.days);
     assert.deepEqual(await clientPlans(), [updated]);
+    const refreshed = (await request(api).get(reminderPath).set(bearer("client")).expect(200)).body.data;
+    assert.equal(refreshed.plan.days[0].meals.length, 2);
+    assert.equal(refreshed.plan.days[0].meals[1].time, "08:30");
+    assert.equal(refreshed.plan.days[0].meals[1].reminder_id, "meal-breakfast");
+    assert.deepEqual(refreshed.statuses, { "meal-1": "logged" });
+    const refreshedDay = (await request(api).get(mealsPath).set(bearer("client")).expect(200)).body.data;
+    assert.deepEqual(refreshedDay.statuses, refreshed.statuses);
+    await request(api).put(mealsPath).set(bearer("client")).send({
+      plan_id: id, plan_version: 3, scheduled_date: refreshedDay.scheduled_date, meal_key: "meal-1", status: "logged",
+    }).expect(200, { data: { status: "logged", already_recorded: true } });
+    assert.equal(await revision("client"), 3);
     const unrelated = await request(api).get("/clients/other-client/diet-plans").set(bearer("other-client")).expect(200);
     assert.deepEqual(unrelated.body.data.plans, []);
     await request(api).get(detailPath).set(bearer("other-client")).expect(403);
