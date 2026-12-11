@@ -88,13 +88,13 @@ void main() {
       expect(find.text('No consultations yet'), findsOneWidget);
     });
 
-    testWidgets('bottom navigation fits five tabs at 320px ($mode)', (
+    testWidgets('bottom navigation fits four tabs at 320px ($mode)', (
       tester,
     ) async {
       _narrow(tester);
       await tester.pumpWidget(
         ProviderScope(
-          // A large unread count must still fit beside the other tabs.
+          // Unread notifications show on the Home bell, never on the bar.
           overrides: [unreadNotificationCountProvider.overrideWithValue(120)],
           child: _app(
             mode,
@@ -114,7 +114,18 @@ void main() {
         expect(rect.width, greaterThan(48), reason: tab.label);
         expect(rect.right, lessThanOrEqualTo(320));
       }
-      expect(find.text('99+'), findsOneWidget);
+      expect(ClientTab.values.map((tab) => tab.label), [
+        'Home',
+        'My Plan',
+        'Explore',
+        'Consultation',
+      ]);
+      expect(
+        find.byKey(const ValueKey('client_tab_notifications')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('client_tab_profile')), findsNothing);
+      expect(find.text('99+'), findsNothing);
     });
   }
 }

@@ -1,6 +1,6 @@
 # FitNEP project context
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 ## Repository state
 
@@ -17,9 +17,10 @@ Last updated: 2026-12-10
   `c865185` (Flutter meal library, exchange lists and plan integration),
   both on top of `03c8a69`. The owner creates every commit manually.
 - US32 (publish confirmation and regression tests) is committed
-  (`ec9f0d4`). The staff-led approve-and-publish workflow (Phases 1–4) is
-  complete in the working tree on top of it; not yet committed and not yet
-  tested on a phone (2026-12-10).
+  (`ec9f0d4`). The staff-led approve-and-publish workflow (Phases 1–4) was
+  tested by the owner on an Android phone and committed (`e5c108b`,
+  2026-12-10). The owner then merged further development work; `barsha`
+  was at `d1afd00` when UI/UX Phase 1 started (2026-12-11).
 - Do not commit: `.scratch_emulators/`, the three `firebase-export-*` folders,
   `US-20-reference/`.
 
@@ -55,6 +56,150 @@ unless approved): chat, steps/water/sleep tracking, client self-booking of
 consultations, PDF download of plans (owner declined for now), a client
 "update weight" action, and full dietitian profiles (only the three
 approved names are shown until profile content is supplied).
+
+## UI/UX overview (owner decisions, 2026-12-11)
+
+Reference: the owner's overview document (client dashboard, navigation,
+Quick Access, staff support chat, AI assistant, escalation, dietitian
+workspace). It is a reference, not a pixel copy; the FitNep palette,
+cream backgrounds, Inter, Material 3, light/dark themes and `fitnep_ui`
+components stay unchanged.
+
+Owner decisions:
+- The six-step onboarding and its logic stay. Workout Routine is a
+  separate Quick Access feature, never an onboarding step; dietitians may
+  create and approve routines, AI never prescribes workouts.
+- Client tabs: Home, My Plan, Explore, Consultation. Bell and avatar at the
+  top right; privacy and sign-out in Profile. (Revised below: Explore
+  becomes Support Chat in Phase C.)
+- Meal photos are a core requirement: clients send a photo of every meal
+  (Breakfast, Lunch, Dinner or Snack) through Staff Support Chat; staff
+  review them and follow up. Dietitians never receive routine photos or
+  messages automatically. The "Share meal photos" consent needs a clear
+  explanation before chat work; access limits and audit logging stay.
+- Escalation: staff escalate only serious health-related text messages to
+  the assigned dietitian, who replies in the same conversation.
+- Wellness Essentials: no purchasing, payments or supplement
+  recommendations; maybe an information-only catalogue later.
+- Weight updates: staff record them; the design (with audit history) needs
+  owner approval before building.
+- AI assistant: separate from staff chat; general education, recipes and
+  app help only. No identifiable health data goes to an outside provider
+  until provider, data rules, privacy policy and consent are approved.
+- Emergency and escalation wording is drafted for owner review before it
+  appears in the app.
+
+Revised plan (owner-approved structure, 2026-12-11, after phone testing):
+- Quick Access on Home: Wellness Essentials, Workout Routine, Explore,
+  Progress (Explore replaces Nutrition). The carousel is on Home only.
+- Explore is the success-stories page: only stories, results and photos a
+  client explicitly consented to share, reviewed by authorised staff and
+  confirmed by the client; first name, initials or anonymous; separate
+  consent per photo and detail; withdrawal unpublishes immediately. No
+  sample or invented content; an empty state until approved content exists.
+- Final client tabs, exactly four in this order: Home, My Plan, Chat,
+  Consultation. The visible label is "Chat" (it opens Support Chat). Explore
+  is not kept as a fifth tab; it stays reachable from the Explore Quick
+  Access card on Home. Until Phase C the bar stays Home, My Plan, Explore,
+  Consultation; Chat replaces Explore only in Phase C, once Support Chat is
+  implemented, tested and ready for clients.
+- Support Chat: one conversation per client with every active staff member
+  on the current care team (each reply records its sender; removed staff
+  lose access at once). Backend-enforced lock until the client's diet plan
+  is published (same server check as the onboarding plan step); not locked
+  again by membership expiry; deactivated accounts lose access. Separate
+  consents: Support Chat, Share meal photos, Share nutrition records
+  (turning nutrition sharing off never blocks text chat).
+- Meal photos: one history. The Meals page photo button stays as a shortcut;
+  every photo, from either place, appears in the chat with the same
+  consent, authorisation, timestamp and duplicate rules. Routine meal
+  photos are for assigned staff only: no dietitian access or photo
+  notifications, no default admin access (any exception is an explicit,
+  audited permission). Progress photos stay with the care team, including
+  the dietitian, under their own consent. The records page must not bypass
+  this (today it shows meal photos to dietitians and admins on the team).
+- Staff inbox separates unread messages, new meal photos and clients with
+  missing meals: a meal scheduled in that day's published plan with no
+  photo by the end of the day, Nepal time; one photo satisfies one meal.
+- Escalation: staff escalate serious health text messages to the assigned
+  dietitian in the same conversation. Consent, locked-chat and emergency
+  wording is drafted for owner review and not shown before approval.
+- Home metrics (Phase F): four cards (BMI, Current weight, Sleep, Steps)
+  for every registered client, never restricted by payment, membership,
+  consultation, plan publication or onboarding completion. The cards always
+  show; without data they show an empty, Connect or unavailable state, never
+  a hidden card or an invented value. BMI uses the latest valid weight and
+  height and updates with each new valid weight entry; Current weight shows
+  the latest authorised record, keeping weight history, authorisation and
+  audit. Sleep shows actual daily sleep duration and Steps the actual daily
+  step count, after device permission and consent. All four fit at 320 px
+  with 2x text in light and dark mode. Staff weight recording: assigned
+  staff only, immutable entries, corrections as new entries with a reason
+  and a link to the corrected one, who and when recorded, no weight value
+  in audit metadata, latest by measurement date. Sleep and steps are read
+  on the device (Health Connect on Android 9+, HealthKit on iOS), never
+  uploaded or shared; older devices show an unavailable state rather than
+  raising the app's minimum Android version. Never fabricated values.
+- Phases: A Explore card and stories empty state (implementation complete
+  2026-12-11; the owner tested it on a physical Android phone, confirmed
+  that the Explore Quick Access card opens the Explore page and that it
+  works as expected); B Support Chat backend; C chat screens and the
+  tab change; D dietitian escalation; E success stories and moderation;
+  F Home metrics and health data. Later, each approved separately:
+  dietitian dashboard and navigation, AI assistant, Workout Routine and
+  Wellness Essentials.
+
+Original order (superseded by the revised plan): 1 client dashboard and navigation
+(done 2026-12-11, awaiting owner review); 2 dietitian dashboard and
+navigation; 3 staff chat backend; 4 client and staff chat UI with meal
+photos; 5 dietitian escalation; 6 dietitian Plans tab and dashboard
+counts; 7 AI assistant after approval; 8 Workout Routine and Wellness
+Essentials once their requirements are final.
+
+## UI/UX Phase 1 (client dashboard and navigation) summary
+
+- `ClientTab`: Home, My Plan, Explore (`/client/explore`, permission
+  `view_client_dashboard`), Consultation. Notifications and Profile left the
+  bar; their routes are unchanged and show the bar with no tab selected.
+- Home top bar: logo, then the bell (unread count unchanged) and a
+  `ProfileAvatarButton` with the client's initials (from the profile request
+  Home already makes). The client side menu, privacy icon and sign-out icon
+  were removed; Profile keeps privacy preferences, appearance and sign-out,
+  and Home keeps Packages and Membership.
+- The Home "Quick access" section uses `ClientQuickAccessCarousel`: all
+  four cards, always shown, in one horizontally scrolling row with
+  fixed-width cards (owner correction, 2026-12-11; an earlier version hid
+  unfinished categories). Since Phase A the carousel is on Home only.
+  - Wellness Essentials → `/client/explore/wellness-essentials`, a "coming
+    soon" page. No products, purchasing or supplement advice.
+  - Workout Routine → `/client/explore/workout-routine`, locked for every
+    client, explaining how to ask the care team for access, with a "View
+    consultations" button.
+  - Explore (Phase A, replacing Nutrition) → `/client/explore`, the
+    success-stories page (`ClientExplorePage`). It shows only an empty
+    state ("No success stories yet") until Phase E adds consented,
+    reviewed stories. The card switches to the Explore tab.
+  - Progress → the existing BMI and weight page (`/client/wellness`).
+- Future work (needs owner approval, backend): workout access approval.
+  Nothing in the app or backend grants or records workout access today. It
+  needs a per-client access record set only by the assigned dietitian or
+  authorised staff, an audit event, a client request path (Staff Support,
+  Phase 4) and the routine itself (dietitian-created). Until then the card
+  stays locked.
+- Profile (`ProfilePage`, all roles) shows the existing sign-out icon in its
+  app bar while the profile is loading or could not be loaded, because the
+  client Home no longer has its own sign-out. When loaded, nothing changes.
+- Owner corrections (2026-12-11): when the profile cannot load, Profile
+  still shows the App group (Appearance, About, Privacy Policy, Terms),
+  which needs no profile data. The Home "Training" image card was removed
+  (no working workout feature). "Your FitNep updates" lists only notices
+  clients really receive: Diet plans, Consultations, Intake requests and
+  Payments (with membership); Messages and Tasks were removed.
+- Not changed: onboarding card and logic, BMI and weight tiles, consultation
+  card, meals, plan access, notifications, privacy, authentication, backend.
+- Not built: plan-length and weight-change tiles from the reference (they
+  would add a plan and a weight-history request to every Home load), the
+  support-chat bar and the AI button (later phases).
 
 ## Phase 5 scope (owner decisions, 2026-12-07)
 

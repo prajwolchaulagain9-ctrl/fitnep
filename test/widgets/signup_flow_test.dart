@@ -730,7 +730,11 @@ void main() {
         AppRoutes.clientHome,
       );
       expect(find.text('Available packages'), findsNothing);
-      await tester.scrollUntilVisible(find.text('Body measurements'), 200);
+      await tester.scrollUntilVisible(
+        find.text('Body measurements'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Body measurements'), findsOneWidget);
       router.go(AppRoutes.ownProfile);
       await tester.pumpAndSettle();

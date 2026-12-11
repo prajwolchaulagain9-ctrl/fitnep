@@ -2,6 +2,57 @@
 
 Newest entries first.
 
+## 2026-12-11 — UI/UX Phase A: Explore card and stories page
+
+- After phone testing, the owner approved a revised A–F plan (Support Chat,
+  success stories, Home metrics; `docs/PROJECT_CONTEXT.md`, "Revised
+  plan"). Phase A only; no backend change, bottom bar unchanged.
+- The Nutrition Quick Access card became Explore ("Client stories and
+  results"), which switches to the Explore tab. Wellness Essentials,
+  Workout Routine and Progress are unchanged.
+- The carousel is now on Home only, and the Home "Quick access" header lost
+  its Explore link.
+- `ClientExplorePage` is the success-stories page with an empty state:
+  "No success stories yet. Success stories from FitNep clients will appear
+  here once clients choose to share them." No sample content.
+- Owner clarifications (plan only, nothing built): the final tabs are
+  Home, My Plan, Chat, Consultation, with "Chat" as the label and the
+  change made in Phase C; Phase F's four Home metric cards (BMI, Current
+  weight, Sleep, Steps) show for every client regardless of payment,
+  membership, consultation, plan or onboarding, with empty, Connect or
+  unavailable states instead of hidden cards or invented values.
+- Tests: Home shows the four cards with Explore where Nutrition was; the
+  Explore card opens the empty state; Explore has no carousel; Explore at
+  320 px with 2x text in light and dark.
+
+## 2026-12-11 — UI/UX Phase 1: client dashboard and navigation
+
+- Owner reviewed an audit of the UI/UX overview document and set 13
+  decisions and an eight-phase order (`docs/PROJECT_CONTEXT.md`, "UI/UX
+  overview"). Phase 1 only; no backend change.
+- Client tabs are Home, My Plan, Explore, Consultation. Notifications and
+  Profile open from the bell and a new initials avatar at the top right of
+  Home and keep the bar with no tab selected. The client side menu and the
+  Home privacy and sign-out icons were removed; Profile keeps them.
+- New Explore page (`/client/explore`) and a Home "Quick access" section;
+  only working categories show (Progress today).
+- Found while testing: Profile showed no sign-out when it could not load, so
+  it now shows the existing sign-out icon until the profile loads.
+- Not built: plan-length and weight-change tiles (they would add two
+  requests to every Home load).
+- Tests updated for the new tabs, top bar and sign-out path; new tests for
+  the bell, avatar, Explore, hidden categories and 320 px / 2x text in light
+  and dark. Not yet tested on a phone.
+- Owner-requested corrections: Profile keeps the App group (Appearance and
+  information pages) when the profile cannot load; the Training image card
+  left Home; the updates card now lists Diet plans, Consultations, Intake
+  requests and Payments instead of Messages and Tasks.
+- Second correction: all four Quick Access cards always show, in one
+  horizontal carousel shared by Home and Explore. Wellness Essentials opens
+  a "coming soon" page, Workout Routine a locked page (no approval workflow
+  exists; documented as future backend work), Nutrition the existing
+  records page and Progress the existing BMI and weight page.
+
 ## 2026-12-10 — Staff-led approve-and-publish workflow (Phases 1–4)
 
 - Owner decision: assigned staff decide on a submitted plan in one step,

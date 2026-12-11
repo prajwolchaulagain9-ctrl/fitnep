@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../viewmodel/notifications/notification_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 
 import '../../routes/app_routes.dart';
 
-/// The five client destinations shown in the bottom navigation.
+/// The four client destinations shown in the bottom navigation.
+/// Notifications and Profile open from the Home top bar instead.
 enum ClientTab {
   home('Home', Icons.home_outlined, Icons.home_rounded, AppRoutes.clientHome),
   plan(
@@ -16,23 +15,17 @@ enum ClientTab {
     Icons.restaurant_menu_rounded,
     AppRoutes.clientRecords,
   ),
+  explore(
+    'Explore',
+    Icons.explore_outlined,
+    Icons.explore_rounded,
+    AppRoutes.clientExplore,
+  ),
   consultations(
-    'Consultations',
+    'Consultation',
     Icons.event_note_outlined,
     Icons.event_note_rounded,
     AppRoutes.clientConsultations,
-  ),
-  notifications(
-    'Notifications',
-    Icons.notifications_none_rounded,
-    Icons.notifications_rounded,
-    AppRoutes.clientNotifications,
-  ),
-  profile(
-    'Profile',
-    Icons.person_outline_rounded,
-    Icons.person_rounded,
-    AppRoutes.ownProfile,
   );
 
   const ClientTab(this.label, this.icon, this.selectedIcon, this.path);
@@ -43,15 +36,13 @@ enum ClientTab {
   final String path;
 }
 
-/// Wraps a client page with the shared bottom navigation.
+/// Wraps a client page with the shared bottom navigation. Pages that are
+/// not tabs (Notifications, Profile) pass no [current], so no tab is
+/// highlighted but the client can still move between tabs.
 class ClientTabScaffold extends StatelessWidget {
-  const ClientTabScaffold({
-    required this.current,
-    required this.child,
-    super.key,
-  });
+  const ClientTabScaffold({required this.child, this.current, super.key});
 
-  final ClientTab current;
+  final ClientTab? current;
   final Widget child;
 
   @override
@@ -61,9 +52,8 @@ class ClientTabScaffold extends StatelessWidget {
   );
 }
 
-/// The client bottom bar. The Notifications tab shows the unread count from
-/// the signed-in account's notification list (loaded once per session).
-class ClientBottomNavigation extends ConsumerWidget {
+/// The client bottom bar.
+class ClientBottomNavigation extends StatelessWidget {
   const ClientBottomNavigation({
     this.current = ClientTab.home,
     this.onReselect,
@@ -71,7 +61,8 @@ class ClientBottomNavigation extends ConsumerWidget {
     super.key,
   });
 
-  final ClientTab current;
+  /// The highlighted tab, or null on a page that is not a tab.
+  final ClientTab? current;
 
   /// Called when the already selected tab is tapped again.
   final VoidCallback? onReselect;
@@ -80,10 +71,9 @@ class ClientBottomNavigation extends ConsumerWidget {
   final ValueChanged<ClientTab>? onNavigate;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final unread = ref.watch(unreadNotificationCountProvider);
+  Widget build(BuildContext context) {
     return FitTabBar(
-      selectedIndex: current.index,
+      selectedIndex: current?.index ?? -1,
       items: [
         for (final tab in ClientTab.values)
           FitTabItem(
@@ -91,7 +81,6 @@ class ClientBottomNavigation extends ConsumerWidget {
             label: tab.label,
             icon: tab.icon,
             selectedIcon: tab.selectedIcon,
-            badgeCount: tab == ClientTab.notifications ? unread : 0,
           ),
       ],
       onSelected: (index) {

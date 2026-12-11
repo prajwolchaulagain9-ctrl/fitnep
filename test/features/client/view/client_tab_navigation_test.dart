@@ -7,15 +7,20 @@ import 'package:fitnep/repo/notifications/notification_repository.dart';
 import 'package:fitnep/repo/packages/package_purchase_repository.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/pages/profile_page.dart';
+import 'package:fitnep/view/client/pages/client_explore_page.dart';
 import 'package:fitnep/view/client/pages/client_home_page.dart';
+import 'package:fitnep/view/client/pages/client_wellness_essentials_page.dart';
+import 'package:fitnep/view/client/pages/client_workout_routine_page.dart';
 import 'package:fitnep/view/client/pages/client_wellness_page.dart';
 import 'package:fitnep/view/client/widgets/client_bottom_navigation.dart';
+import 'package:fitnep/view/client/widgets/client_quick_access.dart';
 import 'package:fitnep/view/consultations/pages/client_consultations_page.dart';
 import 'package:fitnep/view/notifications/pages/notifications_page.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/widgets/ui/fitnep_ui.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 import 'package:fitnep/viewmodel/packages/membership_controller.dart';
@@ -26,7 +31,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../../support/offline_hosted_session.dart';
 
 void main() {
-  testWidgets('all five client tabs open their pages and keep the bar', (
+  testWidgets('all four client tabs open their pages and keep the bar', (
     tester,
   ) async {
     final container = _container(_ClientApi());
@@ -58,17 +63,14 @@ void main() {
 
     final expectations = <ClientTab, (String, Type)>{
       ClientTab.plan: (AppRoutes.clientRecords, ClientRecordsPage),
+      ClientTab.explore: (AppRoutes.clientExplore, ClientExplorePage),
       ClientTab.consultations: (
         AppRoutes.clientConsultations,
         ClientConsultationsPage,
       ),
-      ClientTab.notifications: (
-        AppRoutes.clientNotifications,
-        NotificationsPage,
-      ),
-      ClientTab.profile: (AppRoutes.ownProfile, ProfilePage),
       ClientTab.home: (AppRoutes.clientHome, ClientHomePage),
     };
+    expect(expectations.keys.toSet(), ClientTab.values.toSet());
     for (final MapEntry(key: tab, value: (path, page))
         in expectations.entries) {
       await tester.tap(find.byKey(ValueKey('client_tab_${tab.name}')));
@@ -82,6 +84,395 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  testWidgets('the bell and avatar open Notifications and Profile', (
+    tester,
+  ) async {
+    final container = _container(_ClientApi());
+    addTearDown(container.dispose);
+    final router = container.read(appRouterProvider);
+    router.goNamed(AppRoutes.clientHomeName);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(ClientHomePage.notificationButtonKey));
+    await tester.pumpAndSettle();
+    expect(find.byType(NotificationsPage), findsOneWidget);
+    // Not a tab: the bar stays for moving on, with no tab highlighted.
+    expect(
+      tester
+          .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
+          .current,
+      isNull,
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(ClientHomePage), findsOneWidget);
+
+    // The avatar shows the client's initials and opens the account hub,
+    // which keeps privacy preferences, appearance and sign-out.
+    final avatar = find.byKey(ClientHomePage.profileButtonKey);
+    expect(
+      find.descendant(of: avatar, matching: find.text('TC')),
+      findsOneWidget,
+    );
+    await tester.tap(avatar);
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfilePage), findsOneWidget);
+    // Loaded: sign-out is the hub's own button, not an extra app bar icon.
+    expect(find.byTooltip('Sign out'), findsNothing);
+    expect(
+      tester
+          .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
+          .current,
+      isNull,
+    );
+    final hub = find.byType(Scrollable).first;
+    for (final key in [
+      'account_privacy',
+      'account_appearance',
+      'account_sign_out',
+    ]) {
+      await tester.scrollUntilVisible(
+        find.byKey(Key(key)),
+        200,
+        scrollable: hub,
+      );
+      expect(find.byKey(Key(key)), findsOneWidget, reason: key);
+    }
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('account_privacy')),
+      -200,
+      scrollable: hub,
+    );
+    await tester.tap(find.byKey(const Key('account_privacy')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Privacy preferences'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  // The carousel is on Home only (owner decision D1).
+  for (final (route, page) in [(AppRoutes.clientHome, ClientHomePage)]) {
+    testWidgets('$page shows all four Quick Access cards in one row', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final container = _container(_ClientApi());
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      router.go(route);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(page), findsOneWidget);
+
+      final carousel = find.byKey(ClientQuickAccessCarousel.carouselKey);
+      await tester.scrollUntilVisible(
+        carousel,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SingleChildScrollView>(carousel).scrollDirection,
+        Axis.horizontal,
+      );
+      Finder card(ClientQuickAccess item) =>
+          find.byKey(ValueKey('client_quick_access_${item.name}'));
+      final cards = ClientQuickAccess.values;
+      expect(cards.map((item) => item.title), [
+        'Wellness Essentials',
+        'Workout Routine',
+        'Explore',
+        'Progress',
+      ]);
+      expect(
+        find.descendant(
+          of: find.byKey(ClientQuickAccessCarousel.carouselKey),
+          matching: find.text('Nutrition'),
+        ),
+        findsNothing,
+      );
+      // Every card is built, in one row, all the same size: no grid and
+      // no shrinking to fit.
+      final rects = [for (final item in cards) tester.getRect(card(item))];
+      for (final rect in rects.skip(1)) {
+        expect(rect.top, rects.first.top);
+        expect(rect.size, rects.first.size);
+      }
+      for (var i = 1; i < rects.length; i++) {
+        expect(rects[i].left, greaterThan(rects[i - 1].right));
+      }
+      // At 320 px only part of the row is on screen.
+      expect(rects.first.left, lessThan(320));
+      expect(rects.last.right, greaterThan(320));
+      expect(rects.first.width, greaterThanOrEqualTo(150));
+
+      // A horizontal swipe reveals the last card and leaves the page
+      // where it was vertically.
+      final pageScroll = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .pixels;
+      await tester.drag(carousel, const Offset(-900, 0));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(card(ClientQuickAccess.progress)).right,
+        lessThanOrEqualTo(320),
+      );
+      expect(
+        tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position
+            .pixels,
+        pageScroll,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('each Quick Access card opens its page', (tester) async {
+    final container = _container(_ClientApi());
+    addTearDown(container.dispose);
+    final router = container.read(appRouterProvider);
+    router.goNamed(AppRoutes.clientHomeName);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final carousel = find.byKey(ClientQuickAccessCarousel.carouselKey);
+
+    Future<void> open(ClientQuickAccess item) async {
+      final card = find.byKey(ValueKey('client_quick_access_${item.name}'));
+      await tester.scrollUntilVisible(
+        carousel,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.dragUntilVisible(card, carousel, const Offset(-120, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+    }
+
+    // Wellness Essentials: a finished "coming soon" page, no products.
+    await open(ClientQuickAccess.wellnessEssentials);
+    expect(find.byType(ClientWellnessEssentialsPage), findsOneWidget);
+    expect(find.text('Wellness Essentials is coming soon'), findsOneWidget);
+    for (final word in ['Buy', 'Price', 'Add to cart', 'Checkout']) {
+      expect(find.textContaining(word), findsNothing, reason: word);
+    }
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Workout Routine: locked for every client until approval exists.
+    final workout = find.byKey(
+      const ValueKey('client_quick_access_workoutRoutine'),
+    );
+    expect(
+      find.descendant(of: workout, matching: find.text('Locked')),
+      findsOneWidget,
+    );
+    await open(ClientQuickAccess.workoutRoutine);
+    expect(find.byType(ClientWorkoutRoutinePage), findsOneWidget);
+    expect(find.text('Your workout routine is locked'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('workout_routine_consultations')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ClientConsultationsPage), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('client_tab_home')));
+    await tester.pumpAndSettle();
+
+    // Explore: the stories page (still the Explore tab), empty for now.
+    await open(ClientQuickAccess.explore);
+    expect(find.byType(ClientExplorePage), findsOneWidget);
+    expect(find.byKey(const Key('explore_stories_empty')), findsOneWidget);
+    expect(
+      tester
+          .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
+          .current,
+      ClientTab.explore,
+    );
+    await tester.tap(find.byKey(const ValueKey('client_tab_home')));
+    await tester.pumpAndSettle();
+
+    // Progress: the existing BMI and weight page.
+    await open(ClientQuickAccess.progress);
+    expect(find.byType(ClientWellnessPage), findsOneWidget);
+    expect(find.text('BMI and weight'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Explore shows the stories empty state and no carousel', (
+    tester,
+  ) async {
+    final container = _container(_ClientApi());
+    addTearDown(container.dispose);
+    final router = container.read(appRouterProvider);
+    router.go(AppRoutes.clientExplore);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ClientExplorePage), findsOneWidget);
+    expect(find.text('No success stories yet'), findsOneWidget);
+    expect(
+      find.text(
+        'Success stories from FitNep clients will appear here once '
+        'clients choose to share them.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(ClientQuickAccessCarousel.carouselKey), findsNothing);
+    expect(find.byType(ClientQuickAccessCard), findsNothing);
+    // The bottom bar is unchanged in Phase A.
+    expect(
+      tester
+          .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
+          .current,
+      ClientTab.explore,
+    );
+    // Home's Quick access header has no Explore link any more.
+    await tester.tap(find.byKey(const ValueKey('client_tab_home')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Quick access'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(
+      tester
+          .widget<SectionHeader>(
+            find.widgetWithText(SectionHeader, 'Quick access'),
+          )
+          .actionLabel,
+      isNull,
+    );
+  });
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    for (final route in [AppRoutes.clientHome]) {
+      testWidgets('Quick Access fits at 320px with 2x text ($route, $mode)', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(320, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final container = _container(_ClientApi());
+        addTearDown(container.dispose);
+        final router = container.read(appRouterProvider);
+        router.go(route);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(
+              theme: AppTheme.light,
+              darkTheme: AppTheme.dark,
+              themeMode: mode,
+              routerConfig: router,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(2)),
+                child: child!,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final carousel = find.byKey(ClientQuickAccessCarousel.carouselKey);
+        await tester.scrollUntilVisible(
+          carousel,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(
+          Theme.of(tester.element(carousel)).brightness,
+          mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+        );
+        // Wider cards with large text: about one card at a time.
+        final first = tester.getRect(
+          find.byKey(const ValueKey('client_quick_access_wellnessEssentials')),
+        );
+        expect(first.width, greaterThan(200));
+        for (final item in ClientQuickAccess.values) {
+          final card = find.byKey(ValueKey('client_quick_access_${item.name}'));
+          await tester.dragUntilVisible(card, carousel, const Offset(-150, 0));
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(of: card, matching: find.text(item.title)),
+            findsOneWidget,
+            reason: item.title,
+          );
+          expect(tester.takeException(), isNull, reason: item.title);
+        }
+        for (final page in [
+          AppRoutes.clientWellnessEssentials,
+          AppRoutes.clientWorkoutRoutine,
+        ]) {
+          router.go(page);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: page);
+        }
+      });
+    }
+  }
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('Explore empty state fits at 320px with 2x text ($mode)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final container = _container(_ClientApi());
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      router.go(AppRoutes.clientExplore);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: mode,
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final empty = find.byKey(const Key('explore_stories_empty'));
+      expect(empty, findsOneWidget);
+      expect(
+        Theme.of(tester.element(empty)).brightness,
+        mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     testWidgets('dashboard fits at 320px with 2x text ($mode)', (tester) async {
@@ -112,9 +503,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       final list = find.byType(Scrollable).first;
+      // The bell and avatar fit beside the title.
+      expect(
+        find.byKey(ClientHomePage.notificationButtonKey).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ClientHomePage.profileButtonKey).hitTestable(),
+        findsOneWidget,
+      );
       for (final key in [
         'client_home_bmi_tile',
         'client_home_weight_tile',
+        'client_quick_access_progress',
         'client_home_dietitians_link',
       ]) {
         await tester.scrollUntilVisible(
@@ -130,6 +531,19 @@ void main() {
         scrollable: list,
       );
       expect(tester.takeException(), isNull);
+      // Only notices the app really sends; no Training card without a
+      // working workout feature.
+      for (final shown in ['Diet plans', 'Intake requests', 'Payments']) {
+        expect(find.text(shown), findsOneWidget, reason: shown);
+      }
+      for (final hidden in [
+        'Training',
+        'Messages',
+        'Tasks',
+        'Strength, mobility and movement',
+      ]) {
+        expect(find.text(hidden), findsNothing, reason: hidden);
+      }
     });
   }
 

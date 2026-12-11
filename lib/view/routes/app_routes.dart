@@ -70,6 +70,9 @@ abstract final class AppRoutes {
   static String clientMealPhotoPreview(String photoId) =>
       '$clientMealPhotos/${Uri.encodeComponent(photoId)}';
   static const clientNotifications = '/client/notifications';
+  static const clientExplore = '/client/explore';
+  static const clientWellnessEssentials = '$clientExplore/wellness-essentials';
+  static const clientWorkoutRoutine = '$clientExplore/workout-routine';
   static const clientConsultations = '/client/consultations';
   static const clientConsultationsName = 'client-consultations';
   static const clientWellness = '/client/wellness';

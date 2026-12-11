@@ -489,7 +489,11 @@ void main() {
   testWidgets('the dashboard opens the intake form directly', (tester) async {
     await _open(tester, _Repository(FitNepRole.client), AppRoutes.clientHome);
     final intake = find.text('Health intake');
-    await tester.scrollUntilVisible(intake.hitTestable(), 200);
+    await tester.scrollUntilVisible(
+      intake.hitTestable(),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(intake);
     await tester.pumpAndSettle();
@@ -1413,7 +1417,11 @@ void main() {
       await _open(tester, repository, AppRoutes.dashboard);
 
       final nutrition = find.text('View nutrition');
-      await tester.scrollUntilVisible(nutrition.hitTestable(), 180);
+      await tester.scrollUntilVisible(
+        nutrition.hitTestable(),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       await tester.tap(nutrition);
       await tester.pumpAndSettle();
@@ -1444,9 +1452,9 @@ void main() {
       final repository = _Repository(FitNepRole.client)
         ..includeClientMeasurements = true;
       final container = await _open(tester, repository, AppRoutes.clientHome);
-      // Profile is a bottom tab; the Home app bar has no profile shortcut.
-      expect(find.byTooltip('My profile'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('client_tab_profile')));
+      // Profile opens from the avatar beside the bell; it is not a tab.
+      expect(find.byKey(const ValueKey('client_tab_profile')), findsNothing);
+      await tester.tap(find.byTooltip('Profile'));
       await tester.pumpAndSettle();
       expect(find.text('My profile'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('client_tab_home')));

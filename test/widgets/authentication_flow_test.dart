@@ -198,6 +198,13 @@ void main() {
       'status': 'published',
       'version': 1,
     });
+    // Sign-out lives in Profile, opened from the Home avatar.
+    expect(find.byTooltip('Sign out'), findsNothing);
+    await tester.tap(find.byTooltip('Profile'));
+    await tester.pumpAndSettle();
+    // This test backend serves no profile, so the hub shows its error
+    // state; sign-out must still be reachable there.
+    expect(find.text('Profile unavailable'), findsOneWidget);
     final signOut = find.byTooltip('Sign out');
     expect(signOut.hitTestable(), findsOneWidget);
     await tester.tap(signOut);

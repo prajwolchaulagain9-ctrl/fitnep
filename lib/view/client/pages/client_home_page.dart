@@ -7,8 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
 import '../../../widgets/fitnep_wordmark.dart';
-import '../../authorization/pages/role_home_page.dart';
-import '../../authentication/widgets/dashboard_sign_out_button.dart';
+import '../../account/widgets/profile_avatar_button.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../consultations/widgets/consultation_card.dart';
 import '../../../viewmodel/notifications/notification_controller.dart';
@@ -19,6 +18,7 @@ import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
 import '../widgets/client_bottom_navigation.dart';
 import '../widgets/client_dashboard_cards.dart';
+import '../widgets/client_quick_access.dart';
 import '../widgets/today_focus_card.dart';
 import '../../../model/health_assessment/client_intake_form.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
@@ -27,6 +27,7 @@ import '../../../widgets/ui/fitnep_ui.dart';
 class ClientHomePage extends ConsumerStatefulWidget {
   static const notificationButtonKey = Key('client_notification_button');
   static const notificationBadgeKey = Key('client_notification_badge');
+  static const profileButtonKey = Key('client_profile_button');
 
   const ClientHomePage({required this.clientId, super.key});
 
@@ -79,6 +80,10 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
     final theme = Theme.of(context);
     final unreadCount = ref.watch(unreadNotificationCountProvider);
     final purchase = ref.watch(membershipControllerProvider).purchase;
+    // The same profile request feeds the greeting; no extra load.
+    final fullName = ref
+        .watch(ownClientProfileProvider(clientId))
+        .whenOrNull(data: (profile) => profile.fields.fullName);
     final showOnboarding =
         ref.watch(clientOnboardingStatusProvider(clientId)).value ==
         ClientOnboardingStatus.skipped;
@@ -95,18 +100,15 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
         ) ??
         false;
 
+    // Privacy preferences, appearance and sign-out live in Profile, which
+    // opens from the avatar; the client Home has no side menu.
     return Scaffold(
-      drawer: const RoleNavigationDrawer(),
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         titleSpacing: 16,
+        automaticallyImplyLeading: false,
         title: const _ClientAppBarTitle(),
         actions: [
-          IconButton(
-            tooltip: 'Privacy preferences',
-            onPressed: () => context.push(AppRoutes.clientPrivacyPreferences),
-            icon: const Icon(Icons.privacy_tip_outlined),
-          ),
           // The tooltip carries the unread count, so screen readers and
           // long-press both announce it.
           IconButton(
@@ -126,7 +128,12 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
                   )
                 : const Icon(Icons.notifications_none_rounded),
           ),
-          const DashboardSignOutButton(),
+          ProfileAvatarButton(
+            key: ClientHomePage.profileButtonKey,
+            name: fullName,
+            onPressed: () => context.push(AppRoutes.ownProfile),
+          ),
+          const SizedBox(width: 8),
         ],
       ),
       bottomNavigationBar: ClientBottomNavigation(onReselect: _scrollToTop),
@@ -161,14 +168,11 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
               const SizedBox(height: 16),
               ConsultationCard(clientId: clientId, compact: true),
               const SizedBox(height: 20),
-              const SectionHeader(title: 'Your plan today'),
+              const SectionHeader(title: 'Quick access'),
               const SizedBox(height: 12),
-              const TodayFocusCard(
-                title: 'Training',
-                summary: 'Strength, mobility and movement',
-                photo: AppAssets.training,
-                icon: Icons.fitness_center_rounded,
-              ),
+              const ClientQuickAccessCarousel(),
+              const SizedBox(height: 20),
+              const SectionHeader(title: 'Your plan today'),
               const SizedBox(height: 12),
               TodayFocusCard(
                 title: 'Nutrition',
@@ -476,28 +480,29 @@ class _UpdateTypesCard extends StatelessWidget {
     return const FitCard(
       child: Column(
         children: [
+          // Only notices the app sends to clients today.
           _UpdateTypeRow(
             icon: Icons.restaurant_menu_rounded,
             title: 'Diet plans',
-            subtitle: 'Plan assignments and nutrition updates',
+            subtitle: 'When your diet plan is ready to view',
           ),
           Divider(height: 25),
           _UpdateTypeRow(
-            icon: Icons.chat_bubble_outline_rounded,
-            title: 'Messages',
-            subtitle: 'New conversations from your care team',
+            icon: Icons.event_note_rounded,
+            title: 'Consultations',
+            subtitle: 'Scheduled and cancelled consultations',
           ),
           Divider(height: 25),
           _UpdateTypeRow(
-            icon: Icons.task_alt_rounded,
-            title: 'Tasks',
-            subtitle: 'Activities assigned by your dietitian',
+            icon: Icons.assignment_outlined,
+            title: 'Intake requests',
+            subtitle: 'When your care team needs more intake details',
           ),
           Divider(height: 25),
           _UpdateTypeRow(
             icon: Icons.payments_outlined,
             title: 'Payments',
-            subtitle: 'Payment submissions and decisions',
+            subtitle: 'Payment decisions and membership updates',
           ),
         ],
       ),
