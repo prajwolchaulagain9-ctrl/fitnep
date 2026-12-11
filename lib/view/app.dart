@@ -15,6 +15,7 @@ import 'client/widgets/saved_plan_fallback.dart';
 import 'theme/app_theme.dart';
 import '../viewmodel/authorization/account_session.dart';
 import '../viewmodel/client/offline_published_plan.dart';
+import '../viewmodel/client/meal_photo_queue_controller.dart';
 import '../viewmodel/theme/theme_mode_controller.dart';
 import '../viewmodel/shared/connection_status.dart';
 import 'shared/connection_banner.dart';
@@ -50,6 +51,22 @@ class FitNepApp extends ConsumerWidget {
     final completingSignIn = ref
         .watch(authenticationControllerProvider)
         .isLoading;
+    final user = authenticationState.asData?.value;
+    final accountCheckOffline = canShowSavedPlan(passwordChange.asError?.error);
+    if (user != null &&
+        !completingSignIn &&
+        (passwordChange.asData?.value == false || accountCheckOffline)) {
+      final authority = ref.watch(routeSessionProvider);
+      final session = authority.asData?.value;
+      final verifiedClient =
+          session?.role == FitNepRole.client && session?.uid == user.uid;
+      // A restart offline can fail the account check before the Meals page mounts.
+      // Pending writes are still bound to this account and verified by the server.
+      if (verifiedClient ||
+          (user.emailVerified && canShowSavedPlan(authority.asError?.error))) {
+        ref.watch(mealPhotoQueueSyncProvider(user.uid));
+      }
+    }
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(

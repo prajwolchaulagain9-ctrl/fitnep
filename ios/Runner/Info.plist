@@ -45,8 +45,10 @@
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo to attach to a scheduled meal in FitNep.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Choose a photo to attach as proof for your FitNep package checkout.</string>
+	<string>Choose a photo for a scheduled meal or as proof for your FitNep package checkout.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

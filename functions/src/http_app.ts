@@ -56,6 +56,7 @@ import {
   PrivateRecordsStore,
   parseRecordCategory,
   parseRecordId,
+  photoUploadMessage,
   photoUploadOptions,
 } from "./private_records";
 import {
@@ -560,10 +561,11 @@ export function createNotificationApp(
     return dependencies.privateRecordsStore;
   };
   const recordPath = "/clients/:clientId/records/:category";
-  const recordTarget = (request: Request, response: Response) => {
+  const scheduledMealPhotoPath = "/clients/:clientId/records/meal-photos/scheduled";
+  const recordTarget = (request: Request, response: Response, category = request.params.category) => {
     const target = {
       clientId: parseRecordId(request.params.clientId),
-      category: parseRecordCategory(request.params.category),
+      category: parseRecordCategory(category),
       recordId: request.params.recordId === undefined ? undefined : parseRecordId(request.params.recordId),
     };
     // Express restores route params before its error middleware runs.
@@ -592,6 +594,27 @@ export function createNotificationApp(
       target.clientId,
       target.category,
       request.body,
+    );
+    response.status(201).json({ data: { record } });
+  }));
+  app.post(scheduledMealPhotoPath, express.raw(photoUploadOptions), asyncRoute(async (request, response) => {
+    const target = recordTarget(request, response, "meal-photos");
+    const contentType = request.is(photoUploadOptions.type);
+    if (!contentType) throw new PrivateRecordsError(400, photoUploadMessage);
+    const uploadId = request.get("X-FitNep-Upload-Id");
+    if (!uploadId || !/^[A-Za-z0-9_-]{16,128}$/.test(uploadId)) {
+      throw new PrivateRecordsError(400, "Supply a valid meal photo upload ID.");
+    }
+    const raw = request.get("X-FitNep-Scheduled-Meal");
+    let meal: unknown;
+    try {
+      if (raw && raw.length <= 512) meal = JSON.parse(raw);
+    } catch {
+      throw new PrivateRecordsError(400, "Supply valid scheduled meal details.");
+    }
+    if (!isObject(meal)) throw new PrivateRecordsError(400, "Supply valid scheduled meal details.");
+    const record = await privateRecords().collectScheduledMealPhoto(
+      currentUser(response), target.clientId, request.body, { uploadId, meal, contentType },
     );
     response.status(201).json({ data: { record } });
   }));
@@ -817,6 +840,8 @@ export function createNotificationApp(
         const nutritionSharingRequired = user?.role === "dietitian" &&
           (access?.permission === "view_own_diet_plans" || access?.permission === "manage_diet_plans") &&
           error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareNutritionRecords";
+        const mealPhotoSharingRequired = request.route?.path === scheduledMealPhotoPath &&
+          error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareMealPhotos";
         void Promise.all([
           dependencies.audit?.denied(attempt, !dependencies.auditWriter),
           user && dependencies.auditWriter?.append({ actor: user,
@@ -826,6 +851,9 @@ export function createNotificationApp(
           response.status(403).json(nutritionSharingRequired ? {
             code: "nutrition-sharing-required",
             error: "Ask the client to enable Share nutrition records in Privacy preferences.",
+          } : mealPhotoSharingRequired ? {
+            code: "meal-photo-sharing-required",
+            error: "Enable Share meal photos in Privacy preferences to upload a meal photo.",
           } : { code: "permission-denied", error: "You do not have permission to access this feature." });
         }).catch(() => {
           response.status(503).json({ code: "unavailable", error: "Authorization is temporarily unavailable. Try again." });
@@ -908,7 +936,9 @@ export function createNotificationApp(
         return;
       }
       if (isObject(error) && error.type === "entity.too.large") {
-        response.status(413).json({ error: "The submitted data is too large." });
+        response.status(413).json({
+          error: request.route?.path === scheduledMealPhotoPath ? photoUploadMessage : "The submitted data is too large.",
+        });
         return;
       }
       if (isObject(error) && error.type === "entity.parse.failed") {

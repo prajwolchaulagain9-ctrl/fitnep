@@ -34,6 +34,8 @@ abstract final class AppRoutes {
   static const clientWeightHistory = '$clientRecords?category=weight-history';
   static const assignedClientRecords = '/care/clients/:id/records';
   static const assignedClientRecordsName = 'assigned-client-records';
+  static const assignedClientMealPhotoPreviewName =
+      'assigned-client-meal-photo-preview';
   static const planReviews = '/care/plan-reviews';
   static const planReviewsName = 'plan-reviews';
   static const planReviewDetail = '/care/plan-reviews/:id';
@@ -58,6 +60,9 @@ abstract final class AppRoutes {
   // Client
   static const clientHome = '/client/home';
   static const clientMeals = '/client/meals';
+  static const clientMealPhotos = '$clientMeals/photos';
+  static String clientMealPhotoPreview(String photoId) =>
+      '$clientMealPhotos/${Uri.encodeComponent(photoId)}';
   static const clientNotifications = '/client/notifications';
   static const clientConsultations = '/client/consultations';
   static const clientConsultationsName = 'client-consultations';

@@ -1,308 +1,217 @@
-# FitNEP
+# FitNep
 
-Flutter nutrition and fitness app for Android and iOS.
+FitNep is a Flutter app for Android and iOS that connects nutrition clients with
+their dietitian and care team. Clients can choose a program, complete intake,
+view their published meal plan, and track daily meals. The app uses Riverpod and
+GoRouter, Firebase Auth and Firestore, and a TypeScript API hosted on Render.
+Clients and care-team members can choose light or dark mode. FitNep restores the
+saved appearance on startup.
 
-The current live authentication, compact forms, package refresh fixes and local
-`flutter run` setup are documented in [auth-flow-fixes](docs/auth-flow-fixes.md).
-Development automatically uses a healthy local backend and falls back to Render;
-see [team backend selection](docs/backend-selection.md). Confirmed OTP and Google
-temporary-password delivery is documented in [signup email fixes](docs/signup-email-fixes.md).
-See [the navigation audit](docs/app-navigation-audit.md) for unused UI and all
-current entry points. See the [Sprint 2 recheck](docs/sprint2-recheck.md) for the updated client journey, acceptance evidence, and Android debug setup.
+## Current project status
 
-## Current implementation
+Sprint 4 snapshot as of 10 December 2026.
 
-The app now initializes the shared Firebase development project and opens a
-FitNEP welcome screen with navigation. Startup has loading and retry states.
-Riverpod provides shared Firebase Auth, Firestore and Functions dependencies.
+| Role | Available workflows |
+| --- | --- |
+| Client | Email and Google sign-in, email verification, password recovery, program selection, payment proof, onboarding progress, health intake, consultation details, My Plan, daily meal tracking, notifications, and privacy preferences |
+| Dietitian | Assigned clients, consent-protected intake and records, consultation scheduling and agenda, catalogue-based nutrition plans, 15-day meal plans, plan submission, and plan version history |
+| Admin | User roles and staff accounts, client assignments, package catalogue and history, manual payment verification, diet plan review and publication, and audit logs |
+| Staff | Dedicated dashboard, assigned clients and onboarding progress, notifications, and profile. Payment verification and audit access depend on the permissions granted to the staff account. |
 
-US 2 password recovery now has email requests, reset-link/code verification,
-new-password forms, Firebase password-policy checks and local sign-out. Revoked
-sessions are also checked on app resume and every 30 seconds in the foreground. The
-recovery screens follow the supplied auth screenshots. Email/password login now
-uses Firebase Auth with Riverpod state, protected GoRouter routes, remembered-session
-policy and logout. Signup now uses the same authentication UI and shared wordmark,
-with Firebase account creation and Continue with Google on Signup and Login.
-New verified clients complete or skip onboarding before choosing a package.
-Checkout uses a temporary QR and a required proof image. The selected package
-stays pending until an authorized reviewer verifies the proof. The client can
-then choose another package at its full price.
-Email signup requires Brevo OTP verification before protected navigation. A local
-USB runtime supports device testing while the existing serverless host is
-configured. Package selection, membership and privacy preferences are integrated.
-The original Figma logo, Inter typography and Android/iOS launch screens are
-integrated; see [branding](docs/branding.md).
+### Client journey
 
-See [password recovery integration](docs/password-recovery.md) for route names,
-Firebase setup, session enforcement and verification.
+1. Sign up, verify the account, and accept the privacy policy. Initial setup
+   supports height in centimetres or feet and inches, weight in kilograms, and a
+   BMI estimate. **Skip for now** opens the client dashboard.
+2. Choose a program and upload payment proof. An authorized admin or staff
+   member verifies the payment. The checkout uses manual review.
+3. Open **Health intake** from the dashboard or **Profile**. The four-step form
+   autosaves the draft and resumes at the same step on the same device. Required
+   screening fields are marked with `*` and offer explicit **No** or **None**
+   answers where applicable. The alternate contact email is optional. Clients
+   can start a draft before payment and submit after verification. Date of birth
+   and guardian consent, where applicable, are checked before submission.
+4. The assigned dietitian reviews the intake and schedules a consultation.
+   The client can open consultation details from **Consultations**.
+5. After intake and consultation are complete, a dietitian can submit the plan
+   for review. An authorized admin can request changes, approve the plan, and
+   publish it for the client.
+6. **My Plan** shows the published schedule, portions, version, and publication
+   date. A previously loaded plan can be opened offline on the same device.
+   The **Meals** card uses Nepal dates and shows the selected day's meals and
+   their **Pending**, **Logged**, or **Skipped** status. Clients can browse the
+   plan dates and record a status for today's meals.
 
-See [signup and verification setup](docs/signup.md) for Google OAuth configuration,
-Brevo server secrets, the optional email OTP flag and hosting requirements.
+### Sprint 4 features
 
-Dilochan's contribution adds the admin client list/profile/audit screens,
-client home, notifications and routes to related diet plans, conversations,
-tasks and payments. Admin data uses the authenticated backend and live Firestore.
-The shared router starts at welcome, keeps recovery routes public and protects all
-feature routes behind Firebase authentication. Package, client and admin routes
-also enforce the verified user's allowed role.
+- **US34 · View my published diet plan.** The client can open their own published
+  plan, see its day-by-day schedule, and reopen a previously loaded plan offline.
+- **US35 · See today's meals.** Daily Meals displays foods, portions, and any
+  scheduled times. It supports browsing plan dates and saves the client's meal
+  statuses by date, plan version, and meal.
+- **US37 · Upload a photo of my meal.** The backend accepts private, validated
+  photos for scheduled meals when the client enables **Share meal photos**.
+  It verifies the published plan, version, Nepal date, and meal key, including
+  an original published revision. Reusing the upload ID prevents duplicate
+  photos when retrying. Clients can read their own meal photos through the
+  protected API, and the assigned care team can read them while sharing is
+  enabled. Flutter models and a repository handle uploads, metadata, and
+  previews. From **Meals**, clients can take or select a photo for a scheduled
+  meal, review it, then tap **Upload photo**. The app saves the photo and upload
+  ID in an account-specific queue on the device before sending. It retries
+  pending photos when the signed-in app reconnects. **Meals** also lets clients
+  retry or remove queued photos. The queue holds up to six photos at a time.
+  Open **Uploaded meal photos** from **Meals** to browse the upload history
+  and view a protected preview. Dietitians and staff can open an assigned
+  client's **Records and diet plans** and choose **Meal photos** under
+  **Record category** when the client enables sharing.
 
-The API base URL defaults to the existing `https://fitnep-api.onrender.com/`
-backend. Override it only for local development:
+### Create and publish a plan
 
-```powershell
-flutter run -d <android-device-id> --dart-define=API_BASE_URL=http://127.0.0.1:3300/
-```
+1. As the assigned dietitian, open **Assigned clients**, select a client, and
+   choose **Open records and diet plans**.
+2. Choose **Create new plan** to use the food catalogue and nutrition editor, or
+   **New 15-day plan** to work from the assigned-client and previous-plan view.
+   In the catalogue editor, select a food, enter its assigned amount, and choose
+   its plan day and meal.
+3. Review the calorie and macronutrient totals by meal and day. Portions with
+   missing nutrition are flagged and excluded from the totals. Resolve any
+   allergy or dietary restriction warnings before submitting.
+4. Save the draft and submit it. As an authorized admin, open the client's
+   **Review diet plans** page and select **Approve plan**, then **Publish plan**.
+   The client sees the published version in **My Plan**.
 
-Notifications use `GET /notifications`, `PATCH /notifications/{id}/read` and
-`PATCH /notifications/read-all`. Requests read the current shared Firebase ID
-token, and the server derives recipient identity from that verified token.
-Sign-out clears cached notifications and destination records. Diet-plan,
-conversation, task and payment record endpoints remain feature integrations;
-the notification backend does not implement those record APIs yet.
+The catalogue and nutrition workflows from US19 and US23 are available in this
+editor. Saved portions retain the nutrition reference used in that plan version.
+For a quick catalogue check, 50 g of Chiura and 100 g of Bhat on the same day
+should total 309 kcal using the seeded references.
 
-The TypeScript notification backend and recovery callable are combined in
-`functions/`; both use revocation-aware Admin SDK verification. They are retained
-for local emulator testing. See [backend setup](functions/README.md) for API
-schemas, custom claims, workflow hooks, indexes and tests. No deployment or
-billing change is part of this merge.
+## Run the app
 
-## Schedule food in a diet plan
+Use Flutter **3.47.5** and Dart **3.13.4**, matching CI and the project's SDK
+constraint. Android requires the Android SDK. iOS builds require macOS and Xcode.
+Run these commands from the repository root.
 
-1. Sign in as the assigned dietitian. Open **Assigned clients**, select a client,
-   then choose **Open records and diet plans** and **New nutrition plan**.
-2. Select **Add food**, choose a food, and enter its **Assigned amount**. Set
-   **Plan day** to Day 1–15 and **Meal** to Breakfast, Lunch, Dinner, or Snack.
-   Select **Use amount** to add the portion.
-3. Tap a portion to change its amount, day, or meal, or use **Replace food**.
-   The editor updates calories, protein, carbs, and fat for each meal and day as
-   you make changes. It marks portions with missing nutrition and excludes them
-   from the totals. If the catalogue entry has since been completed, choose it
-   again with **Replace food** to update that food's nutrition in the draft.
-   Select **Save plan** to save the draft.
-
-Admins see meal and daily totals in **Review diet plans**. After publication,
-clients see the same totals under **View nutrition** and when they open a diet
-plan notification. These views use the nutrition saved with that plan version.
-Existing portions can stay **Unscheduled** or be assigned a day and meal when
-edited. Meal scheduling requires the updated Flutter app and API.
-
-Each newly saved portion keeps the nutrition values and reference size used for
-its draft and published version. Later catalogue changes leave saved references
-intact. Older plans are still readable and may contain portions without a saved
-nutrition reference.
-
-To verify the workflow, assign **50 g of Chiura** to breakfast and **100 g of
-Bhat** to lunch on Day 1. The editor should show **309 kcal, 6.34 g protein,
-68.35 g carbs, and 1.14 g fat** for the day. Change the Bhat to **150 g** and
-check that the daily calories update to **373.5 kcal** before saving. Reopen the
-draft and submit it as the dietitian. As the assigned admin, open the client's
-profile, select **Review diet plans**, then select **Approve plan** followed by
-**Publish plan**. The client sees the plan after publication. The admin review
-and the client's published plan should show the same saved totals.
-
-## Workspace and tools
-
-Repository: `D:\fitnep\fitnep`.
-Installed SDK: Flutter 3.47.5 / Dart 3.13.4 at `D:\flutter`.
-Use a compatible SDK matching `pubspec.yaml`.
-
-```powershell
+```bash
 flutter pub get
 flutter devices
-flutter run -d <android-device-id>
+flutter run -d <device-id>
 ```
 
-iOS builds and device validation require macOS and Xcode.
-Firebase client configuration currently supports Android and iOS.
+Debug builds check a healthy local API on port `3300` before falling back to
+the configured remote API. For an Android emulator using a local API on your
+computer, set `LOCAL_API_BASE_URL=http://10.0.2.2:3300/`.
 
-## Local emulator accounts and dietitian assignments
+Use this command to test against the configured remote API only.
 
-From the repository root, use Node 22, Java 21 or newer, and the Firebase CLI to
-start the `demo-fitnep` Auth and Firestore emulators. The demo server seeds the
-accounts, activates each package with simulated payment verification, and assigns
-one dietitian to each of the three package clients on first setup. Restarting
-with the same emulator data preserves saved dietitian assignments.
+```bash
+flutter run -d <device-id> --dart-define=AUTO_LOCAL_BACKEND=false
+```
+
+See the [local and Render backend setup](docs/backend-selection.md) for the local
+API start command, Android USB forwarding, and troubleshooting.
+
+### Local demo with seeded accounts
+
+Use Node.js **22**, Java **21** or newer, and the Firebase CLI. In one terminal,
+start the isolated Auth and Firestore emulators with the seeded API. The demo
+API uses port `3000`.
 
 ```bash
 npm --prefix functions ci
 firebase emulators:exec --only auth,firestore --project demo-fitnep "npm --prefix functions run demo:serve"
 ```
 
-Keep that terminal open. In a second terminal, run the app on an Android emulator.
+In a second terminal, run Flutter against the demo API. For the iOS Simulator,
+omit `FIREBASE_EMULATOR_HOST` to use the default `127.0.0.1`.
 
 ```bash
-flutter pub get
-flutter run --dart-define=USE_FIREBASE_EMULATORS=true --dart-define=FIREBASE_EMULATOR_HOST=10.0.2.2
+flutter run -d <device-id> --dart-define=USE_FIREBASE_EMULATORS=true \
+  --dart-define=FIREBASE_EMULATOR_HOST=10.0.2.2
 ```
 
-For the iOS Simulator, omit `--dart-define=FIREBASE_EMULATOR_HOST=10.0.2.2` to
-use `127.0.0.1`. For a USB-connected Android phone or the Windows startup script,
-see [local demo setup](docs/free-demo.md).
+Sign in with the emulator password `FitnepDemo123!`. Each client below starts
+with a verified demo membership and is assigned to the dietitian in the same row.
 
-Open **Log in** from the FitNEP welcome screen. If you're already signed in,
-FitNEP opens your role's dashboard.
-
-### Seeded client and dietitian pairs
-
-The password for every account in this section is `FitnepDemo123!`. Use these
-credentials in the local `demo-fitnep` emulator build.
-
-| Active package | Client login | Assigned dietitian login |
+| Program | Client | Assigned dietitian |
 | --- | --- | --- |
 | One Month Program | `demo-basic-client@fitnep.test` | `demo-basic-dietitian@fitnep.test` |
 | 3 Months Program | `demo-standard-client@fitnep.test` | `demo-standard-dietitian@fitnep.test` |
 | 6 Months Program | `demo-premium-client@fitnep.test` | `demo-premium-dietitian@fitnep.test` |
 
-Seeded memberships retain the terms captured when they were created. Open the
-catalog or use a fresh emulator dataset to see the current program terms.
-Use the demo client and payment review to try Transformation from selection
-through goal completion.
+- Use `demo-client@fitnep.test` to try package selection from the start,
+  including the goal-based Transformation Program.
+- Use `demo-admin@fitnep.test` for payment review, client assignment, and plan
+  publication. Staff and unassigned dietitian accounts are available as
+  `demo-staff@fitnep.test` and `demo-dietitian@fitnep.test`.
+- For an end-to-end My Plan or Daily Meals check, complete the client's intake
+  and consultation, then publish a plan with meals scheduled for the selected
+  date. The demo seeds sample nutrition records and descriptive plan versions.
+- For a physical Android phone or the Windows startup script, see the
+  [local demo guide](docs/free-demo.md).
 
-1. Select **Log in** and use a client email from the table. On the dashboard,
-   open **Membership** to see the active
-   package. If you opened **Packages** from the dashboard, use **Back** to return.
-2. Log out and sign in as the dietitian in the same row. Open **Assigned clients**
-   to see **Demo Basic Client**, **Demo Standard Client**, or **Demo Premium Client**,
-   depending on the account you chose.
+## Shared backend and configuration
 
-For new clients, **Do it later** on **Packages** opens the dashboard after
-initial onboarding.
+The shared Firebase project is `fitnep-88908`. The Flutter client uses the
+[FitNep Render API](https://fitnep-api.onrender.com/) by default. The Render
+configuration tracks `development` and specifies manual deploys. Use
+[/healthz](https://fitnep-api.onrender.com/healthz) to compare the deployed
+`build_sha` with the Git revision you are testing.
+[Firebase console](https://console.firebase.google.com/project/fitnep-88908/overview) ·
+[Render setup](docs/hosted-api.md)
 
-### Demo nutrition records and diet plans
+Firebase client configuration is checked in for Android and iOS. Keep service
+account credentials, Brevo keys and OTP secrets, Cloudinary credentials, and
+release signing keys in the appropriate private environment. The API uses
+Cloudinary authenticated storage for supported private images when
+`CLOUDINARY_URL` is configured.
 
-Every seeded demo client has two sample meal records and a published diet plan.
-On the client dashboard, open **View nutrition** to see the latest plan and
-the records under **Nutrition records**. Sign in as the matching package
-dietitian to open **Assigned clients**, select the client, then go to **Records
-and diet plans → View plan details → Version History** to compare versions 1
-and 2. The demo server adds missing samples without replacing saved records or
-plans. These samples are never added to the live Firebase project.
+- [Sign-up and email verification](docs/signup.md)
+- [Password recovery](docs/password-recovery.md)
+- [Program catalogue and pricing](docs/default-packages.md)
+- [API and Firestore developer guide](functions/README.md)
 
-### Other demo accounts
+## Project structure
 
-- `demo-client@fitnep.test` starts without a package.
-- `demo-admin@fitnep.test` can review package payments.
-- `demo-staff@fitnep.test` and `demo-dietitian@fitnep.test` are also seeded. The
-  generic dietitian starts with no assigned clients.
+| Path | Purpose |
+| --- | --- |
+| `lib/model/` | Entities, data models, and validation |
+| `lib/view/` | Screens, feature widgets, routes, themes, and assets |
+| `lib/viewmodel/` | Riverpod providers, controllers, and UI state |
+| `lib/repo/` | Repositories, data sources, and shared API and Firebase clients |
+| `lib/widgets/` | Reusable UI components |
+| `functions/src/` | Express routes, backend services, and Firebase Functions |
+| `firestore.rules`, `firestore.indexes.json` | Firestore permissions and query indexes |
+| `test/`, `integration_test/`, `functions/test/` | Flutter and backend tests |
 
-## Shared Firebase development project
+Follow the existing MVVM feature subfolders when adding code.
+[Flutter folder guide](lib/README.md)
 
-Project ID: `fitnep-88908`.
-Console: https://console.firebase.google.com/project/fitnep-88908/overview
+## Checks and contributions
 
-| Platform | Identifier | Firebase app ID |
-| --- | --- | --- |
-| Android | com.example.fitnep | 1:1005066655980:android:439e90e7ff1e252483edc9 |
-| iOS Runner | com.example.fitnep | 1:1005066655980:ios:b66d19dd781a157b83edc9 |
-
-Client configuration is in:
-- `lib/firebase_options.dart`
-- `android/app/google-services.json`
-- `ios/Runner/GoogleService-Info.plist`
-
-These files identify the client applications and are versioned for reproducible
-team setup. They are not server credentials. Keep private service-account keys,
-signing credentials and local secrets out of the mobile app and Git history.
-
-The Android Google Services plugin and iOS Runner plist resource are configured.
-Kotlin incremental compilation is disabled to support a Windows workspace and
-Pub cache on different drives.
-Android builds also limit Gradle workers and compile Kotlin in the Gradle JVM
-to keep memory use suitable for development laptops.
-
-For the first full Android build on a memory-constrained Windows machine, the
-following runtime settings can reduce native compiler pressure. They apply only
-to the current shell/build and are restored afterwards:
-
-```powershell
-$previousFitNepJavaOptions = $env:JAVA_TOOL_OPTIONS
-try {
-  $env:JAVA_TOOL_OPTIONS = "$previousFitNepJavaOptions -XX:ActiveProcessorCount=2 -XX:HeapBaseMinAddress=8G".Trim()
-  flutter build apk --debug
-} finally {
-  $env:JAVA_TOOL_OPTIONS = $previousFitNepJavaOptions
-}
-```
-Firestore databases, authorization rules, Functions deployment and enabled Auth
-providers are separate server setup tasks; app registration does not create them.
-
-Invite teammates to the Firebase project through their own Google accounts.
-Email/Password, enumeration protection and the development password policy are
-enabled. The project will remain on Spark. Password recovery uses Firebase Auth
-directly; the locally tested Functions example is optional and is not deployed.
-Agree the shared Firestore schema, region and server rules before implementing
-package operations.
-
-## Flutter code
-
-- `lib/model/` contains entities, data models, and validation.
-- `lib/view/` contains app setup, routes, themes, screens, widgets, and assets.
-- `lib/viewmodel/` contains controllers, providers for UI state, and use cases.
-- `lib/repo/` contains repositories, services, data sources, and shared Firebase and HTTP clients.
-
-See the [Flutter folder guide](lib/README.md) for where to find and add code.
-
-Read Firebase SDK providers after initialization completes. Override the providers
-in feature tests instead of connecting widget tests to the live project.
-
-The recovery callable uses `us-central1`; the notification API and workflow hooks
-use `asia-south1`. The shared callable SDK defaults to `us-central1` and can be
-configured for a different callable region:
-
-```powershell
-flutter run -d <android-device-id> --dart-define=FIREBASE_FUNCTIONS_REGION=<deployed-region>
-```
-
-## Checks and cooperation
-
-```powershell
+```bash
 dart format --output=none --set-exit-if-changed lib test integration_test
 flutter analyze
-flutter test --concurrency=1
-flutter build apk --debug
-git diff --check
+flutter test
+npm --prefix functions test
+npm --prefix functions run build
 ```
 
-GitHub Actions runs format, analysis and widget tests for the shared branches.
-The widget tests check startup gating, recovery navigation, form validation,
-retry, reset completion and keyboard use with larger text on a small display.
-Functions unit/emulator tests cover reset-code replay, changed credentials and
-revoked-session access. Live Android recovery, mailbox delivery, actual provider
-expiry, equivalent public email responses and rejection of old credentials and
-multiple session tokens were verified on 18 November 2026. Login, logout, restored
-sessions and route protection have widget coverage; iOS checks remain pending.
-Protected-data features need authorization and
-revocation rules designed for Spark before integration; see the recovery
-document for the evidence and its limits.
+[GitHub Actions](.github/workflows/flutter-ci.yml) runs Flutter format, analysis,
+and tests. The backend job also runs the Auth, Functions, Firestore, and package
+emulator checks. To run those locally, stop the demo first so the emulators can
+use their configured ports.
 
-Use personal work branches and PR into `development`. Include story IDs,
-acceptance evidence, tests and any shared Firebase/schema changes in the PR.
-Use the agreed release branch and GitHub Releases for tested APK prereleases;
-do not commit build output.
+```bash
+FITNEP_RUN_TRIGGER_TESTS=true npx --yes firebase-tools@15.32.0 emulators:exec \
+  --only auth,functions,firestore --project demo-fitnep \
+  "npm --prefix functions run test:emulator"
+npx --yes firebase-tools@15.32.0 emulators:exec \
+  --only auth,firestore --project demo-fitnep \
+  "npm --prefix functions run test:packages:emulator"
+```
 
-For Android distribution, supply the team's upload keystore through the ignored
-`android/key.properties` file. Set `storeFile` (absolute or relative to
-`android/`), `storePassword`, `keyAlias` and `keyPassword` before running
-`flutter build appbundle --release`. Local release builds use the debug key
-when this file is absent.
-
-The four-day work plan, Firebase teammate handoff and release-notes template are
-maintained separately in `D:\fitnep_plan`.
-
-US 9 package catalog, Pending selection and membership screens are implemented
-at `/client/packages`, with protected server operations and verified-payment
-activation. Local emulator checks cover ownership, snapshots, revoked sessions
-and concurrent date overlap. Manual admin verification is available without a
-gateway. The local demo includes test login and catalog data; the normal app's
-live catalog and US 1 login handoff remain team integration dependencies.
-See [package setup](docs/packages.md).
-
-The zero-budget package demo passed on the connected Android phone, including
-manual admin approval, saved Active dates and client approval denial. The final
-checks passed 77 Flutter tests, 18 backend unit tests and nine package emulator
-tests. See [demo setup and evidence](docs/free-demo.md).
-
-The Prajwol/Dilochan integration passed 70 Flutter tests, 18 backend unit tests,
-21 combined Firebase emulator checks, formatting, the analyzer and the Android
-debug APK build. Local backend checks used Node 24; the declared runtime and CI
-use Node 22. These checks did not deploy Functions or change Spark billing.
+Work on your feature branch and open a PR into `development`. Include the
+user-story ID, checks run, and any API or Firestore changes teammates need to
+know about. Use the team's upload keystore through the ignored
+`android/key.properties` file for Android distribution.

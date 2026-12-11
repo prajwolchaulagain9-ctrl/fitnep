@@ -44,6 +44,8 @@ import '../consultations/pages/consultation_details_page.dart';
 import '../consultations/pages/dietitian_consultation_agenda_page.dart';
 import '../client/pages/client_home_page.dart';
 import '../client/pages/client_meals_page.dart';
+import '../client/pages/client_meal_photos_page.dart';
+import '../client/pages/client_meal_photo_preview_page.dart';
 import '../dietitian/pages/dietitian_client_page.dart';
 import '../dietitian/pages/dietitian_home_page.dart';
 import '../dietitian/widgets/dietitian_bottom_navigation.dart';
@@ -430,6 +432,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             clientId: state.pathParameters['id']!,
           ),
         ),
+        routes: [
+          GoRoute(
+            path: 'meal-photos/:photoId',
+            name: AppRoutes.assignedClientMealPhotoPreviewName,
+            builder: (context, state) => RouteAccessGate(
+              requiredPermission: 'view_assigned_clients',
+              builder: (_) => ClientMealPhotoPreviewPage(
+                clientId: state.pathParameters['id']!,
+                viewerId: ref.read(routeSessionProvider).requireValue!.uid,
+                photoId: state.pathParameters['photoId']!,
+              ),
+            ),
+          ),
+        ],
       ),
       GoRoute(
         path: AppRoutes.planReviews,
@@ -577,6 +593,28 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             clientId: ref.read(routeSessionProvider).requireValue!.uid,
           ),
         ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientMealPhotos,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => ClientMealPhotosPage(
+            clientId: ref.read(routeSessionProvider).requireValue!.uid,
+          ),
+        ),
+        routes: [
+          GoRoute(
+            path: ':photoId',
+            builder: (context, state) => RouteAccessGate(
+              requiredPermission: permissionForRoute(state.uri.path)!,
+              builder: (_) => ClientMealPhotoPreviewPage(
+                clientId: ref.read(routeSessionProvider).requireValue!.uid,
+                viewerId: ref.read(routeSessionProvider).requireValue!.uid,
+                photoId: state.pathParameters['photoId']!,
+              ),
+            ),
+          ),
+        ],
       ),
       GoRoute(
         path: AppRoutes.clientOnboarding,

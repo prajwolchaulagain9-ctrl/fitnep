@@ -5,10 +5,14 @@ import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/model/authorization/account.dart';
 import 'package:fitnep/model/authorization/role_permissions.dart';
+import 'package:fitnep/model/client/client_meals.dart';
+import 'package:fitnep/model/client/meal_photo.dart';
 import 'package:fitnep/repo/authentication/hosted_session_service.dart';
 import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/authorization/published_diet_plan_cache.dart';
+import 'package:fitnep/repo/client/meal_photo_queue_store.dart';
+import 'package:fitnep/repo/client/meal_photo_repository.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/view/app.dart';
 import 'package:fitnep/view/routes/app_router.dart';
@@ -26,6 +30,39 @@ import '../../../support/empty_notifications.dart';
 import '../../../support/memory_session_preference_store.dart';
 
 void main() {
+  testWidgets('retries queued meal photos after starting the app offline', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final setup = await _prepare(tester, seedSaved: false);
+    final photos = _QueuedPhotos(setup.api);
+    final upload = MealPhotoUpload(
+      meal: (
+        planId: 'plan',
+        planVersion: 1,
+        scheduledDate: '2026-12-10',
+        mealKey: 'meal-0',
+      ),
+      bytes: base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOor6//DwAFewJ94ITM6gAAAABJRU5ErkJggg==',
+      ),
+    );
+    final queue = MealPhotoQueueStore();
+    await queue.update(
+      'client',
+      (_) => [(upload: upload, mealName: 'Breakfast', blockedMessage: null)],
+    );
+    await _open(tester, setup: setup, photos: photos);
+    expect(photos.requests, [upload.id]);
+    expect((await queue.read('client')).single.upload.id, upload.id);
+
+    setup.api.online = true;
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(photos.requests, [upload.id, upload.id]);
+    expect(await queue.read('client'), isEmpty);
+  });
+
   testWidgets(
     'loads the published plan, reopens offline, refreshes, and clears on account switch',
     (tester) async {
@@ -219,6 +256,7 @@ Future<({ProviderContainer container, _PlansApi api})> _open(
   String? variant,
   bool openMyPlan = false,
   _Setup? setup,
+  MealPhotoRepository? photos,
 }) async {
   final fixture = setup ?? await _prepare(tester, variant: variant);
   final (auth: auth, api: api, store: store) = fixture;
@@ -259,6 +297,7 @@ Future<({ProviderContainer container, _PlansApi api})> _open(
         );
       }),
       connectionProbeProvider.overrideWithValue(() async => api.online),
+      if (photos != null) mealPhotoRepositoryProvider.overrideWithValue(photos),
     ],
   );
   addTearDown(container.dispose);
@@ -268,6 +307,30 @@ Future<({ProviderContainer container, _PlansApi api})> _open(
   );
   await tester.pumpAndSettle();
   return (container: container, api: api);
+}
+
+class _QueuedPhotos extends Fake implements MealPhotoRepository {
+  _QueuedPhotos(this.api);
+
+  final _PlansApi api;
+  final requests = <String>[];
+
+  @override
+  Future<MealPhoto> upload(String clientId, MealPhotoUpload upload) async {
+    expect(clientId, 'client');
+    requests.add(upload.id);
+    if (!api.online) {
+      throw const MealPhotoFailure(MealPhotoFailureKind.connection, 'Offline');
+    }
+    return MealPhoto.fromJson({
+      'id': 'uploaded-photo',
+      'recorded_at': '2026-12-10T06:15:00Z',
+      'details': {
+        'content_type': upload.format.contentType,
+        ...upload.meal.toJson(),
+      },
+    });
+  }
 }
 
 Map<String, dynamic> _plan(int version, String title) => {
