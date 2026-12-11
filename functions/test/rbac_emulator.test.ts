@@ -757,6 +757,30 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await request(api).get("/admin/users").set(bearer("ceo")).expect(200);
     await request(api).get("/admin/audit-logs").set(bearer("ceo")).expect(200);
   });
+  it("keeps admin account lists available across invalid account records", async () => {
+    const batch = db.batch();
+    const now = Timestamp.now();
+    for (let index = 0; index < 50; index++) {
+      batch.set(db.doc(`users/invalid-${index.toString().padStart(2, "0")}`), {
+        role: "unknown", account_status: "active", created_at: now, updated_at: now,
+      });
+    }
+    batch.update(db.doc("users/other"), { account_status: "unknown" });
+    await batch.commit();
+
+    const users = async (after: string) => (await request(api).get("/admin/users")
+      .query({ after }).set(bearer("ceo")).expect(200)).body.data;
+    const first = await users("dietitian");
+    assert.deepEqual(first, { users: [], next_cursor: "invalid-49" });
+    const next = await users(first.next_cursor);
+    assert.deepEqual(next.users.map((user: { id: string }) => user.id), ["staff"]);
+    assert.equal(next.next_cursor, null);
+
+    const clientList = (await request(api).get("/admin/clients").set(bearer("ceo")).expect(200)).body.data;
+    assert.deepEqual(clientList.clients.map((client: { id: string }) => client.id), ["client"]);
+    denied(await request(api).get("/admin/users/invalid-00").set(bearer("ceo")));
+    denied(await request(api).get("/admin/users").set(bearer("staff")));
+  });
   it("rejects administrative URL aliases and implicit HEAD requests, and audits every denial", async () => {
     const paths = ["/ADMIN/USERS", "/Admin/Users/", "/ADMIN/USERS/other",
       "/ADMIN/CLIENTS/", "/ADMIN/CLIENTS/client", "/ADMIN/CLIENTS/client/assignment/",

@@ -910,14 +910,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('reorders days, meals and foods and saves the new order', (
+  testWidgets('browses, renames and reorders plan entries independently', (
     tester,
   ) async {
     final submissions = <Map<String, dynamic>>[];
     await _openEditor(
       tester,
       theme: AppTheme.light,
-      size: const Size(500, 900),
+      size: const Size(360, 760),
       api: _CatalogueApi(),
       plan: {
         'title': 'Ordered plan',
@@ -942,7 +942,7 @@ void main() {
                   },
                 ],
               },
-              {'title': 'Lunch', 'items': <Object>[]},
+              {'title': 'Lunch', 'note': 'Serve warm.', 'items': <Object>[]},
             ],
           },
           {
@@ -958,20 +958,62 @@ void main() {
       },
     );
 
-    Future<void> move(String tooltip) async {
-      final button = find.byTooltip(tooltip);
+    Future<void> tap(Finder button) async {
       await tester.ensureVisible(button);
       await tester.tap(button);
       await tester.pumpAndSettle();
     }
 
+    final mealSelector = find.byKey(const ValueKey('Meal'));
+    final mealName = find.widgetWithText(TextFormField, 'Meal name');
+    void expectMeal(String name) {
+      expect(
+        find.descendant(of: mealSelector, matching: find.text(name)),
+        findsOneWidget,
+      );
+      expect(tester.widget<TextFormField>(mealName).controller!.text, name);
+    }
+
+    expectMeal('Breakfast');
+    expect(find.text(_name), findsOneWidget);
+    await tap(find.byTooltip('Next meal'));
+    expectMeal('Lunch');
+    expect(find.text('Serve warm.'), findsOneWidget);
+    expect(find.text(_name), findsNothing);
+    await tester.ensureVisible(mealName);
+    await tester.enterText(mealName, 'Midday meal');
+    await tester.pumpAndSettle();
+    expectMeal('Midday meal');
+    await tap(find.byTooltip('Previous meal'));
+    expectMeal('Breakfast');
+    expect(find.text(_name), findsOneWidget);
+    await tap(find.byTooltip('Next meal'));
+    expectMeal('Midday meal');
+
+    await tap(find.byTooltip('Next plan day'));
+    expectMeal('Dinner');
+    await tap(find.byTooltip('Previous plan day'));
+    expectMeal('Breakfast');
+
+    await tap(find.text('Add meal'));
+    expect(
+      find.descendant(of: mealSelector, matching: find.text('Meal 3')),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(mealName);
+    await tester.enterText(mealName, 'Snack');
+    await tester.pumpAndSettle();
+    expectMeal('Snack');
+
+    await tap(find.byTooltip('Next plan day'));
+    await tap(find.byTooltip('Reorder day 2'));
+    await tap(find.text('Move up'));
     await _selectScheduleOption(tester, 'Plan day', 'Day 2');
-    await move('Move day 2 up');
-    await _selectScheduleOption(tester, 'Plan day', 'Day 2');
-    await _selectScheduleOption(tester, 'Meal', 'Lunch');
-    await move('Move meal 2 in day 2 up');
+    await _selectScheduleOption(tester, 'Meal', 'Midday meal');
+    await tap(find.byTooltip('Reorder meal 2 in day 2'));
+    await tap(find.text('Move up'));
     await _selectScheduleOption(tester, 'Meal', 'Breakfast');
-    await move('Move Bhat (cooked rice) up');
+    await tap(find.byTooltip('Move Bhat (cooked rice) up'));
 
     await tester.ensureVisible(find.text('Save plan'));
     await tester.tap(find.text('Save plan'));
@@ -985,7 +1027,11 @@ void main() {
       },
       {
         'meals': [
-          {'title': 'Lunch', 'items': <Map<String, Object>>[]},
+          {
+            'title': 'Midday meal',
+            'note': 'Serve warm.',
+            'items': <Map<String, Object>>[],
+          },
           {
             'title': 'Breakfast',
             'items': [
@@ -993,6 +1039,7 @@ void main() {
               {'food_id': 'chiura-taichin', 'amount': 50.0},
             ],
           },
+          {'title': 'Snack', 'items': <Map<String, Object>>[]},
         ],
       },
     ]);

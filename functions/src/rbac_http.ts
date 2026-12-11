@@ -155,8 +155,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   router.get("/admin/users", wrap(async (request, response) => {
     const role = request.query.role;
     if (role !== undefined && !isUserRole(role)) throw new AccountInputError("Invalid role filter.");
-    const users = await store().list(cursor(request), role);
-    response.json({ data: { users, next_cursor: page(users) } });
+    const { accounts: users, nextCursor } = await store().list(cursor(request), role);
+    response.json({ data: { users, next_cursor: nextCursor } });
   }));
   router.get("/admin/users/:id", wrap(async (request, response) => {
     response.json({ data: { account: await store().get(identifier(request.params.id)) } });
@@ -165,8 +165,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     response.json({ data: { account: await store().change(actor(response), identifier(request.params.id), body(request)) } });
   }));
   router.get("/admin/clients", wrap(async (request, response) => {
-    const clients = await store().list(cursor(request), "client");
-    response.json({ data: { clients: await Promise.all(clients.map(client => clientView(store(), client))), next_cursor: page(clients) } });
+    const { accounts: clients, nextCursor } = await store().list(cursor(request), "client");
+    response.json({ data: { clients: await Promise.all(clients.map(client => clientView(store(), client))), next_cursor: nextCursor } });
   }));
   router.get("/admin/clients/:id", wrap(async (request, response) => {
     const client = await store().get(identifier(request.params.id));

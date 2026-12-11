@@ -164,12 +164,21 @@ export class FirestoreAccountService {
     const doc = await this.firestore.collection("users").doc(identifier(uid)).get();
     return doc.exists ? accountFrom(uid, doc.data()) : this.provision(await this.auth.getUser(uid));
   }
-  async list(after?: string, role?: UserRole): Promise<Account[]> {
+  async list(after?: string, role?: UserRole): Promise<{ accounts: Account[]; nextCursor: string | null }> {
     let query = this.firestore.collection("users").orderBy(FieldPath.documentId());
     if (role) query = query.where("role", "==", role);
     if (after) query = query.startAfter(identifier(after));
     const result = await query.limit(50).get();
-    return result.docs.map(doc => accountFrom(doc.id, doc.data()));
+    const accounts: Account[] = [];
+    for (const doc of result.docs) {
+      try {
+        accounts.push(accountFrom(doc.id, doc.data()));
+      } catch (error) {
+        if (!(error instanceof PermissionDeniedError)) throw error;
+      }
+    }
+    // Advance past every scanned document, including invalid accounts.
+    return { accounts, nextCursor: result.size === 50 ? result.docs.at(-1)!.id : null };
   }
   async get(id: string): Promise<Account> {
     const doc = await this.firestore.collection("users").doc(identifier(id)).get();

@@ -156,35 +156,38 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             _mealIndex = 0;
           }),
         ),
-        _selector(
-          label: 'Meal',
-          index: _mealIndex,
-          options: [
-            for (final (index, meal) in day.meals.indexed)
-              meal.title.text.trim().isEmpty
-                  ? 'Meal ${index + 1}'
-                  : meal.title.text.trim(),
-          ],
-          onSelect: (index) => setState(() => _mealIndex = index),
-          onAdd: day.meals.length < _maxMealsPerDay
-              ? () => setState(() {
-                  day.meals.add(_MealDraft.empty());
-                  _mealIndex = day.meals.length - 1;
-                })
-              : null,
-          addLabel: 'Add meal',
-          item: 'meal ${_mealIndex + 1} in day ${_dayIndex + 1}',
-          onMove: (offset) => setState(() {
-            day.meals.insert(
-              _mealIndex + offset,
-              day.meals.removeAt(_mealIndex),
-            );
-            _mealIndex += offset;
-          }),
-          onRemove: () => setState(() {
-            day.meals.removeAt(_mealIndex).dispose();
-            _mealIndex = math.min(_mealIndex, day.meals.length - 1);
-          }),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: meal.title,
+          builder: (context, _, child) => _selector(
+            label: 'Meal',
+            index: _mealIndex,
+            options: [
+              for (final (index, meal) in day.meals.indexed)
+                meal.title.text.trim().isEmpty
+                    ? 'Meal ${index + 1}'
+                    : meal.title.text.trim(),
+            ],
+            onSelect: (index) => setState(() => _mealIndex = index),
+            onAdd: day.meals.length < _maxMealsPerDay
+                ? () => setState(() {
+                    day.meals.add(_MealDraft.empty());
+                    _mealIndex = day.meals.length - 1;
+                  })
+                : null,
+            addLabel: 'Add meal',
+            item: 'meal ${_mealIndex + 1} in day ${_dayIndex + 1}',
+            onMove: (offset) => setState(() {
+              day.meals.insert(
+                _mealIndex + offset,
+                day.meals.removeAt(_mealIndex),
+              );
+              _mealIndex += offset;
+            }),
+            onRemove: () => setState(() {
+              day.meals.removeAt(_mealIndex).dispose();
+              _mealIndex = math.min(_mealIndex, day.meals.length - 1);
+            }),
+          ),
         ),
         if (dailyFoods.isNotEmpty)
           DietPlanNutritionSummary(
@@ -204,7 +207,6 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             hintText: 'e.g. Breakfast',
             counterText: '',
           ),
-          onChanged: (_) => setState(() {}),
         ),
         TextFormField(
           key: ObjectKey(meal.note),
@@ -298,19 +300,37 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              DietPlanReorderButton(
-                tooltip: 'Move $item up',
-                icon: Icons.arrow_upward,
+              IconButton(
+                tooltip: 'Previous ${label.toLowerCase()}',
+                icon: const Icon(Icons.chevron_left),
                 onPressed: widget.enabled && index > 0
-                    ? () => onMove(-1)
+                    ? () => onSelect(index - 1)
                     : null,
               ),
-              DietPlanReorderButton(
-                tooltip: 'Move $item down',
-                icon: Icons.arrow_downward,
+              IconButton(
+                tooltip: 'Next ${label.toLowerCase()}',
+                icon: const Icon(Icons.chevron_right),
                 onPressed: widget.enabled && index < options.length - 1
-                    ? () => onMove(1)
+                    ? () => onSelect(index + 1)
                     : null,
+              ),
+              PopupMenuButton<int>(
+                tooltip: 'Reorder $item',
+                icon: const Icon(Icons.swap_vert),
+                enabled: widget.enabled && options.length > 1,
+                onSelected: onMove,
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: -1,
+                    enabled: index > 0,
+                    child: const Text('Move up'),
+                  ),
+                  PopupMenuItem(
+                    value: 1,
+                    enabled: index < options.length - 1,
+                    child: const Text('Move down'),
+                  ),
+                ],
               ),
               IconButton(
                 tooltip: 'Remove $item',
