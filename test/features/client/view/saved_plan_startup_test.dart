@@ -7,29 +7,139 @@ import 'package:fitnep/model/authorization/account.dart';
 import 'package:fitnep/model/authorization/role_permissions.dart';
 import 'package:fitnep/model/client/client_meals.dart';
 import 'package:fitnep/model/client/meal_photo.dart';
+import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
 import 'package:fitnep/repo/authentication/hosted_session_service.dart';
 import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/authorization/published_diet_plan_cache.dart';
+import 'package:fitnep/repo/client/meal_photo_picker.dart';
 import 'package:fitnep/repo/client/meal_photo_queue_store.dart';
 import 'package:fitnep/repo/client/meal_photo_repository.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/view/app.dart';
+import 'package:fitnep/view/client/widgets/client_dashboard_cards.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
 import 'package:fitnep/viewmodel/authentication/hosted_session_ready.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
+import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 import 'package:fitnep/viewmodel/shared/connection_status.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../support/empty_notifications.dart';
 import '../../../support/memory_session_preference_store.dart';
 
 void main() {
+  testWidgets(
+    'keeps loaded Meals available to queue a photo after losing Wi-Fi',
+    (tester) async {
+      final setup = await _prepare(tester, seedSaved: false);
+      setup.api.online = true;
+      final photos = _QueuedPhotos(setup.api);
+      final fixture = await _open(
+        tester,
+        setup: setup,
+        openMeals: true,
+        photos: photos,
+      );
+      expect(find.text('Breakfast'), findsOneWidget);
+      expect((await PublishedDietPlanCache().read('client'))?.plan.id, 'plan');
+
+      setup.api.online = false;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('Offline · showing saved meals'), findsOneWidget);
+      expect(find.text('Breakfast'), findsOneWidget);
+
+      Future<void> tap(String text) async {
+        final button = find.text(text);
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
+      await tap('Add meal photo');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      await tap('Choose from gallery');
+      await tap('Upload photo');
+      expect(find.text('Queued on this device'), findsOneWidget);
+      final queue = MealPhotoQueueStore();
+      final queued = (await queue.read('client')).single.upload;
+      expect(queued.meal.mealKey, 'meal-0');
+
+      setup.api.online = true;
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(await queue.read('client'), isEmpty);
+      expect(photos.requests, [queued.id, queued.id]);
+
+      setup.api.sessionDenied = true;
+      fixture.container.invalidate(hostedSessionReadyProvider('client'));
+      await tester.pumpAndSettle();
+      expect(find.text('Breakfast'), findsNothing);
+      expect(find.text('Add meal photo'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.container.dispose();
+    },
+  );
+
+  testWidgets('opens the Meals shortcut and browses a saved plan offline', (
+    tester,
+  ) async {
+    final setup = await _prepare(tester, seedSaved: false);
+    final plan = _plan(1, 'Original plan');
+    plan['published_at'] = DateTime.now().toUtc().toIso8601String();
+    (plan['days'] as List).add({
+      'meals': [
+        {
+          'title': 'Lunch',
+          'items': [
+            {'food_id': 'rice', 'name': 'Rice', 'unit': 'g', 'amount': 120},
+          ],
+        },
+      ],
+    });
+    final cache = PublishedDietPlanCache();
+    await cache.finishLoad(
+      'client',
+      cache.beginLoad(),
+      plan,
+      sessionId: _sessionId,
+    );
+    final fixture = await _open(tester, setup: setup);
+
+    final shortcut = find.descendant(
+      of: find.byType(ClientMealsShortcut),
+      matching: find.text('Meals'),
+    );
+    await tester.ensureVisible(shortcut);
+    await tester.tap(shortcut);
+    await tester.pumpAndSettle();
+    expect(find.text('Plan Day 1'), findsOneWidget);
+    expect(find.text('Oats · 80 g'), findsOneWidget);
+    expect(find.text('Log Meal'), findsNothing);
+
+    final next = find.byTooltip('Next day');
+    await tester.ensureVisible(next);
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('Plan Day 2'), findsOneWidget);
+    expect(find.text('Rice · 120 g'), findsOneWidget);
+    expect(find.text('Oats · 80 g'), findsNothing);
+    expect(find.text('Add meal photo'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    fixture.container.dispose();
+  });
+
   testWidgets('retries queued meal photos after starting the app offline', (
     tester,
   ) async {
@@ -52,7 +162,7 @@ void main() {
       'client',
       (_) => [(upload: upload, mealName: 'Breakfast', blockedMessage: null)],
     );
-    await _open(tester, setup: setup, photos: photos);
+    final fixture = await _open(tester, setup: setup, photos: photos);
     expect(photos.requests, [upload.id]);
     expect((await queue.read('client')).single.upload.id, upload.id);
 
@@ -61,6 +171,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(photos.requests, [upload.id, upload.id]);
     expect(await queue.read('client'), isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    fixture.container.dispose();
   });
 
   testWidgets(
@@ -255,6 +367,7 @@ Future<({ProviderContainer container, _PlansApi api})> _open(
   WidgetTester tester, {
   String? variant,
   bool openMyPlan = false,
+  bool openMeals = false,
   _Setup? setup,
   MealPhotoRepository? photos,
 }) async {
@@ -277,9 +390,32 @@ Future<({ProviderContainer container, _PlansApi api})> _open(
         ref.onDispose(hosted.close);
         return hosted;
       }),
-      hostedSessionReadyProvider.overrideWith((_, _) async => _sessionId),
+      hostedSessionReadyProvider.overrideWith((_, _) async {
+        if (openMeals) {
+          final request = RequestOptions(path: 'sessions/me');
+          if (api.sessionDenied) {
+            throw DioException.badResponse(
+              statusCode: 403,
+              requestOptions: request,
+              response: Response(requestOptions: request, statusCode: 403),
+            );
+          }
+          if (!api.online) {
+            throw DioException.connectionError(
+              requestOptions: request,
+              reason: 'Offline',
+            );
+          }
+        }
+        return _sessionId;
+      }),
       authorizationRepositoryProvider.overrideWithValue(api),
       registrationAcceptedProvider.overrideWith((_, _) async => true),
+      if (openMeals)
+        clientOnboardingStatusProvider.overrideWith(
+          (_, _) async => ClientOnboardingStatus.completed,
+        ),
+      if (openMeals) mealPhotoPickerProvider.overrideWithValue(_PhotoPicker()),
       notificationControllerProvider.overrideWith(EmptyNotifications.new),
       staffPasswordChangeRequiredProvider.overrideWith((_) async {
         if (api.online) return false;
@@ -302,11 +438,28 @@ Future<({ProviderContainer container, _PlansApi api})> _open(
   );
   addTearDown(container.dispose);
   if (openMyPlan) container.read(appRouterProvider).go(AppRoutes.clientRecords);
+  if (openMeals) container.read(appRouterProvider).go(AppRoutes.clientMeals);
   await tester.pumpWidget(
     UncontrolledProviderScope(container: container, child: const FitNepApp()),
   );
   await tester.pumpAndSettle();
   return (container: container, api: api);
+}
+
+class _PhotoPicker extends Fake implements MealPhotoPicker {
+  @override
+  bool get supportsCamera => false;
+
+  @override
+  Future<MealPhotoUpload?> pick(
+    ScheduledMealIdentity meal,
+    ImageSource source,
+  ) async => MealPhotoUpload(
+    meal: meal,
+    bytes: base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOor6//DwAFewJ94ITM6gAAAABJRU5ErkJggg==',
+    ),
+  );
 }
 
 class _QueuedPhotos extends Fake implements MealPhotoRepository {
@@ -317,7 +470,7 @@ class _QueuedPhotos extends Fake implements MealPhotoRepository {
 
   @override
   Future<MealPhoto> upload(String clientId, MealPhotoUpload upload) async {
-    expect(clientId, 'client');
+    expectSync(clientId, 'client');
     requests.add(upload.id);
     if (!api.online) {
       throw const MealPhotoFailure(MealPhotoFailureKind.connection, 'Offline');
@@ -355,8 +508,32 @@ Map<String, dynamic> _plan(int version, String title) => {
 
 class _PlansApi extends Fake implements AuthorizationRepository {
   bool online = false;
+  bool sessionDenied = false;
   bool planUnavailable = false;
   List<Map<String, dynamic>> plans = [_plan(2, 'Updated plan')];
+
+  @override
+  Future<Map<String, dynamic>> request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? query,
+  }) async {
+    expectSync(path, 'clients/client/daily-meals');
+    if (!online) {
+      throw const AuthorizationRequestFailure(
+        'Offline',
+        host: 'test',
+        type: DioExceptionType.connectionError,
+      );
+    }
+    return {
+      'plan': _plan(1, 'Original plan'),
+      'scheduled_date': '2026-12-10',
+      'day': 1,
+      'statuses': <String, dynamic>{},
+    };
+  }
 
   @override
   Future<FitNepAccount> current() async {
@@ -463,6 +640,10 @@ class _Hosted extends HostedSessionService {
 
   @override
   Future<void> humanActivity() async {}
+
+  @override
+  Future<String?> readExistingFor(String uid) async =>
+      uid == 'client' ? _sessionId : null;
 }
 
 class _Store implements HostedSessionStore {

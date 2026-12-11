@@ -11,7 +11,9 @@ import '../../../viewmodel/shared/connection_status.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../authorization/widgets/client_plan_card.dart';
 import 'client_bottom_navigation.dart';
+import 'client_dashboard_cards.dart';
 import 'client_plan_content.dart';
+import 'meal_photo_queue_card.dart';
 
 class SavedPlanFallback extends ConsumerWidget {
   const SavedPlanFallback({
@@ -36,27 +38,35 @@ class SavedPlanFallback extends ConsumerWidget {
 
     final content = _SavedPlanView(
       key: ValueKey((uid, saved.plan.id, saved.plan.version)),
+      uid: uid,
       saved: saved,
       onReconnect: onReconnect,
       accountAction: accountAction,
     );
-    return embedded
-        ? content
-        : Scaffold(
-            appBar: AppBar(title: Text(ClientTab.plan.label)),
-            body: content,
-          );
+    if (embedded) return content;
+    final screen = Scaffold(
+      appBar: AppBar(title: Text(ClientTab.plan.label)),
+      body: content,
+    );
+    if (Navigator.maybeOf(context) != null) return screen;
+    // Startup can show the saved copy before the app router is mounted.
+    return Navigator(
+      pages: [MaterialPage(child: screen)],
+      onDidRemovePage: (_) {},
+    );
   }
 }
 
 class _SavedPlanView extends ConsumerStatefulWidget {
   const _SavedPlanView({
+    required this.uid,
     super.key,
     required this.saved,
     required this.onReconnect,
     this.accountAction,
   });
 
+  final String uid;
   final SavedPublishedDietPlan saved;
   final VoidCallback onReconnect;
   final Widget? accountAction;
@@ -68,6 +78,7 @@ class _SavedPlanView extends ConsumerStatefulWidget {
 class _SavedPlanViewState extends ConsumerState<_SavedPlanView> {
   late final Timer _reconnectTimer;
   bool _checking = false;
+  bool _showMeals = false;
 
   @override
   void initState() {
@@ -159,7 +170,31 @@ class _SavedPlanViewState extends ConsumerState<_SavedPlanView> {
             ),
           ),
           const SizedBox(height: 12),
-          ClientPlanCard(plan: widget.saved.plan),
+          if (_showMeals) ...[
+            OutlinedButton.icon(
+              onPressed: () => setState(() => _showMeals = false),
+              icon: const Icon(Icons.arrow_back_rounded),
+              label: const Text('Back to My Plan'),
+            ),
+            const SizedBox(height: 12),
+            MealPhotoQueueCard(clientId: widget.uid),
+            FitCard(
+              child: ClientDailyMeals(
+                clientId: widget.uid,
+                savedPlan: widget.saved,
+              ),
+            ),
+          ] else ...[
+            if (widget.saved.plan.scheduleDays.isNotEmpty &&
+                (widget.saved.plan.publishedAt != null ||
+                    widget.saved.plan.createdAt != null)) ...[
+              ClientMealsShortcut(
+                onTap: () => setState(() => _showMeals = true),
+              ),
+              const SizedBox(height: 12),
+            ],
+            ClientPlanCard(plan: widget.saved.plan),
+          ],
           if (widget.accountAction case final action?) ...[
             const SizedBox(height: 12),
             action,

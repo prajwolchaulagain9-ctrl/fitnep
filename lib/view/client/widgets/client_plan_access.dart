@@ -18,6 +18,29 @@ class ClientPlanAccess extends ConsumerWidget {
   final String? initialCategory;
 
   @override
+  Widget build(BuildContext context, WidgetRef ref) => ClientOfflineAccess(
+    child: RouteAccessGate(
+      requiredPermission: 'view_own_client_records',
+      builder: (_) {
+        final id = ref.read(routeSessionProvider).requireValue!.uid;
+        return ClientTabScaffold(
+          current: ClientTab.plan,
+          child: ClientRecordsPage(
+            clientId: id,
+            initialCategory: initialCategory,
+          ),
+        );
+      },
+    ),
+  );
+}
+
+class ClientOfflineAccess extends ConsumerWidget {
+  const ClientOfflineAccess({required this.child, super.key});
+
+  final Widget child;
+
+  @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(routeSessionProvider);
     final viewer = session.asData?.value;
@@ -33,22 +56,9 @@ class ClientPlanAccess extends ConsumerWidget {
       }
     }
 
-    final gate = RouteAccessGate(
-      requiredPermission: 'view_own_client_records',
-      builder: (_) {
-        final id = ref.read(routeSessionProvider).requireValue!.uid;
-        return ClientTabScaffold(
-          current: ClientTab.plan,
-          child: ClientRecordsPage(
-            clientId: id,
-            initialCategory: initialCategory,
-          ),
-        );
-      },
-    );
-    if (!canShowSavedPlan(failure)) return gate;
+    if (!canShowSavedPlan(failure)) return child;
     return SavedPlanFallback(
-      child: gate,
+      child: child,
       onReconnect: () {
         final owner = uid ?? ref.read(authenticationStateProvider).value?.uid;
         if (owner != null) {

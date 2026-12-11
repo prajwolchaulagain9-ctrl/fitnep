@@ -27,10 +27,9 @@ bool canShowSavedPlan(Object? error) => switch (error) {
   _ => false,
 };
 
-/// A remembered Firebase identity and the exact, previously verified hosted
-/// session must still match the copy downloaded by that client.
-final offlinePublishedPlanProvider = FutureProvider.autoDispose
-    .family<SavedPublishedDietPlan?, String>((ref, uid) async {
+/// Offline access expires with the previously verified client session.
+final offlineClientSessionProvider = FutureProvider.autoDispose
+    .family<({String id, DateTime expiresAt})?, String>((ref, uid) async {
       final user = ref.watch(authenticationStateProvider).asData?.value;
       if (user?.uid != uid || user?.emailVerified != true) return null;
       final authority = ref.watch(accountSessionProvider);
@@ -47,7 +46,6 @@ final offlinePublishedPlanProvider = FutureProvider.autoDispose
 
       final hosted = ref.watch(hostedSessionServiceProvider);
       if (!hosted.enabled) return null;
-      final cache = ref.watch(publishedDietPlanCacheProvider);
       try {
         final credential = await user!.getIdTokenResult().timeout(
           const Duration(seconds: 4),
@@ -66,20 +64,34 @@ final offlinePublishedPlanProvider = FutureProvider.autoDispose
             .savedSessionFor(uid, authTime.millisecondsSinceEpoch ~/ 1000)
             .timeout(const Duration(seconds: 4));
         if (session == null || !ref.mounted) return null;
-        final saved = await cache.read(uid).timeout(const Duration(seconds: 4));
-        if (saved == null || saved.sessionId != session.id || !ref.mounted) {
-          return null;
-        }
         final expiry = session.expiresAt.isBefore(tokenExpiry)
             ? session.expiresAt
             : tokenExpiry;
-        final now = DateTime.now();
-        final remaining = expiry.difference(now);
-        if (remaining <= Duration.zero || now.isBefore(saved.savedAt)) {
-          return null;
-        }
+        final remaining = expiry.difference(DateTime.now());
+        if (remaining <= Duration.zero) return null;
         final timer = Timer(remaining, ref.invalidateSelf);
         ref.onDispose(timer.cancel);
+        return (id: session.id, expiresAt: expiry);
+      } catch (_) {
+        return null;
+      }
+    }, retry: (_, _) => null);
+
+final offlinePublishedPlanProvider = FutureProvider.autoDispose
+    .family<SavedPublishedDietPlan?, String>((ref, uid) async {
+      final cache = ref.watch(publishedDietPlanCacheProvider);
+      final session = await ref.watch(offlineClientSessionProvider(uid).future);
+      if (session == null || !ref.mounted) return null;
+      try {
+        final saved = await cache.read(uid).timeout(const Duration(seconds: 4));
+        final now = DateTime.now();
+        if (saved == null ||
+            saved.sessionId != session.id ||
+            now.isBefore(saved.savedAt) ||
+            !now.isBefore(session.expiresAt) ||
+            !ref.mounted) {
+          return null;
+        }
         return saved;
       } catch (_) {
         return null;

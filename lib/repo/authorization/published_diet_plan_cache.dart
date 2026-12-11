@@ -9,6 +9,7 @@ import '../../model/shared/app_config.dart';
 
 typedef SavedPublishedDietPlan = ({
   PublishedDietPlan plan,
+  Map<String, dynamic> data,
   DateTime savedAt,
   String? sessionId,
 });
@@ -100,6 +101,7 @@ class PublishedDietPlanCache {
         if (savedAt != null && plan != null) {
           return (
             plan: plan,
+            data: row,
             savedAt: savedAt,
             sessionId:
                 envelope['privacy_version'] == privacyPolicyVersion &&

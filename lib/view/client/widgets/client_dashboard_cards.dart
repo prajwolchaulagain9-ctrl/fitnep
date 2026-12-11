@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../model/client/client_meals.dart';
+import '../../../repo/authorization/published_diet_plan_cache.dart';
 import '../../../viewmodel/client/client_daily_meals.dart';
+import '../../../viewmodel/client/offline_published_plan.dart';
 import '../../../widgets/empty_state_widget.dart';
 import '../../../widgets/loading_message.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../authorization/widgets/diet_plan_meal_widgets.dart';
 import 'meal_photo_picker_button.dart';
 
@@ -96,15 +99,34 @@ class ClientDailyMealsCard extends StatelessWidget {
   );
 }
 
+class ClientMealsShortcut extends StatelessWidget {
+  const ClientMealsShortcut({required this.onTap, super.key});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => FitCard(
+    padding: EdgeInsets.zero,
+    child: ListTile(
+      leading: const IconBadge(icon: Icons.schedule_outlined),
+      title: const Text('Meals'),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: onTap,
+    ),
+  );
+}
+
 class ClientDailyMeals extends ConsumerStatefulWidget {
   const ClientDailyMeals({
     required this.clientId,
     this.isPreview = false,
+    this.savedPlan,
     super.key,
   });
 
   final String clientId;
   final bool isPreview;
+  final SavedPublishedDietPlan? savedPlan;
 
   @override
   ConsumerState<ClientDailyMeals> createState() => _ClientDailyMealsState();
@@ -118,7 +140,8 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
     super.initState();
     _lifecycle = AppLifecycleListener(
       onResume: () {
-        if (ModalRoute.isCurrentOf(context) ?? true) {
+        if (widget.savedPlan == null &&
+            (ModalRoute.isCurrentOf(context) ?? true)) {
           ref.invalidate(clientDailyMealsProvider(widget.clientId));
         }
       },
@@ -135,10 +158,28 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
   Widget build(BuildContext context) {
     final clientId = widget.clientId;
     final provider = clientDailyMealsProvider(clientId);
-    final schedule = ref.watch(provider);
     final selection = clientMealDateProvider(clientId);
     final selectedDate = ref.watch(selection);
+    final savedPlan = widget.savedPlan;
+    final schedule = savedPlan == null
+        ? ref.watch(provider)
+        : AsyncData(
+            savedClientMealSchedule(
+              plan: {...savedPlan.data, 'version': savedPlan.plan.version},
+              publishedAt:
+                  savedPlan.plan.publishedAt ?? savedPlan.plan.createdAt,
+              dayCount: savedPlan.plan.scheduleDays.lastOrNull ?? 0,
+              now: DateTime.now(),
+              selectedDate: selectedDate,
+            ),
+          );
     final date = selectedDate ?? schedule.value?.date;
+    final saved =
+        !widget.isPreview &&
+            canShowSavedPlan(schedule.asError?.error) &&
+            schedule.value?.date == date
+        ? schedule.value
+        : null;
     final planDay = schedule.value?.date == date
         ? schedule.value?.planDay
         : null;
@@ -148,7 +189,10 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
 
     final navigation = ref.read(selection.notifier);
     VoidCallback? step(int days) => navigation.canStep(schedule, days)
-        ? () => navigation.step(ref.read(provider), days)
+        ? () => navigation.step(
+            savedPlan == null ? ref.read(provider) : schedule,
+            days,
+          )
         : null;
 
     return Column(
@@ -191,7 +235,19 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
               ),
             ],
           ),
-        schedule.when(
+        if (saved != null)
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              const Text('Offline · showing saved meals'),
+              TextButton(
+                onPressed: () => ref.invalidate(provider),
+                child: const Text('Refresh meals'),
+              ),
+            ],
+          ),
+        (saved == null ? schedule : AsyncData(saved)).when(
           skipLoadingOnRefresh:
               schedule.hasValue && schedule.value?.date == date,
           loading: () => const LoadingMessage(message: 'Loading meals…'),
@@ -237,7 +293,8 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
               clientId: clientId,
               day: day,
               isPreview: widget.isPreview,
-              onSave: isToday
+              showStatus: savedPlan == null,
+              onSave: isToday && saved == null && savedPlan == null
                   ? (mealKey, status) => ref.read(saveClientMealStatusProvider)(
                       clientId,
                       day,
@@ -258,6 +315,7 @@ class _DailyMealContent extends StatefulWidget {
     required this.clientId,
     required this.day,
     required this.isPreview,
+    required this.showStatus,
     required this.onSave,
     super.key,
   });
@@ -265,6 +323,7 @@ class _DailyMealContent extends StatefulWidget {
   final String clientId;
   final ClientMealDay day;
   final bool isPreview;
+  final bool showStatus;
   final Future<ClientMealSaveResult> Function(String, ClientMealStatus)? onSave;
 
   @override
@@ -305,39 +364,40 @@ class _DailyMealContentState extends State<_DailyMealContent> {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 12,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 6,
-          children: [
-            Semantics(
-              header: true,
-              child: Text('Daily Meal Progress', style: textTheme.titleSmall),
-            ),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                'Completion: ${(completion * 100).round()}%',
-                style: textTheme.labelLarge,
+        if (widget.showStatus)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 6,
+            children: [
+              Semantics(
+                header: true,
+                child: Text('Daily Meal Progress', style: textTheme.titleSmall),
               ),
-            ),
-            LinearProgressIndicator(
-              value: completion,
-              minHeight: 6,
-              borderRadius: BorderRadius.circular(6),
-              semanticsLabel: 'Daily meal completion',
-            ),
-            Wrap(
-              spacing: 12,
-              runSpacing: 4,
-              children: [
-                Text('Total meals: $total'),
-                Text('Logged meals: $logged'),
-                Text('Skipped meals: $skipped'),
-                Text('Pending meals: ${total - logged - skipped}'),
-              ],
-            ),
-          ],
-        ),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  'Completion: ${(completion * 100).round()}%',
+                  style: textTheme.labelLarge,
+                ),
+              ),
+              LinearProgressIndicator(
+                value: completion,
+                minHeight: 6,
+                borderRadius: BorderRadius.circular(6),
+                semanticsLabel: 'Daily meal completion',
+              ),
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  Text('Total meals: $total'),
+                  Text('Logged meals: $logged'),
+                  Text('Skipped meals: $skipped'),
+                  Text('Pending meals: ${total - logged - skipped}'),
+                ],
+              ),
+            ],
+          ),
         if (canExpand)
           TextButton(
             onPressed: () => setState(() => _showAllMeals = !_showAllMeals),
@@ -349,6 +409,7 @@ class _DailyMealContentState extends State<_DailyMealContent> {
           _MealDetails(
             key: ValueKey(meal.key),
             meal: meal,
+            showStatus: widget.showStatus,
             photoPicker: widget.isPreview
                 ? null
                 : MealPhotoPickerButton(
@@ -383,6 +444,7 @@ class _MealDetails extends StatefulWidget {
   const _MealDetails({
     required this.meal,
     required this.photoPicker,
+    required this.showStatus,
     required this.readStatus,
     required this.onSave,
     super.key,
@@ -390,6 +452,7 @@ class _MealDetails extends StatefulWidget {
 
   final ClientMeal meal;
   final MealPhotoPickerButton? photoPicker;
+  final bool showStatus;
   final ClientMealStatus Function() readStatus;
   final Future<ClientMealSaveResult> Function(ClientMealStatus)? onSave;
 
@@ -499,17 +562,18 @@ class _MealDetailsState extends State<_MealDetails> {
               header: true,
               child: Text(meal.name, style: theme.textTheme.titleSmall),
             ),
-            Semantics(
-              liveRegion: true,
-              child: Chip(
-                avatar: Icon(icon, size: 16, color: foreground),
-                label: Text(status.label),
-                backgroundColor: background,
-                labelStyle: TextStyle(color: foreground),
-                side: BorderSide.none,
-                visualDensity: VisualDensity.compact,
+            if (widget.showStatus)
+              Semantics(
+                liveRegion: true,
+                child: Chip(
+                  avatar: Icon(icon, size: 16, color: foreground),
+                  label: Text(status.label),
+                  backgroundColor: background,
+                  labelStyle: TextStyle(color: foreground),
+                  side: BorderSide.none,
+                  visualDensity: VisualDensity.compact,
+                ),
               ),
-            ),
           ],
         ),
         Text(switch (meal.time) {

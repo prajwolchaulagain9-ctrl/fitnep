@@ -69,12 +69,14 @@ class RouteAccessGate extends ConsumerWidget {
     required this.requiredPermission,
     required this.builder,
     this.requiresClientOnboarding = false,
+    this.allowOfflineMeals = false,
     super.key,
   });
 
   final String requiredPermission;
   final WidgetBuilder builder;
   final bool requiresClientOnboarding;
+  final bool allowOfflineMeals;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -115,7 +117,12 @@ class RouteAccessGate extends ConsumerWidget {
                   : Builder(builder: builder),
             );
             if (AppConfig.hostedSessionsEnabled) {
-              child = HostedSessionGate(uid: session.uid, child: child);
+              child = HostedSessionGate(
+                uid: session.uid,
+                allowOfflineClientSession:
+                    allowOfflineMeals && session.role == FitNepRole.client,
+                child: child,
+              );
             }
             if (!AppConfig.useFirebaseEmulators &&
                 session.role == FitNepRole.client) {

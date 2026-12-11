@@ -156,6 +156,42 @@ MealReminder? _mealReminder(
 DateTime clientMealTimeUtc(String date, String time) =>
     nepalWallClockToUtc(DateTime.parse('${date}T$time:00Z'));
 
+ClientMealSchedule savedClientMealSchedule({
+  required Map<String, dynamic> plan,
+  required DateTime? publishedAt,
+  required int dayCount,
+  required DateTime now,
+  String? selectedDate,
+}) {
+  String dateKey(DateTime time) =>
+      nepalWallClock(time).toIso8601String().substring(0, 10);
+  final today = dateKey(now);
+  final date = selectedDate ?? today;
+  final start = publishedAt == null ? null : dateKey(publishedAt);
+  if (start == null || dayCount == 0) {
+    return clientMealScheduleFromJson({
+      'plan': null,
+      'today': today,
+      'scheduled_date': date,
+      'plan_start_unavailable': start == null,
+    });
+  }
+  final first = DateTime.parse('${start}T00:00:00Z');
+  final end = first
+      .add(Duration(days: dayCount - 1))
+      .toIso8601String()
+      .substring(0, 10);
+  final day = DateTime.parse('${date}T00:00:00Z').difference(first).inDays + 1;
+  return clientMealScheduleFromJson({
+    'plan': day >= 1 && day <= dayCount ? plan : null,
+    'today': today,
+    'scheduled_date': date,
+    'plan_period': {'start': start, 'end': end},
+    if (day >= 1 && day <= dayCount) 'day': day,
+    'statuses': <String, dynamic>{},
+  });
+}
+
 ClientMealSchedule clientMealScheduleFromJson(Map<String, dynamic> json) {
   if (!json.containsKey('plan')) {
     throw const FormatException('Missing meal plan field.');

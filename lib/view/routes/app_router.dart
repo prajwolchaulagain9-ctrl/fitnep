@@ -599,11 +599,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.clientHome,
         name: AppRoutes.clientHomeName,
-        builder: (context, state) => RouteAccessGate(
-          requiredPermission: permissionForRoute(state.uri.path)!,
-          requiresClientOnboarding: true,
-          builder: (_) => ClientHomePage(
-            clientId: ref.read(routeSessionProvider).requireValue!.uid,
+        builder: (context, state) => ClientOfflineAccess(
+          child: RouteAccessGate(
+            requiredPermission: permissionForRoute(state.uri.path)!,
+            requiresClientOnboarding: true,
+            builder: (_) => ClientHomePage(
+              clientId: ref.read(routeSessionProvider).requireValue!.uid,
+            ),
           ),
         ),
       ),
@@ -612,6 +614,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
           requiresClientOnboarding: true,
+          allowOfflineMeals: true,
           builder: (_) => ClientMealsPage(
             clientId: ref.read(routeSessionProvider).requireValue!.uid,
           ),

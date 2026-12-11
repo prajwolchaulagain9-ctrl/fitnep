@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/client_meals.dart';
+import '../../repo/authentication/hosted_session_service.dart';
 import '../../repo/authorization/authorization_repository.dart';
+import '../../repo/authorization/published_diet_plan_cache.dart';
 
 final clientMealDateProvider = NotifierProvider.autoDispose
     .family<ClientMealDate, String?, String>(ClientMealDate.new);
@@ -54,6 +58,8 @@ class ClientMealDate extends Notifier<String?> {
 final clientDailyMealsProvider = FutureProvider.autoDispose
     .family<ClientMealSchedule, String>((ref, clientId) async {
       final date = ref.watch(clientMealDateProvider(clientId));
+      final cache = ref.read(publishedDietPlanCacheProvider);
+      final load = cache.beginLoad();
       try {
         final response = await ref
             .watch(authorizationRepositoryProvider)
@@ -65,8 +71,15 @@ final clientDailyMealsProvider = FutureProvider.autoDispose
         if (date != null && schedule.date != date) {
           throw const FormatException('Unexpected meal date.');
         }
+        if (response['plan'] case final Map<String, dynamic> plan
+            when ref.mounted) {
+          unawaited(_savePublishedMealPlan(ref, cache, clientId, load, plan));
+        }
         return schedule;
       } catch (error) {
+        if (error is AuthorizationRequestFailure && error.isAccessDenied) {
+          unawaited(cache.finishLoad(clientId, load, null));
+        }
         if (kDebugMode) {
           final detail = switch (error) {
             AuthorizationRequestFailure(
@@ -82,6 +95,25 @@ final clientDailyMealsProvider = FutureProvider.autoDispose
         rethrow;
       }
     }, retry: (_, _) => null);
+
+Future<void> _savePublishedMealPlan(
+  Ref ref,
+  PublishedDietPlanCache cache,
+  String clientId,
+  int load,
+  Map<String, dynamic> plan,
+) async {
+  try {
+    final session = await ref
+        .read(hostedSessionServiceProvider)
+        .readExistingFor(clientId);
+    if (session != null && ref.mounted) {
+      await cache.finishLoad(clientId, load, plan, sessionId: session);
+    }
+  } catch (_) {
+    // A missing offline session must not affect the live Meals screen.
+  }
+}
 
 String? clientMealLoadHelp(Object error) => switch (error) {
   AuthorizationRequestFailure(statusCode: 401) =>
