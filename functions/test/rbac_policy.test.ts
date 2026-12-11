@@ -169,6 +169,32 @@ describe("food catalogue search", () => {
       await request(app).get("/food-catalogue").set("Authorization", `Bearer ${token}`).expect(403);
     }
   });
+
+  it("keeps the meal library to signed-in, verified dietitians", async () => {
+    const routes = [["get", "/meal-library"], ["post", "/meal-library"], ["patch", "/meal-library/meal-1"],
+      ["post", "/meal-library/meal-1/archive"], ["post", "/meal-library/meal-1/restore"]] as const;
+    for (const [method, path] of routes) {
+      await request(app)[method](path).send({}).expect(401);
+      for (const token of ["client", "staff", "admin", "unverified-dietitian"]) {
+        await request(app)[method](path).set("Authorization", `Bearer ${token}`).send({}).expect(403);
+      }
+    }
+    assert.equal(hasPermission("dietitian", "manage_meal_library"), true);
+    await request(app).delete("/meal-library/meal-1").set("Authorization", "Bearer dietitian").expect(404);
+  });
+
+  it("keeps exchange lists to signed-in, verified dietitians", async () => {
+    const routes = [["get", "/exchange-lists"], ["post", "/exchange-lists"], ["patch", "/exchange-lists/list-1"],
+      ["post", "/exchange-lists/list-1/archive"], ["post", "/exchange-lists/list-1/restore"]] as const;
+    for (const [method, path] of routes) {
+      await request(app)[method](path).send({}).expect(401);
+      for (const token of ["client", "staff", "admin", "unverified-dietitian"]) {
+        await request(app)[method](path).set("Authorization", `Bearer ${token}`).send({}).expect(403);
+      }
+    }
+    assert.equal(hasPermission("dietitian", "manage_exchange_lists"), true);
+    await request(app).delete("/exchange-lists/list-1").set("Authorization", "Bearer dietitian").expect(404);
+  });
 });
 
 it("validates assigned amounts and takes food labels and units from the catalogue", () => {

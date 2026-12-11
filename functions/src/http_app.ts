@@ -22,6 +22,8 @@ import { PermissionDeniedError, requirePermission } from "./authorization_policy
 import { endpointAccess } from "./endpoint_access";
 import { BackendUnavailableError, createRbacRouter } from "./rbac_http";
 import { ConsultationError } from "./consultation_scheduling";
+import { MealLibraryError } from "./meal_library";
+import { ExchangeListError } from "./exchange_lists";
 import { PlanAlreadySubmittedError } from "./diet_plan_workflow";
 import {
   AuthenticatedUser,
@@ -192,7 +194,8 @@ export function createNotificationApp(
     response.locals.access = access;
     if (access) {
       const user = currentUser(response);
-      requirePermission(user.role, access.permission, user.permissions?.auditRead, user.permissions?.paymentsVerify);
+      requirePermission(user.role, access.permission, user.permissions?.auditRead, user.permissions?.paymentsVerify,
+        user.permissions?.plansReview);
       if (user.emailVerified === false &&
           !["view_dashboard", "view_own_profile", "edit_own_profile"].includes(access.permission)) {
         throw new PermissionDeniedError("Email verification is required.");
@@ -875,6 +878,10 @@ export function createNotificationApp(
         return;
       }
       if (error instanceof ConsultationError) {
+        response.status(error.statusCode).json({ error: error.message });
+        return;
+      }
+      if (error instanceof MealLibraryError || error instanceof ExchangeListError) {
         response.status(error.statusCode).json({ error: error.message });
         return;
       }

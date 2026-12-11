@@ -16,11 +16,13 @@ export const planDaysLimits = {
 
 export type PlanMealSelection = {
   title: string;
+  reminder_id?: string;
   note?: string;
+  time?: string;
   items: PlanFoodSelection[];
 };
 export type PlanDaySelection = { meals: PlanMealSelection[] };
-export type PlanMeal = { title: string; note?: string; items: PlanFoodItem[] };
+export type PlanMeal = Omit<PlanMealSelection, "items"> & { items: PlanFoodItem[] };
 export type PlanDay = { meals: PlanMeal[] };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -34,7 +36,7 @@ function requireContentSize(value: unknown): void {
 }
 
 function parseMeal(input: unknown, label: string): PlanMealSelection {
-  const allowed = ["title", "note", "items"];
+  const allowed = ["title", "reminder_id", "note", "time", "items"];
   if (!isRecord(input) || Object.keys(input).some(key => !allowed.includes(key))) {
     throw new AccountInputError(`${label} includes an unsupported field.`);
   }
@@ -42,6 +44,10 @@ function parseMeal(input: unknown, label: string): PlanMealSelection {
   const title = typeof rawTitle === "string" ? rawTitle.trim() : "";
   if (!title || title.length > planDaysLimits.mealTitleMaxLength) {
     throw new AccountInputError(`${label} needs a meal name of up to ${planDaysLimits.mealTitleMaxLength} characters.`);
+  }
+  const reminderId = input.reminder_id;
+  if (reminderId !== undefined && (typeof reminderId !== "string" || !/^meal-[A-Za-z0-9_-]{1,64}$/.test(reminderId))) {
+    throw new AccountInputError(`${label} has an invalid reminder identifier.`);
   }
   const rawNote = input.note;
   if (rawNote !== undefined && typeof rawNote !== "string") {
@@ -51,6 +57,10 @@ function parseMeal(input: unknown, label: string): PlanMealSelection {
   if (note.length > planDaysLimits.mealNoteMaxLength) {
     throw new AccountInputError(`${label} note must be up to ${planDaysLimits.mealNoteMaxLength} characters.`);
   }
+  const time = input.time;
+  if (time !== undefined && (typeof time !== "string" || time.length !== 5 || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))) {
+    throw new AccountInputError(`${label} needs a valid meal time (HH:mm).`);
+  }
   const rawItems = input.items;
   if (rawItems !== undefined && (!Array.isArray(rawItems) || rawItems.length > planDaysLimits.maxItemsPerMeal)) {
     throw new AccountInputError(`${label} can have up to ${planDaysLimits.maxItemsPerMeal} foods.`);
@@ -59,7 +69,8 @@ function parseMeal(input: unknown, label: string): PlanMealSelection {
   if (items.some(item => item.slot !== undefined)) {
     throw new AccountInputError(`${label} already determines the day and meal for its foods.`);
   }
-  return { title, ...(note ? { note } : {}), items };
+  return { title, ...(reminderId === undefined ? {} : { reminder_id: reminderId }),
+    ...(note ? { note } : {}), ...(time === undefined ? {} : { time }), items };
 }
 
 export function parsePlanDays(input: unknown): PlanDaySelection[] {
@@ -79,9 +90,11 @@ export function parsePlanDays(input: unknown): PlanDaySelection[] {
     if (!Array.isArray(meals) || meals.length === 0 || meals.length > planDaysLimits.maxMealsPerDay) {
       throw new AccountInputError(`${dayLabel} needs between 1 and ${planDaysLimits.maxMealsPerDay} meals.`);
     }
-    return {
-      meals: meals.map((meal, mealIndex) => parseMeal(meal, `${dayLabel}, meal ${mealIndex + 1}`)),
-    };
+    const parsed = meals.map((meal, mealIndex) => parseMeal(meal, `${dayLabel}, meal ${mealIndex + 1}`));
+    if (new Set(parsed.map((meal, index) => meal.reminder_id ?? `meal-${index}`)).size !== parsed.length) {
+      throw new AccountInputError(`${dayLabel} includes duplicate meal reminder identifiers.`);
+    }
+    return { meals: parsed };
   });
 }
 
@@ -101,7 +114,7 @@ export function resolvePlanDays(
     meals: day.meals.map(meal => {
       const items = foods.slice(offset, offset + meal.items.length);
       offset += meal.items.length;
-      return { title: meal.title, ...(meal.note === undefined ? {} : { note: meal.note }), items };
+      return { ...meal, items };
     }),
   }));
   requireContentSize(resolved);

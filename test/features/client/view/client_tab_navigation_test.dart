@@ -185,6 +185,7 @@ ProviderContainer _container(_ClientApi api) {
           role: FitNepRole.client,
           auditRead: false,
           paymentsVerify: false,
+          plansReview: false,
         ),
       ),
       authorizationRepositoryProvider.overrideWithValue(api),

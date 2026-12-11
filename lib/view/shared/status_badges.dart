@@ -4,6 +4,8 @@ import '../../model/admin/client_entity.dart' as admin;
 import '../../model/authorization/assigned_client.dart';
 import '../../model/consultations/consultation.dart';
 import '../../model/health_assessment/client_intake.dart';
+import '../../model/nutrition/exchange_list.dart';
+import '../../model/nutrition/library_meal.dart';
 import '../../model/packages/package_models.dart';
 import '../../model/packages/payment_models.dart' as packages;
 import '../../widgets/ui/fitnep_ui.dart';
@@ -95,6 +97,13 @@ FitTone accountStatusTone({required bool active}) =>
 FitTone catalogueStatusTone({required bool active}) =>
     active ? FitTone.success : FitTone.neutral;
 
+/// A saved meal in a dietitian's library; an archived meal is kept, not an
+/// error, so it is neutral.
+FitTone libraryMealStatusTone(LibraryMealStatus status) => switch (status) {
+  LibraryMealStatus.active => FitTone.success,
+  LibraryMealStatus.archived => FitTone.neutral,
+};
+
 /// Every role chip uses the brand tone.
 const FitTone roleTone = FitTone.brand;
 
@@ -112,3 +121,8 @@ class AccountStatusChip extends StatelessWidget {
     icon: icon,
   );
 }
+
+FitTone exchangeListStatusTone(ExchangeListStatus status) => switch (status) {
+  ExchangeListStatus.active => FitTone.success,
+  ExchangeListStatus.archived => FitTone.neutral,
+};

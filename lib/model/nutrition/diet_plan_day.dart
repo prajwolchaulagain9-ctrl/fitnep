@@ -1,13 +1,22 @@
+import '../authorization/diet_plan.dart' show isMealTime;
 import 'diet_plan_food.dart' show DietPlanFood;
 
 class DietPlanMeal {
-  const DietPlanMeal({required this.title, this.note, this.foods = const []});
+  const DietPlanMeal({
+    required this.title,
+    this.reminderId,
+    this.note,
+    this.time,
+    this.foods = const [],
+  });
 
   static const maxTitleLength = 60;
   static const maxNoteLength = 200;
 
   final String title;
+  final String? reminderId;
   final String? note;
+  final String? time;
   final List<DietPlanFood> foods;
 
   static List<DietPlanMeal> readList(Object? value) {
@@ -29,9 +38,15 @@ class DietPlanMeal {
           if (note != null && note.length > maxNoteLength) {
             throw const FormatException('Invalid plan meal note.');
           }
+          final time = item['time'];
+          if (time != null && (time is! String || !isMealTime(time))) {
+            throw const FormatException('Invalid plan meal time.');
+          }
           return DietPlanMeal(
             title: title,
+            reminderId: item['reminder_id'] as String?,
             note: note == null || note.isEmpty ? null : note,
+            time: time as String?,
             foods: List.unmodifiable(DietPlanFood.readList(item['items'])),
           );
         })
@@ -40,7 +55,9 @@ class DietPlanMeal {
 
   Map<String, Object> toJson() => {
     'title': title,
+    'reminder_id': ?reminderId,
     'note': ?note,
+    'time': ?time,
     'items': foods.map((food) => food.toSelection()).toList(),
   };
 }

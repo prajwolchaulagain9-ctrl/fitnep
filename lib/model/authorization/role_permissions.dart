@@ -46,6 +46,7 @@ abstract final class FitNepPermissions {
       'view_assigned_clients',
       'view_client_records',
       'view_own_diet_plans',
+      'discuss_diet_plans',
     },
     FitNepRole.dietitian: {
       ...own,
@@ -59,6 +60,9 @@ abstract final class FitNepPermissions {
       'manage_consultations',
       'view_consultations',
       'view_consultation_agenda',
+      'manage_meal_library',
+      'manage_exchange_lists',
+      'discuss_diet_plans',
     },
     FitNepRole.admin: {
       ...own,
@@ -76,6 +80,8 @@ abstract final class FitNepPermissions {
       'view_own_diet_plans',
       'manage_consultations',
       'view_consultations',
+      'review_plans',
+      'discuss_diet_plans',
     },
   };
 }
@@ -85,15 +91,18 @@ class AuthorizationService {
     this.role, {
     this.auditRead = false,
     this.paymentsVerify = false,
+    this.plansReview = false,
   });
   final FitNepRole? role;
   final bool auditRead;
   final bool paymentsVerify;
+  final bool plansReview;
   bool hasPermission(String permission) =>
       (FitNepPermissions.byRole[role]?.contains(permission) ?? false) ||
       (role == FitNepRole.staff &&
           ((auditRead && permission == 'view_audit_logs') ||
-              (paymentsVerify && permission == 'verify_payments')));
+              (paymentsVerify && permission == 'verify_payments') ||
+              (plansReview && permission == 'review_plans')));
 }
 
 String dashboardForRole(FitNepRole role) => switch (role) {
@@ -119,7 +128,10 @@ String? permissionForRoute(String path) {
   if (path.startsWith('/admin/clients')) return 'manage_client_accounts';
   if (path.startsWith('/admin/')) return 'manage_business_settings';
   if (path == '/care/clients') return 'view_assigned_clients';
+  if (path.startsWith('/care/plan-reviews')) return 'review_plans';
   if (path == '/dietitian/consultations') return 'view_consultation_agenda';
+  if (path == '/dietitian/meal-library') return 'manage_meal_library';
+  if (path == '/dietitian/exchange-lists') return 'manage_exchange_lists';
   if (path.startsWith('/dietitian/assigned-clients/')) {
     return 'view_assigned_client_records';
   }
@@ -142,6 +154,7 @@ String? permissionForRoute(String path) {
   if (path == '/client/privacy-preferences') return 'manage_own_privacy';
   if (path.contains('notifications')) return 'view_own_notifications';
   if (path.startsWith('/consultations/')) return 'view_consultations';
+  if (path.contains('/comments')) return 'discuss_diet_plans';
   if (path.startsWith('/diet-plans/') ||
       path.startsWith('/messages/') ||
       path.startsWith('/tasks/') ||

@@ -4,6 +4,7 @@ import {
   DocumentData,
   DocumentSnapshot,
   Firestore,
+  Query,
   QueryDocumentSnapshot,
   Timestamp,
   Transaction,
@@ -20,6 +21,7 @@ import { NotificationRepository } from "./notification_repository";
 import { canReadPlanReviewNotification, isPlanReviewNotification } from "./plan_review_notifications";
 
 const collectionName = "notifications";
+const reminderIdPrefix = "reminder-";
 const maxListSize = 250;
 const batchSize = 400;
 const fields = {
@@ -36,6 +38,16 @@ export class FirestoreNotificationRepository
   constructor(private readonly firestore: Firestore) {}
 
   async listForRecipient(recipientId: string): Promise<NotificationRecord[]> {
+    const [workflow, reminders] = await Promise.all([
+      this.listWorkflowNotifications(recipientId),
+      this.remindersFor(recipientId).orderBy(fields.createdAt, "desc").limit(maxListSize).get(),
+    ]);
+    return [...workflow, ...reminders.docs.map(fromSnapshot)]
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+      .slice(0, maxListSize);
+  }
+
+  private async listWorkflowNotifications(recipientId: string): Promise<NotificationRecord[]> {
     const query = this.collection
       .where(fields.recipientId, "==", recipientId)
       .orderBy(fields.createdAt, "desc")
@@ -55,7 +67,7 @@ export class FirestoreNotificationRepository
     notificationId: string,
     recipientId: string,
   ): Promise<NotificationRecord | null> {
-    const snapshot = await this.collection.doc(notificationId).get();
+    const snapshot = await this.referenceForRecipient(notificationId, recipientId).get();
     if (
       !snapshot.exists ||
       snapshot.get(fields.recipientId) !== recipientId
@@ -70,7 +82,7 @@ export class FirestoreNotificationRepository
     notificationId: string,
     recipientId: string,
   ): Promise<NotificationRecord | null> {
-    const reference = this.collection.doc(notificationId);
+    const reference = this.referenceForRecipient(notificationId, recipientId);
     return this.firestore.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(reference);
       if (
@@ -89,10 +101,17 @@ export class FirestoreNotificationRepository
   }
 
   async markAllReadForRecipient(recipientId: string): Promise<number> {
+    const [workflow, reminders] = await Promise.all([
+      this.markUnread(this.collection.where(fields.recipientId, "==", recipientId)),
+      this.markUnread(this.remindersFor(recipientId)),
+    ]);
+    return workflow + reminders;
+  }
+
+  private async markUnread(collectionQuery: Query): Promise<number> {
     let updatedCount = 0;
     let cursor: QueryDocumentSnapshot | undefined;
-    const query = this.collection
-      .where(fields.recipientId, "==", recipientId)
+    const query = collectionQuery
       .where(fields.isRead, "==", false)
       .limit(batchSize);
 
@@ -100,8 +119,9 @@ export class FirestoreNotificationRepository
       const result = await this.firestore.runTransaction(async transaction => {
         const snapshot = await transaction.get(cursor ? query.startAfter(cursor) : query);
         const visible = await this.visibleRecords(snapshot.docs.map(fromSnapshot), transaction);
-        for (const notification of visible) {
-          transaction.update(this.collection.doc(notification.id), { [fields.isRead]: true });
+        const visibleIds = new Set(visible.map(notification => notification.id));
+        for (const doc of snapshot.docs) {
+          if (visibleIds.has(doc.id)) transaction.update(doc.ref, { [fields.isRead]: true });
         }
         return { count: visible.length, cursor: snapshot.size === batchSize ? snapshot.docs.at(-1) : undefined };
       });
@@ -165,6 +185,14 @@ export class FirestoreNotificationRepository
 
   private get collection() {
     return this.firestore.collection(collectionName);
+  }
+
+  private remindersFor(recipientId: string) {
+    return this.firestore.collection("users").doc(recipientId).collection(collectionName);
+  }
+
+  private referenceForRecipient(id: string, recipientId: string) {
+    return (id.startsWith(reminderIdPrefix) ? this.remindersFor(recipientId) : this.collection).doc(id);
   }
 }
 

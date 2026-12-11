@@ -30,9 +30,10 @@ it("canonical accounts supply exactly one role; token claims cannot override it"
   }
 });
 it("captured admin claims cannot retain permissions after canonical demotion", async () => {
-  const user = await verifier("staff", { role: "admin", role_version: 1 }, { role: "admin" }, 2).verifyIdToken("signed-token");
+  const user = await verifier("staff", { role: "admin", role_version: 1, plans_review: true },
+    { role: "admin", plans_review: true }, 2).verifyIdToken("signed-token");
   assert.equal(user.roleVersion, 2);
-  assert.deepEqual(user.permissions, { auditRead: false, paymentsVerify: false });
+  assert.deepEqual(user.permissions, { auditRead: false, paymentsVerify: false, plansReview: false });
 });
 it("unverified identities can finish OTP but cannot claim email verification", async () => {
   const user = await verifier("client", { email_verified: false }).verifyIdToken("signed-token");

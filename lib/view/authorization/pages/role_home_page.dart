@@ -72,6 +72,12 @@ const roleMenuItems = <RoleMenuItem>[
     icon: Icons.people_outline,
   ),
   (
+    label: 'Plan reviews',
+    permission: 'review_plans',
+    path: AppRoutes.planReviews,
+    icon: Icons.fact_check_outlined,
+  ),
+  (
     label: 'Consultation agenda',
     permission: 'view_consultation_agenda',
     path: AppRoutes.dietitianConsultations,
@@ -118,11 +124,13 @@ List<RoleMenuItem> menusForRole(
   FitNepRole? role, {
   bool auditRead = false,
   bool paymentsVerify = false,
+  bool plansReview = false,
 }) {
   final authorization = AuthorizationService(
     role,
     auditRead: auditRead,
     paymentsVerify: paymentsVerify,
+    plansReview: plansReview,
   );
   return roleMenuItems
       .where((item) => authorization.hasPermission(item.permission))
@@ -159,6 +167,8 @@ class RoleHomePage extends ConsumerWidget {
           auditRead: ref.watch(routeSessionProvider).value?.auditRead ?? false,
           paymentsVerify:
               ref.watch(routeSessionProvider).value?.paymentsVerify ?? false,
+          plansReview:
+              ref.watch(routeSessionProvider).value?.plansReview ?? false,
         ))
           Card(
             child: ListTile(
@@ -208,6 +218,7 @@ class RoleNavigationDrawer extends ConsumerWidget {
               role,
               auditRead: session?.auditRead ?? false,
               paymentsVerify: session?.paymentsVerify ?? false,
+              plansReview: session?.plansReview ?? false,
             ))
               ListTile(
                 leading: Icon(item.icon),

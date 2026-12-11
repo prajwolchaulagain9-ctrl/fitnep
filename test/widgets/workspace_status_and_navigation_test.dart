@@ -620,6 +620,7 @@ void main() {
               role: FitNepRole.client,
               auditRead: false,
               paymentsVerify: false,
+              plansReview: false,
             ),
           ),
         ],
@@ -807,6 +808,7 @@ Future<(GoRouter, ProviderContainer)> _pumpAdmin(
           role: FitNepRole.admin,
           auditRead: false,
           paymentsVerify: false,
+          plansReview: false,
         ),
       ),
       accountSessionProvider.overrideWith(

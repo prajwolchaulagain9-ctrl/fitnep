@@ -22,8 +22,14 @@ const _day = (
   version: 2,
   date: '2026-12-10',
   meals: <ClientMeal>[
-    (key: 'meal-0', name: 'Breakfast', time: null, foods: []),
-    (key: 'meal-1', name: 'Lunch', time: null, foods: []),
+    (
+      key: 'meal-0',
+      reminderKey: null,
+      name: 'Breakfast',
+      time: null,
+      foods: [],
+    ),
+    (key: 'meal-1', reminderKey: null, name: 'Lunch', time: null, foods: []),
   ],
   statuses: {
     'meal-0': ClientMealStatus.logged,

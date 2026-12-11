@@ -21,7 +21,6 @@ import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/view/client/pages/client_home_page.dart';
 import 'package:fitnep/view/client/pages/client_meals_page.dart';
 import 'package:fitnep/view/client/widgets/client_bottom_navigation.dart';
-import 'package:fitnep/view/client/widgets/client_dashboard_cards.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/widgets/ui/fitnep_ui.dart' show fitTabBadgeKey;
 import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
@@ -51,9 +50,6 @@ void main() {
         retry: (_, _) => null,
         overrides: [
           offlineHostedSessionOverride,
-          clientDailyMealsProvider.overrideWith(
-            (ref, uid) async => _noMealSchedule,
-          ),
           clientOnboardingProgressProvider.overrideWith(
             (ref, uid) async => const ClientOnboardingProgress(
               status: ClientOnboardingStatus.completed,
@@ -69,6 +65,7 @@ void main() {
               role: FitNepRole.client,
               auditRead: false,
               paymentsVerify: false,
+              plansReview: false,
             ),
           ),
           notificationRepositoryProvider.overrideWithValue(
@@ -145,11 +142,15 @@ void main() {
       _notification('older-unread', isRead: false, day: 16),
     ]);
     ClientMealSchedule latestMeals = _noMealSchedule;
+    var mealLoads = 0;
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
         offlineHostedSessionOverride,
-        clientDailyMealsProvider.overrideWith((ref, uid) async => latestMeals),
+        clientDailyMealsProvider.overrideWith((ref, uid) async {
+          mealLoads++;
+          return latestMeals;
+        }),
         clientOnboardingProgressProvider.overrideWith(
           (ref, uid) async => const ClientOnboardingProgress(
             status: ClientOnboardingStatus.completed,
@@ -164,6 +165,7 @@ void main() {
             role: FitNepRole.client,
             auditRead: false,
             paymentsVerify: false,
+            plansReview: false,
           ),
         ),
         notificationRepositoryProvider.overrideWithValue(repository),
@@ -213,19 +215,9 @@ void main() {
       180,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.scrollUntilVisible(
-      find.text('No meals scheduled').hitTestable(),
-      180,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('No meals scheduled'), findsOneWidget);
-    for (final tooltip in ['Previous day', 'Next day']) {
-      expect(
-        tester.widget<IconButton>(_mealDateControl(tooltip)).onPressed,
-        isNull,
-      );
-    }
+    expect(find.text('68.4 kg').hitTestable(), findsOneWidget);
+    expect(find.text('No meals scheduled'), findsNothing);
+    expect(mealLoads, 0);
     expect(find.text('Health intake'), findsNothing);
     expect(find.byKey(ClientHomePage.notificationButtonKey), findsOneWidget);
     expect(find.byKey(ClientHomePage.notificationBadgeKey), findsOneWidget);
@@ -267,7 +259,8 @@ void main() {
       tester.widget<ListView>(find.byType(ListView).first).physics,
       isA<AlwaysScrollableScrollPhysics>(),
     );
-    await tester.tap(find.widgetWithText(TextButton, 'Home'));
+    final homeTab = find.byKey(const ValueKey('client_tab_home'));
+    await tester.tap(homeTab);
     await tester.pumpAndSettle();
 
     final dashboard = find.byType(ListView).first;
@@ -277,7 +270,7 @@ void main() {
     final scrolledOffset = scrollController.offset;
     expect(scrolledOffset, greaterThan(0));
     expect(find.byType(ClientBottomNavigation), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Home'));
+    await tester.tap(homeTab);
     await tester.pumpAndSettle();
     expect(scrollController.offset, 0);
     expect(
@@ -289,7 +282,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NotificationsPage), findsOneWidget);
-    expect(find.widgetWithText(AppBar, 'Notifications'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Notification History'), findsOneWidget);
     expect(find.byType(ClientBottomNavigation), findsOneWidget);
     expect(find.text('Intake information requested'), findsOneWidget);
     expect(find.text('Synthetic clarification note'), findsNothing);
@@ -329,6 +322,25 @@ void main() {
       Theme.of(tester.element(find.byWidget(darkHeader))).brightness,
       Brightness.dark,
     );
+
+    final mealsHeader = find.widgetWithText(ListTile, 'Meals');
+    await tester.scrollUntilVisible(
+      mealsHeader.hitTestable(),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(mealsHeader);
+    await tester.pumpAndSettle();
+    expect(find.byType(ClientMealsPage), findsOneWidget);
+    expect(find.text('No meals scheduled'), findsOneWidget);
+    expect(mealLoads, 1);
+    for (final tooltip in ['Previous day', 'Next day']) {
+      expect(
+        tester.widget<IconButton>(_mealDateControl(tooltip)).onPressed,
+        isNull,
+      );
+    }
     latestMeals = clientMealScheduleFromJson(
       _dailyMealsResponse(_mealToday, {'meal-1': 'logged'}),
     );
@@ -342,6 +354,14 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Logged'), findsOneWidget);
+    expect(mealLoads, 2);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(ClientHomePage), findsOneWidget);
+    expect(find.text('No meals scheduled'), findsNothing);
+    expect(find.text('Logged'), findsNothing);
+    expect(mealLoads, 2);
     expect(tester.takeException(), isNull);
   });
 
@@ -474,7 +494,7 @@ void main() {
     });
   }
 
-  testWidgets('Meals opens the full schedule from the dashboard', (
+  testWidgets('only the Meals screen loads and displays the schedule', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(320, 640);
@@ -531,6 +551,7 @@ void main() {
             role: FitNepRole.client,
             auditRead: false,
             paymentsVerify: false,
+            plansReview: false,
           ),
         ),
         notificationRepositoryProvider.overrideWithValue(
@@ -567,17 +588,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Meal 4'), findsOneWidget);
-    expect(find.text('Meal 5'), findsNothing);
-    expect(find.text('Total meals: 6'), findsOneWidget);
-    expect(find.text('Logged meals: 1'), findsOneWidget);
-    expect(find.text('Completion: 17%'), findsOneWidget);
+    expect(find.text('Meal 1'), findsNothing);
+    expect(find.text('Daily Meal Progress'), findsNothing);
+    expect(_mealDateControl('Next day'), findsNothing);
+    expect(repository.loads, 0);
 
     await tester.tap(mealsHeader);
     await tester.pumpAndSettle();
 
     expect(find.byType(ClientMealsPage), findsOneWidget);
-    expect(find.text('Show all 6 meals'), findsNothing);
+    expect(find.text('Total meals: 6'), findsOneWidget);
+    expect(find.text('Logged meals: 1'), findsOneWidget);
     expect(find.text('Meal 5'), findsOneWidget);
     expect(find.text('Logged'), findsOneWidget);
     expect(find.text('Completion: 17%'), findsOneWidget);
@@ -596,33 +617,16 @@ void main() {
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(find.byType(ClientHomePage), findsOneWidget);
-    expect(find.text('Meal 5'), findsNothing);
-    expect(find.text('Completion: 33%'), findsOneWidget);
-
-    final expand = find.text('Show all 6 meals');
-    await tester.ensureVisible(expand);
-    final homeScroll = tester
-        .widget<ListView>(find.byType(ListView))
-        .controller!;
-    final previewOffset = homeScroll.offset;
-    await tester.tap(expand);
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Meal 6'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Meal 6').hitTestable(), findsOneWidget);
-    expect(find.text('Oats \u00b7 60 g'), findsOneWidget);
-    expect(find.text('Logged'), findsNWidgets(2));
-    expect(find.widgetWithText(FilledButton, 'Log Meal'), findsNWidgets(4));
-
-    homeScroll.jumpTo(previewOffset);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Show fewer meals'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Meal 5'), findsNothing);
-    expect(find.text('Completion: 33%'), findsOneWidget);
+    expect(find.text('Meal 1'), findsNothing);
+    expect(find.text('Daily Meal Progress'), findsNothing);
     expect(repository.loads, 2);
+
+    await tester.tap(mealsHeader);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Logged'), findsNWidgets(2));
+    expect(find.text('Completion: 33%'), findsOneWidget);
+    expect(repository.loads, 3);
     expect(tester.takeException(), isNull);
   });
 
@@ -645,7 +649,7 @@ void main() {
     final previous = _mealDateControl('Previous day');
     final next = _mealDateControl('Next day');
     final container = ProviderScope.containerOf(
-      tester.element(find.byType(ClientDailyMealsCard)),
+      tester.element(find.byType(ClientMealsPage)),
     );
     final selection = clientMealDateProvider('authenticated-client');
     final dailyMeals = clientDailyMealsProvider('authenticated-client');
@@ -819,7 +823,7 @@ void main() {
         );
       }
       final container = ProviderScope.containerOf(
-        tester.element(find.byType(ClientDailyMealsCard)),
+        tester.element(find.byType(ClientMealsPage)),
       );
       final selection = clientMealDateProvider('authenticated-client');
       final schedule = container.read(
@@ -1117,11 +1121,7 @@ Future<void> _openDailyMeals(
     overrides: [authorizationRepositoryProvider.overrideWithValue(repository)],
     child: MaterialApp(
       theme: AppTheme.light,
-      home: Scaffold(
-        body: SingleChildScrollView(
-          child: const ClientDailyMealsCard(clientId: 'authenticated-client'),
-        ),
-      ),
+      home: const ClientMealsPage(clientId: 'authenticated-client'),
     ),
   ),
 );

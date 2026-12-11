@@ -217,6 +217,7 @@ Future<void> _open(
           role: role,
           auditRead: false,
           paymentsVerify: false,
+          plansReview: false,
         ),
       ),
       registrationAcceptedProvider.overrideWith((ref, uid) async => true),

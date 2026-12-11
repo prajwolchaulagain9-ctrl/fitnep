@@ -78,10 +78,10 @@ const password = "FitNEP-emulator-test-123!";
     const { localId } = await identity.json() as { localId: string };
     await auth.updateUser(localId, { emailVerified: true, displayName: "Sita" });
     await login("sita");
-    for (const role of ["admin", "dietitian", "unassigned"] as const) {
+    for (const role of ["admin", "staff", "dietitian", "unassigned"] as const) {
       const id = uid(role);
       await auth.createUser({ uid: id, email: email(role), password, emailVerified: true });
-      await auth.setCustomUserClaims(id, { role: role === "admin" ? "admin" : "dietitian" });
+      await auth.setCustomUserClaims(id, { role: role === "unassigned" ? "dietitian" : role });
       await dependencies.accounts.provision(await auth.getUser(id));
       await login(role);
     }
@@ -141,7 +141,7 @@ const password = "FitNEP-emulator-test-123!";
     await api.post(`/admin/memberships/${membershipId}/verify-payment`).set(bearer("sita")).send({ reference: "DEMO" }).expect(403);
     await api.post(`/admin/memberships/${membershipId}/verify-payment`).set(bearer("admin")).send({ reference: "DEMO" }).expect(200);
     await api.put(`/admin/clients/${client}/assignment`).set(bearer("admin"))
-      .send({ dietitian_id: uid("dietitian"), staff_ids: [uid("admin")] }).expect(200);
+      .send({ dietitian_id: uid("dietitian"), staff_ids: [uid("staff"), uid("admin")] }).expect(200);
     await db.doc(`diet_plans/${legacyPlan}`).set({
       client_id: client, title: "Old sample plan", description: "Premature publication",
       status: "published", version: 1, created_at: Timestamp.fromMillis(Date.now() - 60_000),
@@ -189,15 +189,14 @@ const password = "FitNEP-emulator-test-123!";
       api.patch(`${plansPath}/${plan.id}`).set(bearer(role)).send({
         action, ...(plan.days ? { version: plan.version } : { revision: plan.revision }),
       });
-    const approve = async (plan: Parameters<typeof act>[0]) => {
-      const submitted = await act(plan, "dietitian", "submit").expect(200);
-      return (await act(submitted.body.data.plan, "admin", "approve").expect(200)).body.data.plan;
-    };
-    const approved = await approve(structured.body.data.plan);
-    for (const plan of [approved, savedLegacy]) {
-      const rejected = await act(plan, "admin", "publish").expect(400);
+    const submitPlan = async (plan: Parameters<typeof act>[0]) =>
+      (await act(plan, "dietitian", "submit").expect(200)).body.data.plan;
+    const reviewed = await submitPlan(structured.body.data.plan);
+    for (const [plan, status] of [[reviewed, "submitted"], [savedLegacy, "approved"]] as const) {
+      await act(plan, "admin", "publish").expect(403);
+      const rejected = await act(plan, "staff", "publish").expect(400);
       assert.match(rejected.body.error, /intake must be submitted and the consultation completed/);
-      assert.equal((await db.doc(`diet_plans/${plan.id}`).get()).get("status"), "approved");
+      assert.equal((await db.doc(`diet_plans/${plan.id}`).get()).get("status"), status);
     }
     assert.deepEqual(await visiblePlans(), []);
 
@@ -219,9 +218,9 @@ const password = "FitNEP-emulator-test-123!";
       title: "Catalogue plan", description: "A legacy-compatible plan", draft: true,
       meal_days: Array.from({ length: 15 }, () => ({ meals: [{ food_ids: ["journey-rice"] }] })),
     }).expect(201)).body.data.plan;
-    const catalogueApproved = await approve(catalogue);
+    const catalogueReviewed = await submitPlan(catalogue);
     await api.post(`/diet-plans/${catalogue.id}/versions/1/restore`).set(bearer("dietitian"))
-      .send({ revision: catalogueApproved.revision, action: "publish" }).expect(403);
+      .send({ revision: catalogueReviewed.revision, action: "publish" }).expect(403);
     const scheduled = (await schedule(Date.now() + 120_000).expect(201)).body.data.consultation;
     const detail = `/consultations/${scheduled.id}`;
     const consultationInProgress = ["completed", "completed", "completed", "completed", "in_progress", "locked"];
@@ -229,8 +228,8 @@ const password = "FitNEP-emulator-test-123!";
     await api.patch(detail).set(bearer("dietitian")).send({ status: "completed" }).expect(409);
     await api.patch(detail).set(bearer("dietitian")).send(appointment(Date.now() + 180_000)).expect(200);
     await check(consultationInProgress, "consultation", true);
-    await act(approved, "admin", "publish").expect(400);
-    await act(catalogueApproved, "admin", "publish").expect(400);
+    await act(reviewed, "staff", "publish").expect(400);
+    await act(catalogueReviewed, "staff", "publish").expect(400);
     await api.patch(detail).set(bearer("dietitian")).send({ status: "cancelled" }).expect(200);
     await check(["completed", "completed", "completed", "completed", "not_started", "locked"], "consultation", true);
     await schedule(Date.now() - 1_000).expect(201).then(async ({ body }) => {
@@ -240,8 +239,8 @@ const password = "FitNEP-emulator-test-123!";
     await schedule(Date.now() + 120_000).expect(201);
     await check(["completed", "completed", "completed", "completed", "completed", "in_progress"], "plan", true);
     assert.deepEqual(await visiblePlans(), []);
-    await act(approved, "admin", "publish").expect(200);
-    await act(catalogueApproved, "admin", "publish").expect(200);
+    await act(reviewed, "staff", "publish").expect(200);
+    await act(catalogueReviewed, "staff", "publish").expect(200);
     await check(Array(6).fill("completed"), "plan", true);
     assert.deepEqual((await visiblePlans()).map((plan: { id: string }) => plan.id).sort(), [planId, catalogue.id].sort());
     await api.get(`/diet-plans/${planId}`).set(bearer("sita")).expect(200);

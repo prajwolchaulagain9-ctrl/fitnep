@@ -121,14 +121,20 @@ client payment verification. Screenshots are saved to
 with `--device <serial>`.
 
 To check the rest of onboarding, enable nutrition-record sharing and save an
-intake draft. Confirm the intake remains in progress, then submit it. In
-**Users and roles**, assign the client to `demo-dietitian@fitnep.test` and add
-the reviewing admin to the care team. Schedule a consultation as the dietitian
-and confirm the plan remains locked. Once the consultation takes place, record
-its completion, submit a plan for review, and have the assigned admin approve
-and publish it. Refresh the client dashboard, the dietitian's assigned
-records, and the admin profile. Check for six completed stages and the published
-plan in the client's nutrition records.
+intake draft. Confirm the intake remains in progress, then submit it. In **Users
+and roles**, assign the client to `demo-dietitian@fitnep.test` and add
+`demo-staff@fitnep.test` to the care team. Schedule a consultation as the
+dietitian and confirm the plan remains locked. Once the consultation takes
+place, record its completion and submit a plan for review. Sign in as the staff
+member, open the plan from the notification with **Review this plan**, then
+select **Approve and publish** and confirm. No admin step is needed. Refresh the
+client dashboard, the dietitian's assigned records, and the admin profile. Check
+for six completed stages and the published plan in the client's nutrition
+records.
+
+To check the return path, select **Return for changes** on a submitted plan and
+enter a note. The dietitian is notified and sees the note while editing, until
+the plan is published or returned again with a newer note.
 
 The checker requires an empty demo membership list and stops early if previous
 demo selections remain. Stop the current server before starting with `-Reset`;

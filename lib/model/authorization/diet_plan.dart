@@ -15,6 +15,10 @@ enum DietMealType {
       value == 'early_morning' ? earlyMorning : values.byName(value);
 }
 
+final _mealTime = RegExp(r'^(?:[01]\d|2[0-3]):[0-5]\d$');
+
+bool isMealTime(String value) => value.length == 5 && _mealTime.hasMatch(value);
+
 enum DietFoodCompatibility {
   vegan('vegan', 'Vegan'),
   vegetarian('vegetarian', 'Vegetarian only'),

@@ -132,6 +132,7 @@ void main() {
                 role: FitNepRole.admin,
                 auditRead: true,
                 paymentsVerify: true,
+                plansReview: false,
               ),
             ),
           ],

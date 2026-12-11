@@ -59,6 +59,7 @@ final accountSessionProvider = StreamProvider<FitNepAccount?>((ref) async* {
         published?.role != account?.role ||
         published?.auditRead != account?.auditRead ||
         published?.paymentsVerify != account?.paymentsVerify ||
+        published?.plansReview != account?.plansReview ||
         published?.isActive != account?.isActive ||
         (published == null) != (account == null);
     published = account;

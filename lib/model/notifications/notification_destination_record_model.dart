@@ -20,6 +20,8 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     super.readOnly,
     super.usesStructuredPlan,
     super.revision,
+    super.planStatus,
+    super.planClientId,
   });
 
   factory NotificationDestinationRecordModel.fromJson(
@@ -44,6 +46,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
 
     final days = type == NotificationType.dietPlan ? json['days'] : null;
     final catalogueDays = named.DietPlanDay.isCatalogueDays(days);
+    final status = type == NotificationType.dietPlan ? json['status'] : null;
     return NotificationDestinationRecordModel(
       id: responseId ?? referenceId,
       title: title,
@@ -54,6 +57,12 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
           (json['days'] != null || json['food_items'] != null),
       revision: type == NotificationType.dietPlan && json['revision'] is int
           ? json['revision'] as int
+          : null,
+      planStatus: status == null
+          ? null
+          : AssignedClientPlanStatus.fromApi(status),
+      planClientId: type == NotificationType.dietPlan
+          ? _firstString(json, const ['client_id'])
           : null,
       fields: List<NotificationDestinationField>.unmodifiable(
         _buildFields(json, type, submitted: submitted),
@@ -90,6 +99,8 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     NotificationType.intake ||
     NotificationType.membership ||
     NotificationType.consultation ||
+    NotificationType.mealReminder ||
+    NotificationType.weightReminder ||
     NotificationType.other => const ['title', 'name'],
   };
 
@@ -107,6 +118,8 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     NotificationType.intake ||
     NotificationType.membership ||
     NotificationType.consultation ||
+    NotificationType.mealReminder ||
+    NotificationType.weightReminder ||
     NotificationType.other => const ['description', 'message'],
   };
 
@@ -259,6 +272,8 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
       case NotificationType.intake:
       case NotificationType.membership:
       case NotificationType.consultation:
+      case NotificationType.mealReminder:
+      case NotificationType.weightReminder:
       case NotificationType.other:
         add('Status', const ['status']);
     }
@@ -285,6 +300,8 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     NotificationType.intake ||
     NotificationType.membership ||
     NotificationType.consultation ||
+    NotificationType.mealReminder ||
+    NotificationType.weightReminder ||
     NotificationType.other => 'Record',
   };
 }

@@ -58,7 +58,7 @@ final clientDailyMealsProvider = FutureProvider.autoDispose
         final response = await ref
             .watch(authorizationRepositoryProvider)
             .request(
-              _dailyMealsPath(clientId),
+              clientDailyMealsPath(clientId),
               query: date == null ? null : {'date': date},
             );
         final schedule = clientMealScheduleFromJson(response);
@@ -120,7 +120,7 @@ final saveClientMealStatusProvider = Provider((ref) {
       final response = await ref
           .read(authorizationRepositoryProvider)
           .request(
-            _dailyMealsPath(clientId),
+            clientDailyMealsPath(clientId),
             method: 'PUT',
             data: {
               'plan_id': day.planId,
@@ -152,5 +152,5 @@ final saveClientMealStatusProvider = Provider((ref) {
   };
 });
 
-String _dailyMealsPath(String clientId) =>
+String clientDailyMealsPath(String clientId) =>
     'clients/${Uri.encodeComponent(clientId)}/daily-meals';

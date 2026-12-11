@@ -15,13 +15,15 @@ export const auditActions = [
   "plan.created", "plan.submitted", "plan.returned", "plan.approved",
   "plan.published", "plan.revised", "plan.restored", "plan.conflict_acknowledged",
   "plan.allergy_acknowledged", "plan.food_conflict_acknowledged",
+  "meal_library.created", "meal_library.updated", "meal_library.archived", "meal_library.restored",
+  "exchange_list.created", "exchange_list.updated", "exchange_list.archived", "exchange_list.restored",
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 
 export const workflowEventTypes = [
   "payment.verified", "payment.rejected", "membership.activated",
   "client.assigned", "client.reassigned", "intake.submitted", "intake.revised",
-  "intake.information_requested", "plan.submitted", "plan.published",
+  "intake.information_requested", "plan.submitted", "plan.returned", "plan.published",
 ] as const;
 export type WorkflowEventType = (typeof workflowEventTypes)[number];
 
@@ -29,7 +31,8 @@ export interface AuditEventInput {
   actor: AuthenticatedUser;
   action: AuditAction;
   targetType: "account" | "membership" | "package" | "payment" | "assignment" |
-    "intake" | "plan" | "health_record" | "record_collection" | "api";
+    "intake" | "plan" | "health_record" | "record_collection" | "api" | "meal_library_item" |
+    "exchange_list";
   targetId: string;
   outcome: "succeeded" | "denied" | "failed";
   correlationId: string;
@@ -115,7 +118,8 @@ function auditData(input: AuditEventInput): Record<string, unknown> {
     !auditActions.includes(input.action) || !isUserRole(input.actor?.role) ||
     !["succeeded", "denied", "failed"].includes(input.outcome) ||
     !["account", "membership", "package", "payment", "assignment", "intake",
-      "plan", "health_record", "record_collection", "api"].includes(input.targetType)) {
+      "plan", "health_record", "record_collection", "api", "meal_library_item", "exchange_list"]
+      .includes(input.targetType)) {
     throw new Error("Invalid audit metadata.");
   }
   const data: Record<string, unknown> = {

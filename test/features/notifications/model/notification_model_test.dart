@@ -41,6 +41,27 @@ void main() {
       expect(model.isRead, isTrue);
     });
 
+    test('round-trips both delivered reminder types', () {
+      for (final (wireType, type, referenceId) in [
+        ('meal_reminder', NotificationType.mealReminder, '2026-12-10'),
+        ('weight_reminder', NotificationType.weightReminder, '1796868900000'),
+      ]) {
+        final json = {
+          'id': 'reminder-test',
+          'recipient_id': 'client-1',
+          'title': 'Reminder',
+          'message': 'Reminder text',
+          'type': wireType,
+          'reference_id': referenceId,
+          'is_read': false,
+          'created_at': '2026-12-10T08:30:00.000Z',
+        };
+        final model = NotificationModel.fromJson(json);
+        expect(model.type, type);
+        expect(model.toJson(), json);
+      }
+    });
+
     test('parses assignment notification for dietitians', () {
       final model = NotificationModel.fromJson({
         'id': 'notification-assign-1',

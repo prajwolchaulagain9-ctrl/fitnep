@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -5,9 +6,28 @@ import 'package:flutter/material.dart';
 import '../../../model/nutrition/diet_plan_day.dart';
 import '../../../model/nutrition/diet_plan_food.dart' show DietPlanFood;
 import '../../../model/nutrition/diet_plan_nutrition.dart';
+import '../../../model/shared/nepal_time.dart';
+import '../../authorization/widgets/diet_plan_meal_widgets.dart'
+    show dietMealTime;
 import 'diet_plan_nutrition_summary.dart';
 import 'diet_plan_portions.dart';
 import 'food_catalogue_picker.dart';
+
+/// A status line under the day-wise editor's saved-meal actions.
+typedef PlanMealFeedback = ({String message, bool error});
+
+/// A confirmed exchange-list swap: the food at [index] in the selected meal
+/// becomes [food].
+typedef PlanFoodSwap = ({int index, DietPlanFood food});
+
+/// What one-step Undo puts back, while the plan is unchanged since the swap.
+typedef _SwapUndo = ({
+  _MealDraft meal,
+  int index,
+  DietPlanFood original,
+  DietPlanFood replacement,
+  String content,
+});
 
 /// Editable day-wise plan content: ordered days, free-text meals and portions.
 ///
@@ -17,11 +37,34 @@ class DietPlanDaysEditor extends StatefulWidget {
   const DietPlanDaysEditor({
     required this.initialDays,
     this.enabled = true,
+    this.onInsertSavedMeal,
+    this.onSaveMealToLibrary,
+    this.onSwapFood,
     super.key,
   });
 
   final List<DietPlanDay> initialDays;
   final bool enabled;
+
+  /// Chooses a saved meal (US21) and returns a copy to add to the selected
+  /// day, given the foods the plan already holds. Null hides the action.
+  final Future<DietPlanMeal?> Function(Map<String, DietPlanFood> planFoods)?
+  onInsertSavedMeal;
+
+  /// Saves the selected meal's content to the dietitian's meal library.
+  /// Null hides the action.
+  final Future<PlanMealFeedback?> Function(DietPlanMeal meal)?
+  onSaveMealToLibrary;
+
+  /// Lets the dietitian replace one food in the selected meal with an
+  /// alternative from an exchange list, after reviewing and confirming it
+  /// (US21). Null hides the action.
+  final Future<PlanFoodSwap?> Function(
+    DietPlanMeal meal,
+    String mealLabel,
+    Map<String, DietPlanFood> planFoods,
+  )?
+  onSwapFood;
 
   @override
   State<DietPlanDaysEditor> createState() => DietPlanDaysEditorState();
@@ -34,6 +77,9 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
   late final List<_DayDraft> _days;
   int _dayIndex = 0;
   int _mealIndex = 0;
+  bool _libraryBusy = false;
+  PlanMealFeedback? _libraryFeedback;
+  _SwapUndo? _swapUndo;
   _DayDraft get _day => _days[_dayIndex];
   _MealDraft get _meal => _day.meals[_mealIndex];
 
@@ -68,6 +114,20 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
       return 'Enter a name for meal ${mealIndex + 1} on day ${dayIndex + 1}.';
     }
     return null;
+  }
+
+  Future<void> _pickMealTime(_MealDraft meal) async {
+    final selected = await showTimePicker(
+      context: context,
+      initialTime:
+          dietMealTime(meal.time ?? '') ??
+          TimeOfDay.fromDateTime(nepalWallClock(DateTime.now())),
+      helpText: 'Meal time (Nepal time)',
+    );
+    if (selected == null || !mounted) return;
+    final hour = selected.hour.toString().padLeft(2, '0');
+    final minute = selected.minute.toString().padLeft(2, '0');
+    setState(() => meal.time = '$hour:$minute');
   }
 
   Future<DietPlanFood?> _pickFood({DietPlanFood? replacing}) =>
@@ -116,6 +176,122 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
           );
         }
       }
+    });
+  }
+
+  Future<void> _insertSavedMeal() async {
+    setState(() {
+      _libraryBusy = true;
+      _libraryFeedback = null;
+    });
+    final meal = await widget.onInsertSavedMeal!({
+      for (final draft in _days.expand((day) => day.meals))
+        for (final food in draft.foods) food.foodId: food,
+    });
+    if (!mounted) return;
+    setState(() {
+      _libraryBusy = false;
+      if (meal == null) return;
+      final day = _day;
+      final copy = _MealDraft.fromMeal(meal);
+      if (_meal.isBlank) {
+        day.meals[_mealIndex].dispose();
+        day.meals[_mealIndex] = copy;
+      } else {
+        day.meals.insert(++_mealIndex, copy);
+      }
+      _libraryFeedback = (
+        message: 'Inserted “${meal.title}” into day ${_dayIndex + 1}.',
+        error: false,
+      );
+    });
+  }
+
+  /// The plan content as it would be saved, to tell whether anything changed
+  /// since a swap.
+  String _content() => jsonEncode([for (final day in days) day.toJson()]);
+
+  bool get _canUndoSwap {
+    final undo = _swapUndo;
+    if (undo == null) return false;
+    final foods = undo.meal.foods;
+    return undo.index < foods.length &&
+        identical(foods[undo.index], undo.replacement) &&
+        _content() == undo.content;
+  }
+
+  Future<void> _swapFood() async {
+    final meal = _meal;
+    final title = meal.title.text.trim();
+    final mealLabel =
+        '${title.isEmpty ? 'Meal ${_mealIndex + 1}' : title}, '
+        'day ${_dayIndex + 1}';
+    setState(() {
+      _libraryBusy = true;
+      _libraryFeedback = null;
+      _swapUndo = null;
+    });
+    final swap = await widget.onSwapFood!(meal.toMeal(), mealLabel, {
+      for (final draft in _days.expand((day) => day.meals))
+        for (final food in draft.foods) food.foodId: food,
+    });
+    if (!mounted) return;
+    setState(() {
+      _libraryBusy = false;
+      // Applied only after the dietitian confirmed the swap.
+      if (swap == null || swap.index >= meal.foods.length) return;
+      final original = meal.foods[swap.index];
+      meal.foods[swap.index] = swap.food;
+      _libraryFeedback = (
+        message:
+            'Replaced ${original.name} with ${swap.food.name} in $mealLabel.',
+        error: false,
+      );
+      _swapUndo = (
+        meal: meal,
+        index: swap.index,
+        original: original,
+        replacement: swap.food,
+        content: _content(),
+      );
+    });
+  }
+
+  void _undoSwap() {
+    final undo = _swapUndo;
+    if (undo == null) return;
+    if (!_canUndoSwap) {
+      // Text edits do not rebuild the editor, so the button can outlive a
+      // change; Undo then refuses rather than overwrite newer work.
+      setState(() {
+        _swapUndo = null;
+        _libraryFeedback = (
+          message: 'The plan changed after the swap, so it cannot be undone.',
+          error: true,
+        );
+      });
+      return;
+    }
+    setState(() {
+      undo.meal.foods[undo.index] = undo.original;
+      _swapUndo = null;
+      _libraryFeedback = (
+        message: 'Swap undone. ${undo.original.name} is back.',
+        error: false,
+      );
+    });
+  }
+
+  Future<void> _saveMealToLibrary() async {
+    setState(() {
+      _libraryBusy = true;
+      _libraryFeedback = null;
+    });
+    final feedback = await widget.onSaveMealToLibrary!(_meal.toMeal());
+    if (!mounted) return;
+    setState(() {
+      _libraryBusy = false;
+      _libraryFeedback = feedback;
     });
   }
 
@@ -189,6 +365,21 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             }),
           ),
         ),
+        if (widget.onInsertSavedMeal != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('plan_insert_saved_meal'),
+              onPressed:
+                  enabled &&
+                      !_libraryBusy &&
+                      (meal.isBlank || day.meals.length < _maxMealsPerDay)
+                  ? _insertSavedMeal
+                  : null,
+              icon: const Icon(Icons.menu_book_outlined),
+              label: const Text('Insert saved meal'),
+            ),
+          ),
         if (dailyFoods.isNotEmpty)
           DietPlanNutritionSummary(
             title: 'Daily nutrition',
@@ -207,6 +398,26 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             hintText: 'e.g. Breakfast',
             counterText: '',
           ),
+        ),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            TextButton.icon(
+              onPressed: enabled ? () => _pickMealTime(meal) : null,
+              icon: const Icon(Icons.schedule_rounded),
+              label: Text(switch (dietMealTime(meal.time ?? '')
+                  ?.format(context)) {
+                final time? => 'Meal time: $time (NPT)',
+                null => 'Set optional meal time (NPT)',
+              }),
+            ),
+            if (meal.time != null && enabled)
+              IconButton(
+                tooltip: 'Remove meal time',
+                onPressed: () => setState(() => meal.time = null),
+                icon: const Icon(Icons.close_rounded),
+              ),
+          ],
         ),
         TextFormField(
           key: ObjectKey(meal.note),
@@ -248,6 +459,55 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             label: const Text('Add food'),
           ),
         ),
+        if (widget.onSwapFood != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('plan_exchange_swap'),
+              onPressed: enabled && !_libraryBusy && meal.foods.isNotEmpty
+                  ? _swapFood
+                  : null,
+              icon: const Icon(Icons.swap_horiz),
+              label: const Text('Swap a food from an exchange list'),
+            ),
+          ),
+        if (widget.onSaveMealToLibrary != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('plan_save_meal_to_library'),
+              onPressed:
+                  enabled &&
+                      !_libraryBusy &&
+                      meal.title.text.trim().isNotEmpty &&
+                      meal.foods.isNotEmpty
+                  ? _saveMealToLibrary
+                  : null,
+              icon: const Icon(Icons.bookmark_add_outlined),
+              label: const Text('Save meal to library'),
+            ),
+          ),
+        if (_libraryFeedback case final feedback?)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              feedback.message,
+              key: const Key('plan_library_feedback'),
+              style: feedback.error
+                  ? TextStyle(color: Theme.of(context).colorScheme.error)
+                  : Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
+        if (_canUndoSwap)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('plan_exchange_undo'),
+              onPressed: enabled ? _undoSwap : null,
+              icon: const Icon(Icons.undo),
+              label: const Text('Undo swap'),
+            ),
+          ),
       ],
     );
   }
@@ -354,7 +614,13 @@ class _DayDraft {
 
   factory _DayDraft.fromDay(DietPlanDay day) => day.meals.isEmpty
       ? _DayDraft.empty()
-      : _DayDraft(day.meals.map(_MealDraft.fromMeal).toList());
+      : _DayDraft([
+          for (final (index, meal) in day.meals.indexed)
+            _MealDraft.fromMeal(
+              meal,
+              reminderId: meal.reminderId ?? 'meal-$index',
+            ),
+        ]);
 
   final List<_MealDraft> meals;
 
@@ -369,28 +635,48 @@ class _DayDraft {
 }
 
 class _MealDraft {
-  _MealDraft({required this.title, required this.note, required this.foods});
+  _MealDraft({
+    required this.reminderId,
+    required this.title,
+    required this.note,
+    required this.foods,
+    this.time,
+  });
 
   _MealDraft.empty()
-    : title = TextEditingController(),
+    : reminderId = _newReminderId(),
+      title = TextEditingController(),
       note = TextEditingController(),
       foods = [];
 
-  factory _MealDraft.fromMeal(DietPlanMeal meal) => _MealDraft(
-    title: TextEditingController(text: meal.title),
-    note: TextEditingController(text: meal.note ?? ''),
-    foods: meal.foods.toList(),
-  );
+  factory _MealDraft.fromMeal(DietPlanMeal meal, {String? reminderId}) =>
+      _MealDraft(
+        reminderId: reminderId ?? _newReminderId(),
+        title: TextEditingController(text: meal.title),
+        note: TextEditingController(text: meal.note ?? ''),
+        foods: meal.foods.toList(),
+        time: meal.time,
+      );
+
+  static String _newReminderId() =>
+      'meal-${DateTime.now().microsecondsSinceEpoch}-${math.Random.secure().nextInt(1 << 31)}';
 
   final TextEditingController title;
+  final String reminderId;
   final TextEditingController note;
   final List<DietPlanFood> foods;
+  String? time;
+
+  bool get isBlank =>
+      title.text.trim().isEmpty && note.text.trim().isEmpty && foods.isEmpty;
 
   DietPlanMeal toMeal() {
     final text = note.text.trim();
     return DietPlanMeal(
       title: title.text.trim(),
+      reminderId: reminderId,
       note: text.isEmpty ? null : text,
+      time: time,
       foods: List.unmodifiable(foods),
     );
   }

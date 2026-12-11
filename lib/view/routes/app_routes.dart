@@ -31,11 +31,17 @@ abstract final class AppRoutes {
   static const adminStaffHistory = '/admin/staff-accounts/history';
   static const assignedClients = '/care/clients';
   static const clientRecords = '/client/records';
-  static const clientWeightHistory = '$clientRecords?category=weight-history';
   static const assignedClientRecords = '/care/clients/:id/records';
   static const assignedClientRecordsName = 'assigned-client-records';
   static const assignedClientMealPhotoPreviewName =
       'assigned-client-meal-photo-preview';
+  static const planReviews = '/care/plan-reviews';
+  static const planReviewsName = 'plan-reviews';
+  static const planReviewDetail = '/care/plan-reviews/:id';
+  static const planReviewDetailName = 'plan-review-detail';
+
+  /// Opens [assignedClientRecords] on one plan that staff were asked to review.
+  static const reviewPlanQuery = 'review_plan';
   static const accessDenied = '/access-denied';
 
   // Shared
@@ -43,6 +49,8 @@ abstract final class AppRoutes {
   static const consultationDetails = '/consultations/:id';
   static const consultationDetailsName = 'consultation-details';
   static const dietPlanDetails = '/diet-plans/:id';
+  static const planComments = '/diet-plans/:id/comments';
+  static const planCommentsName = 'plan-comments';
   static const messageThread = '/messages/:id';
   static const taskDetails = '/tasks/:id';
   static const paymentDetails = '/payments/:id';
@@ -50,6 +58,10 @@ abstract final class AppRoutes {
   static const dietitianClientIntake = '/dietitian/assigned-clients/:id/intake';
   static const dietitianConsultations = '/dietitian/consultations';
   static const dietitianConsultationsName = 'dietitian-consultations';
+  static const dietitianMealLibrary = '/dietitian/meal-library';
+  static const dietitianMealLibraryName = 'dietitian-meal-library';
+  static const dietitianExchangeLists = '/dietitian/exchange-lists';
+  static const dietitianExchangeListsName = 'dietitian-exchange-lists';
 
   // Client
   static const clientHome = '/client/home';

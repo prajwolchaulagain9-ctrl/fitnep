@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../constants/app_constants.dart';
+import '../repo/notifications/android_meal_reminders.dart';
 import '../repo/shared/firebase_providers.dart';
 import '../viewmodel/authentication/authentication_controller.dart';
+import '../viewmodel/notifications/meal_reminder_sync.dart';
 import 'authentication/widgets/password_reset_session_observer.dart';
 import 'authentication/widgets/hosted_session_gate.dart';
 import 'authentication/sign_out_to_welcome.dart';
@@ -27,6 +29,10 @@ class FitNepApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (AndroidMealReminders.supported) {
+      ref.listen(mealReminderSyncProvider, (_, _) {});
+      ref.listen(weightReminderSyncProvider, (_, _) {});
+    }
     ref.listen(authenticationControllerProvider, (previous, next) {
       if (!next.isLoading &&
           next.noticeMessage != null &&
