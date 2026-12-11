@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/shared/app_config.dart';
 import '../shared/api_client_provider.dart';
+import '../shared/connection_failure.dart';
 import '../shared/firebase_providers.dart';
 import '../../model/authorization/account.dart';
 import '../../model/authorization/assigned_client.dart';
+import '../../model/authorization/plan_review.dart';
 
 final authorizationRepositoryProvider = Provider<AuthorizationRepository>(
   (ref) => AuthorizationRepository(
@@ -20,6 +22,38 @@ class PlanAlreadySubmittedFailure extends AuthorizationFailure {
     : super('This diet plan has already been submitted for review.');
 }
 
+class AuthorizationRequestFailure extends AuthorizationFailure {
+  const AuthorizationRequestFailure(
+    super.message, {
+    required this.host,
+    required this.type,
+    this.statusCode,
+    this.failureKind,
+  });
+
+  final String host;
+  final DioExceptionType type;
+  final int? statusCode;
+  final ConnectionFailureKind? failureKind;
+
+  bool get isAccessDenied => statusCode == 401 || statusCode == 403;
+
+  bool get isConnectionFailure =>
+      failureKind == ConnectionFailureKind.offline ||
+      failureKind == ConnectionFailureKind.timeout ||
+      const {
+        DioExceptionType.connectionError,
+        DioExceptionType.connectionTimeout,
+        DioExceptionType.sendTimeout,
+        DioExceptionType.receiveTimeout,
+      }.contains(type);
+}
+
+typedef PublishedPlanRows = ({
+  List<Map<String, dynamic>> rows,
+  String? sessionId,
+});
+
 class AuthorizationRepository {
   AuthorizationRepository(this.dio, this.firestore);
   final Dio dio;
@@ -29,10 +63,18 @@ class AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+  }) => _request(path, method: method, data: data, query: query);
+
+  Future<Map<String, dynamic>> _request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? query,
+    void Function(RequestOptions)? onRead,
   }) async {
     if (!AppConfig.hasApiBaseUrl && dio.options.baseUrl.isEmpty) {
       throw const AuthorizationFailure(
-        'FitNEP account services are not configured. Contact support.',
+        'FitNep account services are not configured. Contact support.',
       );
     }
     final submittingPlan =
@@ -54,10 +96,14 @@ class AuthorizationRepository {
         }
         throw const FormatException('Invalid account response.');
       }
+      onRead?.call(response.requestOptions);
       return Map<String, dynamic>.from(result['data'] as Map);
     } on DioException catch (error) {
-      final payload = error.response?.data;
-      final status = error.response?.statusCode;
+      final failure = error.error is DioException
+          ? error.error as DioException
+          : error;
+      final payload = failure.response?.data;
+      final status = failure.response?.statusCode;
       if (status == 409 &&
           payload is Map &&
           payload['code'] == 'plan-already-submitted') {
@@ -65,7 +111,7 @@ class AuthorizationRepository {
       }
       if (submittingPlan &&
           (status == null || status == 408 || status >= 500)) {
-        throw AuthorizationFailure(switch (error.type) {
+        throw AuthorizationFailure(switch (failure.type) {
           DioExceptionType.connectionTimeout ||
           DioExceptionType.sendTimeout ||
           DioExceptionType.receiveTimeout =>
@@ -80,20 +126,31 @@ class AuthorizationRepository {
           _ => 'Unable to submit your diet plan. Please check your internet connection and try again.',
         });
       }
-      throw AuthorizationFailure(switch (status) {
-        401 => 'Your session has ended. Please sign in again.',
-        403
-            when payload is Map &&
-                payload['code'] == 'nutrition-sharing-required' =>
-          'Ask the client to enable Share nutrition records in Privacy preferences.',
-        403 => 'You do not have permission to access this feature.',
-        413 => 'The submitted data is too large.',
-        400 || 404 || 409 =>
-          payload is Map && payload['error'] is String
-              ? payload['error'] as String
-              : 'Check the information and try again.',
-        _ => 'FitNEP could not verify access. Check your connection and try again.',
-      });
+      throw AuthorizationRequestFailure(
+        switch (status) {
+          401 => 'Your session has ended. Please sign in again.',
+          403
+              when payload is Map &&
+                  payload['code'] == 'nutrition-sharing-required' =>
+            'Ask the client to enable Share nutrition records in Privacy preferences.',
+          403 => 'You do not have permission to access this feature.',
+          413 => 'The submitted data is too large.',
+          400 || 404 || 409 =>
+            payload is Map && payload['error'] is String
+                ? payload['error'] as String
+                : 'Check the information and try again.',
+          _ => connectionFailureMessage(
+            error,
+            action: path == 'session'
+                ? 'verify your session'
+                : 'load your account data',
+          ),
+        },
+        host: Uri.tryParse(failure.requestOptions.baseUrl)?.host ?? '',
+        type: failure.type,
+        statusCode: status,
+        failureKind: connectionFailureKind(failure),
+      );
     }
   }
 
@@ -151,15 +208,98 @@ class AuthorizationRepository {
     );
   }
 
+  Future<List<PlanReviewSummary>> planReviews() async {
+    final data = await request('admin/plan-reviews');
+    return [
+      for (final row in data['reviews'] as List? ?? const [])
+        PlanReviewSummary.fromJson(Map<String, dynamic>.from(row as Map)),
+    ];
+  }
+
+  Future<PlanReviewDetail> planReview(String planId) async {
+    final data = await request(
+      'admin/plan-reviews/${Uri.encodeComponent(planId)}',
+    );
+    return PlanReviewDetail.fromJson(data);
+  }
+
+  Future<PlanDiscussion> planComments(String planId) async {
+    final data = await request(
+      'diet-plans/${Uri.encodeComponent(planId)}/comments',
+    );
+    return PlanDiscussion.fromJson(data);
+  }
+
+  Future<PlanComment> addPlanComment(
+    String planId, {
+    required int day,
+    String? meal,
+    required String body,
+  }) async {
+    final data = await request(
+      'diet-plans/${Uri.encodeComponent(planId)}/comments',
+      method: 'POST',
+      data: {'day': day, 'meal': ?meal, 'body': body},
+    );
+    return PlanComment.fromJson(
+      Map<String, dynamic>.from(data['comment'] as Map),
+    );
+  }
+
+  Future<PlanComment> resolvePlanComment(
+    String planId,
+    String commentId,
+  ) async {
+    final data = await request(
+      'diet-plans/${Uri.encodeComponent(planId)}/comments/${Uri.encodeComponent(commentId)}',
+      method: 'PATCH',
+      data: {'resolved': true},
+    );
+    return PlanComment.fromJson(
+      Map<String, dynamic>.from(data['comment'] as Map),
+    );
+  }
+
   Future<List<Map<String, dynamic>>> all(
     String path,
     String key, {
     Map<String, dynamic>? query,
-  }) async {
+  }) =>
+      _all(key, (after) => request(path, query: {...?query, 'after': ?after}));
+
+  Future<PublishedPlanRows> publishedPlans(String clientId) async {
+    final path = 'clients/${Uri.encodeComponent(clientId)}/diet-plans';
+    final sessions = <String?>{};
+    final rows = await _all(
+      'plans',
+      (after) => _request(
+        path,
+        query: {'after': ?after},
+        onRead: (request) {
+          final id = request.headers['X-FitNEP-Session'];
+          sessions.add(
+            request.extra['account_uid'] == clientId && id is String
+                ? id
+                : null,
+          );
+        },
+      ),
+    );
+    return (
+      rows: rows,
+      // Only bind the offline copy when every page used the same session.
+      sessionId: sessions.length == 1 ? sessions.single : null,
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> _all(
+    String key,
+    Future<Map<String, dynamic>> Function(String? after) requestPage,
+  ) async {
     final result = <Map<String, dynamic>>[];
     String? after;
     do {
-      final page = await request(path, query: {...?query, 'after': ?after});
+      final page = await requestPage(after);
       result.addAll(
         (page[key] as List).map((row) => Map<String, dynamic>.from(row as Map)),
       );

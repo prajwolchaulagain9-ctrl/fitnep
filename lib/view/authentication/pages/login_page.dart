@@ -47,7 +47,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     if (!mounted) return;
     if (signedIn) {
       TextInput.finishAutofillContext();
-    } else {
+    } else if (ref.read(authenticationControllerProvider).errorCode ==
+        'invalid-credential') {
+      // Keep the password for a temporary network failure so the user can
+      // retry without retyping it.
       _passwordController.clear();
     }
   }
@@ -68,15 +71,25 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
     return RecoveryPage(
       title: 'Welcome back',
-      description: 'Log in to your FitNEP account.',
+      description: 'Log in to your FitNep account.',
       child: AutofillGroup(
         child: Form(
           key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (action.errorMessage != null)
+              if (action.errorMessage != null) ...[
                 RecoveryMessage(action.errorMessage!),
+                if (action.isNetworkFailure)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: busy ? null : _submit,
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Try again'),
+                    ),
+                  ),
+              ],
               TextFormField(
                 controller: _emailController,
                 readOnly: busy,

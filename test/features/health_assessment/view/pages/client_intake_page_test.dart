@@ -60,7 +60,7 @@ void main() {
       'Please provide the current medication dosage.',
     );
     expect(repository.current.status, ClientIntakeStatus.informationRequested);
-    expect(find.text('Pending Information'), findsOneWidget);
+    expect(find.text('Pending information'), findsOneWidget);
     expect(
       find.text('Please provide the current medication dosage.'),
       findsOneWidget,
@@ -89,7 +89,7 @@ void main() {
       ClientIntakeReviewAction.clarificationRequested,
     );
     expect(repository.current.status, ClientIntakeStatus.informationRequested);
-    expect(find.text('Pending Information'), findsOneWidget);
+    expect(find.text('Pending information'), findsOneWidget);
     expect(
       find.text('Clarification has been requested from the client.'),
       findsOneWidget,

@@ -33,6 +33,15 @@ abstract final class AppRoutes {
   static const clientRecords = '/client/records';
   static const assignedClientRecords = '/care/clients/:id/records';
   static const assignedClientRecordsName = 'assigned-client-records';
+  static const assignedClientMealPhotoPreviewName =
+      'assigned-client-meal-photo-preview';
+  static const planReviews = '/care/plan-reviews';
+  static const planReviewsName = 'plan-reviews';
+  static const planReviewDetail = '/care/plan-reviews/:id';
+  static const planReviewDetailName = 'plan-review-detail';
+
+  /// Opens [assignedClientRecords] on one plan that staff were asked to review.
+  static const reviewPlanQuery = 'review_plan';
   static const accessDenied = '/access-denied';
 
   // Shared
@@ -40,6 +49,8 @@ abstract final class AppRoutes {
   static const consultationDetails = '/consultations/:id';
   static const consultationDetailsName = 'consultation-details';
   static const dietPlanDetails = '/diet-plans/:id';
+  static const planComments = '/diet-plans/:id/comments';
+  static const planCommentsName = 'plan-comments';
   static const messageThread = '/messages/:id';
   static const taskDetails = '/tasks/:id';
   static const paymentDetails = '/payments/:id';
@@ -47,10 +58,24 @@ abstract final class AppRoutes {
   static const dietitianClientIntake = '/dietitian/assigned-clients/:id/intake';
   static const dietitianConsultations = '/dietitian/consultations';
   static const dietitianConsultationsName = 'dietitian-consultations';
+  static const dietitianMealLibrary = '/dietitian/meal-library';
+  static const dietitianMealLibraryName = 'dietitian-meal-library';
+  static const dietitianExchangeLists = '/dietitian/exchange-lists';
+  static const dietitianExchangeListsName = 'dietitian-exchange-lists';
 
   // Client
   static const clientHome = '/client/home';
+  static const clientMeals = '/client/meals';
+  static const clientMealPhotos = '$clientMeals/photos';
+  static String clientMealPhotoPreview(String photoId) =>
+      '$clientMealPhotos/${Uri.encodeComponent(photoId)}';
   static const clientNotifications = '/client/notifications';
+  static const clientConsultations = '/client/consultations';
+  static const clientConsultationsName = 'client-consultations';
+  static const clientWellness = '/client/wellness';
+  static const clientWellnessName = 'client-wellness';
+  static const dietitiansPath = '/dietitians';
+  static const dietitians = 'dietitians';
   static const clientPrivacyPreferences = '/client/privacy-preferences';
   static const clientOnboarding = '/client/onboarding';
   static const clientOnboardingName = 'client-onboarding';

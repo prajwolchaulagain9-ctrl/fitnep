@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -10,12 +11,17 @@ import '../../../model/authorization/account.dart' show AuthorizationFailure;
 import '../../../model/authorization/assigned_client.dart';
 import '../../../model/authorization/diet_plan.dart';
 import '../../../model/authorization/diet_plan_meals.dart';
+import '../../../model/client/published_diet_plan.dart';
 import '../../../model/nutrition/diet_plan_day.dart' as named;
 import '../../../model/nutrition/diet_plan_food.dart' as nutrition;
 import '../../routes/app_routes.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../consultations/widgets/consultation_card.dart';
 import '../../../repo/authorization/authorization_repository.dart';
+import '../../../repo/authorization/published_diet_plan_cache.dart';
+import '../../../repo/authorization/published_diet_plans.dart';
+import '../../../viewmodel/client/offline_published_plan.dart';
+import '../../../viewmodel/client/meal_photo_history_controller.dart';
 import '../../../model/onboarding/onboarding_journey.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../../repo/packages/package_repository.dart'
@@ -23,18 +29,34 @@ import '../../../repo/packages/package_repository.dart'
 import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_editor.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
+import '../../nutrition/widgets/plan_changes_requested.dart';
 import '../../routes/route_access_gate.dart';
-import '../widgets/diet_plan_meals.dart';
+import '../widgets/client_plan_card.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../widgets/diet_plan_meal_widgets.dart';
 import 'diet_plan_editor_page.dart';
+import 'new_fifteen_day_plan_page.dart';
+import '../../shared/status_badges.dart';
+import '../../../repo/shared/friendly_error.dart';
+import '../../client/widgets/client_bottom_navigation.dart';
+import '../../client/widgets/client_plan_content.dart';
+import '../../client/widgets/meal_photo_history_section.dart';
+import '../../client/widgets/saved_plan_fallback.dart';
 
 class ClientRecordsPage extends ConsumerStatefulWidget {
   const ClientRecordsPage({
     required this.clientId,
-    this.plansOnly = false,
+    this.initialCategory,
+    bool plansOnly = false,
+    this.reviewPlanId,
     super.key,
-  });
+  }) : plansOnly = plansOnly || reviewPlanId != null;
   final String clientId;
+  final String? initialCategory;
   final bool plansOnly;
+
+  /// Shows only this plan, for a reviewer who opened it from a notification.
+  final String? reviewPlanId;
   @override
   ConsumerState<ClientRecordsPage> createState() => _ClientRecordsPageState();
 }
@@ -47,45 +69,105 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     'activity-data': 'Device activity',
     'weight-history': 'Weight history',
   };
-  String category = 'nutrition-records';
-  late Future<List<_WorkspaceSection>> contents;
+  late String category;
+  late Future<_WorkspaceContents> contents;
   String? error;
   bool saving = false;
-  String? _newPlanRequestId;
+  bool _decidingOnPlan = false;
+  bool _refreshing = false;
+  late final AppLifecycleListener _lifecycle;
+  late final Timer _refreshTimer;
   String? _existingSubmissionPlanId;
   String get clientPath => 'clients/${Uri.encodeComponent(widget.clientId)}';
   @override
   void initState() {
     super.initState();
+    final requested = widget.initialCategory;
+    category = requested != null && categories.containsKey(requested)
+        ? requested
+        : 'nutrition-records';
     _load();
+    _lifecycle = AppLifecycleListener(onResume: _refreshVisible);
+    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        _refreshVisible();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    _refreshTimer.cancel();
+    super.dispose();
+  }
+
+  void _refreshVisible() {
+    if (!saving && (ModalRoute.isCurrentOf(context) ?? true)) {
+      unawaited(_refresh());
+    }
   }
 
   void _load() {
-    final repo = ref.read(authorizationRepositoryProvider);
-    contents = Future.wait([
-      if (widget.plansOnly)
-        Future.value(const _WorkspaceSection([], null))
-      else
-        _WorkspaceSection.load(
-          repo.all(
-            category == 'weight-history'
-                ? '$clientPath/weight-history'
-                : '$clientPath/records/$category',
-            'records',
-          ),
-        ),
-      _WorkspaceSection.load(repo.all('$clientPath/diet-plans', 'plans')),
-    ]);
+    contents = _loadContents();
   }
 
-  void _invalidateOnboarding() {
-    ref.invalidate(clientOnboardingJourneyProvider(widget.clientId));
-    ref.invalidate(assignedOnboardingJourneyProvider(widget.clientId));
+  Future<_WorkspaceContents> _loadContents() async {
+    final repo = ref.read(authorizationRepositoryProvider);
+    final cache = ref.read(publishedDietPlanCacheProvider);
+    final clientId = widget.clientId;
+    final plansOnly = widget.plansOnly;
+    final selectedCategory = category;
+    final plansPath = '$clientPath/diet-plans';
+    final recordsPath = selectedCategory == 'weight-history'
+        ? '$clientPath/weight-history'
+        : '$clientPath/records/$selectedCategory';
+    final session = await ref.read(routeSessionProvider.future);
+    final isClient = session?.role == FitNepRole.client;
+    final (records, managedPlans, publishedPlans) = await (
+      plansOnly || selectedCategory == 'meal-photos'
+          ? Future.value(
+              const _WorkspaceSection<Map<String, dynamic>>([], null),
+            )
+          : _WorkspaceSection.load(repo.all(recordsPath, 'records')),
+      isClient
+          ? Future.value(
+              const _WorkspaceSection<Map<String, dynamic>>([], null),
+            )
+          : _WorkspaceSection.load(repo.all(plansPath, 'plans')),
+      isClient
+          ? _WorkspaceSection.load(
+              loadPublishedDietPlans(repo, clientId, cache: cache),
+            )
+          : Future.value(const _WorkspaceSection<PublishedDietPlan>([], null)),
+    ).wait;
+    return (
+      records: records,
+      managedPlans: managedPlans,
+      publishedPlans: publishedPlans,
+    );
+  }
+
+  void _invalidateOnboarding([String? clientId]) {
+    final id = clientId ?? widget.clientId;
+    ref.invalidate(clientOnboardingJourneyProvider(id));
+    ref.invalidate(assignedOnboardingJourneyProvider(id));
   }
 
   Future<void> _refresh() async {
+    if (_refreshing) return;
+    _refreshing = true;
     _invalidateOnboarding();
     ref.invalidate(clientConsultationsProvider(widget.clientId));
+    final viewerId = ref.read(routeSessionProvider).asData?.value?.uid;
+    if (category == 'meal-photos' && viewerId != null) {
+      ref.invalidate(
+        mealPhotoHistoryControllerProvider((
+          clientId: widget.clientId,
+          viewerId: viewerId,
+        )),
+      );
+    }
     setState(() {
       error = null;
       _load();
@@ -94,15 +176,31 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       await contents;
     } catch (_) {
       // The page displays the load error.
+    } finally {
+      _refreshing = false;
     }
   }
 
-  Future<void> _editPlan([Map<String, dynamic>? plan]) async {
+  Future<void> _openMealPhoto(
+    MealPhotoHistoryTarget target,
+    String photoId,
+  ) async {
+    if (target.clientId == target.viewerId) {
+      await context.push(AppRoutes.clientMealPhotoPreview(photoId));
+      return;
+    }
+    await context.pushNamed(
+      AppRoutes.assignedClientMealPhotoPreviewName,
+      pathParameters: {'id': target.clientId, 'photoId': photoId},
+    );
+    if (mounted) ref.invalidate(mealPhotoHistoryControllerProvider(target));
+  }
+
+  Future<void> _editPlan(Map<String, dynamic> plan) async {
     final viewer = ref.read(routeSessionProvider).value;
     if (viewer == null || viewer.role != FitNepRole.dietitian) return;
     // Stored 15-day structured plans keep their dedicated editor.
-    if (plan != null &&
-        plan['days'] != null &&
+    if (plan['days'] != null &&
         !named.DietPlanDay.isCatalogueDays(plan['days'])) {
       final saved = await Navigator.of(context).push<bool>(
         MaterialPageRoute(
@@ -120,6 +218,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         ),
       );
       if (saved != true || !mounted) return;
+      _invalidateOnboarding();
       setState(() {
         error = null;
         _load();
@@ -130,9 +229,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     }
     // Plans saved with food portions but no catalog schedule keep the
     // portion editor; the 15-day editor preserves those portions as well.
-    if (plan != null &&
-        (plan['food_items'] != null ||
-            named.DietPlanDay.isCatalogueDays(plan['days']))) {
+    if (plan['food_items'] != null ||
+        named.DietPlanDay.isCatalogueDays(plan['days'])) {
       await _editNutritionPlan(plan);
       return;
     }
@@ -145,9 +243,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         onSave: (submission) => _savePlan({
           ...submission,
           'draft': true,
-          if (plan != null) 'revision': plan['revision'],
-          if (plan == null)
-            'request_id': _newPlanRequestId ??= newPackageRequestId(),
+          'revision': plan['revision'],
         }, plan: plan),
       ),
     );
@@ -185,42 +281,75 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       return;
     }
     final requestId = newPackageRequestId();
-    final saved = await Navigator.of(context).push<bool>(
+    final savedClientId = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => DietPlanEditorPage(
-          clientId: widget.clientId,
+        builder: (_) => NewFifteenDayPlanPage(
+          initialClientId: widget.clientId,
           viewerId: viewer.uid,
-          onSave: (submission) => _requestPlan({
-            ...submission,
-            'draft': true,
-            'request_id': requestId,
-          }, plan: null),
+          onSave: (clientId, submission) => _requestPlan(
+            {...submission, 'draft': true, 'request_id': requestId},
+            plan: null,
+            clientId: clientId,
+          ),
         ),
       ),
     );
-    if (saved != true || !mounted) return;
-    setState(() {
-      error = null;
-      _load();
-    });
+    if (savedClientId == null || !mounted) return;
+    if (savedClientId != widget.clientId) {
+      context.pushReplacementNamed(
+        AppRoutes.assignedClientRecordsName,
+        pathParameters: {'id': savedClientId},
+      );
+    } else {
+      setState(() {
+        error = null;
+        _load();
+      });
+    }
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Draft saved.')));
+  }
+
+  /// Opens a decision dialog. Repeated taps open only one, so they can never
+  /// send more than one request.
+  Future<T?> _askOnce<T>(Widget dialog) async {
+    if (_decidingOnPlan) return null;
+    _decidingOnPlan = true;
+    try {
+      final answer = await showDialog<T>(
+        context: context,
+        builder: (_) => dialog,
+      );
+      return mounted ? answer : null;
+    } finally {
+      _decidingOnPlan = false;
+    }
   }
 
   Future<void> _actOnPlan(Map<String, dynamic> plan, String action) async {
     if (saving) return;
     String? reason;
     if (action == 'return') {
-      reason = await showDialog<String>(
-        context: context,
-        builder: (_) => const _PlanReasonDialog(
+      reason = await _askOnce<String>(
+        const _PlanReasonDialog(
           title: 'Return for changes',
           label: 'Changes requested',
           actionLabel: 'Return plan',
         ),
       );
-      if (!mounted || reason == null) return;
+      if (reason == null) return;
+    }
+    if (action == 'publish') {
+      final confirmed = await _askOnce<bool>(
+        _PublishPlanDialog(
+          planTitle: plan['title'] as String? ?? 'Diet plan',
+          version: '${plan['version'] ?? 1}',
+          approves:
+              plan['status'] == AssignedClientPlanStatus.submitted.apiValue,
+        ),
+      );
+      if (confirmed != true) return;
     }
     try {
       await _savePlan({
@@ -232,7 +361,14 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         'reason': ?reason,
       }, plan: plan);
     } catch (failure) {
-      if (mounted) setState(() => error = failure.toString());
+      if (mounted) {
+        setState(
+          () => error = friendlyErrorMessage(
+            failure,
+            action: 'update the diet plan',
+          ),
+        );
+      }
     }
   }
 
@@ -269,30 +405,34 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         }
         await _replacePlan(saved);
         refreshList = false;
-      } else {
-        if (plan == null) _newPlanRequestId = null;
       }
       if (refreshList) setState(_load);
       if (!mounted) return null;
       _invalidateOnboarding();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            submission['action'] == 'publish'
-                ? 'Diet plan published.'
-                : 'Diet plan saved.',
-          ),
+          content: Text(switch (submission['action']) {
+            'return' => 'Diet plan returned to the dietitian.',
+            'publish' => 'Diet plan published to the client.',
+            _ => 'Diet plan saved.',
+          }),
         ),
       );
     } on AuthorizationFailure catch (failure) {
-      final message = failure.toString();
+      final message = friendlyErrorMessage(
+        failure,
+        action: 'save the diet plan',
+      );
       if (mounted && showPageError) setState(() => error = message);
       if (submission['action'] == 'submit' && plan != null && mounted) {
         await _reconcileSubmission(plan, failure);
       }
       return message;
     } catch (failure) {
-      final message = failure.toString();
+      final message = friendlyErrorMessage(
+        failure,
+        action: 'save the diet plan',
+      );
       if (mounted && showPageError) setState(() => error = message);
       return message;
     } finally {
@@ -304,29 +444,33 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   Future<void> _requestPlan(
     Map<String, dynamic> submission, {
     required Map<String, dynamic>? plan,
+    String? clientId,
   }) async {
+    final targetId = clientId ?? widget.clientId;
+    final path = 'clients/${Uri.encodeComponent(targetId)}';
     final planPath = plan == null
         ? ''
         : '/${Uri.encodeComponent(plan['id'] as String)}';
     await ref
         .read(authorizationRepositoryProvider)
         .request(
-          '$clientPath/diet-plans$planPath',
+          '$path/diet-plans$planPath',
           method: plan == null ? 'POST' : 'PATCH',
           data: submission,
         );
-    if (mounted) _invalidateOnboarding();
+    if (mounted) _invalidateOnboarding(targetId);
   }
 
   Future<void> _replacePlan(Map<String, dynamic> plan) async {
     final refreshedContents = contents.then(
-      (sections) => [
-        sections[0],
-        _WorkspaceSection([
-          for (final item in sections[1].items)
+      (sections) => (
+        records: sections.records,
+        managedPlans: _WorkspaceSection([
+          for (final item in sections.managedPlans.items)
             item['id'] == plan['id'] ? plan : item,
-        ], sections[1].error),
-      ],
+        ], sections.managedPlans.error),
+        publishedPlans: sections.publishedPlans,
+      ),
     );
     setState(() {
       contents = refreshedContents;
@@ -380,7 +524,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final role = ref.watch(routeSessionProvider).value?.role;
+    final theme = Theme.of(context);
+    final viewer = ref.watch(routeSessionProvider).value;
+    final role = viewer?.role;
+    final photoTarget = viewer == null
+        ? null
+        : (clientId: widget.clientId, viewerId: viewer.uid);
     final isClient = role == FitNepRole.client;
     final mayManage = AuthorizationService(role)
         .hasPermission('manage_diet_plans');
@@ -389,7 +538,13 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.plansOnly ? 'Review diet plans' : 'Records and diet plans',
+          isClient
+              ? ClientTab.plan.label
+              : widget.reviewPlanId != null
+              ? 'Review diet plan'
+              : widget.plansOnly
+              ? 'Diet plans'
+              : 'Records and diet plans',
         ),
         actions: [
           IconButton(
@@ -416,30 +571,46 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               future: contents,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Text(snapshot.error.toString()),
+                  return FitErrorState(
+                    title: 'Could not load diet plans',
+                    message: friendlyErrorMessage(
+                      snapshot.error,
+                      action: 'load your records and diet plans',
                     ),
+                    onRetry: _refresh,
                   );
                 }
                 if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
+                  return const FitLoadingState(label: 'Loading diet plans');
                 }
-                final records = snapshot.data![0].items,
-                    plans = snapshot.data![1].items;
-                final recordsError = snapshot.data![0].error,
-                    plansError = snapshot.data![1].error;
-                return RefreshIndicator(
+                final sections = snapshot.data!;
+                final records = sections.records.items;
+                final recordsError = sections.records.error;
+                final reviewPlanId = widget.reviewPlanId;
+                final managedPlans = [
+                  for (final plan in sections.managedPlans.items)
+                    if (reviewPlanId == null || plan['id'] == reviewPlanId)
+                      plan,
+                ];
+                final publishedPlans = sections.publishedPlans.items;
+                final plansError = isClient
+                    ? sections.publishedPlans.error
+                    : sections.managedPlans.error;
+                final hasPlans = isClient
+                    ? publishedPlans.isNotEmpty
+                    : managedPlans.isNotEmpty;
+                final workspace = RefreshIndicator(
                   onRefresh: _refresh,
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      16,
-                      16,
-                      16 + MediaQuery.paddingOf(context).bottom,
-                    ),
+                    padding: isClient
+                        ? ClientPlanContent.padding
+                        : EdgeInsets.fromLTRB(
+                            16,
+                            16,
+                            16,
+                            16 + MediaQuery.paddingOf(context).bottom,
+                          ),
                     children: [
                       Wrap(
                         alignment: WrapAlignment.spaceBetween,
@@ -460,16 +631,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                           ),
                           if (mayManage && plansError == null) ...[
                             OutlinedButton(
-                              onPressed: saving ? null : _editNutritionPlan,
-                              child: const Text('New nutrition plan'),
-                            ),
-                            OutlinedButton(
                               onPressed: saving ? null : _createStructuredPlan,
                               child: const Text('New 15-day plan'),
                             ),
                             FilledButton(
-                              onPressed: saving ? null : _editPlan,
-                              child: const Text('Create plan'),
+                              onPressed: saving ? null : _editNutritionPlan,
+                              child: const Text('Create new plan'),
                             ),
                           ],
                         ],
@@ -477,7 +644,16 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                       if (plansError != null)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: Text(plansError),
+                          child: isClient || reviewPlanId != null
+                              ? FitCard(
+                                  padding: EdgeInsets.zero,
+                                  child: FitErrorState(
+                                    title: 'Could not load diet plans',
+                                    message: plansError,
+                                    onRetry: _refresh,
+                                  ),
+                                )
+                              : Text(plansError),
                         ),
                       if (!widget.plansOnly && mayManageConsultations)
                         Padding(
@@ -491,12 +667,13 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                         ),
                       if (!widget.plansOnly &&
                           (role == FitNepRole.staff ||
-                              (plans.isEmpty &&
+                              (!hasPlans &&
                                   plansError == null &&
                                   (isClient || role == FitNepRole.dietitian))))
                         Padding(
                           padding: const EdgeInsets.only(top: 8),
                           child: ClientOnboardingProgressCard(
+                            autoRefresh: false,
                             clientId: widget.clientId,
                             compact: true,
                             assigned: !isClient,
@@ -512,23 +689,68 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                             },
                           ),
                         ),
-                      if (plans.isEmpty && plansError == null)
+                      if (!hasPlans && plansError == null)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: Text(
-                            isClient
-                                ? 'No published diet plans yet. Your plan will appear here once your dietitian publishes it.'
-                                : 'No diet plans have been assigned.',
+                          child: FitCard(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const IconBadge(
+                                  icon: Icons.restaurant_menu_rounded,
+                                  tone: FitTone.neutral,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: isClient
+                                      ? Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          spacing: 4,
+                                          children: [
+                                            Text(
+                                              'No published diet plans yet.',
+                                              style:
+                                                  theme.textTheme.titleMedium,
+                                            ),
+                                            Text(
+                                              'Your plan will appear here after your consultation, once the FitNep team publishes it.',
+                                              style: theme.textTheme.bodyMedium
+                                                  ?.copyWith(
+                                                    color: theme
+                                                        .colorScheme
+                                                        .onSurfaceVariant,
+                                                  ),
+                                            ),
+                                          ],
+                                        )
+                                      : Text(
+                                          reviewPlanId == null
+                                              ? 'No diet plans have been assigned.'
+                                              : 'This plan is no longer available to review.',
+                                        ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      if (plans.isNotEmpty)
+                      if (hasPlans)
                         Padding(
                           padding: const EdgeInsets.only(top: 12),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             spacing: 12,
                             children: [
-                              for (final plan in plans) _planCard(plan, role),
+                              if (isClient) ...[
+                                const PlanReadyHero(),
+                                for (final plan in publishedPlans)
+                                  ClientPlanCard(
+                                    key: ValueKey(plan.id),
+                                    plan: plan,
+                                  ),
+                              ] else
+                                for (final plan in managedPlans)
+                                  _planCard(plan, role),
                             ],
                           ),
                         ),
@@ -541,6 +763,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                         const SizedBox(height: 8),
                         DropdownButtonFormField<String>(
                           initialValue: category,
+                          isExpanded: true,
                           decoration: const InputDecoration(
                             labelText: 'Record category',
                           ),
@@ -548,7 +771,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                             for (final entry in categories.entries)
                               DropdownMenuItem(
                                 value: entry.key,
-                                child: Text(entry.value),
+                                child: Text(
+                                  entry.value,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                           ],
                           onChanged: (value) {
@@ -561,37 +788,61 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                           },
                         ),
                         const SizedBox(height: 16),
-                        if (recordsError != null) Text(recordsError),
-                        if (records.isEmpty && recordsError == null)
-                          Text(
-                            'No entries yet for ${categories[category]!.toLowerCase()}.',
-                          ),
-                        for (final record in records)
-                          Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(record['recorded_at'] as String),
-                                  for (final entry
-                                      in (record['details'] as Map).entries)
+                        if (category == 'meal-photos') ...[
+                          if (photoTarget != null)
+                            MealPhotoHistorySection(
+                              target: photoTarget,
+                              onOpenPhoto: (photoId) =>
+                                  _openMealPhoto(photoTarget, photoId),
+                            ),
+                        ] else ...[
+                          if (recordsError != null) Text(recordsError),
+                          if (records.isEmpty && recordsError == null)
+                            Text(
+                              'No entries yet for ${categories[category]!.toLowerCase()}.',
+                            ),
+                          for (final record in records)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: FitCard(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  spacing: 4,
+                                  children: [
                                     Text(
-                                      '${entry.key.toString().replaceAll('_', ' ')}: ${entry.value}',
+                                      _recordedAt(record['recorded_at']),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall,
                                     ),
-                                  if (category.endsWith('photos'))
-                                    _ProtectedPhoto(
-                                      path:
-                                          '$clientPath/records/$category/${Uri.encodeComponent(record['id'] as String)}/photo',
-                                    ),
-                                ],
+                                    for (final entry
+                                        in (record['details'] as Map).entries)
+                                      Text(
+                                        '${entry.key.toString().replaceAll('_', ' ')}: ${entry.value}',
+                                      ),
+                                    if (category == 'progress-photos')
+                                      _ProtectedPhoto(
+                                        path:
+                                            '$clientPath/records/$category/${Uri.encodeComponent(record['id'] as String)}/photo',
+                                      ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
+                        ],
                       ],
                     ],
                   ),
                 );
+                if (!isClient) return workspace;
+                final planContent = ClientPlanContent(child: workspace);
+                return canShowSavedPlan(sections.publishedPlans.failure)
+                    ? SavedPlanFallback(
+                        embedded: true,
+                        onReconnect: _refresh,
+                        child: planContent,
+                      )
+                    : planContent;
               },
             ),
           ),
@@ -600,11 +851,23 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     );
   }
 
+  /// A record's time as a readable local date, or the stored text if it is
+  /// not a valid timestamp.
+  String _recordedAt(Object? value) {
+    final text = value is String ? value : '';
+    final date = DateTime.tryParse(text);
+    if (date == null) return text.isEmpty ? 'Date not recorded' : text;
+    return DateFormat.yMMMd().add_jm().format(date.toLocal());
+  }
+
   Widget _planCard(Map<String, dynamic> plan, FitNepRole? role) {
     final theme = Theme.of(context);
     final status = AssignedClientPlanStatus.fromApi(
       plan['status'] ?? 'published',
     );
+    final statusLabel = plan['publication_locked'] == true
+        ? AssignedClientPlanStatus.locked.label
+        : status.label;
     final description = plan['description'] as String? ?? '';
     final portions = nutrition.DietPlanFood.readList(plan['food_items']);
     final hasCatalogueDays = named.DietPlanDay.isCatalogueDays(plan['days']);
@@ -612,12 +875,21 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         ? const <DietPlanDay>[]
         : DietPlanDay.fromJson(plan['days']);
     final days = dietPlanDaySummaries(plan);
-    final canOpenDetails = role == FitNepRole.dietitian;
+    final canOpenDetails =
+        widget.reviewPlanId == null &&
+        (role == FitNepRole.dietitian || role == FitNepRole.staff);
     final submitted =
-        canOpenDetails && status == AssignedClientPlanStatus.submitted;
+        role == FitNepRole.dietitian &&
+        status == AssignedClientPlanStatus.submitted;
     final submittedAt = submitted && plan['submitted_at'] is String
         ? DateTime.tryParse(plan['submitted_at'] as String)
         : null;
+    final canDiscuss =
+        AuthorizationService(role).hasPermission('discuss_diet_plans') &&
+        (status == AssignedClientPlanStatus.draft ||
+            status == AssignedClientPlanStatus.submitted ||
+            status == AssignedClientPlanStatus.returned ||
+            status == AssignedClientPlanStatus.approved);
     final actions = switch ((role, status)) {
       (FitNepRole.dietitian, AssignedClientPlanStatus.draft) => const {
         'edit': 'Edit plan',
@@ -625,136 +897,225 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       },
       (
         FitNepRole.dietitian,
-        AssignedClientPlanStatus.returned || AssignedClientPlanStatus.published,
+        AssignedClientPlanStatus.returned ||
+            AssignedClientPlanStatus.approved ||
+            AssignedClientPlanStatus.published,
       ) =>
         const {'edit': 'Revise plan'},
-      (FitNepRole.dietitian, AssignedClientPlanStatus.approved) => const {
-        'edit': 'Revise plan',
-        'publish': 'Publish plan',
-      },
-      (FitNepRole.admin, AssignedClientPlanStatus.submitted) => const {
+      (FitNepRole.staff, AssignedClientPlanStatus.submitted) => const {
         'return': 'Return for changes',
-        'approve': 'Approve plan',
+        'publish': 'Approve and publish',
+      },
+      // Approved before staff could publish in one step.
+      (FitNepRole.staff, AssignedClientPlanStatus.approved) => const {
+        'publish': 'Publish plan',
       },
       _ => const <String, String>{},
     };
-    return Card(
+    return FitCard(
       key: ValueKey(plan['id']),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 12,
-          children: [
-            Text(
-              plan['title'] as String? ?? 'Diet plan',
-              style: theme.textTheme.titleMedium,
-            ),
-            Text(
-              status == AssignedClientPlanStatus.draft ||
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          Row(
+            children: [
+              const IconBadge(icon: Icons.restaurant_menu_rounded, size: 36),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  plan['title'] as String? ?? 'Diet plan',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              if (canDiscuss)
+                IconButton(
+                  tooltip: 'Discuss plan',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: saving
+                      ? null
+                      : () => context.pushNamed(
+                          AppRoutes.planCommentsName,
+                          pathParameters: {'id': plan['id'] as String},
+                        ),
+                  icon: const Icon(Icons.forum_outlined),
+                ),
+            ],
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: StatusChip(
+              label:
+                  status == AssignedClientPlanStatus.draft ||
                       status == AssignedClientPlanStatus.unavailable
-                  ? status.label
-                  : 'Version ${plan['version'] ?? 1} • ${status.label}',
-              style: theme.textTheme.bodySmall,
+                  ? statusLabel
+                  : 'Version ${plan['version'] ?? 1} • $statusLabel',
+              tone: planStatusTone(
+                status,
+                publicationLocked: plan['publication_locked'] == true,
+              ),
             ),
-            if (submitted) ...[
-              if (_existingSubmissionPlanId != plan['id'])
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    'Diet Plan Successfully Submitted for Staff Review.',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
+          ),
+          if (submitted) ...[
+            if (_existingSubmissionPlanId != plan['id'])
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  'Diet Plan Successfully Submitted for Staff Review.',
+                  style: Theme.of(context).textTheme.titleSmall,
                 ),
-              if (submittedAt != null)
-                Text(
-                  'Submitted on ${DateFormat.yMMMMd().add_jm().format(submittedAt.toLocal())}',
-                ),
-              const Text('Read only while under review.'),
-            ],
-            const SizedBox(height: 8),
-            Text(description),
-            if (portions.isNotEmpty) DietPlanPortions(foods: portions),
-            if (hasCatalogueDays)
-              DietPlanDaysView(days: named.DietPlanDay.readList(plan['days'])),
-            if (structuredDays.isNotEmpty)
-              ExpansionTile(
-                title: const Text('15-day meal schedule'),
-                tilePadding: EdgeInsets.zero,
-                children: [
-                  DietPlanSchedule(
-                    days: structuredDays,
-                    showAcknowledgements:
-                        role == FitNepRole.admin ||
-                        role == FitNepRole.dietitian,
-                  ),
-                ],
               ),
-            if (days.isNotEmpty)
-              ExpansionTile(
-                title: const Text('Meal schedule'),
-                tilePadding: EdgeInsets.zero,
-                expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final day in days.entries)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text('Day ${day.key}'),
-                      subtitle: Text(day.value),
-                    ),
-                ],
+            if (submittedAt != null)
+              Text(
+                'Submitted on ${DateFormat.yMMMMd().add_jm().format(submittedAt.toLocal())}',
               ),
-            if (plan['foods'] case final List foods when foods.isNotEmpty) ...[
-              Text('Foods: ${foods.map((food) => food['name']).join(', ')}'),
-              for (final food in foods)
-                if (food['acknowledgement'] case final Map acknowledgement)
-                  Text(
-                    'Food warning acknowledged: ${food['name']} '
-                    '(${[...(acknowledgement['allergens'] as List), ...?(acknowledgement['restrictions'] as List?)].join(', ')})',
-                  ),
-            ],
-            if (plan['return_reason'] case final String reason) ...[
-              const SizedBox(height: 8),
-              Text('Changes requested: $reason'),
-            ],
-            if (canOpenDetails || actions.isNotEmpty)
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (canOpenDetails)
-                    TextButton(
-                      onPressed: saving
-                          ? null
-                          : () async {
-                              await context.pushNamed(
-                                AppRoutes.dietPlanDetailsName,
-                                pathParameters: {'id': plan['id'] as String},
-                              );
-                              if (mounted) setState(_load);
-                            },
-                      child: const Text('View plan details'),
-                    ),
-                  for (final entry in actions.entries)
-                    TextButton(
-                      onPressed: saving
-                          ? null
-                          : () {
-                              if (entry.key == 'edit') {
-                                _editPlan(plan);
-                              } else {
-                                _actOnPlan(plan, entry.key);
-                              }
-                            },
-                      child: Text(entry.value),
-                    ),
-                ],
-              ),
+            const Text('Read only while under review.'),
           ],
-        ),
+          const SizedBox(height: 8),
+          Text(description),
+          if (portions.isNotEmpty) DietPlanPortions(foods: portions),
+          if (hasCatalogueDays)
+            DietPlanDaysView(days: named.DietPlanDay.readList(plan['days'])),
+          if (structuredDays.isNotEmpty)
+            ExpansionTile(
+              title: const Text('15-day meal schedule'),
+              tilePadding: EdgeInsets.zero,
+              children: [
+                DietPlanSchedule(
+                  days: structuredDays,
+                  showAcknowledgements:
+                      role == FitNepRole.staff ||
+                      role == FitNepRole.admin ||
+                      role == FitNepRole.dietitian,
+                ),
+              ],
+            ),
+          if (days.isNotEmpty)
+            ExpansionTile(
+              title: const Text('Meal schedule'),
+              tilePadding: EdgeInsets.zero,
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final day in days.entries)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Day ${day.key}'),
+                    subtitle: Text(day.value),
+                  ),
+              ],
+            ),
+          if (plan['foods'] case final List foods when foods.isNotEmpty) ...[
+            Text('Foods: ${foods.map((food) => food['name']).join(', ')}'),
+            for (final food in foods)
+              if (food['acknowledgement'] case final Map acknowledgement)
+                Text(
+                  'Food warning acknowledged: ${food['name']} '
+                  '(${[...(acknowledgement['allergens'] as List), ...?(acknowledgement['restrictions'] as List?)].join(', ')})',
+                ),
+          ],
+          if (plan['return_reason'] case final String reason) ...[
+            const SizedBox(height: 8),
+            Text('Changes requested: $reason'),
+          ],
+          if (widget.reviewPlanId != null && actions.isEmpty)
+            const Text('This plan is not waiting for review.'),
+          if (canOpenDetails || actions.isNotEmpty)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (canOpenDetails)
+                  TextButton(
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            await context.pushNamed(
+                              AppRoutes.dietPlanDetailsName,
+                              pathParameters: {'id': plan['id'] as String},
+                            );
+                            if (mounted) setState(_load);
+                          },
+                    child: const Text('View plan details'),
+                  ),
+                for (final MapEntry(key: action, value: label)
+                    in actions.entries)
+                  switch (action) {
+                    'publish' => FilledButton(
+                      onPressed: saving ? null : () => _actOnPlan(plan, action),
+                      child: Text(label),
+                    ),
+                    'return' => OutlinedButton(
+                      onPressed: saving ? null : () => _actOnPlan(plan, action),
+                      child: Text(label),
+                    ),
+                    _ => TextButton(
+                      onPressed: saving
+                          ? null
+                          : () => action == 'edit'
+                                ? _editPlan(plan)
+                                : _actOnPlan(plan, action),
+                      child: Text(label),
+                    ),
+                  },
+              ],
+            ),
+        ],
       ),
     );
   }
+}
+
+// A second tap while the dialog closes must not also close the page.
+void _closeDialog<T>(BuildContext context, [T? answer]) {
+  if (ModalRoute.of(context)?.isCurrent ?? false) {
+    Navigator.pop(context, answer);
+  }
+}
+
+class _PublishPlanDialog extends StatelessWidget {
+  const _PublishPlanDialog({
+    required this.planTitle,
+    required this.version,
+    required this.approves,
+  });
+  final String planTitle;
+  final String version;
+
+  /// False for a plan that was already approved and only needs publishing.
+  final bool approves;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    key: const Key('publish_plan_dialog'),
+    scrollable: true,
+    title: Text(
+      approves ? 'Approve and publish this plan?' : 'Publish this plan?',
+    ),
+    content: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 8,
+      children: [
+        Text(planTitle, style: Theme.of(context).textTheme.titleMedium),
+        Text('Version $version'),
+        const Text(
+          'The client will be able to see this plan, and today becomes Day 1.',
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        key: const Key('publish_plan_cancel'),
+        onPressed: () => _closeDialog(context, false),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        key: const Key('publish_plan_confirm'),
+        onPressed: () => _closeDialog(context, true),
+        child: const Text('Publish'),
+      ),
+    ],
+  );
 }
 
 class _PlanReasonDialog extends StatefulWidget {
@@ -776,6 +1137,7 @@ class _PlanReasonDialogState extends State<_PlanReasonDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: Text(widget.title),
     content: TextField(
       autofocus: true,
@@ -786,11 +1148,11 @@ class _PlanReasonDialogState extends State<_PlanReasonDialog> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: () => _closeDialog<String>(context),
         child: const Text('Cancel'),
       ),
       FilledButton(
-        onPressed: reason.isEmpty ? null : () => Navigator.pop(context, reason),
+        onPressed: reason.isEmpty ? null : () => _closeDialog(context, reason),
         child: Text(widget.actionLabel),
       ),
     ],
@@ -1009,7 +1371,7 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
       if (!mounted) return;
       setState(() {
         saving = false;
-        warning = failure.toString();
+        warning = friendlyErrorMessage(failure, action: 'save the meal');
         foodOptions = _loadFoodOptions();
       });
     }
@@ -1102,12 +1464,19 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
       if (snapshot.hasError) {
         return Row(
           children: [
-            Expanded(child: _PlanWarning(snapshot.error.toString())),
+            Expanded(
+              child: _PlanWarning(
+                friendlyErrorMessage(
+                  snapshot.error,
+                  action: 'load the food list',
+                ),
+              ),
+            ),
             TextButton(
               onPressed: saving
                   ? null
                   : () => setState(() => foodOptions = _loadFoodOptions()),
-              child: const Text('Retry'),
+              child: const Text('Try again'),
             ),
           ],
         );
@@ -1214,6 +1583,10 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (PlanChangesRequested.isNeeded(widget.plan)) ...[
+                  PlanChangesRequested(plan: widget.plan),
+                  const SizedBox(height: 12),
+                ],
                 if (isRevision)
                   const Text(
                     'Your changes are saved as a draft. Saved versions stay unchanged.',
@@ -1279,17 +1652,26 @@ class _PlanWarning extends StatelessWidget {
   );
 }
 
-class _WorkspaceSection {
-  const _WorkspaceSection(this.items, this.error);
-  final List<Map<String, dynamic>> items;
+typedef _WorkspaceContents = ({
+  _WorkspaceSection<Map<String, dynamic>> records,
+  _WorkspaceSection<Map<String, dynamic>> managedPlans,
+  _WorkspaceSection<PublishedDietPlan> publishedPlans,
+});
+
+class _WorkspaceSection<T> {
+  const _WorkspaceSection(this.items, this.error, [this.failure]);
+  final List<T> items;
   final String? error;
-  static Future<_WorkspaceSection> load(
-    Future<List<Map<String, dynamic>>> request,
-  ) async {
+  final Object? failure;
+  static Future<_WorkspaceSection<T>> load<T>(Future<List<T>> request) async {
     try {
       return _WorkspaceSection(await request, null);
     } catch (error) {
-      return _WorkspaceSection(const [], error.toString());
+      return _WorkspaceSection(
+        const [],
+        friendlyErrorMessage(error, action: 'load this section'),
+        error,
+      );
     }
   }
 }

@@ -8,6 +8,7 @@ import '../../../repo/packages/package_repository.dart';
 import '../../../model/packages/package_models.dart';
 import '../widgets/package_card_header.dart';
 import '../widgets/payment_widgets.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 class PackagesPage extends ConsumerWidget {
   const PackagesPage({super.key, this.showDoItLater = false});
@@ -174,6 +175,28 @@ class _PackageContentState extends ConsumerState<_PackageContent> {
             ),
             const SizedBox(height: 12),
           ],
+          GradientHeader(
+            key: const Key('packages_intro'),
+            borderRadius: BorderRadius.circular(24),
+            padding: const EdgeInsets.all(20),
+            child: Row(
+              children: [
+                const IconBadge(icon: Icons.workspace_premium_outlined),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Prices are in NPR. After choosing a package, upload your '
+                    'payment proof and our team verifies it before your '
+                    'programme starts.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
           if (hasPending || hasPaid) ...[
             Text('Your membership', style: theme.textTheme.titleLarge),
             const SizedBox(height: 12),
@@ -265,65 +288,71 @@ class _PackageContentState extends ConsumerState<_PackageContent> {
                       for (final item in items)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 16),
-                          child: Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(20),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  PackageCardHeader(packageName: item.name),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    packagePrice(item.priceNpr),
-                                    style: theme.textTheme.headlineMedium,
-                                  ),
-                                  Text(
-                                    item.goalBased
+                          child: FitCard(
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                PackageCardHeader(packageName: item.name),
+                                const SizedBox(height: 12),
+                                Text(
+                                  packagePrice(item.priceNpr),
+                                  style: theme.textTheme.headlineMedium
+                                      ?.copyWith(
+                                        color: theme.colorScheme.primary,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                ),
+                                const SizedBox(height: 6),
+                                Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: StatusChip(
+                                    icon: Icons.schedule_rounded,
+                                    tone: FitTone.info,
+                                    label: item.goalBased
                                         ? item.durationLabel
                                         : '${item.durationLabel} of support',
-                                    style: theme.textTheme.bodySmall,
                                   ),
-                                  const SizedBox(height: 16),
-                                  for (final feature in item.features)
-                                    Padding(
-                                      padding: const EdgeInsets.only(bottom: 8),
-                                      child: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Icon(
-                                            Icons.check_circle_outline,
-                                            size: 20,
-                                            color: theme.colorScheme.primary,
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Expanded(child: Text(feature)),
-                                        ],
-                                      ),
-                                    ),
-                                  const SizedBox(height: 12),
-                                  FilledButton(
-                                    key: Key('select_package_${item.id}'),
-                                    onPressed:
-                                        _busyId != null ||
-                                            hasPending ||
-                                            openGoal ||
-                                            memberships.isLoading ||
-                                            !memberships.hasValue ||
-                                            memberships.hasError
-                                        ? null
-                                        : () =>
-                                              _select(item, isUpgrade: hasPaid),
-                                    child: Text(
-                                      _busyId == item.id
-                                          ? 'Selecting…'
-                                          : hasPending
-                                          ? 'Awaiting payment verification'
-                                          : 'Choose ${item.name}',
+                                ),
+                                const SizedBox(height: 16),
+                                for (final feature in item.features)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Icon(
+                                          Icons.check_circle_outline,
+                                          size: 20,
+                                          color: theme.colorScheme.primary,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(child: Text(feature)),
+                                      ],
                                     ),
                                   ),
-                                ],
-                              ),
+                                const SizedBox(height: 12),
+                                FilledButton(
+                                  key: Key('select_package_${item.id}'),
+                                  onPressed:
+                                      _busyId != null ||
+                                          hasPending ||
+                                          openGoal ||
+                                          memberships.isLoading ||
+                                          !memberships.hasValue ||
+                                          memberships.hasError
+                                      ? null
+                                      : () => _select(item, isUpgrade: hasPaid),
+                                  child: Text(
+                                    _busyId == item.id
+                                        ? 'Selecting…'
+                                        : hasPending
+                                        ? 'Awaiting payment verification'
+                                        : 'Choose ${item.name}',
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),

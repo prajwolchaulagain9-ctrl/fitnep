@@ -76,6 +76,79 @@ void main() {
   });
 
   testWidgets(
+    'dietary restrictions is shown, required and can be answered with None',
+    (tester) async {
+      // A saved draft from before the question was shown has no answer.
+      final api = _IntakeApi()
+        ..prepareRequestedRevision()
+        .._draftRevision = 1;
+      api._answers.remove('dietary_restrictions');
+      await _open(tester, api);
+      final restrictions = find.byKey(const ValueKey('dietary_restrictions'));
+      expect(restrictions, findsOneWidget);
+      expect(
+        find.widgetWithText(TextFormField, 'Dietary restrictions *'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.widgetWithText(FilterChip, 'No restrictions'),
+            )
+            .selected,
+        isFalse,
+      );
+
+      await _tap(tester, 'Save profile');
+      expect(find.text('Dietary restrictions is required.'), findsOneWidget);
+      expect(api.submissions, isEmpty);
+
+      await _tap(tester, 'No restrictions');
+      expect(restrictions, findsNothing);
+      await _tap(tester, 'Save profile');
+      expect(api.submissions, hasLength(1));
+      expect(api.submissions.single['answers']['dietary_restrictions'], 'None');
+    },
+  );
+
+  testWidgets('a saved draft shows its dietary restrictions answer', (
+    tester,
+  ) async {
+    final api = _IntakeApi()..prepareRequestedRevision();
+    api._answers['dietary_restrictions'] = 'Gluten-free';
+    await _open(tester, api);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('dietary_restrictions')),
+        matching: find.text('Gluten-free'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilterChip>(
+            find.widgetWithText(FilterChip, 'No restrictions'),
+          )
+          .selected,
+      isFalse,
+    );
+
+    // A saved "None" answer shows as the selected chip.
+    await tester.pumpWidget(const SizedBox.shrink());
+    api._answers['dietary_restrictions'] = 'None';
+    await _open(tester, api);
+    expect(find.byKey(const ValueKey('dietary_restrictions')), findsNothing);
+    expect(
+      tester
+          .widget<FilterChip>(
+            find.widgetWithText(FilterChip, 'No restrictions'),
+          )
+          .selected,
+      isTrue,
+    );
+  });
+
+  testWidgets(
     'compact dark intake uses the shared input theme and saves None',
     (tester) async {
       tester.view.physicalSize = const Size(360, 780);
@@ -110,10 +183,12 @@ void main() {
       await tester.tap(height);
       await tester.pumpAndSettle();
       final labelInset =
-          tester.getTopLeft(find.text('Height (cm)')).dx -
+          tester.getTopLeft(find.text('Height (cm) *')).dx -
           tester.getTopLeft(height).dx;
       await tester.enterText(height, '175');
       await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
+      // The BMI interpretation expands the card once both values are valid.
+      await tester.pumpAndSettle();
 
       final goals = find.byKey(const ValueKey('fitness_goals'));
       final medicalHistory = find.byKey(const ValueKey('medical_history'));
@@ -469,6 +544,8 @@ class _IntakeApi {
       'waist_cm': '78',
       'fitness_goals': 'Stay active',
       'medical_history': 'None',
+      'medications': 'None',
+      'diabetes': 'No',
       'allergies': 'None',
       'dietary_restrictions': 'None',
       'food_preferences': 'Rice',

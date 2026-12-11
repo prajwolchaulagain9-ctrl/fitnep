@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../model/admin/package_history_entity.dart';
 import '../../repo/admin/package_repository.dart';
 import 'package_management_controller.dart';
+import '../../repo/shared/friendly_error.dart';
 
 class PackageHistoryState {
   final List<PackageHistoryEntity> history;
@@ -55,7 +56,13 @@ class PackageHistoryController extends Notifier<PackageHistoryState> {
       );
     } catch (error) {
       if (!ref.mounted || generation != _generation) return;
-      state = state.copyWith(isLoading: false, errorMessage: error.toString());
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: friendlyErrorMessage(
+          error,
+          action: 'load package history',
+        ),
+      );
     }
   }
 }

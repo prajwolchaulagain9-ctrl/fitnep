@@ -10,6 +10,8 @@ import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../model/authorization/account.dart';
 import '../../../model/authorization/assigned_client.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/status_badges.dart';
 
 class AssignedClientsPage extends ConsumerStatefulWidget {
   const AssignedClientsPage({super.key});
@@ -27,23 +29,27 @@ class _AssignedClientsPageState extends ConsumerState<AssignedClientsPage> {
   String? _nextCursor;
   String? _error;
   Timer? _searchDebounce;
+  Timer? _refreshTimer;
   int _request = 0;
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(
-      onResume: () {
-        if (ModalRoute.isCurrentOf(context) ?? true) unawaited(_reload());
-      },
-    );
+    _lifecycle = AppLifecycleListener(onResume: _refreshVisible);
+    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          _clients.length <= 50) {
+        _refreshVisible();
+      }
+    });
     unawaited(_fetch(_request));
   }
 
   @override
   void dispose() {
     _lifecycle.dispose();
+    _refreshTimer?.cancel();
     _searchDebounce?.cancel();
     super.dispose();
   }
@@ -67,6 +73,12 @@ class _AssignedClientsPageState extends ConsumerState<AssignedClientsPage> {
     }
   }
 
+  void _refreshVisible() {
+    if (_loading || !(ModalRoute.isCurrentOf(context) ?? true)) return;
+    setState(() => _loading = true);
+    unawaited(_fetch(++_request));
+  }
+
   Future<void> _fetch(int request, {String? after}) async {
     try {
       final page = await ref
@@ -78,8 +90,10 @@ class _AssignedClientsPageState extends ConsumerState<AssignedClientsPage> {
           );
       if (!mounted || request != _request) return;
       setState(() {
+        if (after == null) _clients.clear();
         _clients.addAll(page.clients);
         _nextCursor = page.nextCursor;
+        _error = null;
         _loading = false;
       });
     } catch (error) {
@@ -286,54 +300,88 @@ class _AssignedClientCard extends StatelessWidget {
         client.planStatus != AssignedClientPlanStatus.unavailable ||
         intake != null ||
         lastActivity != null;
-    return Card(
-      child: InkWell(
+    final name = client.fullName.isEmpty ? client.email : client.fullName;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: FitCard(
         onTap: onOpen,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                ExcludeSemantics(
+                  child: CircleAvatar(
+                    radius: 22,
+                    backgroundColor: theme.colorScheme.primaryContainer,
                     child: Text(
-                      client.fullName.isEmpty ? client.email : client.fullName,
-                      style: theme.textTheme.titleMedium,
+                      _initials(name),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: theme.colorScheme.onPrimaryContainer,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                  if (onOpen != null) const Icon(Icons.chevron_right),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(name, style: theme.textTheme.titleMedium),
+                      Text(
+                        client.email,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (onOpen != null) const Icon(Icons.chevron_right),
+              ],
+            ),
+            if (onboarding != null) ...[
+              const SizedBox(height: 12),
+              _OnboardingSummary(summary: onboarding),
+            ],
+            if (hasMetrics) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  StatusChip(
+                    label: 'Package: ${client.packageStatus}',
+                    tone: packageStatusLabelTone(client.packageStatus),
+                  ),
+                  StatusChip(
+                    label: 'Plan: ${client.planStatus.label}',
+                    tone: planStatusTone(client.planStatus),
+                  ),
+                  if (intake != null)
+                    StatusChip(
+                      label: 'Intake: $intake',
+                      tone: intakeStatusLabelTone(intake),
+                    ),
+                  StatusChip(
+                    label: 'Last activity: $activityLabel',
+                    icon: Icons.schedule_rounded,
+                    tone: FitTone.neutral,
+                  ),
                 ],
               ),
-              Text(
-                client.email,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              if (onboarding != null) ...[
-                const SizedBox(height: 12),
-                _OnboardingSummary(summary: onboarding),
-              ],
-              if (hasMetrics) ...[
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 4,
-                  children: [
-                    Text('Package: ${client.packageStatus}'),
-                    Text('Plan: ${client.planStatus.label}'),
-                    if (intake != null) Text('Intake: $intake'),
-                    Text('Last activity: $activityLabel'),
-                  ],
-                ),
-              ],
             ],
-          ),
+          ],
         ),
       ),
     );
+  }
+
+  static String _initials(String name) {
+    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+    final letters = words.take(2).map((word) => word[0].toUpperCase()).join();
+    return letters.isEmpty ? '?' : letters;
   }
 }
 

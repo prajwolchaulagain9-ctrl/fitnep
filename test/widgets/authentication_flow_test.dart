@@ -8,6 +8,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/repo/authentication/registration_privacy.dart';
+import 'package:fitnep/repo/authorization/published_diet_plan_cache.dart';
 import 'package:fitnep/view/app.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
@@ -19,6 +20,7 @@ import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/memory_session_preference_store.dart';
@@ -101,6 +103,7 @@ Future<ProviderContainer> _open(
                   role: FitNepRole.client,
                   auditRead: false,
                   paymentsVerify: false,
+                  plansReview: false,
                 );
         }),
         notificationControllerProvider.overrideWith(EmptyNotifications.new),
@@ -146,7 +149,7 @@ void main() {
     await tester.ensureVisible(policyLink);
     await tester.tap(policyLink);
     await tester.pumpAndSettle();
-    expect(find.text('How FitNEP handles your data'), findsOneWidget);
+    expect(find.text('How FitNep handles your data'), findsOneWidget);
     expect(auth.currentUser, isNull);
 
     router.pop();
@@ -158,9 +161,11 @@ void main() {
   testWidgets('Firebase login reaches client home and logs out', (
     tester,
   ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
     final auth = _Auth();
     final preferences = MemorySessionPreferenceStore();
-    await _open(tester, auth, preferences);
+    final container = await _open(tester, auth, preferences);
 
     if (AppConfig.useFirebaseEmulators) {
       await tester.tap(find.text('View welcome screen'));
@@ -186,23 +191,34 @@ void main() {
     expect(auth.password, 'Password!12');
     expect(preferences.rememberSession, isTrue);
     expect(find.byType(ClientHomePage), findsOneWidget);
-    await tester.tap(find.byTooltip('Open navigation menu'));
+    final cache = container.read(publishedDietPlanCacheProvider);
+    final load = cache.beginLoad();
+    await cache.finishLoad('client-1', load, {
+      'id': 'saved-plan',
+      'status': 'published',
+      'version': 1,
+    });
+    final signOut = find.byTooltip('Sign out');
+    expect(signOut.hitTestable(), findsOneWidget);
+    await tester.tap(signOut);
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(
-      find.text('Logout'),
-      180,
-      scrollable: find.descendant(
-        of: find.byType(Drawer),
-        matching: find.byType(Scrollable),
-      ),
-    );
+    // Sign-out asks first; cancelling keeps the session.
+    expect(find.text('Sign out?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sign_out_cancel')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Logout'));
+    expect(auth.signOuts, 0);
+    expect(find.text('Sign out?'), findsNothing);
+    expect((await cache.read('client-1'))?.plan.id, 'saved-plan');
+
+    await tester.tap(signOut);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sign_out_confirm')));
     await tester.pumpAndSettle();
 
     expect(auth.signOuts, 1);
     expect(preferences.rememberSession, isNull);
+    expect(await PublishedDietPlanCache().read('client-1'), isNull);
     expect(find.text('Welcome back'), findsOneWidget);
     await _close(tester, auth);
   });
@@ -263,7 +279,7 @@ void main() {
     );
 
     expect(find.text('App Under Development'), findsNothing);
-    expect(find.text('Learn about FitNEP'), findsOneWidget);
+    expect(find.text('Learn about FitNep'), findsOneWidget);
     expect(auth.signOuts, 1);
     await _close(tester, auth);
   });

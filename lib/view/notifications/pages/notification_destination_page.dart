@@ -12,14 +12,15 @@ import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
-import '../../theme/app_theme.dart';
-import '../../authorization/widgets/diet_plan_meals.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../authorization/widgets/diet_plan_meal_widgets.dart';
 import '../../../repo/notifications/notification_destination_remote_datasource.dart';
 import '../../../model/notifications/notification_destination_record.dart';
 import '../../../model/notifications/notification_entity.dart';
 import '../../../viewmodel/notifications/notification_destination_controller.dart';
 import '../../../widgets/loading_message.dart';
 import 'plan_comparison_page.dart';
+import '../../../repo/shared/friendly_error.dart';
 
 final _planHistoryProvider = FutureProvider.autoDispose.family((
   ref,
@@ -84,6 +85,10 @@ class NotificationDestinationPage extends ConsumerWidget {
         type == NotificationType.dietPlan &&
         state.hasValue &&
         ref.watch(routeSessionProvider).value?.role == FitNepRole.dietitian;
+    final reviewsPlans =
+        type == NotificationType.dietPlan &&
+        version == null &&
+        ref.watch(routeSessionProvider).value?.role == FitNepRole.staff;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -127,6 +132,12 @@ class NotificationDestinationPage extends ConsumerWidget {
                 : _isPreviousVersion
                 ? 'Previous version'
                 : 'Current version',
+            review: reviewsPlans
+                ? _PlanReview(
+                    record: record,
+                    onReviewed: () => ref.invalidate(provider),
+                  )
+                : null,
             onOpenIntake: type == NotificationType.assignment
                 ? () => context.pushNamed(
                     AppRoutes.dietitianClientIntakeName,
@@ -164,6 +175,8 @@ class NotificationDestinationPage extends ConsumerWidget {
     NotificationType.intake ||
     NotificationType.membership ||
     NotificationType.consultation ||
+    NotificationType.mealReminder ||
+    NotificationType.weightReminder ||
     NotificationType.other => 'Details',
   };
 
@@ -176,8 +189,66 @@ class NotificationDestinationPage extends ConsumerWidget {
     NotificationType.intake ||
     NotificationType.membership ||
     NotificationType.consultation ||
+    NotificationType.mealReminder ||
+    NotificationType.weightReminder ||
     NotificationType.other => 'record',
   };
+}
+
+/// Takes staff from a plan's details to the screen where they decide on it.
+class _PlanReview extends StatefulWidget {
+  const _PlanReview({required this.record, required this.onReviewed});
+
+  final NotificationDestinationRecord record;
+  final VoidCallback onReviewed;
+
+  @override
+  State<_PlanReview> createState() => _PlanReviewState();
+}
+
+class _PlanReviewState extends State<_PlanReview> {
+  bool _opening = false;
+
+  Future<void> _open(String clientId) async {
+    // Repeated taps must not stack several review screens.
+    if (_opening) return;
+    _opening = true;
+    try {
+      await context.pushNamed<void>(
+        AppRoutes.assignedClientRecordsName,
+        pathParameters: {'id': clientId},
+        queryParameters: {AppRoutes.reviewPlanQuery: widget.record.id},
+      );
+    } finally {
+      _opening = false;
+    }
+    if (mounted) widget.onReviewed();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = widget.record.planStatus;
+    final clientId = widget.record.planClientId;
+    final waiting =
+        status == AssignedClientPlanStatus.submitted ||
+        status == AssignedClientPlanStatus.approved;
+    if (waiting && clientId != null) {
+      return FilledButton.icon(
+        key: const Key('review_plan_button'),
+        onPressed: () => _open(clientId),
+        icon: const Icon(Icons.fact_check_outlined),
+        label: const Text('Review this plan'),
+      );
+    }
+    return FitCard(
+      key: const Key('review_plan_unavailable'),
+      child: Text(
+        waiting
+            ? 'To review this plan, open the client from your Clients tab.'
+            : 'This plan is not waiting for review.',
+      ),
+    );
+  }
 }
 
 class _RestorePlanVersionButton extends ConsumerStatefulWidget {
@@ -437,6 +508,16 @@ class _PlanHistoryPage extends ConsumerWidget {
     final attribution = name == null
         ? 'Dietitian not recorded'
         : '$action by $name';
+    final review = entry['review'] as Map?;
+    final decision = switch (review?['status']) {
+      'returned' => 'Returned for changes',
+      'approved' => 'Approved',
+      _ => null,
+    };
+    final reviewer = review?['decided_by_name'] as String?;
+    final decisionAt = DateTime.tryParse(
+      review?['decided_at'] as String? ?? '',
+    );
     return ListTile(
       title: Wrap(
         spacing: 8,
@@ -451,6 +532,16 @@ class _PlanHistoryPage extends ConsumerWidget {
         children: [
           Text('$dateLabel · $attribution'),
           Text('${status.label} · Read only'),
+          if (decision != null) ...[
+            Text(
+              [
+                reviewer == null ? decision : '$decision by $reviewer',
+                if (decisionAt != null)
+                  DateFormat.yMMMMd().add_jm().format(decisionAt.toLocal()),
+              ].join(' · '),
+            ),
+            if (review?['reason'] case final String reason) Text(reason),
+          ],
           if (sourceVersion is int)
             Text('Restored from Version $sourceVersion'),
           TextButton(
@@ -476,6 +567,7 @@ class _RecordView extends StatelessWidget {
   final NotificationDestinationRecord record;
   final String? versionLabel;
   final Future<void> Function() onRefresh;
+  final Widget? review;
   final VoidCallback? onOpenIntake;
   final VoidCallback? onOpenRecords;
 
@@ -484,6 +576,7 @@ class _RecordView extends StatelessWidget {
     required this.record,
     required this.versionLabel,
     required this.onRefresh,
+    required this.review,
     required this.onOpenIntake,
     required this.onOpenRecords,
   });
@@ -502,6 +595,10 @@ class _RecordView extends StatelessWidget {
           24 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
+          if (review case final review?) ...[
+            review,
+            const SizedBox(height: 16),
+          ],
           if (versionLabel != null || record.readOnly) ...[
             Card(
               child: ListTile(
@@ -537,15 +634,7 @@ class _RecordView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: _accent(context).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: Icon(_icon, color: _accent(context), size: 27),
-                ),
+                IconBadge(icon: _icon, tone: _tone, size: 52),
                 const SizedBox(height: 18),
                 Text(
                   record.title,
@@ -610,7 +699,11 @@ class _RecordView extends StatelessWidget {
               'Meal schedule',
               style: Theme.of(context).textTheme.titleLarge,
             ),
-            DietPlanSchedule(days: record.planDays),
+            DietPlanSchedule(
+              days: record.planDays,
+              // Reviewers see accepted food warnings before they decide.
+              showAcknowledgements: review != null,
+            ),
           ],
           if (record.fields.isNotEmpty) ...[
             const SizedBox(height: 18),
@@ -653,19 +746,22 @@ class _RecordView extends StatelessWidget {
     NotificationType.consultation => Icons.event_available_rounded,
     NotificationType.intake ||
     NotificationType.membership ||
+    NotificationType.mealReminder ||
+    NotificationType.weightReminder ||
     NotificationType.other => Icons.description_outlined,
   };
 
-  Color _accent(BuildContext context) => switch (type) {
-    NotificationType.dietPlan => AppColors.success,
-    NotificationType.message => AppColors.info,
-    NotificationType.task => AppColors.actionPackageChange,
-    NotificationType.payment => AppColors.warning,
-    NotificationType.assignment => Theme.of(context).colorScheme.primary,
-    NotificationType.consultation => AppColors.success,
+  FitTone get _tone => switch (type) {
+    NotificationType.dietPlan => FitTone.success,
+    NotificationType.message || NotificationType.consultation => FitTone.info,
+    NotificationType.payment => FitTone.warning,
+    NotificationType.task ||
+    NotificationType.assignment ||
     NotificationType.intake ||
     NotificationType.membership ||
-    NotificationType.other => Theme.of(context).colorScheme.primary,
+    NotificationType.mealReminder ||
+    NotificationType.weightReminder ||
+    NotificationType.other => FitTone.brand,
   };
 }
 
@@ -723,53 +819,25 @@ class _DestinationErrorView extends StatelessWidget {
         : null;
     final canRetry = destinationError?.canRetry ?? true;
 
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 82,
-              height: 82,
-              decoration: BoxDecoration(
-                color: AppColors.error.withValues(alpha: 0.09),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                _icon(destinationError?.failure),
-                color: AppColors.error,
-                size: 38,
-              ),
-            ),
-            const SizedBox(height: 22),
-            Text(
-              _title(destinationError?.failure),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 10),
-            Text(
-              error.toString(),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium
-                  ?.copyWith(height: 1.5),
-            ),
-            const SizedBox(height: 24),
-            if (canRetry)
-              ElevatedButton.icon(
-                onPressed: onRetry,
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Try Again'),
-              )
-            else
-              OutlinedButton.icon(
-                onPressed: onBack,
-                icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                label: const Text('Go Back'),
-              ),
-          ],
-        ),
+    final title = _title(destinationError?.failure);
+    final icon = _icon(destinationError?.failure);
+    final message = friendlyErrorMessage(error, action: 'open this item');
+    if (canRetry) {
+      return FitErrorState(
+        icon: icon,
+        title: title,
+        message: message,
+        onRetry: onRetry,
+      );
+    }
+    return FitEmptyState(
+      icon: icon,
+      title: title,
+      message: message,
+      action: OutlinedButton.icon(
+        onPressed: onBack,
+        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+        label: const Text('Go back'),
       ),
     );
   }

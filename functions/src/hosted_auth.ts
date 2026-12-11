@@ -51,7 +51,7 @@ export function mountHostedAuth(auth: Auth, firestore: Firestore, verifier: Auth
     }
     mailer.assertConfigured();
     return new SignupEmailCodeService(new HostedEmailCodeStore(firestore),
-      (email, code) => mailer.send(email, "Verify your FitNEP email", `Your FitNEP verification code is ${code}. It expires in 10 minutes. If you did not request this, ignore this email.`), async proven => {
+      (email, code) => mailer.send(email, "Verify your FitNep email", `Your FitNep verification code is ${code}. It expires in 10 minutes. If you did not request this, ignore this email.`), async proven => {
       const latest = await auth.getUser(proven.uid);
       if (latest.disabled || latest.email !== proven.email) throw new HttpsError("failed-precondition", "Account changed.");
       await auth.updateUser(proven.uid, { email: proven.email, emailVerified: true });

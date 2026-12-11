@@ -11,6 +11,7 @@ import '../../model/admin/staff_account_entity.dart';
 import '../authentication/authentication_controller.dart';
 import 'client_list_controller.dart';
 import '../../view/routes/route_access_gate.dart';
+import '../../repo/shared/friendly_error.dart';
 
 class DietitianAssignmentOption {
   const DietitianAssignmentOption({
@@ -129,10 +130,16 @@ class ClientProfileController extends Notifier<ClientProfileState> {
 
   ClientProfileController(this._clientId);
 
-  late final GetClientByIdUseCase _getClientById;
-  late final DeactivateClientUseCase _deactivateClient;
-  late final GetAuditLogsForClientUseCase _getLogsForClient;
-  late final ClientAssignmentRepository _assignmentRepository;
+  // Riverpod keeps this notifier and calls build() again when the provider
+  // is invalidated while a page still listens, so dependencies are
+  // reassigned on every build rather than being `final`.
+  late GetClientByIdUseCase _getClientById;
+  late DeactivateClientUseCase _deactivateClient;
+  late GetAuditLogsForClientUseCase _getLogsForClient;
+  late ClientAssignmentRepository _assignmentRepository;
+
+  /// Identifies the latest load; an older load never overwrites its result.
+  int _loadGeneration = 0;
 
   @override
   ClientProfileState build() {
@@ -146,21 +153,32 @@ class ClientProfileController extends Notifier<ClientProfileState> {
   }
 
   Future<void> _load() async {
+    final generation = ++_loadGeneration;
+    bool current() => ref.mounted && generation == _loadGeneration;
     try {
       final results = await Future.wait([
         _getClientById(_clientId),
         _getLogsForClient(_clientId),
       ]);
-      if (!ref.mounted) return;
+      if (!current()) return;
       state = state.copyWith(
         client: results[0] as ClientEntity,
         auditLogs: results[1] as List<AuditLogEntity>,
         isLoading: false,
       );
     } catch (e) {
-      if (!ref.mounted) return;
-      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      if (!current()) return;
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: friendlyErrorMessage(e, action: 'load this client'),
+      );
     }
+  }
+
+  Future<void> refresh() async {
+    if (state.isLoading || state.isAssigning || state.isDeactivating) return;
+    state = state.copyWith(isLoading: true);
+    await _load();
   }
 
   Future<bool> assignDietitian(StaffAccount dietitian) async {
@@ -216,7 +234,7 @@ class ClientProfileController extends Notifier<ClientProfileState> {
     } catch (e) {
       state = state.copyWith(
         isDeactivating: false,
-        errorMessage: 'Failed to deactivate: ${e.toString()}',
+        errorMessage: friendlyErrorMessage(e, action: 'deactivate this client'),
       );
       return false;
     }
@@ -247,7 +265,7 @@ class ClientProfileController extends Notifier<ClientProfileState> {
     } catch (e) {
       state = state.copyWith(
         isDeactivating: false,
-        errorMessage: 'Failed to reactivate: ${e.toString()}',
+        errorMessage: friendlyErrorMessage(e, action: 'reactivate this client'),
       );
       return false;
     }

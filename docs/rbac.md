@@ -58,7 +58,7 @@ controls menus/actions, and `permissionForRoute` supplies reusable route guards.
 | Role | Dashboard and permitted work |
 | --- | --- |
 | Client | Existing Client home, own profile, notifications, membership/packages, privacy preferences, own records and assigned diet plans |
-| Staff | Staff home, own profile/notifications/workflow records, assigned client contact details |
+| Staff | Staff home, own profile/notifications/workflow records, assigned client contact details, reading assigned clients' shared diet plans and publishing or returning submitted ones |
 | Dietitian | Dietitian home, own profile/notifications, assigned client details, consented private records, create/edit plans for assigned active clients |
 | Admin/CEO | Admin home, user/role/status/care-team management, existing client management, packages/payment approvals/history and audit logs |
 
@@ -92,6 +92,10 @@ verified email. OTP/session/profile provisioning remain reachable during signup.
   contact details, not financial or health data.
 * Diet plan reads/writes validate the client and the current assignment.
   Creating/updating a plan derives the actor UID/role on the server.
+* `GET` and `PUT /clients/:id/daily-meals` are owner-only and use the same payment, intake, consultation, and publication requirements as the client's published plan. GET defaults to today's Nepal date and accepts `?date=YYYY-MM-DD` for the latest visible plan. It returns `scheduled_date`, `today`, and the inclusive `plan_period` (`start` and `end`, or `null` when no plan is visible). Day 1 is the published plan's calendar date in Nepal, using the saved snapshot date for legacy plans without a publication timestamp. Within the period, `day` is the calendar days since that start plus one, even if no meals are scheduled.
+* Dates without meals return `plan: null`. Dates outside the period do not have a `day`. Dates with meals include the plan and its `statuses` for the selected date. Flutter only steps between two dates inside the returned period, using UTC for calendar arithmetic and rechecking the bounds on each tap.
+* PUT still accepts only today's Nepal date. A meal occurrence is identified by the client, date, and meal key within the scheduled plan version. Firestore stores `statuses` by meal key in `client_meal_logs/{client}/days/{date}/plans/{plan}:{version}` with `client_id`, `scheduled_date`, `plan_id`, `plan_version`, and `updated_at`. Missing keys are Pending. A transaction records the first Logged or Skipped action and returns `status` and `already_recorded: false`; repeat requests return the original `status` with `already_recorded: true` without writing. No migration is needed.
+* Flutter fetches the meal schedule on dashboard open, foreground resume, and date changes using the signed-in client's API session. Log and Skip send the plan ID and version, scheduled date, meal key, and status to PUT. The dashboard shows the returned status only after the server confirms it and refetches the selected schedule. If a save cannot be confirmed, the previous status remains visible and the action can be retried. Writes affect only meal logs, not diet plan definitions.
 * Message/conversation/task/payment destinations validate ownership/participants.
   Business-authorized administrators may read payment records.
 * Admin client profiles return an explicit whitelist of business fields.
@@ -104,8 +108,10 @@ Permission matching follows Express's case-insensitive routes, optional trailing
 slash and implicit `HEAD` handling. Captured record IDs retain their original
 case. Each registered RBAC handler also checks its server-owned route policy;
 an unconfigured handler fails closed before reading storage. Diet-plan reads
-require the existing diet-plan permission before owner/assignment checks, so a
-Staff contact assignment does not grant access to plans.
+require the existing diet-plan permission before owner/assignment checks. Staff
+need a current care-team assignment and the client's nutrition-record sharing to
+read, publish or return a plan. Admins meet the same conditions to read a plan,
+and can never publish or return one.
 Dio consumers show a clear message and refresh current authority. Record denials
 remain visible while other authorized panels, such as diet-plan tools, remain
 usable.

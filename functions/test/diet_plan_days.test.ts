@@ -1,8 +1,42 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { Timestamp } from "firebase-admin/firestore";
 import { AccountInputError } from "../src/account_service";
 import { parsePlanFoodSelections, PlanFoodItem, resolvePlanFoodItems } from "../src/food_catalogue";
 import { parsePlanDays, PlanDaySelection, planDayFoodItems, planDaySelections, resolvePlanDays } from "../src/diet_plan_days";
+import { publicDietPlan } from "../src/diet_plan_workflow";
+
+it("gives clients the publication date of the visible plan, not the draft", () => {
+  const createdAt = Timestamp.fromDate(new Date("2026-12-01T00:00:00Z"));
+  const publishedAt = Timestamp.fromDate(new Date("2026-12-03T19:00:00Z"));
+  const document = {
+    status: "draft", title: "Unpublished revision",
+    created_at: createdAt, published_at: publishedAt,
+    published: { status: "published", title: "Published plan" },
+  };
+  const consultationCompletedAt = createdAt.toMillis();
+  const plan = publicDietPlan("plan", document, true, consultationCompletedAt);
+  assert.equal(plan?.title, "Published plan");
+  assert.equal(plan?.created_at, createdAt.toDate().toISOString());
+  assert.equal(plan && "published_at" in plan && plan.published_at, publishedAt.toDate().toISOString());
+  assert.equal(publicDietPlan("plan", { ...document, published: undefined }, true, consultationCompletedAt), null);
+  assert.equal(publicDietPlan("plan", document, true, null), null);
+});
+
+it("preserves legacy publication dates and uses the visible snapshot's saved date", () => {
+  const document = {
+    status: "draft",
+    created_at: "2026-12-01T00:00:00Z",
+    published_at: "2026-12-03T06:00:00+05:45",
+    published: { status: "published", title: "Published plan", created_at: "2026-12-02T00:00:00Z" },
+  };
+  const consultationCompletedAt = Date.parse(document.created_at);
+  const plan = publicDietPlan("plan", document, true, consultationCompletedAt);
+  assert.equal(plan && "published_at" in plan && plan.published_at, "2026-12-03T00:15:00.000Z");
+  const legacy = publicDietPlan("plan", { ...document, published_at: undefined }, true, consultationCompletedAt);
+  assert.equal(legacy?.created_at, "2026-12-02T00:00:00.000Z");
+  assert.equal(legacy && "published_at" in legacy, false);
+});
 
 const planDaySelectionFoodIds = (days: readonly PlanDaySelection[]) => planDaySelections(days).map(food => food.food_id);
 
@@ -58,6 +92,25 @@ describe("plan food quantities", () => {
 });
 
 describe("day-wise plan content", () => {
+  it("preserves meal reminder IDs and rejects duplicates within a day", () => {
+    const breakfast = { title: "Breakfast", reminder_id: "meal-breakfast", items: [] };
+    const lunch = { title: "Lunch", items: [] };
+    const days = [{ meals: [breakfast, lunch] }];
+    assert.deepEqual(resolvePlanDays(parsePlanDays(days)), days);
+    assert.throws(() => parsePlanDays([{ meals: [breakfast, { ...lunch, reminder_id: breakfast.reminder_id }] }]),
+      /duplicate meal reminder identifiers/);
+    assert.throws(() => parsePlanDays([{ meals: [{ ...breakfast, reminder_id: "meal-1" }, lunch] }]),
+      /duplicate meal reminder identifiers/);
+  });
+
+  it("preserves explicit meal times and rejects invalid clock values", () => {
+    const days = parsePlanDays([{ meals: [{ title: "Breakfast", time: "08:10", items: [] }] }]);
+    assert.equal(resolvePlanDays(days)[0]?.meals[0]?.time, "08:10");
+    for (const time of ["24:00", "09:60", "8:10", "", null]) {
+      assert.throws(() => parsePlanDays([{ meals: [{ title: "Breakfast", time, items: [] }] }]), AccountInputError);
+    }
+  });
+
   const sample = [
     { meals: [
       { title: "Early morning", note: "Oat porridge", items: [{ food_id: "oatmeal-cooked-water", amount: 50 }] },

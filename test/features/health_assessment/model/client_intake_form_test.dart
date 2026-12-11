@@ -23,6 +23,34 @@ void main() {
     expect(IntakeField.waist.measurement('501'), isNull);
   });
 
+  test(
+    'explains adult BMI categories and withholds them for children and teens',
+    () {
+      final underweight = assessBmi('164', '42', age: 30)!;
+      expect(underweight.bmi, 15.6);
+      expect(underweight.category, BmiCategory.underweight);
+      expect(underweight.headline, 'Underweight');
+      expect(underweight.explanation, isNotEmpty);
+
+      expect(
+        assessBmi('175', '70', age: 20)!.category,
+        BmiCategory.normalWeight,
+      );
+      expect(assessBmi('170', '80', age: 30)!.category, BmiCategory.overweight);
+      expect(assessBmi('170', '95', age: 30)!.category, BmiCategory.obesity);
+
+      final minor = assessBmi('164', '42', age: 15)!;
+      expect(minor.category, isNull);
+      expect(minor.adultCategories, isFalse);
+      expect(minor.explanation, contains('growth charts'));
+      expect(assessBmi('164', '42', age: 19)!.category, isNull);
+      expect(assessBmi('164', '42')!.category, isNull);
+
+      expect(assessBmi('', '42'), isNull);
+      expect(assessBmi('164', '0'), isNull);
+    },
+  );
+
   test('converts whole feet and fractional inches into centimeters', () {
     expect(heightInCentimeters('5', '7'), '170.18');
     expect(heightInCentimeters('5', '7.5'), '171.45');
@@ -88,6 +116,7 @@ void main() {
         'repeat_meals',
         'cook_lunch_dinner_separately',
         'allergies',
+        'dietary_restrictions',
         'disliked_foods',
         'two_day_food_intake_log',
       ],
@@ -137,55 +166,58 @@ void main() {
     );
   });
 
-  test('marks the required company form questions as required', () {
-    const required = [
-      IntakeField.fullName,
-      IntakeField.contactPhone,
-      IntakeField.contactEmail,
-      IntakeField.gender,
-      IntakeField.currentCountry,
-      IntakeField.emergencyContactPhone,
-      IntakeField.packageChoice,
+  test('requires measurements and health screening answers only', () {
+    expect(IntakeField.values.where((field) => field.required), [
       IntakeField.height,
       IntakeField.weight,
       IntakeField.medicalHistory,
-      IntakeField.allergies,
-      IntakeField.restrictions,
-      IntakeField.foodPreferences,
-      IntakeField.dietaryPreference,
-      IntakeField.mealTypes,
-      IntakeField.dailyCookingTime,
-      IntakeField.canCookDaily,
-      IntakeField.mealComplexity,
-      IntakeField.repeatMeals,
-      IntakeField.cookLunchDinner,
-      IntakeField.dislikedFoods,
-      IntakeField.twoDayFoodIntakeLog,
-      IntakeField.dailyEnergyLevels,
-      IntakeField.dailyWaterIntake,
-      IntakeField.averageSleepHours,
-      IntakeField.dailyActivityLevel,
-      IntakeField.workoutFrequency,
-    ];
-    for (final field in required) {
-      expect(field.required, isTrue, reason: field.key);
-    }
-    for (final field in [
-      IntakeField.coupon,
-      IntakeField.targetWeight,
-      IntakeField.goals,
       IntakeField.medications,
       IntakeField.diabetes,
-      IntakeField.diabetesType,
-      IntakeField.diabetesOnsetYear,
-      IntakeField.diabetesHbA1c,
-      IntakeField.diabetesFbs,
-      IntakeField.diabetesPbs,
-      IntakeField.diabetesMonitoring,
-      IntakeField.diabetesInsulinUse,
-    ]) {
-      expect(field.required, isFalse, reason: field.key);
+      IntakeField.allergies,
+      IntakeField.restrictions,
+    ]);
+    expect(
+      validateIntakeField(IntakeField.contactEmail, '', complete: true),
+      isNull,
+    );
+    expect(
+      validateIntakeField(
+        IntakeField.contactEmail,
+        'bad-email',
+        complete: true,
+      ),
+      isNotNull,
+    );
+  });
+
+  test('every required field is shown in an intake step', () {
+    // Submission checks only the fields inside steps, so a required field
+    // missing from every step could never be answered and the server would
+    // reject the form.
+    final controllers = <IntakeField, TextEditingController>{
+      for (final field in IntakeField.values) field: TextEditingController(),
+    };
+    addTearDown(() {
+      for (final controller in controllers.values) {
+        controller.dispose();
+      }
+    });
+    final visible = {
+      for (final step in IntakeStep.values)
+        ...visibleIntakeStepFields(step, controllers),
+    };
+    for (final field in IntakeField.values.where((field) => field.required)) {
+      expect(
+        IntakeStep.values.any((step) => step.fields.contains(field)),
+        isTrue,
+        reason: '${field.key} is in no step',
+      );
+      expect(visible, contains(field), reason: '${field.key} is hidden');
     }
+    expect(
+      IntakeStep.food.fields.indexOf(IntakeField.restrictions),
+      IntakeStep.food.fields.indexOf(IntakeField.allergies) + 1,
+    );
   });
 
   test('diabetes-specific questions are optional and only visible when diabetes is Yes', () {

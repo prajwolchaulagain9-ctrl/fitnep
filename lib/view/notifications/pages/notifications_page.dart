@@ -1,4 +1,4 @@
-import '../../../widgets/loading_message.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../widgets/wellness_illustration.dart';
 import '../../routes/route_access_gate.dart';
 
@@ -8,17 +8,49 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../theme/app_theme.dart';
 import '../../../model/notifications/notification_entity.dart';
 import '../../../viewmodel/notifications/notification_controller.dart';
 import '../../../viewmodel/notifications/notification_navigation.dart';
 import '../widgets/notification_tile.dart';
+import '../../../repo/shared/friendly_error.dart';
 
-class NotificationsPage extends ConsumerWidget {
-  const NotificationsPage({super.key});
+class NotificationsPage extends ConsumerStatefulWidget {
+  const NotificationsPage({this.isCustomer = false, super.key});
+
+  final bool isCustomer;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NotificationsPage> createState() => _NotificationsPageState();
+}
+
+class _NotificationsPageState extends ConsumerState<NotificationsPage> {
+  AppLifecycleListener? _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isCustomer) {
+      _lifecycle = AppLifecycleListener(onResume: _refreshHistory);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _refreshHistory());
+    }
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+
+  void _refreshHistory() {
+    if (!mounted || !(ModalRoute.isCurrentOf(context) ?? true)) return;
+    final state = ref.read(notificationControllerProvider);
+    if (!state.isLoading) {
+      unawaited(ref.read(notificationControllerProvider.notifier).refresh());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(notificationControllerProvider);
     final isMarkingAllAsRead = ref.watch(
       notificationMarkAllReadInProgressProvider,
@@ -33,7 +65,9 @@ class NotificationsPage extends ConsumerWidget {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('Notifications'),
+        title: Text(
+          widget.isCustomer ? 'Notification History' : 'Notifications',
+        ),
         actions: [
           if (unreadCount != null)
             Padding(
@@ -98,15 +132,18 @@ class NotificationsPage extends ConsumerWidget {
               ],
             );
           },
-          error: (error, _) => _ErrorState(
-            message: error.toString(),
+          error: (error, _) => FitErrorState(
+            icon: Icons.wifi_off_rounded,
+            title: 'Could not load notifications',
+            message: friendlyErrorMessage(
+              error,
+              action: 'load your notifications',
+            ),
             onRetry: () =>
                 ref.read(notificationControllerProvider.notifier).refresh(),
           ),
-          loading: () => LoadingMessage(
-            message: 'Loading notifications...',
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
+          loading: () =>
+              const FitLoadingState(label: 'Loading notifications...'),
         ),
       ),
     );
@@ -125,7 +162,11 @@ class NotificationsPage extends ConsumerWidget {
       }
     } catch (error) {
       if (context.mounted) {
-        _showMessage(context, error.toString(), isError: true);
+        _showMessage(
+          context,
+          friendlyErrorMessage(error, action: 'mark notifications as read'),
+          isError: true,
+        );
       }
     }
   }
@@ -140,8 +181,10 @@ class NotificationsPage extends ConsumerWidget {
       target = NotificationNavigationTarget.fromNotification(
         notification,
         isClient:
-            notification.type == NotificationType.intake &&
-            ref.read(routeSessionProvider).value?.role == FitNepRole.client,
+            widget.isCustomer ||
+            (notification.type == NotificationType.intake &&
+                ref.read(routeSessionProvider).value?.role ==
+                    FitNepRole.client),
       );
     } on NotificationNavigationException catch (error) {
       _showMessage(context, error.message, isError: true);
@@ -155,20 +198,31 @@ class NotificationsPage extends ConsumerWidget {
             .markAsRead(notification.id)
             .catchError((Object error) {
               if (context.mounted) {
-                _showMessage(context, error.toString(), isError: true);
+                _showMessage(
+                  context,
+                  friendlyErrorMessage(
+                    error,
+                    action: 'mark the notification as read',
+                  ),
+                  isError: true,
+                );
               }
             }),
       );
     }
 
-    unawaited(
-      context.pushNamed<void>(
-        target.routeName,
-        pathParameters: target.hasPathId
-            ? {'id': target.referenceId}
-            : const {},
-      ),
-    );
+    if (target.location case final location?) {
+      unawaited(context.push<void>(location));
+    } else {
+      unawaited(
+        context.pushNamed<void>(
+          target.routeName!,
+          pathParameters: target.hasPathId
+              ? {'id': target.referenceId}
+              : const {},
+        ),
+      );
+    }
   }
 
   void _showMessage(
@@ -189,11 +243,7 @@ class NotificationsPage extends ConsumerWidget {
                     : isSuccess
                     ? Icons.check_circle_outline_rounded
                     : Icons.info_outline,
-                color: isError
-                    ? AppColors.error
-                    : isSuccess
-                    ? AppColors.success
-                    : AppColors.info,
+                color: Theme.of(context).colorScheme.onInverseSurface,
               ),
               const SizedBox(width: 10),
               Expanded(child: Text(message)),
@@ -228,28 +278,38 @@ class _MarkAllReadBar extends StatelessWidget {
           ),
         ),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
+      // Wraps onto two lines on narrow screens with large text instead of
+      // pushing the button off the screen.
+      child: LayoutBuilder(
+        builder: (context, constraints) => Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            Text(
               '$unreadCount unread notification${unreadCount == 1 ? '' : 's'}',
               style: Theme.of(context).textTheme.labelMedium?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
                 letterSpacing: 0,
               ),
             ),
-          ),
-          TextButton.icon(
-            onPressed: isLoading ? null : onPressed,
-            icon: isLoading
-                ? const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.done_all_rounded, size: 18),
-            label: Text(isLoading ? 'Marking as read...' : 'Mark All as Read'),
-          ),
-        ],
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+              child: TextButton.icon(
+                onPressed: isLoading ? null : onPressed,
+                icon: isLoading
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.done_all_rounded, size: 18),
+                label: Text(
+                  isLoading ? 'Marking as read...' : 'Mark all as read',
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -261,76 +321,14 @@ class _UnreadCounter extends StatelessWidget {
   const _UnreadCounter({required this.count});
 
   @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: '$count unread notifications',
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: count == 0
-              ? Theme.of(context).colorScheme.surfaceContainerHighest
-              : Theme.of(context).colorScheme.primaryContainer,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: count == 0
-                ? Theme.of(context).colorScheme.outlineVariant
-                : Theme.of(context).colorScheme.primary.withValues(alpha: 0.3),
-          ),
-        ),
-        child: Text(
-          '$count unread',
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: count == 0
-                ? Theme.of(context).colorScheme.onSurfaceVariant
-                : Theme.of(context).colorScheme.primary,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ErrorState extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
-
-  const _ErrorState({required this.message, required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _StateIcon(icon: Icons.wifi_off_rounded, color: AppColors.error),
-            const SizedBox(height: 22),
-            Text(
-              'Could not load notifications',
-              style: Theme.of(context).textTheme.headlineSmall,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 10),
-            Text(
-              message,
-              style: Theme.of(context).textTheme.bodyMedium
-                  ?.copyWith(height: 1.5),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            OutlinedButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('Retry'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Semantics(
+    label: '$count unread notifications',
+    excludeSemantics: true,
+    child: StatusChip(
+      label: '$count unread',
+      tone: count == 0 ? FitTone.neutral : FitTone.brand,
+    ),
+  );
 }
 
 class _RefreshableEmptyState extends StatelessWidget {
@@ -376,27 +374,6 @@ class _RefreshableEmptyState extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _StateIcon extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-
-  const _StateIcon({required this.icon, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 88,
-      height: 88,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.09),
-        shape: BoxShape.circle,
-        border: Border.all(color: color.withValues(alpha: 0.22)),
-      ),
-      child: Icon(icon, size: 40, color: color),
     );
   }
 }

@@ -8,6 +8,7 @@ import '../../../model/nutrition/food_catalogue_item.dart';
 import '../../../repo/nutrition/food_catalogue_repository.dart';
 import 'custom_food_dialog.dart';
 import 'nutrition_form_dialog.dart';
+import '../../../repo/shared/friendly_error.dart';
 
 class FoodCataloguePicker extends ConsumerStatefulWidget {
   const FoodCataloguePicker({
@@ -15,6 +16,7 @@ class FoodCataloguePicker extends ConsumerStatefulWidget {
     this.initialSlot,
     this.replacing,
     this.allowScheduling = true,
+    this.hideNutrition = false,
     super.key,
   });
 
@@ -22,6 +24,10 @@ class FoodCataloguePicker extends ConsumerStatefulWidget {
   final DietPlanMealSlot? initialSlot;
   final DietPlanFood? replacing;
   final bool allowScheduling;
+
+  /// Hides calories, protein, carbohydrates and fat in the search results
+  /// (US21 exchange lists, which never show nutrition). Off everywhere else.
+  final bool hideNutrition;
 
   @override
   ConsumerState<FoodCataloguePicker> createState() =>
@@ -215,7 +221,10 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
             Semantics(
               liveRegion: true,
               child: Text(
-                snapshot.error.toString(),
+                friendlyErrorMessage(
+                  snapshot.error,
+                  action: 'load the food catalogue',
+                ),
                 textAlign: TextAlign.center,
               ),
             ),
@@ -247,17 +256,25 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
       key: ValueKey(_query.text.trim()),
       itemCount: foods.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (_, index) =>
-          _FoodResult(food: foods[index], onTap: () => _choose(foods[index])),
+      itemBuilder: (_, index) => _FoodResult(
+        food: foods[index],
+        hideNutrition: widget.hideNutrition,
+        onTap: () => _choose(foods[index]),
+      ),
     );
   }
 }
 
 class _FoodResult extends StatelessWidget {
-  const _FoodResult({required this.food, required this.onTap});
+  const _FoodResult({
+    required this.food,
+    required this.onTap,
+    this.hideNutrition = false,
+  });
 
   final FoodCatalogueItem food;
   final VoidCallback onTap;
+  final bool hideNutrition;
 
   @override
   Widget build(BuildContext context) {
@@ -288,21 +305,25 @@ class _FoodResult extends StatelessWidget {
                   color: theme.colorScheme.primary,
                 ),
               ),
-            Text('Per $portion ${food.standardPortionUnit}'),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                Text(
-                  food.caloriesKcal == null
-                      ? 'Calories unavailable'
-                      : '${formatFoodNumber(food.caloriesKcal!)} kcal',
-                ),
-                Text(grams(food.proteinGrams, 'protein')),
-                Text(grams(food.carbohydrateGrams, 'carbs')),
-                Text(grams(food.fatGrams, 'fat')),
-              ],
-            ),
+            if (hideNutrition)
+              Text('Measured in ${food.standardPortionUnit}')
+            else ...[
+              Text('Per $portion ${food.standardPortionUnit}'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    food.caloriesKcal == null
+                        ? 'Calories unavailable'
+                        : '${formatFoodNumber(food.caloriesKcal!)} kcal',
+                  ),
+                  Text(grams(food.proteinGrams, 'protein')),
+                  Text(grams(food.carbohydrateGrams, 'carbs')),
+                  Text(grams(food.fatGrams, 'fat')),
+                ],
+              ),
+            ],
             if (food.allergenTags.isNotEmpty)
               Text('Allergens: ${food.allergenTags.join(', ')}'),
           ],

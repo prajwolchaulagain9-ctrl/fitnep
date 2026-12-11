@@ -3,13 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
-import '../../theme/app_theme.dart';
 import '../../routes/app_routes.dart';
 import '../../../repo/health_assessment/client_intake_remote_datasource.dart';
 import '../../../repo/health_assessment/intake_history_repository.dart';
 import '../../../model/health_assessment/client_intake.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';
 import '../widgets/intake_priority_card.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../../repo/shared/friendly_error.dart';
 
 class ClientIntakePage extends ConsumerStatefulWidget {
   const ClientIntakePage({
@@ -196,8 +197,11 @@ class _ClientIntakePageState extends ConsumerState<ClientIntakePage> {
       if (!mounted) return;
       // The server may have saved the review before the response was lost.
       _reload();
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.toString())));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(friendlyErrorMessage(error, action: 'save the review')),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -261,14 +265,14 @@ class _IntakeView extends StatelessWidget {
           title: 'Allergies',
           values: intake.allergies,
           icon: Icons.warning_amber_rounded,
-          color: AppColors.error,
+          tone: FitTone.danger,
         ),
         const SizedBox(height: 12),
         IntakePriorityCard(
           title: 'Medical conditions',
           values: intake.medicalConditions,
           icon: Icons.medical_information_outlined,
-          color: AppColors.warning,
+          tone: FitTone.warning,
         ),
         const SizedBox(height: 24),
         Text('Complete intake', style: Theme.of(context).textTheme.titleLarge),
@@ -315,40 +319,34 @@ class _ReviewStatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (
-      title,
-      description,
-      icon,
-      color,
-      background,
-    ) = switch (intake.status) {
+    final (title, description, icon, tone) = switch (intake.status) {
       ClientIntakeStatus.reviewed => (
         'Reviewed',
         'The intake form has been reviewed.',
         Icons.check_circle_outline_rounded,
-        AppColors.success,
-        AppColors.statusActiveContainer,
+        FitTone.success,
       ),
       ClientIntakeStatus.informationRequested => (
-        'Pending Information',
+        'Pending information',
         _requestDescription,
         Icons.info_outline_rounded,
-        AppColors.warning,
-        AppColors.statusPendingContainer,
+        FitTone.warning,
       ),
       ClientIntakeStatus.submitted => (
         'Awaiting review',
         'The submitted information is awaiting your care team’s review.',
         Icons.schedule_rounded,
-        AppColors.info,
-        Theme.of(context).colorScheme.surfaceContainerHighest,
+        FitTone.info,
       ),
     };
+    // Tone colours keep the title at WCAG AA contrast in light and dark mode.
+    final colors = fitToneColors(context, tone);
+    final color = colors.foreground;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.statusSurface(context, color, background),
-        borderRadius: BorderRadius.circular(16),
+        color: colors.background,
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Row(
@@ -412,42 +410,56 @@ class _ReviewActionsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Review form', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 6),
-            Text(
-              'Save one outcome for this intake form.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            if (isSaving) ...[
-              const SizedBox(height: 16),
-              const LinearProgressIndicator(),
+    return FitCard(
+      key: const Key('intake_review_actions'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const IconBadge(icon: Icons.fact_check_outlined),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Review form',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Save one outcome for this intake form.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
             ],
+          ),
+          if (isSaving) ...[
             const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: isSaving ? null : onMarkReviewed,
-              icon: const Icon(Icons.check_rounded),
-              label: const Text('Mark as reviewed'),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: isSaving ? null : onRequestMissingInformation,
-              icon: const Icon(Icons.playlist_add_rounded),
-              label: const Text('Request missing information'),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: isSaving ? null : onRequestClarification,
-              icon: const Icon(Icons.help_outline_rounded),
-              label: const Text('Request clarification'),
-            ),
+            const LinearProgressIndicator(),
           ],
-        ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: isSaving ? null : onMarkReviewed,
+            icon: const Icon(Icons.check_rounded),
+            label: const Text('Mark as reviewed'),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: isSaving ? null : onRequestMissingInformation,
+            icon: const Icon(Icons.playlist_add_rounded),
+            label: const Text('Request missing information'),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: isSaving ? null : onRequestClarification,
+            icon: const Icon(Icons.help_outline_rounded),
+            label: const Text('Request clarification'),
+          ),
+        ],
       ),
     );
   }
@@ -524,20 +536,17 @@ class _IntakeSectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(section.title, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 12),
-            for (var index = 0; index < section.fields.length; index++) ...[
-              _IntakeFieldRow(field: section.fields[index]),
-              if (index < section.fields.length - 1) const Divider(height: 24),
-            ],
+    return FitCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(section.title, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 12),
+          for (var index = 0; index < section.fields.length; index++) ...[
+            _IntakeFieldRow(field: section.fields[index]),
+            if (index < section.fields.length - 1) const Divider(height: 24),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -585,7 +594,7 @@ class _IntakeError extends StatelessWidget {
             const Icon(Icons.description_outlined, size: 52),
             const SizedBox(height: 16),
             Text(
-              error.toString(),
+              friendlyErrorMessage(error, action: 'load the intake'),
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyLarge,
             ),

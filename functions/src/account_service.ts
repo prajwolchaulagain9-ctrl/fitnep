@@ -15,6 +15,7 @@ export interface Account {
   deactivated_at?: string | null; deactivation_reason?: string | null;
   audit_read?: true;
   payments_verify?: true;
+  plans_review?: true;
 }
 export class AccountInputError extends Error {}
 
@@ -53,6 +54,8 @@ export function accountFrom(id: string, data: Record<string, unknown> | undefine
           ? { audit_read: true as const } : {}),
         ...(data.role === "staff" && (data.permissions as { payments_verify?: unknown } | undefined)?.payments_verify === true
           ? { payments_verify: true as const } : {}),
+        ...(data.role === "staff" && (data.permissions as { plans_review?: unknown } | undefined)?.plans_review === true
+          ? { plans_review: true as const } : {}),
     role_revision: typeof data.role_revision === "number" ? data.role_revision : 0,
     account_status: data.account_status as Account["account_status"],
     created_at: data.created_at.toDate().toISOString(), updated_at: data.updated_at.toDate().toISOString(),
@@ -164,12 +167,21 @@ export class FirestoreAccountService {
     const doc = await this.firestore.collection("users").doc(identifier(uid)).get();
     return doc.exists ? accountFrom(uid, doc.data()) : this.provision(await this.auth.getUser(uid));
   }
-  async list(after?: string, role?: UserRole): Promise<Account[]> {
+  async list(after?: string, role?: UserRole): Promise<{ accounts: Account[]; nextCursor: string | null }> {
     let query = this.firestore.collection("users").orderBy(FieldPath.documentId());
     if (role) query = query.where("role", "==", role);
     if (after) query = query.startAfter(identifier(after));
     const result = await query.limit(50).get();
-    return result.docs.map(doc => accountFrom(doc.id, doc.data()));
+    const accounts: Account[] = [];
+    for (const doc of result.docs) {
+      try {
+        accounts.push(accountFrom(doc.id, doc.data()));
+      } catch (error) {
+        if (!(error instanceof PermissionDeniedError)) throw error;
+      }
+    }
+    // Advance past every scanned document, including invalid accounts.
+    return { accounts, nextCursor: result.size === 50 ? result.docs.at(-1)!.id : null };
   }
   async get(id: string): Promise<Account> {
     const doc = await this.firestore.collection("users").doc(identifier(id)).get();
@@ -294,7 +306,7 @@ export class FirestoreAccountService {
   async change(actor: AuthenticatedUser, uid: string, body: Record<string, unknown>): Promise<Account> {
     identifier(uid);
     if (actor.uid === uid) throw new PermissionDeniedError("Administrators cannot change their own role or status.");
-    const grant = (["audit_read", "payments_verify"] as const).find(key => Object.hasOwn(body, key));
+    const grant = (["audit_read", "payments_verify", "plans_review"] as const).find(key => Object.hasOwn(body, key));
     if (grant) {
       if (Object.keys(body).length !== 1 || typeof body[grant] !== "boolean") {
         throw new AccountInputError("Supply one boolean staff permission.");
@@ -336,6 +348,8 @@ export class FirestoreAccountService {
           ? { "permissions.audit_read": FieldValue.delete() } : {}),
         ...(target.payments_verify && (role !== target.role || status === "inactive")
           ? { "permissions.payments_verify": FieldValue.delete() } : {}),
+        ...(target.plans_review && (role !== target.role || status === "inactive")
+          ? { "permissions.plans_review": FieldValue.delete() } : {}),
         ...(!isRole ? { deactivated_at: status === "inactive" ? FieldValue.serverTimestamp() : FieldValue.delete(),
           deactivation_reason: status === "inactive" && typeof body.reason === "string" ? body.reason.trim() : FieldValue.delete() } : {}),
         updated_at: FieldValue.serverTimestamp() });
@@ -365,7 +379,7 @@ export class FirestoreAccountService {
     return this.get(uid);
   }
   private async changeStaffGrant(actor: AuthenticatedUser, uid: string,
-    grant: "audit_read" | "payments_verify", enabled: boolean): Promise<Account> {
+    grant: "audit_read" | "payments_verify" | "plans_review", enabled: boolean): Promise<Account> {
     await this.firestore.runTransaction(async transaction => {
       const targetRef = this.firestore.collection("users").doc(uid);
       const [admin, staff] = await Promise.all([
@@ -419,7 +433,7 @@ export class FirestoreAccountService {
       }
       const client = await this.get(row.id);
       if (client.role === "client" && client.account_status === "active") {
-        const progress = await readClientOnboardingProgress(this.firestore, client.id, { assignedStaff: true });
+        const progress = await readClientOnboardingProgress(this.firestore, client.id, { respectSharing: true });
         result.push({ id: client.id, full_name: client.full_name, email: client.email,
           onboarding: onboardingProgressSummary(progress) });
       }
@@ -486,5 +500,6 @@ export function sessionPayload(account: Account) {
   const permissions: Permission[] = [...rolePermissions[account.role]];
   if (account.role === "staff" && account.audit_read) permissions.push("view_audit_logs");
   if (account.role === "staff" && account.payments_verify) permissions.push("verify_payments");
+  if (account.role === "staff" && account.plans_review) permissions.push("review_plans");
   return { account, permissions };
 }

@@ -24,6 +24,7 @@ void main() {
             role: FitNepRole.admin,
             auditRead: false,
             paymentsVerify: false,
+            plansReview: false,
           ),
         ),
         staffAccountRepositoryProvider('admin-1')
@@ -96,12 +97,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.writes.last.path, 'admin/staff-accounts/team-1/active');
       expect(api.writes.last.data, containsPair('is_active', active));
-      expect(
-        find.text(
-          'team@fitnep.test • Staff • ${active ? 'Active' : 'Inactive'}',
-        ),
-        findsOneWidget,
-      );
+      // Email, role and status are shown as text and toned pills.
+      expect(find.text('team@fitnep.test'), findsOneWidget);
+      expect(find.text('Staff'), findsOneWidget);
+      expect(find.text(active ? 'Active' : 'Inactive'), findsOneWidget);
+      expect(find.text(active ? 'Inactive' : 'Active'), findsNothing);
     }
 
     await tester.tap(find.byTooltip('Staff account history'));

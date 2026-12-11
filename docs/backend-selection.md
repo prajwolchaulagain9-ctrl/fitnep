@@ -55,3 +55,37 @@ which overrides blank template values.
 The current task's testing after the laptop-only request did not use the phone.
 See [email delivery evidence](signup-email-fixes.md) for confirmed OTP and
 temporary-password delivery, and the environment values to copy to Render.
+
+## Daily meals on the client dashboard
+
+The Meals card uses `GET` and `PUT /clients/:id/daily-meals`. A healthy `/healthz`
+does not guarantee those routes are deployed. If the card only shows **Could not
+load meals**, check that the Android app is reaching a backend built from a
+revision with the daily-meals routes. The Render configuration targets
+`development` with automatic deploys disabled; rebuilding Flutter alone does not
+update that service.
+
+Compare the `build_sha` from `/healthz` with the revision containing the route.
+The debug Meals log distinguishes HTTP failures, connection failures and invalid
+responses without logging tokens, session IDs, client IDs or response bodies.
+
+To point an already running Android debug build at the current checkout using
+its default local URL, build the API, forward the local port and start the same
+API against the shared Firebase project:
+
+```powershell
+npm --prefix functions run build
+adb -s <device-id> reverse tcp:3300 tcp:3300
+node functions/scripts/start-live-local.cjs --skip-workflow-recovery
+```
+
+This mode skips background reconciliation and notification delivery. The
+server still performs normal session and access checks. After the local backend
+is reachable, tap **Try again**; the backend resolver may take up to 15 seconds
+to stop using its cached remote selection.
+
+To preview without deploying, use the local server and Android setup above.
+Sign in as a client with a published plan whose date range includes today in
+Nepal. A date with no assigned meals shows **No meals scheduled**, not a retry
+error. Test Log and Skip against the local Firebase emulators rather than
+changing a live client's history.

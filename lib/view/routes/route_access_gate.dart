@@ -21,6 +21,7 @@ typedef RouteSession = ({
   FitNepRole? role,
   bool auditRead,
   bool paymentsVerify,
+  bool plansReview,
 });
 
 extension RouteSessionAuthorization on RouteSession {
@@ -28,6 +29,7 @@ extension RouteSessionAuthorization on RouteSession {
     role,
     auditRead: auditRead,
     paymentsVerify: paymentsVerify,
+    plansReview: plansReview,
   );
 }
 
@@ -44,13 +46,20 @@ final routeSessionProvider = FutureProvider.autoDispose<RouteSession?>((
     final user = ref.read(authenticationStateProvider).value;
     return user == null
         ? null
-        : (uid: user.uid, role: null, auditRead: false, paymentsVerify: false);
+        : (
+            uid: user.uid,
+            role: null,
+            auditRead: false,
+            paymentsVerify: false,
+            plansReview: false,
+          );
   }
   return (
     uid: account.id,
     role: account.isActive ? account.role : null,
     auditRead: account.isActive && account.auditRead,
     paymentsVerify: account.isActive && account.paymentsVerify,
+    plansReview: account.isActive && account.plansReview,
   );
 }, retry: (retryCount, error) => null);
 
@@ -60,12 +69,14 @@ class RouteAccessGate extends ConsumerWidget {
     required this.requiredPermission,
     required this.builder,
     this.requiresClientOnboarding = false,
+    this.allowOfflineMeals = false,
     super.key,
   });
 
   final String requiredPermission;
   final WidgetBuilder builder;
   final bool requiresClientOnboarding;
+  final bool allowOfflineMeals;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -79,7 +90,7 @@ class RouteAccessGate extends ConsumerWidget {
             title: 'Access unavailable',
             message: error is AuthorizationFailure
                 ? error.message
-                : 'FitNEP could not verify your session. Please try again.',
+                : 'FitNep could not verify your session. Please try again.',
             onRetry: () {
               ref.invalidate(accountSessionProvider);
               ref.invalidate(routeSessionProvider);
@@ -89,7 +100,7 @@ class RouteAccessGate extends ConsumerWidget {
             if (session == null) {
               return const _AccessMessage(
                 title: 'Sign in required',
-                message: 'Sign in to access this FitNEP page.',
+                message: 'Sign in to access this FitNep page.',
               );
             }
             if (!session.authorization.hasPermission(requiredPermission)) {
@@ -106,7 +117,12 @@ class RouteAccessGate extends ConsumerWidget {
                   : Builder(builder: builder),
             );
             if (AppConfig.hostedSessionsEnabled) {
-              child = HostedSessionGate(uid: session.uid, child: child);
+              child = HostedSessionGate(
+                uid: session.uid,
+                allowOfflineClientSession:
+                    allowOfflineMeals && session.role == FitNepRole.client,
+                child: child,
+              );
             }
             if (!AppConfig.useFirebaseEmulators &&
                 session.role == FitNepRole.client) {
@@ -172,11 +188,11 @@ class _AccessMessage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: AppBar(title: const Text('FitNEP')),
+    appBar: AppBar(title: const Text('FitNep')),
     body: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -193,7 +209,7 @@ class _AccessMessage extends ConsumerWidget {
                 ),
               FilledButton(
                 onPressed: () => context.go(AppRoutes.dashboard),
-                child: const Text('Back to FitNEP'),
+                child: const Text('Back to FitNep'),
               ),
               if (ref.watch(authenticationStateProvider).value != null)
                 TextButton(

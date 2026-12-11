@@ -1,22 +1,17 @@
 import 'package:flutter/material.dart';
 
+import 'ui/fitnep_ui.dart';
+
+/// The older loading API, kept for its call sites. It draws the shared
+/// [FitLoadingState], which also announces the message to screen readers.
 class LoadingMessage extends StatelessWidget {
   const LoadingMessage({super.key, required this.message, this.style});
 
   final String message;
+
+  /// No longer used; the shared loading state picks its own text style.
   final TextStyle? style;
 
   @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const CircularProgressIndicator(),
-          const SizedBox(height: 16),
-          Text(message, style: style),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => FitLoadingState(label: message);
 }

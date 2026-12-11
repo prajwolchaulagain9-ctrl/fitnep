@@ -34,12 +34,12 @@ class AboutPage extends StatelessWidget {
           const SizedBox(height: 16),
           const Center(child: FitNepWordmark()),
           const SizedBox(height: 32),
-          Text('About FitNEP', style: theme.textTheme.headlineMedium),
+          Text('About FitNep', style: theme.textTheme.headlineMedium),
           const SizedBox(height: 8),
           Text(FitNepWordmark.tagline, style: theme.textTheme.bodyMedium),
           const SizedBox(height: 24),
           Text(
-            'FitNEP brings clients and their nutrition team into one place, '
+            'FitNep brings clients and their nutrition team into one place, '
             'with a focus on practical plans and steady progress.',
             style: theme.textTheme.bodyMedium,
           ),
@@ -55,7 +55,7 @@ class AboutPage extends StatelessWidget {
           ),
           const _Detail(
             title: 'Your next step',
-            description: 'A suitable package is the starting point for your FitNEP journey.',
+            description: 'A suitable package is the starting point for your FitNep journey.',
           ),
           const SizedBox(height: 16),
           OutlinedButton.icon(

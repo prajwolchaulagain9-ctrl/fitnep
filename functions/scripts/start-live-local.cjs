@@ -26,7 +26,8 @@ if (process.env.FIREBASE_AUTH_EMULATOR_HOST || process.env.FIRESTORE_EMULATOR_HO
   const auth = getAuth(firebase);
   const firestore = getFirestore(firebase);
   const dependencies = createFitnepDependencies(auth, firestore);
-  const recovery = startWorkflowRecovery(firestore, auth, () => dependencies.privateRecordsStore.recoverPhotoUploads());
+  const recovery = process.argv.includes('--skip-workflow-recovery') ? undefined
+    : startWorkflowRecovery(firestore, auth, () => dependencies.privateRecordsStore.recoverPhotoUploads());
   const buildSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workspace, encoding: 'utf8', windowsHide: true }).trim();
   const app = mountHostedAuth(auth, firestore, dependencies.authVerifier, process.env);
   // Use the configured Brevo delivery on Render when local secrets are absent.
@@ -49,7 +50,7 @@ if (process.env.FIREBASE_AUTH_EMULATOR_HOST || process.env.FIRESTORE_EMULATOR_HO
   function start(serverApp) {
     serverApp.use(createNotificationApp({
       ...dependencies,
-      recoverCommittedEvents: recovery.drain,
+      recoverCommittedEvents: recovery?.drain,
       platformSessions: new FirestorePlatformSessionService(firestore, dependencies.auditWriter, 900),
       manualVerificationEnabled: false,
       health: { buildSha, checkReady: async () => { await firestore.doc('_runtime/health').get(); } },

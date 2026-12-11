@@ -17,9 +17,11 @@ import { intakeFields as intakeAnswerFields } from "./client_intake_answers";
 import { AuthenticatedUser } from "./domain";
 import { FirestorePrivateRecordsStore } from "./firestore_private_records_store";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
-import { FirestorePackageService } from "./package_membership_service";
+import { FirestorePackageService, hasVerifiedPackage } from "./package_membership_service";
 import { hasValidPrivacyAcceptance } from "./privacy_policy_acceptance";
+import { completedWeightPeriod, weightReminderPreferences } from "./weight_reminders";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   ClientIntakeError,
@@ -36,6 +38,7 @@ import {
   IntakeWorkspace,
   intakeReviewOperationId,
   submittedIntakeStatus,
+  recordedIntakeStatus,
 } from "./client_intake_service";
 
 const reservedKeys = new Set([
@@ -108,14 +111,14 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
       const indexed = new Map<number, string | null>();
       for (const snapshot of snapshots.docs) {
         const data = snapshot.data();
-        if (data.client_id !== clientId || data.status === "draft" ||
+        if (data.client_id !== clientId || !readableIntakeStatus(clientId, data) ||
             !Number.isSafeInteger(data.version) || data.version < 1 || snapshot.id !== String(data.version)) {
           throw invalidIntake();
         }
         indexed.set(data.version, dateValue(data.submitted_at));
       }
       // A legacy intake may be the only stored record before the first revision.
-      if (head?.exists && head.get("status") !== "draft") {
+      if (head?.exists && readableIntakeStatus(clientId, head.data())) {
         const owner = head.get("client_id");
         const version = head.get("version") ?? 1;
         if ((owner !== undefined && owner !== clientId) || !Number.isSafeInteger(version) || version < 1) {
@@ -154,7 +157,7 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
       // saved answers only when they match the very next draft revision.
       if (draft.exists && workspace.version === input.expectedVersion &&
           workspace.draftRevision === input.expectedDraftRevision + 1 &&
-          JSON.stringify(workspace.answers) === JSON.stringify(input.answers)) {
+          isDeepStrictEqual(workspace.answers, input.answers)) {
         return { data: workspace };
       }
       requireCurrentWorkspace(workspace, input);
@@ -178,7 +181,7 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
     return this.reads.readResource(actor, {
       clientId: actor.uid, category: "intakes", recordId: "submitted", ownerOnly: true,
     }, async transaction => {
-      const { workspace, intake, draft, acceptance, profile, legacy } = await this.loadWorkspace(transaction, actor);
+      const { workspace, intake, draft, acceptance, profile, legacy, membership } = await this.loadWorkspace(transaction, actor);
       const healthOnly = !hasLegacyIntakeDetails(input.answers);
       const operationId = createHash("sha256").update(input.requestId).digest("hex");
       const receiptRef = intake.ref.collection("submissions").doc(operationId);
@@ -194,6 +197,9 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
       }
 
       requireCurrentWorkspace(workspace, input);
+      if (!hasVerifiedPackage(membership)) {
+        throw new ClientIntakeError(409, "Your package payment must be verified before you submit your health intake.");
+      }
       if (healthOnly && !workspace.profileReady) throw profileIncomplete();
       const now = Timestamp.now();
       let bmi: number;
@@ -204,9 +210,11 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
         throw error;
       }
       const versions = intake.ref.collection("versions");
-      const [previous, assignment] = await Promise.all([
+      const reminderRef = weightReminderPreferences(this.firestore, actor.uid);
+      const [previous, assignment, reminderPreferences] = await Promise.all([
         workspace.version === 0 ? null : transaction.get(versions.doc(String(workspace.version))),
         getCurrentAssignment(this.firestore, actor.uid, transaction),
+        transaction.get(reminderRef),
       ]);
       const guardianConfirmed = healthOnly ? workspace.guardianConfirmed
         : this.confirmGuardian(transaction, actor, acceptance, input, correlationId, profile.get("date_of_birth"));
@@ -231,6 +239,8 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
       }
       transaction.create(versions.doc(String(version)), submitted);
       transaction.set(intake.ref, submitted);
+      const period = completedWeightPeriod(reminderPreferences.get("weight_reminder_schedule"), now);
+      if (period) transaction.update(reminderRef, { weight_reminder_completed_period: period });
       if (draft.exists) transaction.delete(draft.ref);
       transaction.create(receiptRef, { version, fingerprint });
       const action = workspace.version === 0 ? "intake.submitted" : "intake.revised";
@@ -252,7 +262,7 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
     const [intake, draft, membership, profile] = await Promise.all([
       transaction.get(intakeRef),
       transaction.get(intakeRef.collection("private").doc("draft")),
-      this.membership.membershipStatusForDisplay(actor.uid, transaction),
+      this.membership.membershipStatusForDisplay(actor.uid, transaction, true),
       transaction.get(this.firestore.doc(`users/${actor.uid}`)),
     ]);
     if ((draft.exists && draft.get("client_id") !== actor.uid) ||
@@ -271,10 +281,10 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
     const legacy = legacyProfileDetails(profile.data() ?? {}, draft.get("answers"), intake.get("answers"));
     const birthDate = profile.get("date_of_birth") ?? legacy.date_of_birth;
     const guardianConfirmed = acceptance.get("guardian_consent_confirmed") === true;
-    let profileReady = false;
+    let clientAge: number | undefined;
     if (typeof birthDate === "string") {
       try {
-        profileReady = intakeAge(birthDate, new Date()) >= 18 || guardianConfirmed;
+        clientAge = intakeAge(birthDate, new Date());
       } catch (error) {
         if (!(error instanceof IntakeAnswerError)) throw error;
       }
@@ -287,14 +297,15 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
       answers: savedAnswers === undefined
         ? {
           ...(displayName && displayName !== email ? { full_name: displayName.slice(0, 160) } : {}),
-          ...(email ? { contact_email: email.slice(0, 254) } : {}),
         }
         : parseSavedAnswers(savedAnswers),
       membershipActive: membership === "active",
+      paymentVerified: hasVerifiedPackage(membership),
+      clientAge,
       guardianConfirmed,
-      profileReady,
+      profileReady: clientAge !== undefined && (clientAge >= 18 || guardianConfirmed),
     };
-    return { workspace, intake, draft, acceptance, profile, legacy };
+    return { workspace, intake, draft, acceptance, profile, legacy, membership };
   }
 
   private async currentAcceptance(transaction: Transaction, uid: string) {
@@ -356,7 +367,9 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
       if (!intake.exists) {
         throw new ClientIntakeError(404, "Client intake form not found.");
       }
-      if (intake.get("status") === "draft") throw new ClientIntakeError(404, "No submitted intake form exists.");
+      if (!readableIntakeStatus(clientId, intake.data())) {
+        throw new ClientIntakeError(404, "No submitted intake form exists.");
+      }
       if (version !== undefined && (intake.get("version") ?? 1) !== version) throw invalidIntake();
       return { data: parseIntake(clientId, intake.data()) };
     }, correlationId);
@@ -395,7 +408,9 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
       if (review.expectedVersion !== undefined && review.expectedVersion !== version) {
         throw new ClientIntakeError(409, "The intake version changed. Reload before reviewing.");
       }
-      if (intake.get("status") === "draft") throw new ClientIntakeError(400, "Only submitted intake versions can be reviewed.");
+      if (recordedIntakeStatus(clientId, intake.data()) === null) {
+        throw new ClientIntakeError(400, "Only submitted intake versions can be reviewed.");
+      }
       const sameReview = intake.get("review_action") === review.action &&
         (intake.get("review_note") ?? null) === review.note && intake.get("reviewed_by_id") === dietitianId;
       const expectedRevision = review.expectedReviewRevision;
@@ -492,7 +507,7 @@ function submittedData(
       ...(answers.full_name ? { full_name: answers.full_name } : {}),
       ...(answers.contact_email ? { contact_email: answers.contact_email } : {}),
       ...(answers.contact_phone ? { contact_phone: answers.contact_phone } : {}),
-      food_preferences: answers.food_preferences,
+      ...(answers.food_preferences ? { food_preferences: answers.food_preferences } : {}),
     },
   };
 }
@@ -518,10 +533,8 @@ export function parseIntake(
   clientId: string,
   data: DocumentData | undefined,
 ): ClientIntakeRecord {
-  if (data === undefined ||
-      (data.client_id !== undefined && data.client_id !== clientId)) {
-    throw invalidIntake();
-  }
+  const status = readableIntakeStatus(clientId, data);
+  if (data === undefined || status === null) throw invalidIntake();
 
   const sections: ClientIntakeSection[] = [];
   addSection(sections, "Health information", data.health_information);
@@ -551,13 +564,25 @@ export function parseIntake(
     sections,
     submittedAt: dateValue(data.submitted_at),
     updatedAt: dateValue(data.updated_at),
-    status: submittedIntakeStatus(data.status, data.review_action),
+    status,
     review: {
       action: reviewAction(data.review_action),
       note: optionalText(data.review_note),
       updatedAt: dateValue(data.review_updated_at),
     },
   };
+}
+
+function readableIntakeStatus(clientId: string, data: DocumentData | undefined) {
+  if (!data || (data.client_id !== undefined && data.client_id !== clientId)) return null;
+  const recorded = recordedIntakeStatus(clientId, data);
+  if (recorded !== null) return recorded;
+  // Older clinical records can still be read without implying a dated onboarding submission.
+  if (data.answers === undefined && data.submitted_at == null &&
+      (data.status === "submitted" || data.status === "reviewed" || data.status === "information_requested")) {
+    return submittedIntakeStatus(data.status, data.review_action);
+  }
+  return null;
 }
 
 function reviewAction(value: unknown): ClientIntakeReviewAction | null {

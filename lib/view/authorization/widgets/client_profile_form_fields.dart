@@ -60,11 +60,11 @@ class ClientProfileFormFields extends StatelessWidget {
             header: true,
             child: Text('Personal details', style: theme.textTheme.titleLarge),
           ),
-          const SizedBox(height: 8),
-          Text('Sign-in email', style: theme.textTheme.labelLarge),
-          Text(signInEmail),
+          const SizedBox(height: 6),
+          Text('Sign-in email', style: theme.textTheme.labelMedium),
+          Text(signInEmail, style: theme.textTheme.bodySmall),
         ],
-        const SizedBox(height: 18),
+        const SizedBox(height: 12),
         TextFormField(
           key: fieldKeys[ClientProfileField.name],
           controller: name,
@@ -82,7 +82,7 @@ class ClientProfileFormFields extends StatelessWidget {
           ),
           onChanged: (_) => onChanged(ClientProfileField.name),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         BirthDateField(
           key: fieldKeys[ClientProfileField.birthDate],
           controller: birthDate,
@@ -112,12 +112,17 @@ class ClientProfileFormFields extends StatelessWidget {
               style: theme.textTheme.bodySmall,
             ),
           ),
-        const SizedBox(height: 16),
-        Text('Gender (optional)', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 6),
+        const SizedBox(height: 14),
+        Text(
+          'Gender (optional)',
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 8),
         Wrap(
           spacing: 8,
-          runSpacing: 4,
+          runSpacing: 8,
           children: [
             for (final option in const [
               'Woman',
@@ -128,6 +133,10 @@ class ClientProfileFormFields extends StatelessWidget {
             ])
               ChoiceChip(
                 label: Text(option),
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                 selected: gender == option,
                 onSelected: enabled
                     ? (selected) => onGenderChanged(selected ? option : '')
@@ -135,11 +144,11 @@ class ClientProfileFormFields extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
         if (journey) ...[
-          Text('Sign-in email', style: theme.textTheme.labelLarge),
-          Text(signInEmail),
-          const SizedBox(height: 12),
+          Text('Sign-in email', style: theme.textTheme.labelMedium),
+          Text(signInEmail, style: theme.textTheme.bodySmall),
+          const SizedBox(height: 10),
         ],
         TextFormField(
           key: fieldKeys[ClientProfileField.email],
@@ -163,7 +172,7 @@ class ClientProfileFormFields extends StatelessWidget {
           ),
           onChanged: (_) => onChanged(ClientProfileField.email),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         TextFormField(
           key: fieldKeys[ClientProfileField.phone],
           controller: phone,

@@ -1,0 +1,312 @@
+import 'package:fitnep/model/consultations/consultation.dart';
+import 'package:fitnep/model/notifications/notification_destination_record.dart';
+import 'package:fitnep/model/shared/nepal_time.dart';
+import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/view/authorization/pages/assigned_clients_page.dart';
+import 'package:fitnep/view/authorization/pages/client_records_page.dart';
+import 'package:fitnep/view/authorization/pages/profile_page.dart';
+import 'package:fitnep/view/consultations/pages/dietitian_consultation_agenda_page.dart';
+import 'package:fitnep/view/dietitian/pages/dietitian_client_page.dart';
+import 'package:fitnep/view/dietitian/pages/dietitian_home_page.dart';
+import 'package:fitnep/view/dietitian/widgets/dietitian_bottom_navigation.dart';
+import 'package:fitnep/view/notifications/pages/notifications_page.dart';
+import 'package:fitnep/view/routes/app_router.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/viewmodel/authorization/account_session.dart';
+import 'package:fitnep/viewmodel/dietitian/dietitian_dashboard_summary.dart';
+import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
+import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../support/offline_hosted_session.dart';
+import 'dietitian_fakes.dart';
+
+void main() {
+  group('agenda summary', () {
+    Consultation item(String id, DateTime at, [String status = 'scheduled']) =>
+        Consultation.fromJson(consultationJson(id, at, status: status));
+
+    test('counts today and the Sunday-to-Saturday Nepal week', () {
+      // Wednesday 9 Dec 2026, 10:00 in Nepal.
+      final now = nepalWallClockToUtc(DateTime(2026, 12, 9, 10));
+      DateTime nepal(int day, int hour) =>
+          nepalWallClockToUtc(DateTime(2026, 12, day, hour));
+      final summary = summarizeDietitianAgenda([
+        item('earlier-today', nepal(9, 8), 'completed'),
+        item('later-today', nepal(9, 15)),
+        item('cancelled-today', nepal(9, 11), 'cancelled'),
+        item('sunday', nepal(6, 9)),
+        item('saturday-late', nepal(12, 23)),
+        item('previous-saturday', nepal(5, 12)),
+        item('next-sunday', nepal(13, 6)),
+      ], now);
+
+      expect(summary.today.map((c) => c.id), ['earlier-today', 'later-today']);
+      expect(summary.todayScheduled.map((c) => c.id), ['later-today']);
+      expect(summary.thisWeekCount, 4);
+      expect(summary.nextUpcoming?.id, 'later-today');
+    });
+
+    test('a late-evening UTC time counts on the next Nepal day', () {
+      // 19:00 UTC on 8 Dec is 00:45 on 9 Dec in Nepal.
+      final now = nepalWallClockToUtc(DateTime(2026, 12, 9, 9));
+      final summary = summarizeDietitianAgenda([
+        item('just-after-midnight', DateTime.utc(2026, 12, 8, 19)),
+      ], now);
+      expect(summary.today.single.id, 'just-after-midnight');
+    });
+
+    test('greeting name skips the Dt. title', () {
+      expect(dietitianFirstName('Dt. Pratik Ojha'), 'Pratik');
+      expect(dietitianFirstName('Anjana Gautam'), 'Anjana');
+      expect(dietitianFirstName('  '), isNull);
+    });
+  });
+
+  testWidgets(
+    'dietitian tabs open every page and home never loads client lists',
+    (tester) async {
+      final api = DietitianApi(
+        consultations: [
+          consultationJson(
+            'today',
+            DateTime.now().add(const Duration(minutes: 30)),
+          ),
+        ],
+      );
+      final router = await _pumpRouter(tester, api, AppRoutes.dietitianHome);
+
+      expect(find.byType(DietitianHomePage), findsOneWidget);
+      expect(find.text('Hello, Pratik'), findsOneWidget);
+      expect(find.byKey(const Key('dietitian_home_today_tile')), findsOne);
+      expect(find.byKey(const Key('dietitian_home_week_tile')), findsOne);
+      expect(api.paths, contains('dietitian/consultations'));
+      expect(api.paths, isNot(contains('clients/assigned')));
+      expect(
+        api.paths.where((path) => path.startsWith('clients/')),
+        isEmpty,
+        reason: 'the home screen must not read client records',
+      );
+
+      final expectations = <DietitianTab, (String, Type)>{
+        DietitianTab.clients: (AppRoutes.assignedClients, AssignedClientsPage),
+        DietitianTab.agenda: (
+          AppRoutes.dietitianConsultations,
+          DietitianConsultationAgendaPage,
+        ),
+        DietitianTab.notifications: (
+          AppRoutes.notifications,
+          NotificationsPage,
+        ),
+        DietitianTab.profile: (AppRoutes.ownProfile, ProfilePage),
+        DietitianTab.home: (AppRoutes.dietitianHome, DietitianHomePage),
+      };
+      for (final MapEntry(key: tab, value: (path, page))
+          in expectations.entries) {
+        await tester.tap(find.byKey(ValueKey('dietitian_tab_${tab.name}')));
+        await tester.pumpAndSettle();
+        expect(router.routeInformationProvider.value.uri.path, path);
+        expect(find.byType(page), findsOneWidget, reason: tab.label);
+        final bar = tester.widget<DietitianBottomNavigation>(
+          find.byType(DietitianBottomNavigation),
+        );
+        expect(bar.current, tab);
+        expect(tester.takeException(), isNull);
+      }
+
+      final shortcut = find.byKey(const Key('dietitian_home_clients_shortcut'));
+      await tester.scrollUntilVisible(
+        shortcut,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(shortcut);
+      await tester.pumpAndSettle();
+      expect(find.byType(AssignedClientsPage), findsOneWidget);
+      expect(find.text('Package: Active'), findsOneWidget);
+      expect(find.text('Plan: Returned'), findsOneWidget);
+      expect(find.text('Intake: Pending information'), findsOneWidget);
+    },
+  );
+
+  testWidgets('staff and admin keep their pages without dietitian tabs', (
+    tester,
+  ) async {
+    await _pumpRouter(
+      tester,
+      DietitianApi(role: 'staff'),
+      AppRoutes.assignedClients,
+      role: FitNepRole.staff,
+    );
+    expect(find.byType(AssignedClientsPage), findsOneWidget);
+    expect(find.byType(DietitianBottomNavigation), findsNothing);
+
+    await _pumpRouter(
+      tester,
+      DietitianApi(role: 'admin'),
+      AppRoutes.ownProfile,
+      role: FitNepRole.admin,
+    );
+    expect(find.byType(ProfilePage), findsOneWidget);
+    expect(find.byType(DietitianBottomNavigation), findsNothing);
+  });
+
+  testWidgets('client overview shows the client and opens existing pages', (
+    tester,
+  ) async {
+    final api = DietitianApi();
+    await _pumpRouter(tester, api, '/dietitian/assigned-clients/client-1');
+
+    expect(find.byType(DietitianClientPage), findsOneWidget);
+    expect(find.text('Asha Sharma'), findsOneWidget);
+    expect(find.text('AS'), findsOneWidget);
+    expect(find.text('asha@example.test'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Assigned at'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Assigned at'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Records and diet plans'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final records = find.text('Records and diet plans');
+    final intake = find.text('Open full intake form');
+    expect(
+      tester.getTopLeft(records).dy,
+      lessThan(tester.getTopLeft(intake).dy),
+    );
+    expect(api.paths, contains('clients/client-1/onboarding'));
+    expect(api.paths, contains('clients/client-1/consultations'));
+
+    await tester.tap(records);
+    await tester.pumpAndSettle();
+    expect(find.byType(ClientRecordsPage), findsOneWidget);
+    expect(api.paths, contains('clients/client-1/diet-plans'));
+  });
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('dietitian screens fit 320px at 2x text ($mode)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final soon = DateTime.now().add(const Duration(minutes: 20));
+      final api = DietitianApi(
+        consultations: [
+          consultationJson(
+            'a',
+            soon,
+            client: 'Asha Sharma Thapa Magar Bhandari',
+          ),
+          consultationJson(
+            'b',
+            DateTime.now().subtract(const Duration(days: 2)),
+            status: 'completed',
+          ),
+          consultationJson(
+            'c',
+            DateTime.now().subtract(const Duration(days: 3)),
+            status: 'cancelled',
+          ),
+        ],
+      );
+      for (final path in [
+        AppRoutes.dietitianHome,
+        AppRoutes.assignedClients,
+        AppRoutes.dietitianConsultations,
+        '/dietitian/assigned-clients/client-1',
+      ]) {
+        await _pumpRouter(tester, api, path, mode: mode, textScale: 2);
+        expect(tester.takeException(), isNull, reason: path);
+        if (path == AppRoutes.dietitianHome) {
+          expect(find.byTooltip('Sign out').hitTestable(), findsOneWidget);
+        }
+        final scrollable = find.byType(Scrollable);
+        if (scrollable.evaluate().isNotEmpty) {
+          await tester.fling(scrollable.first, const Offset(0, -2000), 3000);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: '$path scrolled');
+        }
+      }
+    });
+  }
+}
+
+Future<GoRouter> _pumpRouter(
+  WidgetTester tester,
+  DietitianApi api,
+  String location, {
+  FitNepRole role = FitNepRole.dietitian,
+  ThemeMode mode = ThemeMode.light,
+  double textScale = 1,
+}) async {
+  final container = ProviderContainer(
+    retry: (_, _) => null,
+    overrides: [
+      offlineHostedSessionOverride,
+      routeSessionProvider.overrideWith(
+        (ref) async => (
+          uid: 'dietitian-1',
+          role: role,
+          auditRead: false,
+          paymentsVerify: false,
+          plansReview: false,
+        ),
+      ),
+      accountSessionProvider.overrideWith(
+        (ref) => Stream.value(dietitianAccount(role)),
+      ),
+      authorizationRepositoryProvider.overrideWithValue(api),
+      notificationRepositoryProvider.overrideWithValue(NoNotifications()),
+      notificationDestinationProvider.overrideWith(
+        (ref, request) async => const NotificationDestinationRecord(
+          id: 'client-1',
+          title: 'Asha Sharma',
+          description: null,
+          fields: [
+            NotificationDestinationField(
+              label: 'Email',
+              value: 'asha@example.test',
+            ),
+            NotificationDestinationField(
+              label: 'Assigned at',
+              value: '1 Dec 2026',
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  final router = container.read(appRouterProvider);
+  router.go(location);
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: mode,
+        routerConfig: router,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return router;
+}

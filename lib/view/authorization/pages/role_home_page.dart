@@ -7,6 +7,8 @@ import '../../routes/route_access_gate.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
+import '../../authentication/confirm_sign_out.dart';
+import '../../authentication/widgets/dashboard_sign_out_button.dart';
 
 typedef RoleMenuItem = ({
   String label,
@@ -70,6 +72,12 @@ const roleMenuItems = <RoleMenuItem>[
     icon: Icons.people_outline,
   ),
   (
+    label: 'Plan reviews',
+    permission: 'review_plans',
+    path: AppRoutes.planReviews,
+    icon: Icons.fact_check_outlined,
+  ),
+  (
     label: 'Consultation agenda',
     permission: 'view_consultation_agenda',
     path: AppRoutes.dietitianConsultations,
@@ -116,11 +124,13 @@ List<RoleMenuItem> menusForRole(
   FitNepRole? role, {
   bool auditRead = false,
   bool paymentsVerify = false,
+  bool plansReview = false,
 }) {
   final authorization = AuthorizationService(
     role,
     auditRead: auditRead,
     paymentsVerify: paymentsVerify,
+    plansReview: plansReview,
   );
   return roleMenuItems
       .where((item) => authorization.hasPermission(item.permission))
@@ -132,7 +142,10 @@ class RoleHomePage extends ConsumerWidget {
   final FitNepRole role;
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: AppBar(title: Text('${role.label} dashboard')),
+    appBar: AppBar(
+      title: Text('${role.label} dashboard'),
+      actions: const [DashboardSignOutButton()],
+    ),
     drawer: const RoleNavigationDrawer(),
     body: ListView(
       padding: const EdgeInsets.all(20),
@@ -140,7 +153,7 @@ class RoleHomePage extends ConsumerWidget {
         const Center(child: FitNepWordmark(width: 90)),
         const SizedBox(height: 20),
         Text(
-          'Welcome to FitNEP',
+          'Welcome to FitNep',
           style: Theme.of(context).textTheme.headlineMedium,
         ),
         const SizedBox(height: 8),
@@ -154,6 +167,8 @@ class RoleHomePage extends ConsumerWidget {
           auditRead: ref.watch(routeSessionProvider).value?.auditRead ?? false,
           paymentsVerify:
               ref.watch(routeSessionProvider).value?.paymentsVerify ?? false,
+          plansReview:
+              ref.watch(routeSessionProvider).value?.plansReview ?? false,
         ))
           Card(
             child: ListTile(
@@ -203,6 +218,7 @@ class RoleNavigationDrawer extends ConsumerWidget {
               role,
               auditRead: session?.auditRead ?? false,
               paymentsVerify: session?.paymentsVerify ?? false,
+              plansReview: session?.plansReview ?? false,
             ))
               ListTile(
                 leading: Icon(item.icon),
@@ -242,18 +258,12 @@ class RoleNavigationDrawer extends ConsumerWidget {
                 child: Text(action.errorMessage!),
               ),
             ListTile(
+              key: const Key('drawer_sign_out'),
               leading: const Icon(Icons.logout),
-              title: const Text('Logout'),
+              title: const Text('Sign out'),
               onTap: action.isLoading
                   ? null
-                  : () async {
-                      final success = await ref
-                          .read(authenticationControllerProvider.notifier)
-                          .signOut();
-                      if (success && context.mounted) {
-                        context.go(AppRoutes.loginPath);
-                      }
-                    },
+                  : () => confirmAndSignOut(context, ref),
             ),
           ],
         ),

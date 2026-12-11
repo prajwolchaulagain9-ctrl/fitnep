@@ -1,7 +1,7 @@
 import '../../model/admin/package_entity.dart';
 import '../../model/admin/package_history_entity.dart';
 import 'package_repository.dart';
-import 'package_remote_datasource.dart';
+import 'admin_package_remote_datasource.dart';
 
 class PackageRepositoryImpl implements PackageRepository {
   final PackageRemoteDatasource _remoteDatasource;

@@ -5,42 +5,83 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../repo/authentication/hosted_session_service.dart';
 import '../../../viewmodel/authentication/hosted_session_ready.dart';
+import '../../../viewmodel/client/offline_published_plan.dart';
 
-class HostedSessionGate extends ConsumerWidget {
-  const HostedSessionGate({super.key, required this.uid, required this.child});
+class HostedSessionGate extends ConsumerStatefulWidget {
+  const HostedSessionGate({
+    super.key,
+    required this.uid,
+    required this.child,
+    this.allowOfflineClientSession = false,
+  });
   final String uid;
   final Widget child;
+  final bool allowOfflineClientSession;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ref
-      .watch(hostedSessionReadyProvider(uid))
-      .when(
-        // Returning from a platform picker must keep the current form mounted
-        // while the session is checked. A forced reload still shows loading.
-        skipLoadingOnRefresh: true,
-        loading: () =>
-            const Scaffold(body: Center(child: CircularProgressIndicator())),
-        error: (_, _) => Scaffold(
-          body: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'FitNEP could not confirm your session. Check your connection and try again.',
-                  ),
-                  TextButton(
-                    onPressed: () =>
-                        ref.invalidate(hostedSessionReadyProvider(uid)),
-                    child: const Text('Try again'),
-                  ),
-                ],
-              ),
+  ConsumerState<HostedSessionGate> createState() => _HostedSessionGateState();
+}
+
+class _HostedSessionGateState extends ConsumerState<HostedSessionGate> {
+  String? _verifiedSession;
+
+  @override
+  void didUpdateWidget(HostedSessionGate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.uid != widget.uid) _verifiedSession = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = hostedSessionReadyProvider(widget.uid);
+    final state = ref.watch(ready);
+    if (widget.allowOfflineClientSession) {
+      final offline = offlineClientSessionProvider(widget.uid);
+      // Keep the expiry check ready before a failed resume can unmount Meals.
+      final saved = ref.watch(offline).asData?.value;
+      ref.listen(ready, (_, next) {
+        if (next.asData?.value != null) ref.invalidate(offline);
+      });
+      final transient = canShowSavedPlan(state.error);
+      if (state.asData case final verified?) {
+        _verifiedSession = verified.value;
+      } else if (state.hasError && !transient) {
+        _verifiedSession = null;
+      }
+      if (saved != null &&
+          _verifiedSession == saved.id &&
+          (transient || state.isLoading)) {
+        return widget.child;
+      }
+    }
+    return state.when(
+      // Returning from a platform picker must keep the current form mounted
+      // while the session is checked. A forced reload still shows loading.
+      skipLoadingOnRefresh: true,
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      error: (_, _) => Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'FitNep could not confirm your session. Check your connection and try again.',
+                ),
+                TextButton(
+                  onPressed: () => ref.invalidate(ready),
+                  child: const Text('Try again'),
+                ),
+              ],
             ),
           ),
         ),
-        data: (_) => child,
-      );
+      ),
+      data: (_) => widget.child,
+    );
+  }
 }
 
 // Polling and lifecycle resume only verify. Taps/keyboard input report activity.

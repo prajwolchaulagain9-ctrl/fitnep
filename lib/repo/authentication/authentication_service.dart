@@ -214,7 +214,7 @@ class AuthenticationService {
         code: 'invalid-credential',
       ),
       'user-disabled' => const AuthenticationFailure(
-        'This account has been disabled. Contact FitNEP support.',
+        'This account has been disabled. Contact FitNep support.',
         code: 'user-disabled',
       ),
       'too-many-requests' => const AuthenticationFailure(
@@ -222,8 +222,12 @@ class AuthenticationService {
         code: 'too-many-requests',
       ),
       'network-request-failed' => const AuthenticationFailure(
-        'Check your connection and try again.',
+        'FitNep could not reach the sign-in service. Check your connection and try again.',
         code: 'network-request-failed',
+      ),
+      'internal-error' => const AuthenticationFailure(
+        'The FitNep sign-in service is temporarily unavailable. Please try again.',
+        code: 'auth-service-unavailable',
       ),
       'operation-not-allowed' => const AuthenticationFailure(
         'Email and password sign-in is not enabled for this Firebase project.',

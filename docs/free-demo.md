@@ -42,13 +42,20 @@ demo as a hidden background process, stop it and save its state with:
 
 ## Run on the connected Android phone
 
-In another terminal, forward the local ports over USB:
+Connect and unlock the phone, enable USB debugging, and accept the computer's
+authorization prompt. In another terminal, forward the demo ports and run
+Flutter with the Android device ID:
 
 ```powershell
-D:\Android\Sdk\platform-tools\adb.exe reverse tcp:9099 tcp:9099
-D:\Android\Sdk\platform-tools\adb.exe reverse tcp:3000 tcp:3000
-flutter run -d 0874637289000589 --dart-define=USE_FIREBASE_EMULATORS=true
+.\scripts\connect-demo-phone.ps1 -Device <adb-serial>
+flutter run -d <adb-serial> --dart-define=USE_FIREBASE_EMULATORS=true
 ```
+
+`adb reverse` mappings are cleared when the USB connection reconnects, the
+ADB server restarts or the phone reboots. Re-run the three forwards (or
+`scripts/connect-demo-phone.ps1`, which applies all of them) before retesting.
+The app uses Firestore on **18080**, not 18088; the Auth emulator is **9099**
+and the local API is **3000**.
 
 For an Android emulator, add
 `--dart-define=FIREBASE_EMULATOR_HOST=10.0.2.2` and use its device ID.
@@ -66,13 +73,13 @@ testing, use the [team backend setup](backend-selection.md).
 
 ## Demonstrate US 9
 
-1. Sign in as `demo-client@fitnep.test` and select one of the four programs.
-2. Confirm selection. The package displays **Pending** and has no Active dates.
-3. Log out and sign in as `demo-admin@fitnep.test`.
-4. Open **Review payment** and choose **Verify and activate**. The prefilled
-   DEMO reference is an audit marker; no real payment takes place.
-5. Go back and sign in as the demo client again. The package displays **Active**,
-   start/end dates in Nepal time and server-derived days remaining.
+1. Start the phone checker below with an unused demo membership.
+2. When prompted, sign in as `demo-client@fitnep.test` and select One Month
+   Program. Confirm **Pending** in **My Membership**.
+3. Continue the checker to verify the simulated payment with the demo admin
+   account through the loopback API.
+4. Refresh **My Membership**. The package displays **Active**, start/end dates
+   in Nepal time and server-derived days remaining.
 
 The backend enforces roles, token revocation, price snapshots, idempotency and
 date overlap. There is no client activation bypass or payment-gateway SDK.
@@ -85,7 +92,7 @@ verification because real money handling is outside the project scope.
 
 ## Repeat the phone check
 
-To check the sample meals and published plan without a phone, start the demo
+To check the sample meals and plan visibility without a phone, start the demo
 backend (no reset needed), wait for **Free FitNEP demo ready**, then run:
 
 ```powershell
@@ -104,12 +111,30 @@ Start a fresh local demo with `scripts/start-free-demo.ps1 -Reset`, then run:
 python -u scripts/check-free-demo.py --apk build/app/outputs/flutter-apk/app-debug.apk
 ```
 
-The checker installs the APK, restores USB port forwarding, selects Basic,
-verifies it through the admin screen and reloads the client's Active membership.
-It checks saved dates, 30 days remaining, the Rs. 2,000 price snapshot and a 403
-response when the client tries to approve its own payment. Screenshots are saved
-to `.dart_tool/free-demo-check/`. With multiple ADB devices connected, choose
-one with `--device <serial>`.
+The checker installs the APK and restores USB port forwarding. Sign in and
+select One Month Program on the phone when prompted. The checker verifies the
+test payment through the local API with the demo admin account. Refresh
+**My Membership** on the phone when prompted. The checker confirms the saved
+dates, 30 days remaining, the Rs. 2,000 price snapshot, and a 403 response for
+client payment verification. Screenshots are saved to
+`.dart_tool/free-demo-check/`. With multiple ADB devices connected, choose one
+with `--device <serial>`.
+
+To check the rest of onboarding, enable nutrition-record sharing and save an
+intake draft. Confirm the intake remains in progress, then submit it. In **Users
+and roles**, assign the client to `demo-dietitian@fitnep.test` and add
+`demo-staff@fitnep.test` to the care team. Schedule a consultation as the
+dietitian and confirm the plan remains locked. Once the consultation takes
+place, record its completion and submit a plan for review. Sign in as the staff
+member, open the plan from the notification with **Review this plan**, then
+select **Approve and publish** and confirm. No admin step is needed. Refresh the
+client dashboard, the dietitian's assigned records, and the admin profile. Check
+for six completed stages and the published plan in the client's nutrition
+records.
+
+To check the return path, select **Return for changes** on a submitted plan and
+enter a note. The dietitian is notified and sees the note while editing, until
+the plan is published or returned again with a newer note.
 
 The checker requires an empty demo membership list and stops early if previous
 demo selections remain. Stop the current server before starting with `-Reset`;

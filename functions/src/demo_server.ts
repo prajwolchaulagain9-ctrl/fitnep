@@ -7,7 +7,7 @@ import { ClientAssignmentAlreadyExistsError } from "./client_assignment_service"
 import type { AuthenticatedUser, UserRole } from "./domain";
 import { enrollmentPrograms } from "./enrollment_programs";
 import { createNotificationApp } from "./http_app";
-import { saveOnboarding } from "./onboarding";
+import { saveOnboarding } from "./client_measurement_setup";
 import { FirestorePrivacyAcceptanceStore, privacyPolicyVersion } from "./privacy_policy_acceptance";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { parseRecord } from "./private_records";
@@ -147,7 +147,9 @@ async function main() {
     await seedNutrition(client.uid, dietitian, true);
   }
   const recovery = startWorkflowRecovery(db, auth);
-  const api = createNotificationApp({ ...dependencies, recoverCommittedEvents: recovery.drain });
+  const api = createNotificationApp({
+    ...dependencies, manualVerificationEnabled: true, recoverCommittedEvents: recovery.drain,
+  });
   const server = api.listen(3000, "127.0.0.1", () => {
     console.log("Free FitNEP demo ready at http://127.0.0.1:3000. No real money is processed.");
   });

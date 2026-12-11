@@ -49,6 +49,69 @@ void main() {
     expect(profile.saved['status'], 'completed');
   });
 
+  testWidgets(
+    'skipping on the review screen saves measurements and opens Home',
+    (tester) async {
+      final profile = _ProfileApi();
+      await _open(tester, profile);
+      await _tap(tester, 'Get started');
+      await tester.enterText(find.byKey(const ValueKey('height_cm')), '170');
+      await tester.enterText(find.byKey(const ValueKey('weight_kg')), '61');
+      await _tap(tester, 'Review setup');
+      expect(find.text('Explore packages'), findsOneWidget);
+
+      await _tap(tester, 'Skip for now');
+
+      expect(find.text('Client Home'), findsOneWidget);
+      expect(find.text('Package selection'), findsNothing);
+      expect(profile.saved, {
+        'status': 'skipped',
+        'heightCm': 170,
+        'weightKg': 61,
+      });
+    },
+  );
+
+  testWidgets('shows and saves feet-and-inches measurements during setup', (
+    tester,
+  ) async {
+    final profile = _ProfileApi();
+    await _open(tester, profile, theme: AppTheme.dark);
+    await _tap(tester, 'Get started');
+    await _tap(tester, 'ft and in');
+
+    final feet = find.byKey(const ValueKey('height_feet'));
+    final inches = find.byKey(const ValueKey('height_inches'));
+    await tester.enterText(feet, '5');
+    await tester.enterText(inches, '12');
+    await tester.enterText(find.byKey(const ValueKey('weight_kg')), '65.5');
+    await _tap(tester, 'Review setup');
+    expect(find.text('Use whole feet and inches under 12.'), findsOneWidget);
+    expect(profile.writes, isEmpty);
+
+    await tester.enterText(inches, '7');
+    await tester.pumpAndSettle();
+    expect(find.text('22.6 kg/m²'), findsOneWidget);
+    await _tap(tester, 'cm');
+    expect(find.text('170.18'), findsOneWidget);
+    await _tap(tester, 'ft and in');
+    expect(tester.widget<TextFormField>(inches).controller?.text, '7');
+    await _tap(tester, 'Review setup');
+    expect(find.text('Height 5 ft 7 in'), findsOneWidget);
+    expect(find.text('22.6 kg/m²'), findsOneWidget);
+    expect(profile.writes.single, {
+      'expected_client_id': 'client-1',
+      'status': 'draft',
+      'heightCm': 170.18,
+      'weightKg': 65.5,
+    });
+
+    await _tap(tester, 'Explore packages');
+    expect(find.text('Package selection'), findsOneWidget);
+    expect(profile.saved['heightCm'], 170.18);
+    expect(profile.saved['status'], 'completed');
+  });
+
   testWidgets('skips with partial input and resumes on a later visit', (
     tester,
   ) async {
@@ -58,7 +121,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('height_cm')), '165.5');
     await tester.enterText(find.byKey(const ValueKey('weight_kg')), '0');
     await _tap(tester, 'Skip for now');
-    expect(find.text('Package selection'), findsOneWidget);
+    expect(find.text('Client Home'), findsOneWidget);
     expect(profile.saved, {'status': 'skipped', 'heightCm': 165.5});
 
     await _tap(tester, 'Resume setup');
@@ -79,12 +142,16 @@ void main() {
     expect(double.tryParse(weight.controller.text), 65);
     await _tap(tester, 'Review setup');
     await _tap(tester, 'Finish setup');
-    expect(find.text('Package selection'), findsOneWidget);
+    expect(find.text('Client Home'), findsOneWidget);
     expect(profile.saved['status'], 'completed');
   });
 }
 
-Future<void> _open(WidgetTester tester, _ProfileApi profile) async {
+Future<void> _open(
+  WidgetTester tester,
+  _ProfileApi profile, {
+  ThemeData? theme,
+}) async {
   tester.view.physicalSize = const Size(375, 680);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -98,9 +165,13 @@ Future<void> _open(WidgetTester tester, _ProfileApi profile) async {
       ),
       GoRoute(
         path: AppRoutes.clientPackages,
+        builder: (_, _) => const Scaffold(body: Text('Package selection')),
+      ),
+      GoRoute(
+        path: AppRoutes.clientHome,
         builder: (context, _) => Consumer(
           builder: (context, ref, _) => Scaffold(
-            appBar: AppBar(title: const Text('Package selection')),
+            appBar: AppBar(title: const Text('Client Home')),
             body:
                 ref.watch(clientOnboardingStatusProvider('client-1')).value ==
                     ClientOnboardingStatus.skipped
@@ -118,7 +189,10 @@ Future<void> _open(WidgetTester tester, _ProfileApi profile) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [authorizationRepositoryProvider.overrideWithValue(profile)],
-      child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+      child: MaterialApp.router(
+        theme: theme ?? AppTheme.light,
+        routerConfig: router,
+      ),
     ),
   );
   await tester.pumpAndSettle();

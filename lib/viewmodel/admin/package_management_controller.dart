@@ -3,10 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../repo/shared/api_client.dart';
 import '../authorization/authorization_refresh.dart';
 import '../notifications/notification_controller.dart';
-import '../../repo/admin/package_remote_datasource.dart';
+import '../../repo/admin/admin_package_remote_datasource.dart';
 import '../../repo/admin/package_repository_impl.dart';
 import '../../model/admin/package_entity.dart';
 import '../../repo/admin/package_repository.dart';
+import '../../repo/shared/friendly_error.dart';
 
 final packageRemoteDatasourceProvider = Provider<PackageRemoteDatasource>((
   ref,
@@ -87,7 +88,10 @@ class PackageManagementController extends Notifier<PackageManagementState> {
       );
     } catch (error) {
       if (!ref.mounted || generation != _generation) return;
-      state = state.copyWith(isLoading: false, errorMessage: error.toString());
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: friendlyErrorMessage(error, action: 'load packages'),
+      );
     }
   }
 
@@ -173,7 +177,10 @@ class PackageManagementController extends Notifier<PackageManagementState> {
       return updated;
     } catch (error) {
       if (ref.mounted && generation == _generation) {
-        state = state.copyWith(isSaving: false, errorMessage: error.toString());
+        state = state.copyWith(
+          isSaving: false,
+          errorMessage: friendlyErrorMessage(error, action: 'save the package'),
+        );
       }
       rethrow;
     }
@@ -206,7 +213,10 @@ class PackageManagementController extends Notifier<PackageManagementState> {
       return updated;
     } catch (error) {
       if (ref.mounted && generation == _generation) {
-        state = state.copyWith(isSaving: false, errorMessage: error.toString());
+        state = state.copyWith(
+          isSaving: false,
+          errorMessage: friendlyErrorMessage(error, action: 'save the package'),
+        );
       }
       rethrow;
     }

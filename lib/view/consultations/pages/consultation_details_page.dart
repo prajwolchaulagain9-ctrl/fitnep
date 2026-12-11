@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../widgets/consultation_details_view.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../../repo/shared/friendly_error.dart';
 
 /// Opened from a consultation notification. Access is enforced by the backend:
 /// clients only see their own consultation and dietitians only assigned ones.
@@ -20,16 +22,8 @@ class ConsultationDetailsPage extends ConsumerWidget {
       body: SafeArea(
         top: false,
         child: state.when(
-          loading: () => const Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircularProgressIndicator(),
-                SizedBox(height: 16),
-                Text('Loading consultation...'),
-              ],
-            ),
-          ),
+          loading: () =>
+              const FitLoadingState(label: 'Loading consultation...'),
           error: (error, _) => _ConsultationErrorView(
             error: error,
             onRetry: () => ref.invalidate(provider),
@@ -119,7 +113,7 @@ class _ConsultationErrorView extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              error.toString(),
+              friendlyErrorMessage(error, action: 'load the consultation'),
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium,
             ),

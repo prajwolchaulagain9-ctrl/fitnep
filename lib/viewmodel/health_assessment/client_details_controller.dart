@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../repo/authorization/client_profile_repository.dart';
+import '../../repo/packages/package_repository.dart';
+import '../../model/packages/package_models.dart';
 import '../../model/onboarding/client_onboarding_status.dart';
 import '../onboarding/client_onboarding_providers.dart';
 import '../../model/health_assessment/client_intake_form.dart';
@@ -38,6 +40,31 @@ class ClientDetailsController {
   Future<IntakeFormWorkspace> loadWorkspace() =>
       _ref.read(intakeWorkspaceRepositoryProvider).load(_clientId);
 
+  /// The client's current program, used to show the package name instead of a
+  /// stored package id. Failures are non-fatal: the form stays editable.
+  Future<({String id, String name})?> currentPackage() async {
+    try {
+      final memberships = await _ref
+          .read(packageRepositoryProvider)
+          .memberships();
+      if (memberships.isEmpty) return null;
+      final ranked = [...memberships]
+        ..sort((first, second) {
+          int rank(PackageMembership membership) => switch (membership.status) {
+            MembershipStatus.active => 0,
+            MembershipStatus.scheduled => 1,
+            MembershipStatus.pending => 2,
+            MembershipStatus.expired => 3,
+          };
+          return rank(first).compareTo(rank(second));
+        });
+      final package = ranked.first.package;
+      return (id: package.id, name: package.name);
+    } on Object {
+      return null;
+    }
+  }
+
   Future<Map<IntakeField, String>> startingMeasurements(
     IntakeFormWorkspace workspace,
   ) async {
@@ -72,7 +99,7 @@ class ClientDetailsController {
     if (fresh.profileReady != true) {
       throw const ClientIntakeException(
         ClientIntakeFailure.server,
-        'FitNEP could not confirm your date of birth. Please try again.',
+        'FitNep could not confirm your date of birth. Please try again.',
       );
     }
     return fresh;

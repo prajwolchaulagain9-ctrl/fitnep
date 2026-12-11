@@ -16,7 +16,7 @@ export interface PlatformSessionView {
   role_version: number;
   expires_at: string;
   ready: true;
-  permissions: { audit_read: boolean; payments_verify: boolean };
+  permissions: { audit_read: boolean; payments_verify: boolean; plans_review: boolean };
 }
 
 export interface PlatformSessionService {
@@ -60,7 +60,8 @@ export class FirestorePlatformSessionService implements PlatformSessionService {
         transaction.update(oldReference, { revoked_at: Timestamp.fromDate(this.now()) });
         transaction.create(reference, { ...old, role: actor.role, role_version: actor.roleVersion ?? 0,
           audit_read: actor.permissions?.auditRead === true,
-          payments_verify: actor.permissions?.paymentsVerify === true, revoked_at: null });
+          payments_verify: actor.permissions?.paymentsVerify === true,
+          plans_review: actor.permissions?.plansReview === true, revoked_at: null });
         transaction.update(context, { session_id: reference.id });
         this.audit.appendInTransaction(transaction, { actor, action: "session.started", targetType: "account",
           targetId: actor.uid, outcome: "succeeded", correlationId });
@@ -74,6 +75,7 @@ export class FirestorePlatformSessionService implements PlatformSessionService {
         expires_at: expiresAt, revoked_at: null,
         audit_read: actor.permissions?.auditRead === true,
         payments_verify: actor.permissions?.paymentsVerify === true,
+        plans_review: actor.permissions?.plansReview === true,
       });
       transaction.create(context, { session_id: reference.id, closed: false });
       this.recordClientActivity(transaction, account, createdAt);
@@ -185,7 +187,8 @@ export class FirestorePlatformSessionService implements PlatformSessionService {
   private matchesAuthority(actor: AuthenticatedUser, data: FirebaseFirestore.DocumentData) {
     return data.role === actor.role && data.role_version === (actor.roleVersion ?? 0) &&
       data.audit_read === (actor.permissions?.auditRead === true) &&
-      data.payments_verify === (actor.permissions?.paymentsVerify === true);
+      data.payments_verify === (actor.permissions?.paymentsVerify === true) &&
+      (data.plans_review ?? (data.role === "admin")) === (actor.permissions?.plansReview === true);
   }
 
   private context(actor: AuthenticatedUser) {
@@ -202,6 +205,7 @@ export class FirestorePlatformSessionService implements PlatformSessionService {
       permissions: {
         audit_read: actor.permissions?.auditRead === true,
         payments_verify: actor.permissions?.paymentsVerify === true,
+        plans_review: actor.permissions?.plansReview === true,
       },
     };
   }

@@ -1,0 +1,236 @@
+import { DocumentData, FieldValue, Firestore, Transaction } from "firebase-admin/firestore";
+import { accountFrom, AccountInputError, accountMatchesActor, identifier } from "./account_service";
+import { PermissionDeniedError } from "./authorization_policy";
+import { readOnboardingRecords } from "./client_onboarding_progress";
+import { isCataloguePlanDays } from "./diet_plan_days";
+import { publicDietPlan } from "./diet_plan_workflow";
+import type { AuthenticatedUser } from "./domain";
+import { advanceMealReminderRevision } from "./meal_reminder_revision";
+import { nepalOffsetMinutes, storedTimeMillis } from "./nepal_time";
+import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
+
+type VisiblePlan = NonNullable<ReturnType<typeof publicDietPlan>>;
+type DatedPlan = { plan: VisiblePlan; start: number };
+type DailyPlan = { plan: VisiblePlan; day: number; scheduled_date: string };
+
+export type ScheduledMealIdentity = {
+  plan_id: string;
+  plan_version: number;
+  scheduled_date: string;
+  meal_key: string;
+};
+
+const dayMillis = 86_400_000;
+const legacyDayLimit = 15;
+
+const nepalDate = (instant: number) =>
+  new Date(instant + nepalOffsetMinutes * 60_000).toISOString().slice(0, 10);
+const planDay = (date: string, start: string) => (Date.parse(date) - Date.parse(start)) / dayMillis + 1;
+
+export function isScheduledMealDate(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+}
+
+export function parseScheduledMealIdentity(input: Record<string, unknown>): ScheduledMealIdentity {
+  const { plan_id, plan_version, scheduled_date, meal_key } = input;
+  if (typeof plan_version !== "number" || !Number.isSafeInteger(plan_version) || plan_version < 1 ||
+      !isScheduledMealDate(scheduled_date) || typeof meal_key !== "string" || !meal_key) {
+    throw new AccountInputError("Invalid meal schedule request.");
+  }
+  return { plan_id: identifier(plan_id), plan_version, scheduled_date, meal_key };
+}
+
+function publishedSchedule(id: string, data: DocumentData, publicationAfter: number): DatedPlan | null {
+  const plan = publicDietPlan(id, data, true, publicationAfter);
+  if (plan?.status !== "published") return null;
+  const savedAt = data.status === "published" ? data.created_at : data.published?.created_at;
+  const start = storedTimeMillis(data.published_at ?? savedAt ?? data.created_at);
+  return Number.isFinite(start) ? { plan, start } : null;
+}
+
+async function assignedMealPlan(db: Firestore, transaction: Transaction, clientId: string) {
+  const { publicationAfter } = await readOnboardingRecords(db, clientId, transaction, true, false);
+  if (publicationAfter === null) return null;
+  const plans = await transaction.get(db.collection("diet_plans").where("client_id", "==", clientId));
+  let latest: DatedPlan | null = null;
+  for (const document of plans.docs) {
+    const schedule = publishedSchedule(document.id, document.data(), publicationAfter);
+    if (schedule && (!latest || schedule.start > latest.start)) latest = schedule;
+  }
+  return latest;
+}
+
+async function planForDate(db: Firestore, transaction: Transaction, clientId: string, scheduled_date: string) {
+  const assigned = await assignedMealPlan(db, transaction, clientId);
+  return assigned ? dayInPlan(assigned, scheduled_date) : { daily: null, plan_period: null };
+}
+
+function dayInPlan({ plan, start: publicationTime }: DatedPlan, scheduled_date: string) {
+  const length = planLength(plan);
+  if (!length) return { daily: null, plan_period: null };
+  const start = nepalDate(publicationTime);
+  const end = new Date(Date.parse(start) + (length - 1) * dayMillis).toISOString().slice(0, 10);
+  const day = planDay(scheduled_date, start);
+  const daily = day >= 1 && day <= length ? { plan, day, scheduled_date } : null;
+  return { daily, plan_period: { start, end } };
+}
+
+export async function readMealReminderPlan(db: Firestore, transaction: Transaction, clientId: string) {
+  const assigned = await assignedMealPlan(db, transaction, clientId);
+  const today = nepalDate(Date.now());
+  const empty = { scope: "plan", today, plan: null, plan_period: null };
+  if (!assigned) return empty;
+  const { daily, plan_period } = dayInPlan(assigned, today);
+  if (!plan_period) return empty;
+  const schedule = { scope: "plan", today, plan: assigned.plan, plan_period };
+  if (!daily) return schedule;
+  const { statuses } = await mealLogForDay(db, transaction, clientId, daily);
+  return Object.keys(statuses).length ? { ...schedule, scheduled_date: today, statuses } : schedule;
+}
+
+function planLength(plan: VisiblePlan): number {
+  if (Array.isArray(plan.days)) {
+    return isCataloguePlanDays(plan.days) ? plan.days.length : Math.max(0, ...plan.days.map(day => day.day));
+  }
+  const legacyLength = Array.isArray(plan.meal_days) ? Math.min(plan.meal_days.length, legacyDayLimit) : 0;
+  const foods = Array.isArray(plan.food_items) ? plan.food_items : [];
+  return foods.reduce<number>((length, food) => Math.max(length, food.slot?.day ?? 0), legacyLength);
+}
+
+function mealKeys({ plan, day }: DailyPlan): string[] {
+  if (Array.isArray(plan.days)) {
+    const selected = isCataloguePlanDays(plan.days) ? plan.days[day - 1]
+      : plan.days.find(entry => entry.day === day);
+    const meals: unknown = selected?.meals;
+    return Array.isArray(meals) ? meals.map((_meal, index) => `meal-${index}`) : [];
+  }
+  if (Array.isArray(plan.food_items)) {
+    const foods = plan.food_items;
+    const slots = ["breakfast", "lunch", "dinner", "snack"].filter(meal =>
+      foods.some(food => food.slot?.day === day && food.slot?.meal === meal));
+    if (slots.length) return slots.map(slot => `slot-${slot}`);
+  }
+  const legacyMeals = day <= legacyDayLimit && Array.isArray(plan.meal_days) ? plan.meal_days[day - 1]?.meals : null;
+  return Array.isArray(legacyMeals) ? legacyMeals.filter(meal => Array.isArray(meal?.food_ids))
+    .map((_meal, index) => `meal-${index}`) : [];
+}
+
+function logRef(db: Firestore, clientId: string, plan: VisiblePlan, scheduledDate: string) {
+  return db.doc(`client_meal_logs/${clientId}/days/${scheduledDate}/plans/${plan.id}:${plan.version}`);
+}
+
+async function mealLogForDay(db: Firestore, transaction: Transaction, clientId: string, daily: DailyPlan) {
+  const { plan, day, scheduled_date } = daily;
+  const ref = logRef(db, clientId, plan, scheduled_date);
+  const saved: Record<string, string> = (await transaction.get(ref)).get("statuses") ?? {};
+  const currentMeals = isCataloguePlanDays(plan.days) ? plan.days[day - 1]?.meals ?? [] : [];
+  const keys = new Map(currentMeals.flatMap((meal, index) =>
+    meal.reminder_id ? [[meal.reminder_id, `meal-${index}`] as const] : []));
+  if (keys.size === 0 || plan.version <= 1) return { ref, saved, statuses: saved };
+
+  const logs = await transaction.get(ref.parent.where("plan_id", "==", plan.id));
+  const earlier = logs.docs.filter(log => log.get("client_id") === clientId &&
+    Number.isSafeInteger(log.get("plan_version")) && log.get("plan_version") < plan.version)
+    .sort((left, right) => right.get("plan_version") - left.get("plan_version"));
+  if (!earlier.length) return { ref, saved, statuses: saved };
+
+  const versions = db.collection(`diet_plans/${plan.id}/versions`);
+  const snapshots = await transaction.getAll(...earlier.map(log => versions.doc(String(log.get("plan_version")))));
+  const statuses = { ...saved };
+  snapshots.forEach((snapshot, index) => {
+    const days = snapshot.get("days");
+    const start = storedTimeMillis(snapshot.get("updated_at") ?? snapshot.get("created_at"));
+    if (snapshot.get("status") !== "published" || snapshot.get("client_id") !== clientId ||
+        !Number.isFinite(start) || !isCataloguePlanDays(days)) return;
+    const original = days[planDay(scheduled_date, nepalDate(start)) - 1]?.meals ?? [];
+    const previous = earlier[index]!.get("statuses");
+    original.forEach((meal, position) => {
+      const key = keys.get(meal.reminder_id ?? `meal-${position}`);
+      const status = previous?.[`meal-${position}`];
+      if (key && statuses[key] === undefined && (status === "logged" || status === "skipped")) statuses[key] = status;
+    });
+  });
+  return { ref, saved, statuses };
+}
+
+function matchesScheduledMeal(daily: DailyPlan, identity: ScheduledMealIdentity): boolean {
+  return daily.plan.id === identity.plan_id && daily.plan.version === identity.plan_version &&
+    daily.scheduled_date === identity.scheduled_date && mealKeys(daily).includes(identity.meal_key);
+}
+
+async function assertCurrentMealClient(db: Firestore, transaction: Transaction, actor: AuthenticatedUser, clientId: string) {
+  const account = accountFrom(clientId, (await transaction.get(db.doc(`users/${clientId}`))).data());
+  if (!accountMatchesActor(account, actor) ||
+      !(await new FirestorePrivacyAcceptanceStore(db).hasCurrentAcceptance(clientId, transaction))) {
+    throw new PermissionDeniedError();
+  }
+}
+
+export async function requireClientScheduledMeal(db: Firestore, transaction: Transaction,
+  actor: AuthenticatedUser, clientId: string, input: Record<string, unknown>) {
+  if (actor.role !== "client" || actor.uid !== clientId) throw new PermissionDeniedError();
+  const identity = parseScheduledMealIdentity(input);
+  await assertCurrentMealClient(db, transaction, actor, clientId);
+  const ref = db.collection("diet_plans").doc(identity.plan_id);
+  const [head, { publicationAfter }] = await Promise.all([
+    transaction.get(ref), readOnboardingRecords(db, clientId, transaction, true, false),
+  ]);
+  const unavailable = () => new AccountInputError("The selected meal is not in your published schedule.");
+  const current = head.data();
+  if (!current || current.client_id !== clientId || publicationAfter === null) throw unavailable();
+
+  let schedule = publishedSchedule(ref.id, current, publicationAfter);
+  if (schedule?.plan.version !== identity.plan_version) {
+    // An offline photo may arrive after the plan is revised. Validate its original published version.
+    const saved = (await transaction.get(ref.collection("versions").doc(String(identity.plan_version)))).data();
+    if (saved?.status !== "published" || saved.client_id !== clientId ||
+        saved.plan_id !== ref.id || saved.version !== identity.plan_version) throw unavailable();
+    schedule = publishedSchedule(ref.id, {
+      ...saved, published_at: saved.published_at ?? saved.updated_at ?? saved.created_at,
+    }, publicationAfter);
+  }
+  const daily = schedule && dayInPlan(schedule, identity.scheduled_date).daily;
+  if (!daily || !matchesScheduledMeal(daily, identity)) throw unavailable();
+  return { client_id: clientId, ...identity };
+}
+
+export async function readDailyMeals(db: Firestore, transaction: Transaction, clientId: string, date?: string) {
+  const now = Date.now();
+  const today = nepalDate(now);
+  const scheduled_date = date ?? today;
+  const { daily, ...period } = await planForDate(db, transaction, clientId, scheduled_date);
+  const dates = { scheduled_date, today, ...period, ...(daily ? { day: daily.day } : {}) };
+  if (!daily || mealKeys(daily).length === 0) return { ...dates, plan: null };
+  const { statuses } = await mealLogForDay(db, transaction, clientId, daily);
+  return { ...dates, plan: daily.plan, statuses };
+}
+
+export async function saveDailyMealStatus(db: Firestore, actor: AuthenticatedUser, clientId: string,
+  input: Record<string, unknown>) {
+  if (actor.role !== "client" || actor.uid !== clientId) throw new PermissionDeniedError();
+  const { status } = input;
+  if (Object.keys(input).some(key => !["scheduled_date", "plan_id", "plan_version", "meal_key", "status"].includes(key)) ||
+      (status !== "logged" && status !== "skipped")) {
+    throw new AccountInputError("Invalid meal status request.");
+  }
+  const identity = parseScheduledMealIdentity(input);
+  const { scheduled_date, plan_id, plan_version, meal_key } = identity;
+  const now = Date.now();
+  return db.runTransaction(async transaction => {
+    await assertCurrentMealClient(db, transaction, actor, clientId);
+    const { daily } = await planForDate(db, transaction, clientId, nepalDate(now));
+    if (!daily || !matchesScheduledMeal(daily, identity)) {
+      throw new AccountInputError("Your meal schedule has changed. Refresh and try again.");
+    }
+    const { ref, saved, statuses } = await mealLogForDay(db, transaction, clientId, daily);
+    const existing = statuses[meal_key];
+    if (existing === "logged" || existing === "skipped") {
+      return { status: existing, already_recorded: true };
+    }
+    transaction.set(ref, { client_id: clientId, scheduled_date, plan_id, plan_version,
+      statuses: { ...saved, [meal_key]: status }, updated_at: FieldValue.serverTimestamp() });
+    if (status === "logged") advanceMealReminderRevision(db, transaction, clientId);
+    return { status, already_recorded: false };
+  });
+}

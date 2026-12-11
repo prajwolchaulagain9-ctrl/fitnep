@@ -12,7 +12,7 @@ const client: AuthenticatedUser = { uid: "client-a", role: "client" };
 const otherClient: AuthenticatedUser = { uid: "client-b", role: "client" };
 const dietitian: AuthenticatedUser = { uid: "dietitian-1", role: "dietitian" };
 const staff: AuthenticatedUser = { uid: "staff-1", role: "staff" };
-const admin: AuthenticatedUser = { uid: "admin-1", role: "admin", permissions: { auditRead: true, paymentsVerify: true } };
+const admin: AuthenticatedUser = { uid: "admin-1", role: "admin", permissions: { auditRead: true, paymentsVerify: true, plansReview: false } };
 
 function fixture() {
   const state = { assignment: { active: true, dietitian_id: dietitian.uid, team_member_ids: [staff.uid, admin.uid] } as Record<string, unknown>,

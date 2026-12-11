@@ -8,6 +8,7 @@ import '../../routes/app_routes.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../../widgets/wellness_illustration.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../repo/authentication/password_recovery_service.dart';
 
@@ -41,9 +42,7 @@ class RecoveryPage extends StatelessWidget {
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
             minimumSize: const Size(double.infinity, 52),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
+            shape: const StadiumBorder(),
             textStyle: base.textTheme.labelLarge?.copyWith(
               fontSize: 16,
               fontWeight: FontWeight.w600,
@@ -79,29 +78,45 @@ class RecoveryPage extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(title, style: base.textTheme.headlineMedium),
-                  ),
-                  const SizedBox(width: 12),
-                  if (MediaQuery.sizeOf(context).height > 600 &&
-                      MediaQuery.viewInsetsOf(context).bottom == 0)
-                    const WellnessIllustration(
-                      scene: WellnessScene.care,
-                      size: 58,
+              GradientHeader(
+                borderRadius: BorderRadius.circular(24),
+                padding: const EdgeInsets.all(20),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: base.textTheme.headlineMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            description,
+                            style: base.textTheme.bodyMedium?.copyWith(
+                              color: base.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                description,
-                style: base.textTheme.bodyMedium?.copyWith(
-                  color: base.colorScheme.onSurfaceVariant,
+                    const SizedBox(width: 12),
+                    if (MediaQuery.sizeOf(context).height > 600 &&
+                        MediaQuery.viewInsetsOf(context).bottom == 0)
+                      const ExcludeSemantics(
+                        child: WellnessIllustration(
+                          scene: WellnessScene.care,
+                          size: 58,
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 20),
-              child,
+              const SizedBox(height: 16),
+              FitCard(padding: const EdgeInsets.all(20), child: child),
             ],
           ),
         ),

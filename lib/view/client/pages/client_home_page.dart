@@ -8,20 +8,23 @@ import 'package:go_router/go_router.dart';
 import '../../routes/app_routes.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../authorization/pages/role_home_page.dart';
+import '../../authentication/widgets/dashboard_sign_out_button.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../consultations/widgets/consultation_card.dart';
-import '../../../model/health_assessment/client_intake.dart';
-import '../../../repo/health_assessment/client_intake_remote_datasource.dart';
-import '../../../viewmodel/health_assessment/client_intake_controller.dart';
 import '../../../viewmodel/notifications/notification_controller.dart';
 import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../model/onboarding/client_onboarding_status.dart';
 import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
+import '../widgets/client_bottom_navigation.dart';
+import '../widgets/client_dashboard_cards.dart';
 import '../widgets/today_focus_card.dart';
+import '../../../model/health_assessment/client_intake_form.dart';
+import '../../../viewmodel/client/client_dashboard_providers.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
-class ClientHomePage extends ConsumerWidget {
+class ClientHomePage extends ConsumerStatefulWidget {
   static const notificationButtonKey = Key('client_notification_button');
   static const notificationBadgeKey = Key('client_notification_badge');
 
@@ -30,43 +33,67 @@ class ClientHomePage extends ConsumerWidget {
   final String clientId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ClientHomePage> createState() => _ClientHomePageState();
+}
+
+class _ClientHomePageState extends ConsumerState<ClientHomePage> {
+  final _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scrollToTop() {
+    if (!_scrollController.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scrollController.jumpTo(0);
+    } else {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  /// Content is at most [_maxContentWidth] wide and centred on wide screens.
+  static const _maxContentWidth = 720.0;
+
+  static EdgeInsets _contentPadding(double width) {
+    final side = width > _maxContentWidth + 32
+        ? (width - _maxContentWidth) / 2
+        : 16.0;
+    return EdgeInsets.fromLTRB(side, 12, side, 24);
+  }
+
+  void _refreshDashboardRecords() {
+    ref.invalidate(ownConsultationsProvider(widget.clientId));
+    ref.read(membershipControllerProvider.notifier).refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final clientId = widget.clientId;
     final theme = Theme.of(context);
     final unreadCount = ref.watch(unreadNotificationCountProvider);
     final purchase = ref.watch(membershipControllerProvider).purchase;
     final showOnboarding =
         ref.watch(clientOnboardingStatusProvider(clientId)).value ==
         ClientOnboardingStatus.skipped;
-    final intake = ref.watch(ownClientIntakeProvider(clientId));
-    final intakeError = intake.error;
     final journey = ref.watch(clientOnboardingJourneyProvider(clientId));
-    ClientOnboardingStep? intakeStep;
-    for (final step in journey.value?.steps ?? const <ClientOnboardingStep>[]) {
-      if (step.key == 'intake') {
-        intakeStep = step;
-        break;
-      }
-    }
-    // An intake that was never started, saved as a draft or returned for more
-    // information must stay reachable until the tracker completes that step.
-    // A successfully submitted form still hides the card even while the
-    // tracker refreshes.
-    final submitted =
-        intake.value?.status == ClientIntakeStatus.submitted ||
-        intake.value?.status == ClientIntakeStatus.reviewed;
-    final intakeIncomplete =
-        intakeStep != null && intakeStep.state != OnboardingStepState.completed;
-    final showIntake =
-        !submitted &&
-        (intakeIncomplete ||
-            (!intake.isLoading &&
-                !intake.hasValue &&
-                intakeError is ClientIntakeException &&
-                intakeError.failure == ClientIntakeFailure.notFound));
+    final progress = journey.hasError ? null : journey.value;
+    final showIntake = progress?.currentStepKey == 'intake';
     final intakeNeedsUpdate =
-        !submitted &&
-        (intake.value?.status == ClientIntakeStatus.informationRequested ||
-            intakeStep?.state == OnboardingStepState.inProgress);
+        progress?.currentStep?.state == OnboardingStepState.inProgress;
+    final paymentComplete =
+        progress?.steps.any(
+          (step) =>
+              step.key == 'payment' &&
+              step.state == OnboardingStepState.completed,
+        ) ??
+        false;
 
     return Scaffold(
       drawer: const RoleNavigationDrawer(),
@@ -80,70 +107,61 @@ class ClientHomePage extends ConsumerWidget {
             onPressed: () => context.push(AppRoutes.clientPrivacyPreferences),
             icon: const Icon(Icons.privacy_tip_outlined),
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: Semantics(
-              button: true,
-              label: unreadCount > 0
-                  ? 'Notifications, $unreadCount unread'
-                  : 'Notifications',
-              child: IconButton(
-                key: notificationButtonKey,
-                tooltip: 'Notifications',
-                onPressed: () => context.push(AppRoutes.clientNotifications),
-                icon: unreadCount > 0
-                    ? Badge.count(
-                        key: notificationBadgeKey,
-                        count: unreadCount,
-                        maxCount: 99,
-                        backgroundColor: Theme.of(context).colorScheme.primary,
-                        textColor: Theme.of(context).colorScheme.onPrimary,
-                        child: const Icon(Icons.notifications_none_rounded),
-                      )
-                    : const Icon(Icons.notifications_none_rounded),
-              ),
-            ),
+          // The tooltip carries the unread count, so screen readers and
+          // long-press both announce it.
+          IconButton(
+            key: ClientHomePage.notificationButtonKey,
+            tooltip: unreadCount > 0
+                ? 'Notifications, $unreadCount unread'
+                : 'Notifications',
+            onPressed: () => context.push(AppRoutes.clientNotifications),
+            icon: unreadCount > 0
+                ? Badge.count(
+                    key: ClientHomePage.notificationBadgeKey,
+                    count: unreadCount,
+                    maxCount: 99,
+                    backgroundColor: theme.colorScheme.primary,
+                    textColor: theme.colorScheme.onPrimary,
+                    child: const Icon(Icons.notifications_none_rounded),
+                  )
+                : const Icon(Icons.notifications_none_rounded),
           ),
+          const DashboardSignOutButton(),
         ],
       ),
+      bottomNavigationBar: ClientBottomNavigation(onReselect: _scrollToTop),
       body: SafeArea(
         top: false,
         child: RefreshIndicator(
           onRefresh: () async {
             ref.invalidate(clientOnboardingJourneyProvider(clientId));
-            ref.invalidate(ownConsultationsProvider(clientId));
-            try {
-              await ref.read(clientOnboardingJourneyProvider(clientId).future);
-              await ref.read(ownConsultationsProvider(clientId).future);
-            } catch (_) {
-              // The card shows its own error and retry action.
-            }
+            _refreshDashboardRecords();
+            await Future.wait<Object?>([
+              ref.read(clientOnboardingJourneyProvider(clientId).future),
+              ref.read(ownConsultationsProvider(clientId).future),
+            ]).then<void>((_) {}, onError: (Object _) {});
           },
           child: ListView(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              12,
-              16,
-              24 + MediaQuery.paddingOf(context).bottom,
-            ),
+            controller: _scrollController,
+            // Pull-to-refresh works even when the content is shorter than
+            // the screen.
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: _contentPadding(MediaQuery.sizeOf(context).width),
             children: [
-              const _WelcomeCard(),
+              _WelcomeCard(clientId: clientId),
               const SizedBox(height: 16),
+              _HealthSnapshot(clientId: clientId),
               ClientOnboardingProgressCard(
                 clientId: clientId,
-                onOpenIntake: () =>
-                    context.pushNamed(AppRoutes.intakeEditorName),
+                onRefresh: _refreshDashboardRecords,
+                onOpenIntake: paymentComplete
+                    ? () => context.pushNamed(AppRoutes.intakeEditorName)
+                    : null,
               ),
               const SizedBox(height: 16),
               ConsultationCard(clientId: clientId, compact: true),
               const SizedBox(height: 20),
-              Semantics(
-                header: true,
-                child: Text(
-                  'Your plan today',
-                  style: theme.textTheme.titleLarge,
-                ),
-              ),
+              const SectionHeader(title: 'Your plan today'),
               const SizedBox(height: 12),
               const TodayFocusCard(
                 title: 'Training',
@@ -164,19 +182,44 @@ class ClientHomePage extends ConsumerWidget {
                   iconAlignment: IconAlignment.end,
                 ),
               ),
+              const SizedBox(height: 12),
+              ClientMealsShortcut(
+                onTap: () => context.push(AppRoutes.clientMeals),
+              ),
               const SizedBox(height: 16),
+              const SectionHeader(title: 'Membership'),
+              const SizedBox(height: 12),
               if (purchase != null) ...[
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.card_membership_rounded),
-                    title: Text(purchase.packageName),
-                    subtitle: Text(
-                      purchase.isPending
-                          ? 'Payment needed or under review'
-                          : purchase.statusLabel,
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => context.push(AppRoutes.clientMembership),
+                FitCard(
+                  onTap: () => context.push(AppRoutes.clientMembership),
+                  child: Row(
+                    children: [
+                      const IconBadge(icon: Icons.card_membership_rounded),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              purchase.packageName,
+                              style: theme.textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 6),
+                            StatusChip(
+                              label: purchase.isPending
+                                  ? 'Payment needed or under review'
+                                  : purchase.statusLabel,
+                              tone: purchase.isPending
+                                  ? FitTone.warning
+                                  : purchase.isCurrent
+                                  ? FitTone.success
+                                  : FitTone.neutral,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -184,10 +227,13 @@ class ClientHomePage extends ConsumerWidget {
               const _MembershipActions(),
               if (showOnboarding) ...[
                 const SizedBox(height: 12),
-                Card(
+                FitCard(
+                  padding: EdgeInsets.zero,
                   child: ListTile(
-                    leading: const Icon(Icons.monitor_weight_outlined),
-                    title: const Text('Finish onboarding'),
+                    leading: const IconBadge(
+                      icon: Icons.monitor_weight_outlined,
+                    ),
+                    title: const Text('Body measurements'),
                     subtitle: const Text(
                       'Add your height and weight to see your BMI',
                     ),
@@ -199,9 +245,13 @@ class ClientHomePage extends ConsumerWidget {
               ],
               if (showIntake) ...[
                 const SizedBox(height: 12),
-                Card(
+                FitCard(
+                  padding: EdgeInsets.zero,
                   child: ListTile(
-                    leading: const Icon(Icons.assignment_outlined),
+                    leading: const IconBadge(
+                      icon: Icons.assignment_outlined,
+                      tone: FitTone.warning,
+                    ),
                     title: const Text('Health intake'),
                     subtitle: Text(
                       intakeNeedsUpdate
@@ -213,15 +263,20 @@ class ClientHomePage extends ConsumerWidget {
                   ),
                 ),
               ],
-              const SizedBox(height: 20),
-              Text(
-                'Your FitNep updates',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurface,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
+              const SizedBox(height: 12),
+              FitCard(
+                key: const Key('client_home_dietitians_link'),
+                padding: EdgeInsets.zero,
+                child: ListTile(
+                  leading: const IconBadge(icon: Icons.groups_2_outlined),
+                  title: const Text('Our dietitians'),
+                  subtitle: const Text('Meet the FitNep nutrition team'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.pushNamed(AppRoutes.dietitians),
                 ),
               ),
+              const SizedBox(height: 20),
+              const SectionHeader(title: 'Your FitNep updates'),
               const SizedBox(height: 12),
               const _UpdateTypesCard(),
             ],
@@ -266,68 +321,74 @@ class _ClientAppBarTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        FitNepWordmark(width: 32),
-        SizedBox(width: 9),
-        Flexible(
-          child: Text('FitNEP', maxLines: 1, overflow: TextOverflow.ellipsis),
-        ),
-      ],
+    // Scales down instead of clipping on narrow screens or large text.
+    return const FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FitNepWordmark(width: 32),
+          SizedBox(width: 9),
+          Text('FitNep', maxLines: 1),
+        ],
+      ),
     );
   }
 }
 
-class _WelcomeCard extends StatelessWidget {
-  const _WelcomeCard();
+class _WelcomeCard extends ConsumerWidget {
+  const _WelcomeCard({required this.clientId});
+
+  final String clientId;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: colors.primaryContainer,
-        gradient: dark
-            ? LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  colors.surfaceContainerHighest,
-                  colors.primaryContainer,
-                ],
-              )
-            : null,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final name = ref
+        .watch(ownClientProfileProvider(clientId))
+        .whenOrNull(data: (profile) => firstNameOf(profile.fields.fullName));
+    return GradientHeader(
+      borderRadius: BorderRadius.circular(24),
+      child: Row(
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Welcome back',
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    color: colors.onPrimaryContainer,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name == null ? 'Hello' : 'Hello, $name',
+                  key: const Key('client_home_greeting'),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              const WellnessIllustration(
-                scene: WellnessScene.movement,
-                size: 86,
-              ),
-            ],
+                const SizedBox(height: 2),
+                Text(
+                  'Welcome back',
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Your diet plan, consultations and payment updates are all '
+                  'in one place.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Your diet plan, messages, tasks, and payment updates are all in one place.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: colors.onPrimaryContainer,
-              height: 1.45,
+          const SizedBox(width: 8),
+          const ExcludeSemantics(
+            child: WellnessIllustration(
+              scene: WellnessScene.movement,
+              size: 80,
             ),
           ),
         ],
@@ -336,41 +397,109 @@ class _WelcomeCard extends StatelessWidget {
   }
 }
 
+/// BMI and weight recorded during setup, linking to the wellness page.
+class _HealthSnapshot extends ConsumerWidget {
+  const _HealthSnapshot({required this.clientId});
+
+  final String clientId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final snapshot = ref.watch(clientHealthSnapshotProvider(clientId)).value;
+    if (snapshot == null || !snapshot.hasMeasurements) {
+      return const SizedBox.shrink();
+    }
+    final bmi = snapshot.bmi;
+    void openWellness() => context.pushNamed(AppRoutes.clientWellnessName);
+    final tiles = [
+      StatTile(
+        key: const Key('client_home_bmi_tile'),
+        icon: Icons.speed_rounded,
+        label: 'BMI',
+        value: bmi == null ? '—' : bmi.bmi.toStringAsFixed(1),
+        caption: bmi?.category == null ? 'Tap for details' : bmi!.headline,
+        tone: _bmiTone(bmi?.category),
+        onTap: openWellness,
+      ),
+      StatTile(
+        key: const Key('client_home_weight_tile'),
+        icon: Icons.monitor_weight_outlined,
+        label: 'Weight',
+        value: '${_trim(snapshot.weightKg!)} kg',
+        caption: 'Height ${_trim(snapshot.heightCm!)} cm',
+        tone: FitTone.info,
+        onTap: openWellness,
+      ),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final textScale = MediaQuery.textScalerOf(context).scale(1);
+          if (constraints.maxWidth < 360 * textScale.clamp(1, 1.6)) {
+            return Column(
+              children: [tiles[0], const SizedBox(height: 12), tiles[1]],
+            );
+          }
+          return IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: tiles[0]),
+                const SizedBox(width: 12),
+                Expanded(child: tiles[1]),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+FitTone _bmiTone(BmiCategory? category) => switch (category) {
+  BmiCategory.normalWeight => FitTone.success,
+  BmiCategory.underweight || BmiCategory.overweight => FitTone.warning,
+  BmiCategory.obesity => FitTone.danger,
+  null => FitTone.brand,
+};
+
+String _trim(double value) => value == value.roundToDouble()
+    ? value.toStringAsFixed(0)
+    : value.toStringAsFixed(1);
+
 class _UpdateTypesCard extends StatelessWidget {
   const _UpdateTypesCard();
 
   @override
   Widget build(BuildContext context) {
-    return const Card(
-      child: Padding(
-        padding: EdgeInsets.all(16),
-        child: Column(
-          children: [
-            _UpdateTypeRow(
-              icon: Icons.restaurant_menu_rounded,
-              title: 'Diet plans',
-              subtitle: 'Plan assignments and nutrition updates',
-            ),
-            Divider(height: 25),
-            _UpdateTypeRow(
-              icon: Icons.chat_bubble_outline_rounded,
-              title: 'Messages',
-              subtitle: 'New conversations from your care team',
-            ),
-            Divider(height: 25),
-            _UpdateTypeRow(
-              icon: Icons.task_alt_rounded,
-              title: 'Tasks',
-              subtitle: 'Activities assigned by your dietitian',
-            ),
-            Divider(height: 25),
-            _UpdateTypeRow(
-              icon: Icons.payments_outlined,
-              title: 'Payments',
-              subtitle: 'Payment submissions and decisions',
-            ),
-          ],
-        ),
+    return const FitCard(
+      child: Column(
+        children: [
+          _UpdateTypeRow(
+            icon: Icons.restaurant_menu_rounded,
+            title: 'Diet plans',
+            subtitle: 'Plan assignments and nutrition updates',
+          ),
+          Divider(height: 25),
+          _UpdateTypeRow(
+            icon: Icons.chat_bubble_outline_rounded,
+            title: 'Messages',
+            subtitle: 'New conversations from your care team',
+          ),
+          Divider(height: 25),
+          _UpdateTypeRow(
+            icon: Icons.task_alt_rounded,
+            title: 'Tasks',
+            subtitle: 'Activities assigned by your dietitian',
+          ),
+          Divider(height: 25),
+          _UpdateTypeRow(
+            icon: Icons.payments_outlined,
+            title: 'Payments',
+            subtitle: 'Payment submissions and decisions',
+          ),
+        ],
       ),
     );
   }
@@ -391,11 +520,8 @@ class _UpdateTypeRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        SizedBox(
-          width: 36,
-          child: Icon(icon, color: Theme.of(context).colorScheme.primary),
-        ),
-        const SizedBox(width: 13),
+        IconBadge(icon: icon, size: 36),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

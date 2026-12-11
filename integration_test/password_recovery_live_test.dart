@@ -69,7 +69,7 @@ void main() {
           'idToken': await auth.currentUser!.getIdToken(),
         });
         await tester.pumpWidget(const ProviderScope(child: FitNepApp()));
-        await waitFor('Learn about FitNEP');
+        await waitFor('Learn about FitNep');
         final container = ProviderScope.containerOf(
           tester.element(find.byType(FitNepApp)),
         );

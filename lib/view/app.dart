@@ -1,15 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../constants/app_constants.dart';
+import '../repo/notifications/android_meal_reminders.dart';
 import '../repo/shared/firebase_providers.dart';
 import '../viewmodel/authentication/authentication_controller.dart';
+import '../viewmodel/notifications/meal_reminder_sync.dart';
 import 'authentication/widgets/password_reset_session_observer.dart';
 import 'authentication/widgets/hosted_session_gate.dart';
 import 'authentication/sign_out_to_welcome.dart';
 import '../widgets/app_startup_view.dart';
 import 'routes/app_router.dart';
+import 'routes/app_routes.dart';
+import 'routes/route_access_gate.dart';
+import 'client/widgets/saved_plan_fallback.dart';
 import 'theme/app_theme.dart';
+import '../viewmodel/authorization/account_session.dart';
+import '../viewmodel/client/offline_published_plan.dart';
+import '../viewmodel/client/meal_photo_queue_controller.dart';
 import '../viewmodel/theme/theme_mode_controller.dart';
+import '../viewmodel/shared/connection_status.dart';
+import 'shared/connection_banner.dart';
 
 final _messengerKey = GlobalKey<ScaffoldMessengerState>();
 
@@ -18,6 +29,10 @@ class FitNepApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (AndroidMealReminders.supported) {
+      ref.listen(mealReminderSyncProvider, (_, _) {});
+      ref.listen(weightReminderSyncProvider, (_, _) {});
+    }
     ref.listen(authenticationControllerProvider, (previous, next) {
       if (!next.isLoading &&
           next.noticeMessage != null &&
@@ -30,6 +45,11 @@ class FitNepApp extends ConsumerWidget {
         });
       }
     });
+    ref.listen(connectionStatusProvider, (previous, next) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => showConnectionBanner(_messengerKey.currentState, previous, next),
+      );
+    });
     final authenticationBootstrap = ref.watch(authenticationBootstrapProvider);
     final authenticationState = ref.watch(authenticationStateProvider);
     final passwordChange = ref.watch(staffPasswordChangeRequiredProvider);
@@ -37,10 +57,26 @@ class FitNepApp extends ConsumerWidget {
     final completingSignIn = ref
         .watch(authenticationControllerProvider)
         .isLoading;
+    final user = authenticationState.asData?.value;
+    final accountCheckOffline = canShowSavedPlan(passwordChange.asError?.error);
+    if (user != null &&
+        !completingSignIn &&
+        (passwordChange.asData?.value == false || accountCheckOffline)) {
+      final authority = ref.watch(routeSessionProvider);
+      final session = authority.asData?.value;
+      final verifiedClient =
+          session?.role == FitNepRole.client && session?.uid == user.uid;
+      // A restart offline can fail the account check before the Meals page mounts.
+      // Pending writes are still bound to this account and verified by the server.
+      if (verifiedClient ||
+          (user.emailVerified && canShowSavedPlan(authority.asError?.error))) {
+        ref.watch(mealPhotoQueueSyncProvider(user.uid));
+      }
+    }
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(
-      title: 'FitNEP',
+      title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: _messengerKey,
       theme: AppTheme.light,
@@ -91,43 +127,55 @@ class FitNepApp extends ConsumerWidget {
             },
           );
         }
-        return PasswordResetSessionObserver(
-          child: HostedSessionObserver(
-            child:
-                signedIn &&
-                    (passwordChange.isLoading || passwordChange.hasError)
-                ? Scaffold(
-                    body: SafeArea(
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (passwordChange.isLoading)
-                                const CircularProgressIndicator(),
-                              const SizedBox(height: 16),
-                              Text(
-                                passwordChange.hasError
-                                    ? 'We couldn’t connect.'
-                                    : 'Checking your account…',
-                              ),
-                              if (passwordChange.hasError)
-                                TextButton(
-                                  onPressed: () => ref.invalidate(
-                                    staffPasswordChangeRequiredProvider,
-                                  ),
-                                  child: const Text('Try again'),
-                                ),
-                              ?switchAccount,
-                            ],
-                          ),
-                        ),
+        final Widget content;
+        if (signedIn && (passwordChange.isLoading || passwordChange.hasError)) {
+          final connectionCheck = Scaffold(
+            body: SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (passwordChange.isLoading)
+                        const CircularProgressIndicator(),
+                      const SizedBox(height: 16),
+                      Text(
+                        passwordChange.hasError
+                            ? 'We couldn’t connect.'
+                            : 'Checking your account…',
                       ),
-                    ),
-                  )
-                : child ?? const SizedBox.shrink(),
-          ),
+                      if (passwordChange.hasError)
+                        TextButton(
+                          onPressed: () => ref.invalidate(
+                            staffPasswordChangeRequiredProvider,
+                          ),
+                          child: const Text('Try again'),
+                        ),
+                      ?switchAccount,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          content = canShowSavedPlan(passwordChange.asError?.error)
+              ? SavedPlanFallback(
+                  accountAction: switchAccount,
+                  onReconnect: () {
+                    ref.invalidate(staffPasswordChangeRequiredProvider);
+                    ref.invalidate(accountSessionProvider);
+                    ref.invalidate(routeSessionProvider);
+                    router.go(AppRoutes.clientRecords);
+                  },
+                  child: connectionCheck,
+                )
+              : connectionCheck;
+        } else {
+          content = child ?? const SizedBox.shrink();
+        }
+        return PasswordResetSessionObserver(
+          child: HostedSessionObserver(child: content),
         );
       },
     );

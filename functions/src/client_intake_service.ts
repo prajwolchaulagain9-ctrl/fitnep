@@ -7,6 +7,7 @@ import {
   validateIntakeMeasurements,
 } from "./client_intake_answers";
 import { AuthenticatedUser } from "./domain";
+import { storedTimeMillis } from "./nepal_time";
 
 export const clientIntakeReviewActions = [
   "reviewed",
@@ -30,6 +31,26 @@ export function submittedIntakeStatus(status: unknown, reviewAction: unknown): C
     return "information_requested";
   }
   return "submitted";
+}
+
+export function recordedIntakeStatus(
+  clientId: string, data: Record<string, unknown> | undefined,
+): ClientIntakeStatus | null {
+  if (!data || (data.client_id !== undefined && data.client_id !== clientId)) return null;
+  const submittedAt = storedTimeMillis(data.submitted_at);
+  if (!Number.isFinite(submittedAt) || submittedAt > Date.now()) return null;
+  const { status, version } = data;
+  if (version !== undefined && (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1)) {
+    return null;
+  }
+  if (status === "submitted" || status === "reviewed" || status === "information_requested" || status === undefined) {
+    return submittedIntakeStatus(status, data.review_action);
+  }
+  return null;
+}
+
+export function intakeIsComplete(status: ClientIntakeStatus | null | undefined): boolean {
+  return status === "submitted" || status === "reviewed";
 }
 
 export interface ClientIntakeReview {
@@ -81,6 +102,8 @@ export interface IntakeWorkspace {
   version: number;
   latest: ClientIntakeRecord | null;
   membershipActive: boolean;
+  paymentVerified?: boolean;
+  clientAge?: number;
   guardianConfirmed: boolean;
   profileReady: boolean;
 }

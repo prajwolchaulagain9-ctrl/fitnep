@@ -213,6 +213,7 @@ Future<void> _open(
             role: role,
             auditRead: false,
             paymentsVerify: role == FitNepRole.staff,
+            plansReview: false,
           ),
         ),
         if (picker != null)

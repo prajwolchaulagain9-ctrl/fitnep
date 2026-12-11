@@ -110,9 +110,21 @@
     },
     {
       "size" : "1024x1024",
-      "idiom" : "ios-marketing",
-      "filename" : "Icon-App-1024x1024@1x.png",
-      "scale" : "1x"
+      "idiom" : "universal",
+      "platform" : "ios",
+      "filename" : "Icon-App-1024x1024@1x.png"
+    },
+    {
+      "size" : "1024x1024",
+      "idiom" : "universal",
+      "platform" : "ios",
+      "filename" : "Icon-App-Dark.png",
+      "appearances" : [
+        {
+          "appearance" : "luminosity",
+          "value" : "dark"
+        }
+      ]
     }
   ],
   "info" : {

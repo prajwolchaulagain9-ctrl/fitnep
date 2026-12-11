@@ -19,28 +19,41 @@ class AppColors {
         )
       : light;
 
-  static const primary = Color(0xFF66517E);
-  static const darkPrimary = Color(0xFFCBB9E4);
-  static const primaryContainer = Color(0xFFE9E4F2);
+  // Linen & Olive (light) and Pine & Mint (dark).
+  static const primary = Color(0xFF4D5D34);
+  static const darkPrimary = Color(0xFF88E0B8);
+  static const primaryContainer = Color(0xFFE7EBD7);
+  static const darkPrimaryContainer = Color(0xFF263F35);
 
-  // Reverse the light and dark tones across the complete wordmark.
-  static const logoBackground = Color(0xFFECE6F4);
-  static const logoForeground = Color(0xFF594571);
-  static const darkLogoBackground = Color(0xFF383342);
-  static const darkLogoForeground = Color(0xFFE6DAF3);
+  /// Accent for large graphics such as rings and charts.
+  static const accent = Color(0xFF6C7F45);
+  static const darkAccent = Color(0xFF69CBA8);
+
+  // Match the existing light and dark launcher artwork.
+  static const logoBackground = primaryContainer;
+  static const logoForeground = Color(0xFF3B4C2D);
+  static const darkLogoBackground = Color(0xFF263B31);
+  static const darkLogoForeground = Color(0xFFABE6C2);
 
   // Backgrounds
-  static const background = Color(0xFFF6F5F9);
-  static const surface = Color(0xFFFCFBFD);
-  static const surfaceVariant = Color(0xFFEAE7F0);
-  static const surfaceElevated = Color(0xFFFCFBFD);
-  static const cardBackground = Color(0xFFFCFBFD);
-  static const divider = Color(0xFFDBD7E4);
-  static const fieldBorder = Color(0xFF79748A);
+  static const background = Color(0xFFF7F7F0);
+  static const darkBackground = Color(0xFF131E19);
+  static const surface = Color(0xFFFDFCF7);
+  static const surfaceVariant = Color(0xFFE9ECDF);
+  static const surfaceElevated = Color(0xFFFFFFFF);
+  static const cardBackground = Color(0xFFFFFFFF);
+  static const divider = Color(0xFFD5D8CB);
+  static const fieldBorder = Color(0xFF727A66);
+
+  /// Soft top-to-bottom wash used behind headers and hero sections.
+  static const heroGradientStart = primaryContainer;
+  static const heroGradientEnd = Color(0xFFEDF0E2);
+  static const darkHeroGradientStart = darkPrimaryContainer;
+  static const darkHeroGradientEnd = Color(0xFF23382F);
 
   // Text
-  static const textPrimary = Color(0xFF172137);
-  static const textSecondary = Color(0xFF4F596D);
+  static const textPrimary = Color(0xFF1C2118);
+  static const textSecondary = Color(0xFF50574A);
   static const textDisabled = Color(0xFFA8AFB4);
   static const textInverse = Color(0xFFFFFFFF);
 
@@ -55,8 +68,8 @@ class AppColors {
   // Package colors
   static const packageBasic = Color(0xFF3973B7);
   static const packageBasicContainer = Color(0xFFEAF2FB);
-  static const packageStandard = Color(0xFF7959B7);
-  static const packageStandardContainer = Color(0xFFF1ECFA);
+  static const packageStandard = Color(0xFF507447);
+  static const packageStandardContainer = Color(0xFFE6EEDC);
   static const packagePremium = Color(0xFFFA6B09);
   static const packagePremiumContainer = Color(0xFFFFF0E6);
   static const packageElite = Color(0xFFD48700);
@@ -71,7 +84,7 @@ class AppColors {
   // Audit action colors
   static const actionDeactivate = Color(0xFFD94B4B);
   static const actionReactivate = Color(0xFF248A57);
-  static const actionPackageChange = Color(0xFF7959B7);
+  static const actionPackageChange = Color(0xFF507447);
   static const actionGeneral = Color(0xFF3973B7);
 }
 
@@ -89,45 +102,61 @@ abstract final class AppTheme {
           brightness: brightness,
         ).copyWith(
           primary: isLight ? AppColors.primary : AppColors.darkPrimary,
-          onPrimary: isLight ? Colors.white : const Color(0xFF2D2438),
+          onPrimary: isLight ? Colors.white : const Color(0xFF122B20),
           primaryContainer: isLight
               ? AppColors.primaryContainer
-              : const Color(0xFF373440),
+              : AppColors.darkPrimaryContainer,
           onPrimaryContainer: isLight
               ? AppColors.textPrimary
-              : const Color(0xFFF4EDF9),
+              : const Color(0xFFE0F4E9),
           secondary: isLight
-              ? const Color(0xFF45536E)
-              : const Color(0xFFBFCAA9),
-          onSecondary: isLight ? Colors.white : const Color(0xFF283020),
+              ? const Color(0xFF566145)
+              : const Color(0xFFBCD3C6),
+          onSecondary: isLight ? Colors.white : const Color(0xFF21362B),
           secondaryContainer: isLight
-              ? const Color(0xFFE2E7F0)
-              : const Color(0xFF3A4134),
+              ? const Color(0xFFE8ECDD)
+              : const Color(0xFF2B4036),
           onSecondaryContainer: isLight
               ? AppColors.textPrimary
-              : const Color(0xFFE2E9D7),
-          surface: isLight ? AppColors.surface : const Color(0xFF24242C),
-          onSurface: isLight ? AppColors.textPrimary : const Color(0xFFF6F4FA),
+              : const Color(0xFFE1F1E7),
+          tertiary: isLight ? const Color(0xFF3F6859) : const Color(0xFFA6D6C5),
+          onTertiary: isLight ? Colors.white : const Color(0xFF17372C),
+          tertiaryContainer: isLight
+              ? const Color(0xFFE3EFE9)
+              : const Color(0xFF254139),
+          onTertiaryContainer: isLight
+              ? const Color(0xFF264A3D)
+              : const Color(0xFFE1F3EB),
+          surface: isLight ? AppColors.surface : AppColors.darkBackground,
+          onSurface: isLight ? AppColors.textPrimary : const Color(0xFFF1F5EF),
           onSurfaceVariant: isLight
               ? AppColors.textSecondary
-              : const Color(0xFFCBC7D2),
+              : const Color(0xFFC5D2C9),
           surfaceContainerLowest: isLight
-              ? Colors.white
-              : const Color(0xFF1D1D24),
+              ? const Color(0xFFFFFEF9)
+              : const Color(0xFF0E1713),
           surfaceContainerLow: isLight
-              ? const Color(0xFFF1EFF5)
-              : const Color(0xFF32313B),
+              ? const Color(0xFFF4F4EB)
+              : const Color(0xFF192C25),
           surfaceContainer: isLight
-              ? const Color(0xFFEFEDF4)
-              : const Color(0xFF373641),
+              ? const Color(0xFFF0F1E7)
+              : const Color(0xFF21342C),
           surfaceContainerHigh: isLight
-              ? const Color(0xFFEDEAF2)
-              : const Color(0xFF3C3A47),
+              ? const Color(0xFFEDF0E4)
+              : const Color(0xFF293E34),
           surfaceContainerHighest: isLight
               ? AppColors.surfaceVariant
-              : const Color(0xFF42404D),
-          outline: isLight ? AppColors.fieldBorder : const Color(0xFF938B9C),
-          outlineVariant: isLight ? AppColors.divider : const Color(0xFF4C4958),
+              : const Color(0xFF30463B),
+          outline: isLight ? AppColors.fieldBorder : const Color(0xFF899E92),
+          outlineVariant: isLight ? AppColors.divider : const Color(0xFF3C5348),
+          inverseSurface: isLight
+              ? const Color(0xFF30382A)
+              : const Color(0xFFE5F2E8),
+          onInverseSurface: isLight
+              ? const Color(0xFFF1F2E8)
+              : const Color(0xFF213029),
+          inversePrimary: isLight ? AppColors.darkPrimary : AppColors.primary,
+          surfaceTint: isLight ? AppColors.primary : AppColors.darkPrimary,
           error: isLight ? const Color(0xFFB3262F) : const Color(0xFFFFB4AB),
         );
     final background = isLight ? AppColors.background : scheme.surface;
@@ -146,9 +175,8 @@ abstract final class AppTheme {
       padding: const WidgetStatePropertyAll(
         EdgeInsets.symmetric(horizontal: 24, vertical: 14),
       ),
-      shape: WidgetStatePropertyAll(
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      ),
+      // Pill-shaped actions, as in the FitNEP reference screens.
+      shape: const WidgetStatePropertyAll(StadiumBorder()),
       animationDuration: const Duration(milliseconds: 160),
       textStyle: const WidgetStatePropertyAll(
         TextStyle(
@@ -160,7 +188,7 @@ abstract final class AppTheme {
     );
     OutlineInputBorder border(Color color, [double width = 1]) =>
         OutlineInputBorder(
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: color, width: width),
         );
     return base.copyWith(
@@ -229,9 +257,40 @@ abstract final class AppTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(20),
           side: BorderSide(color: scheme.outlineVariant),
         ),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: scheme.surface,
+        indicatorColor: scheme.primaryContainer,
+        elevation: 0,
+        height: 68,
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (states) => TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12,
+            fontWeight: states.contains(WidgetState.selected)
+                ? FontWeight.w700
+                : FontWeight.w500,
+            color: states.contains(WidgetState.selected)
+                ? scheme.primary
+                : scheme.onSurfaceVariant,
+          ),
+        ),
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            color: states.contains(WidgetState.selected)
+                ? scheme.primary
+                : scheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+      navigationRailTheme: NavigationRailThemeData(
+        backgroundColor: scheme.surface,
+        indicatorColor: scheme.primaryContainer,
+        selectedIconTheme: IconThemeData(color: scheme.primary),
+        unselectedIconTheme: IconThemeData(color: scheme.onSurfaceVariant),
       ),
       drawerTheme: DrawerThemeData(backgroundColor: scheme.surfaceContainerLow),
       inputDecorationTheme: InputDecorationTheme(
@@ -288,7 +347,7 @@ abstract final class AppTheme {
         backgroundColor: scheme.surfaceContainerHighest,
         selectedColor: scheme.primaryContainer,
         side: BorderSide(color: scheme.outlineVariant),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        shape: const StadiumBorder(),
       ),
       dividerTheme: DividerThemeData(
         color: scheme.outlineVariant,

@@ -8,8 +8,11 @@ import '../../../repo/nutrition/food_catalogue_repository.dart';
 import '../../routes/route_access_gate.dart';
 import 'diet_plan_days_editor.dart';
 import 'diet_plan_portions.dart';
+import 'exchange_substitution.dart';
 import 'food_catalogue_picker.dart';
 import 'nutrition_form_dialog.dart';
+import 'plan_changes_requested.dart';
+import 'plan_meal_library_actions.dart';
 
 class DietPlanEditor extends ConsumerStatefulWidget {
   const DietPlanEditor({required this.plan, required this.onSave, super.key});
@@ -40,7 +43,9 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
             .then((foods) => {for (final food in foods) food.id: food})
       : null;
 
-  late bool _dayWise = DietPlanDay.isCatalogueDays(widget.plan?['days']);
+  late bool _dayWise =
+      widget.plan == null || DietPlanDay.isCatalogueDays(widget.plan?['days']);
+  late List<DietPlanDay> _dayDraft = DietPlanDay.readList(widget.plan?['days']);
 
   bool _saving = false;
   String? _saveError;
@@ -108,19 +113,23 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
   }
 
   Future<void> _submit() async {
-    if (_saving || !_formKey.currentState!.validate()) return;
+    if (_saving) return;
+    final formValid = _formKey.currentState!.validate();
+    final dayEditor = _dayWise ? _daysKey.currentState! : null;
+    final dayError = dayEditor?.validate();
+    if (!formValid || dayError != null) {
+      setState(() => _saveError = dayError);
+      return;
+    }
     setState(() {
       _saving = true;
       _saveError = null;
     });
-    final days = _dayWise ? _daysKey.currentState?.days : null;
     final error = await widget.onSave({
       'title': _title.text.trim(),
       'description': _description.text.trim(),
-      if (_dayWise)
-        'days': (days ?? const <DietPlanDay>[])
-            .map((day) => day.toJson())
-            .toList()
+      if (dayEditor != null)
+        'days': dayEditor.days.map((day) => day.toJson()).toList()
       else if (_foods.isNotEmpty || widget.plan?['food_items'] != null)
         'food_items': _foods.map((food) => food.toSelection()).toList(),
     });
@@ -142,10 +151,18 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
       );
     }
     final theme = Theme.of(context);
+    // US21: saved meals are offered only in day-wise plans, and only to
+    // accounts that may use a meal library.
+    final mealLibrary = AuthorizationService(
+      ref.watch(routeSessionProvider).value?.role,
+    ).hasPermission('manage_meal_library');
+    final exchangeLists = AuthorizationService(
+      ref.watch(routeSessionProvider).value?.role,
+    ).hasPermission('manage_exchange_lists');
     return PopScope(
       canPop: !_saving,
       child: NutritionFormDialog(
-        title: widget.plan == null ? 'Create diet plan' : 'Edit diet plan',
+        title: widget.plan == null ? 'Create new plan' : 'Edit diet plan',
         content: Form(
           key: _formKey,
           child: Column(
@@ -153,6 +170,8 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 12,
             children: [
+              if (PlanChangesRequested.isNeeded(widget.plan))
+                PlanChangesRequested(plan: widget.plan),
               TextFormField(
                 controller: _title,
                 enabled: !_saving,
@@ -166,7 +185,7 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
                 controller: _description,
                 enabled: !_saving,
                 maxLength: 10000,
-                minLines: 4,
+                minLines: _dayWise ? 2 : 4,
                 maxLines: 8,
                 decoration: const InputDecoration(labelText: 'Diet plan'),
                 validator: (value) => value == null || value.trim().isEmpty
@@ -188,15 +207,40 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
                         selected: _dayWise == dayWise,
                         onSelected: _saving
                             ? null
-                            : (_) => setState(() => _dayWise = dayWise),
+                            : (selected) {
+                                if (!selected) return;
+                                setState(() {
+                                  if (_dayWise) {
+                                    _dayDraft = _daysKey.currentState!.days;
+                                  }
+                                  _saveError = null;
+                                  _dayWise = dayWise;
+                                });
+                              },
                       ),
                   ],
                 ),
               if (_dayWise)
                 DietPlanDaysEditor(
                   key: _daysKey,
-                  initialDays: DietPlanDay.readList(widget.plan?['days']),
+                  initialDays: _dayDraft,
                   enabled: !_saving,
+                  onInsertSavedMeal: mealLibrary
+                      ? (planFoods) => pickSavedMealForPlan(context, planFoods)
+                      : null,
+                  onSaveMealToLibrary: mealLibrary
+                      ? (meal) => savePlanMealToLibrary(context, ref, meal)
+                      : null,
+                  // US21: manual swaps from the dietitian's own exchange
+                  // lists, only in day-wise plans.
+                  onSwapFood: exchangeLists
+                      ? (meal, label, planFoods) => swapFoodFromExchangeList(
+                          context,
+                          meal,
+                          label,
+                          planFoods,
+                        )
+                      : null,
                 )
               else ...[
                 if (_foods.isNotEmpty)

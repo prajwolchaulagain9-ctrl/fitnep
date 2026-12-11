@@ -25,7 +25,7 @@ export interface AuthenticatedUser {
   mustChangePassword?: boolean;
   signInProvider?: string;
   googleTemporaryPassword?: boolean;
-  permissions?: { auditRead: boolean; paymentsVerify: boolean };
+  permissions?: { auditRead: boolean; paymentsVerify: boolean; plansReview: boolean };
 }
 
 export interface StaffAccount {
@@ -42,6 +42,8 @@ export const notificationTypes = [
   "intake",
   "membership",
   "consultation",
+  "meal_reminder",
+  "weight_reminder",
 ] as const;
 export type NotificationType = (typeof notificationTypes)[number];
 

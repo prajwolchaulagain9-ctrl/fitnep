@@ -308,6 +308,7 @@ Future<ProviderContainer> _open(
                   role: FitNepRole.client,
                   auditRead: false,
                   paymentsVerify: false,
+                  plansReview: false,
                 );
         }),
         notificationControllerProvider.overrideWith(EmptyNotifications.new),
@@ -499,7 +500,7 @@ void main() {
 
       await tester.tap(find.text('Read Privacy Policy'));
       await tester.pumpAndSettle();
-      expect(find.text('How FitNEP handles your data'), findsOneWidget);
+      expect(find.text('How FitNep handles your data'), findsOneWidget);
       container.read(appRouterProvider).pop();
       await tester.pumpAndSettle();
 
@@ -600,21 +601,21 @@ void main() {
     final router = container.read(appRouterProvider);
     router.goNamed(AppRoutes.privacyPolicy);
     await tester.pumpAndSettle();
-    expect(find.text('How FitNEP handles your data'), findsOneWidget);
+    expect(find.text('How FitNep handles your data'), findsOneWidget);
 
     await auth.createUserWithEmailAndPassword(
       email: 'client@example.com',
       password: 'Password!12',
     );
     await tester.pumpAndSettle();
-    expect(find.text('How FitNEP handles your data'), findsOneWidget);
+    expect(find.text('How FitNep handles your data'), findsOneWidget);
 
     router.go(AppRoutes.clientHome);
     await tester.pumpAndSettle();
     expect(find.text('Verify your email'), findsOneWidget);
     router.goNamed(AppRoutes.privacyPolicy);
     await tester.pumpAndSettle();
-    expect(find.text('How FitNEP handles your data'), findsOneWidget);
+    expect(find.text('How FitNep handles your data'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await _close(tester, auth);
   });
@@ -724,11 +725,13 @@ void main() {
       await tester.ensureVisible(find.text('Skip for now'));
       await tester.tap(find.text('Skip for now'));
       await tester.pumpAndSettle();
-      expect(find.text('Available packages'), findsOneWidget);
-      router.go(AppRoutes.clientHome);
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Finish onboarding'), 200);
-      expect(find.text('Finish onboarding'), findsOneWidget);
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        AppRoutes.clientHome,
+      );
+      expect(find.text('Available packages'), findsNothing);
+      await tester.scrollUntilVisible(find.text('Body measurements'), 200);
+      expect(find.text('Body measurements'), findsOneWidget);
       router.go(AppRoutes.ownProfile);
       await tester.pumpAndSettle();
       final birthDate = find.widgetWithText(TextField, 'Date of birth');

@@ -191,7 +191,7 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
       expect(auth.currentUser?.uid, 'client');
-      expect(find.text('About FitNEP'), findsOneWidget);
+      expect(find.text('About FitNep'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await _close(tester, auth);
     },

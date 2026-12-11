@@ -41,7 +41,7 @@ export class FirebaseAuthVerifier implements AuthVerifier {
       currentRole = account.role;
       if (identity.disabled || account.account_status !== "active") {
         throw new AuthenticationError(
-          "This account is inactive. Contact FitNEP support.", 403,
+          "This account is inactive. Contact FitNep support.", 403,
           { uid, role: account.role },
         );
       }
@@ -70,7 +70,8 @@ export class FirebaseAuthVerifier implements AuthVerifier {
         googleTemporaryPassword,
         mustChangePassword: (googleTemporaryPassword && decodedToken.firebase?.sign_in_provider === "password") || identity.customClaims?.mustChangePassword === true || identity.customClaims?.must_change_password === true,
         permissions: { auditRead: hasPermission(account.role, "view_audit_logs", account.audit_read),
-          paymentsVerify: hasPermission(account.role, "verify_payments", false, account.payments_verify) },
+          paymentsVerify: hasPermission(account.role, "verify_payments", false, account.payments_verify),
+          plansReview: hasPermission(account.role, "review_plans", false, false, account.plans_review) },
         ...(displayName === null ? {} : { displayName }),
       };
     } catch (error) {
@@ -79,10 +80,15 @@ export class FirebaseAuthVerifier implements AuthVerifier {
         throw new AuthenticationError(error.message, 403,
           uid ? { uid, role: currentRole } : undefined);
       }
-      if (!(error as { code?: string }).code?.startsWith("auth/")) {
-        throw new AuthenticationError("Session verification is unavailable. Try again.", 503);
+      const code = (error as { code?: string }).code;
+      if (code === "auth/user-disabled") {
+        throw new AuthenticationError("This account is inactive. Contact FitNep support.");
       }
-      throw new AuthenticationError("The authentication token is invalid.");
+      if (code === "auth/argument-error" || code === "auth/invalid-id-token" ||
+          code === "auth/id-token-expired" || code === "auth/id-token-revoked" || code === "auth/user-not-found") {
+        throw new AuthenticationError("The authentication token is invalid.");
+      }
+      throw new AuthenticationError("Session verification is unavailable. Try again.", 503);
     }
   }
 }

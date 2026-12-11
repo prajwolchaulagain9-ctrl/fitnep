@@ -23,13 +23,16 @@ import '../authentication/pages/privacy_policy_page.dart';
 import '../authentication/pages/terms_and_conditions_page.dart';
 import '../authentication/pages/privacy_preferences_page.dart';
 import '../onboarding/pages/about_page.dart';
+import '../onboarding/pages/dietitians_page.dart';
 import '../onboarding/pages/client_onboarding_page.dart';
 import '../onboarding/pages/welcome_page.dart';
 import '../../widgets/app_page.dart';
 import '../packages/pages/packages_page.dart';
 import '../packages/pages/package_approvals_page.dart';
 import '../../model/shared/app_config.dart';
+import '../admin/pages/admin_home_page.dart';
 import '../admin/pages/client_list_page.dart';
+import '../admin/widgets/admin_bottom_navigation.dart';
 import '../admin/pages/client_profile_page.dart';
 import '../admin/pages/audit_log_page.dart';
 import '../admin/pages/create_package_page.dart';
@@ -40,6 +43,23 @@ import '../../model/admin/package_entity.dart';
 import '../consultations/pages/consultation_details_page.dart';
 import '../consultations/pages/dietitian_consultation_agenda_page.dart';
 import '../client/pages/client_home_page.dart';
+import '../client/pages/client_meals_page.dart';
+import '../client/pages/client_meal_photos_page.dart';
+import '../client/pages/client_meal_photo_preview_page.dart';
+import '../dietitian/pages/dietitian_client_page.dart';
+import '../dietitian/pages/dietitian_home_page.dart';
+import '../dietitian/widgets/dietitian_bottom_navigation.dart';
+import '../nutrition/pages/exchange_lists_page.dart';
+import '../nutrition/pages/meal_library_page.dart';
+import '../staff/pages/staff_home_page.dart';
+import '../staff/pages/plan_review_queue_page.dart';
+import '../staff/pages/plan_review_page.dart';
+import '../nutrition/pages/plan_comments_page.dart';
+import '../staff/widgets/staff_bottom_navigation.dart';
+import '../client/pages/client_wellness_page.dart';
+import '../client/widgets/client_bottom_navigation.dart';
+import '../client/widgets/client_plan_access.dart';
+import '../consultations/pages/client_consultations_page.dart';
 import '../notifications/pages/notifications_page.dart';
 import '../../model/notifications/notification_entity.dart';
 import '../notifications/pages/notification_destination_page.dart';
@@ -112,6 +132,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final isPublicRoute = const {
         AppRoutes.welcomePath,
         AppRoutes.aboutPath,
+        AppRoutes.dietitiansPath,
         AppRoutes.privacyPolicyPath,
         AppRoutes.termsPath,
         AppRoutes.loginPath,
@@ -305,16 +326,47 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           path: path,
           builder: (context, state) => RouteAccessGate(
             requiredPermission: permissionForRoute(state.uri.path)!,
-            builder: (_) => RoleHomePage(
-              role: ref.read(routeSessionProvider).requireValue!.role!,
-            ),
+            builder: (_) {
+              final role = ref.read(routeSessionProvider).requireValue!.role!;
+              if (role == FitNepRole.dietitian &&
+                  state.uri.path == AppRoutes.dietitianHome) {
+                return const DietitianHomePage();
+              }
+              if (role == FitNepRole.admin &&
+                  state.uri.path == AppRoutes.adminHome) {
+                return const AdminHomePage();
+              }
+              if (role == FitNepRole.staff &&
+                  state.uri.path == AppRoutes.staffHome) {
+                return const StaffHomePage();
+              }
+              return RoleHomePage(role: role);
+            },
           ),
         ),
       GoRoute(
         path: AppRoutes.ownProfile,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: 'view_own_profile',
-          builder: (_) => const ProfilePage(),
+          builder: (_) => switch (ref.read(routeSessionProvider).value?.role) {
+            FitNepRole.client => const ClientTabScaffold(
+              current: ClientTab.profile,
+              child: ProfilePage(),
+            ),
+            FitNepRole.dietitian => const DietitianTabScaffold(
+              current: DietitianTab.profile,
+              child: ProfilePage(),
+            ),
+            FitNepRole.admin => const AdminTabScaffold(
+              current: AdminTab.profile,
+              child: ProfilePage(),
+            ),
+            FitNepRole.staff => const StaffTabScaffold(
+              current: StaffTab.profile,
+              child: ProfilePage(),
+            ),
+            _ => const ProfilePage(),
+          },
         ),
       ),
       GoRoute(
@@ -328,15 +380,45 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.assignedClients,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: 'view_assigned_clients',
-          builder: (_) => const AssignedClientsPage(),
+          builder: (_) => switch (ref.read(routeSessionProvider).value?.role) {
+            FitNepRole.dietitian => const DietitianTabScaffold(
+              current: DietitianTab.clients,
+              child: AssignedClientsPage(),
+            ),
+            FitNepRole.staff => const StaffTabScaffold(
+              current: StaffTab.clients,
+              child: AssignedClientsPage(),
+            ),
+            _ => const AssignedClientsPage(),
+          },
         ),
       ),
       GoRoute(
         path: AppRoutes.clientRecords,
+        builder: (context, state) => ClientPlanAccess(
+          initialCategory: state.uri.queryParameters['category'],
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientWellness,
+        name: AppRoutes.clientWellnessName,
         builder: (context, state) => RouteAccessGate(
-          requiredPermission: 'view_own_client_records',
-          builder: (_) => ClientRecordsPage(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => ClientWellnessPage(
             clientId: ref.read(routeSessionProvider).requireValue!.uid,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientConsultations,
+        name: AppRoutes.clientConsultationsName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => ClientTabScaffold(
+            current: ClientTab.consultations,
+            child: ClientConsultationsPage(
+              clientId: ref.read(routeSessionProvider).requireValue!.uid,
+            ),
           ),
         ),
       ),
@@ -347,8 +429,55 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           // Read-only records for assigned staff; clinical intake stays on
           // view_assigned_client_records.
           requiredPermission: 'view_assigned_clients',
-          builder: (_) =>
-              ClientRecordsPage(clientId: state.pathParameters['id']!),
+          builder: (_) => ClientRecordsPage(
+            key: ValueKey((
+              state.pathParameters['id'],
+              state.uri.queryParameters[AppRoutes.reviewPlanQuery],
+            )),
+            clientId: state.pathParameters['id']!,
+            reviewPlanId: state.uri.queryParameters[AppRoutes.reviewPlanQuery],
+          ),
+        ),
+        routes: [
+          GoRoute(
+            path: 'meal-photos/:photoId',
+            name: AppRoutes.assignedClientMealPhotoPreviewName,
+            builder: (context, state) => RouteAccessGate(
+              requiredPermission: 'view_assigned_clients',
+              builder: (_) => ClientMealPhotoPreviewPage(
+                clientId: state.pathParameters['id']!,
+                viewerId: ref.read(routeSessionProvider).requireValue!.uid,
+                photoId: state.pathParameters['photoId']!,
+              ),
+            ),
+          ),
+        ],
+      ),
+      GoRoute(
+        path: AppRoutes.planReviews,
+        name: AppRoutes.planReviewsName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: 'review_plans',
+          builder: (_) => const PlanReviewQueuePage(),
+        ),
+        routes: [
+          GoRoute(
+            path: ':id',
+            name: AppRoutes.planReviewDetailName,
+            builder: (context, state) => RouteAccessGate(
+              requiredPermission: 'review_plans',
+              builder: (_) =>
+                  PlanReviewPage(planId: state.pathParameters['id']!),
+            ),
+          ),
+        ],
+      ),
+      GoRoute(
+        path: AppRoutes.planComments,
+        name: AppRoutes.planCommentsName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: 'discuss_diet_plans',
+          builder: (_) => PlanCommentsPage(planId: state.pathParameters['id']!),
         ),
       ),
       GoRoute(
@@ -356,7 +485,30 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: AppRoutes.dietitianConsultationsName,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: 'view_consultation_agenda',
-          builder: (_) => const DietitianConsultationAgendaPage(),
+          builder: (_) => const DietitianTabScaffold(
+            current: DietitianTab.agenda,
+            child: DietitianConsultationAgendaPage(),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.dietitianMealLibrary,
+        name: AppRoutes.dietitianMealLibraryName,
+        builder: (context, state) => RouteAccessGate(
+          // Dietitian only; the backend also scopes every request to the
+          // signed-in dietitian's own library.
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const MealLibraryPage(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.dietitianExchangeLists,
+        name: AppRoutes.dietitianExchangeListsName,
+        builder: (context, state) => RouteAccessGate(
+          // Dietitian only; the backend also scopes every request to the
+          // signed-in dietitian's own lists.
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const ExchangeListsPage(),
         ),
       ),
       GoRoute(
@@ -364,7 +516,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'admin-package-approvals',
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
-          builder: (_) => const PackageApprovalsPage(),
+          // The gate checks verify_payments first, so the staff bar only
+          // wraps the page while the permission is held.
+          builder: (_) => switch (ref.read(routeSessionProvider).value?.role) {
+            FitNepRole.admin => const AdminTabScaffold(
+              current: AdminTab.payments,
+              child: PackageApprovalsPage(),
+            ),
+            FitNepRole.staff => const StaffTabScaffold(
+              current: StaffTab.payments,
+              child: PackageApprovalsPage(),
+            ),
+            _ => const PackageApprovalsPage(),
+          },
         ),
       ),
       GoRoute(
@@ -376,6 +540,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: AppRoutes.about,
         path: AppRoutes.aboutPath,
         builder: (context, state) => const AboutPage(),
+      ),
+      GoRoute(
+        name: AppRoutes.dietitians,
+        path: AppRoutes.dietitiansPath,
+        builder: (context, state) => const DietitiansPage(),
       ),
       GoRoute(
         name: AppRoutes.login,
@@ -430,13 +599,48 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.clientHome,
         name: AppRoutes.clientHomeName,
+        builder: (context, state) => ClientOfflineAccess(
+          child: RouteAccessGate(
+            requiredPermission: permissionForRoute(state.uri.path)!,
+            requiresClientOnboarding: true,
+            builder: (_) => ClientHomePage(
+              clientId: ref.read(routeSessionProvider).requireValue!.uid,
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientMeals,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
           requiresClientOnboarding: true,
-          builder: (_) => ClientHomePage(
+          allowOfflineMeals: true,
+          builder: (_) => ClientMealsPage(
             clientId: ref.read(routeSessionProvider).requireValue!.uid,
           ),
         ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientMealPhotos,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => ClientMealPhotosPage(
+            clientId: ref.read(routeSessionProvider).requireValue!.uid,
+          ),
+        ),
+        routes: [
+          GoRoute(
+            path: ':photoId',
+            builder: (context, state) => RouteAccessGate(
+              requiredPermission: permissionForRoute(state.uri.path)!,
+              builder: (_) => ClientMealPhotoPreviewPage(
+                clientId: ref.read(routeSessionProvider).requireValue!.uid,
+                viewerId: ref.read(routeSessionProvider).requireValue!.uid,
+                photoId: state.pathParameters['photoId']!,
+              ),
+            ),
+          ),
+        ],
       ),
       GoRoute(
         path: AppRoutes.clientOnboarding,
@@ -453,7 +657,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: AppRoutes.clientNotificationsName,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
-          builder: (_) => const NotificationsPage(),
+          builder: (_) => const ClientTabScaffold(
+            current: ClientTab.notifications,
+            child: NotificationsPage(isCustomer: true),
+          ),
         ),
       ),
       // Customer-facing: active packages only
@@ -500,7 +707,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'notifications',
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
-          builder: (_) => const NotificationsPage(),
+          builder: (_) => switch (ref.read(routeSessionProvider).value?.role) {
+            FitNepRole.dietitian => const DietitianTabScaffold(
+              current: DietitianTab.notifications,
+              child: NotificationsPage(),
+            ),
+            FitNepRole.admin => const AdminTabScaffold(
+              current: AdminTab.notifications,
+              child: NotificationsPage(),
+            ),
+            FitNepRole.staff => const StaffTabScaffold(
+              current: StaffTab.notifications,
+              child: NotificationsPage(),
+            ),
+            _ => const NotificationsPage(),
+          },
         ),
       ),
       GoRoute(
@@ -560,10 +781,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: AppRoutes.dietitianAssignedClientName,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: 'view_assigned_client_records',
-          builder: (_) => NotificationDestinationPage(
-            type: NotificationType.assignment,
-            referenceId: state.pathParameters['id']!,
-          ),
+          builder: (_) =>
+              DietitianClientPage(clientId: state.pathParameters['id']!),
         ),
       ),
       GoRoute(
@@ -571,7 +790,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'admin-clients',
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
-          builder: (_) => const ClientListPage(),
+          builder: (_) =>
+              ref.read(routeSessionProvider).value?.role == FitNepRole.admin
+              ? const AdminTabScaffold(
+                  current: AdminTab.clients,
+                  child: ClientListPage(),
+                )
+              : const ClientListPage(),
         ),
         routes: [
           GoRoute(
@@ -680,12 +905,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           const SizedBox(height: 16),
           const Text(
-            'This page is not available. Return to FitNEP to continue.',
+            'This page is not available. Return to FitNep to continue.',
           ),
           const SizedBox(height: 24),
           FilledButton(
             onPressed: () => context.goNamed(AppRoutes.welcome),
-            child: const Text('Back to FitNEP'),
+            child: const Text('Back to FitNep'),
           ),
         ],
       ),

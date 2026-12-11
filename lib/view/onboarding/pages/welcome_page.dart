@@ -5,8 +5,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
 import '../../../widgets/fitnep_wordmark.dart';
-import '../../../widgets/wellness_illustration.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
+import '../../theme/app_theme.dart';
 
 class WelcomePage extends StatefulWidget {
   const WelcomePage({super.key});
@@ -20,17 +20,25 @@ class _WelcomePageState extends State<WelcomePage> {
   int _page = 0;
   static const _slides = [
     (
-      title: 'Small habits.\nA healthier you.',
+      icon: Icons.inventory_2_outlined,
+      title: 'Choose a nutrition package',
       description:
-          'Eat well, move more and build a routine that fits your life.',
+          'Pick the package that suits your goals and pay in NPR. Our team '
+          'verifies your payment before your programme begins.',
     ),
     (
-      title: 'Your goals.\nYour kind of plan.',
-      description: 'Choose a package that suits you, with nutrition and fitness guidance to help you make steady progress.',
+      icon: Icons.assignment_outlined,
+      title: 'Share your health details',
+      description:
+          'Complete a health intake about your goals, routine, medical history '
+          'and food preferences, then meet your dietitian for a consultation.',
     ),
     (
-      title: 'Better together.\nSupported every day.',
-      description: 'Connect with your care team for check-ins, messages and encouragement along the way.',
+      icon: Icons.restaurant_menu_rounded,
+      title: 'Get a plan made for you',
+      description:
+          'Your FitNep dietitian prepares a day-by-day meal plan that fits your '
+          'life and can revise it as you progress.',
     ),
   ];
 
@@ -54,6 +62,7 @@ class _WelcomePageState extends State<WelcomePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
     final lastPage = _page == _slides.length - 1;
 
     return Scaffold(
@@ -72,7 +81,7 @@ class _WelcomePageState extends State<WelcomePage> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'FitNEP',
+                          'FitNep',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleLarge?.copyWith(
@@ -106,9 +115,9 @@ class _WelcomePageState extends State<WelcomePage> {
                             0.0,
                             constraints.maxWidth - 2 * horizontalPadding,
                           );
-                          final illustrationSize = math.min(
+                          final iconSize = math.min(
                             contentWidth,
-                            (constraints.maxHeight * 0.42).clamp(88.0, 220.0),
+                            (constraints.maxHeight * 0.28).clamp(64.0, 128.0),
                           );
                           return SingleChildScrollView(
                             padding: const EdgeInsets.symmetric(
@@ -126,11 +135,56 @@ class _WelcomePageState extends State<WelcomePage> {
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
+                                  Text(
+                                    'Personal nutrition support',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.labelLarge?.copyWith(
+                                      color: colors.primary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Here’s how it works',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 20),
                                   ExcludeSemantics(
                                     child: Center(
-                                      child: WellnessIllustration(
-                                        scene: WellnessScene.values[index],
-                                        size: illustrationSize,
+                                      child: SizedBox.square(
+                                        dimension: iconSize,
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            gradient: LinearGradient(
+                                              begin: Alignment.topLeft,
+                                              end: Alignment.bottomRight,
+                                              colors: dark
+                                                  ? const [
+                                                      AppColors
+                                                          .darkHeroGradientStart,
+                                                      AppColors
+                                                          .darkHeroGradientEnd,
+                                                    ]
+                                                  : const [
+                                                      AppColors
+                                                          .heroGradientStart,
+                                                      AppColors.heroGradientEnd,
+                                                    ],
+                                            ),
+                                            border: Border.all(
+                                              color: colors.outlineVariant,
+                                            ),
+                                          ),
+                                          child: Icon(
+                                            slide.icon,
+                                            size: iconSize * 0.5,
+                                            color: colors.primary,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -142,9 +196,10 @@ class _WelcomePageState extends State<WelcomePage> {
                                       textAlign: TextAlign.center,
                                       style: theme.textTheme.headlineLarge
                                           ?.copyWith(
-                                            fontSize: 30,
-                                            height: 1.18,
-                                            letterSpacing: -0.8,
+                                            fontSize: 28,
+                                            height: 1.2,
+                                            letterSpacing: -0.5,
+                                            fontWeight: FontWeight.w700,
                                           ),
                                     ),
                                   ),
@@ -237,7 +292,13 @@ class _WelcomePageState extends State<WelcomePage> {
                           ),
                           TextButton(
                             onPressed: () => context.pushNamed(AppRoutes.about),
-                            child: const Text('Learn about FitNEP'),
+                            child: const Text('Learn about FitNep'),
+                          ),
+                          TextButton(
+                            key: const Key('welcome_dietitians_button'),
+                            onPressed: () =>
+                                context.pushNamed(AppRoutes.dietitians),
+                            child: const Text('Our dietitians'),
                           ),
                         ],
                       ),

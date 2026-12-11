@@ -8,6 +8,8 @@ import '../../../model/packages/package_models.dart';
 import '../../../repo/packages/package_repository.dart';
 import '../../../model/packages/payment_models.dart';
 import 'package_card_header.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/status_badges.dart';
 
 String packagePrice(num amount) =>
     'Rs. ${NumberFormat('#,##0.##').format(amount)}';
@@ -114,14 +116,15 @@ class MembershipCard extends StatelessWidget {
           children: [
             PackageCardHeader(packageName: member.package.name),
             const SizedBox(height: 12),
-            Chip(
-              label: Text(switch (status) {
+            StatusChip(
+              label: switch (status) {
                 MembershipStatus.pending => 'Pending',
                 MembershipStatus.scheduled => 'Scheduled',
                 MembershipStatus.active => 'Active',
                 MembershipStatus.expired =>
                   member.package.goalBased ? 'Goal completed' : 'Expired',
-              }),
+              },
+              tone: membershipStatusTone(status),
             ),
             const SizedBox(height: 8),
             Text(
@@ -181,23 +184,34 @@ class PaymentListTile extends StatelessWidget {
   final bool review;
 
   @override
-  Widget build(BuildContext context) => Card(
-    child: ListTile(
-      leading: const Icon(Icons.receipt_long_outlined),
-      title: Text(payment.package.name),
-      subtitle: Text(
-        [
-          if (review) payment.clientName,
-          '${packagePrice(payment.amountNpr)} · ${payment.status.label}',
-          review ? payment.reference : paymentDate(payment.createdAt),
-          if (!review && payment.rejectionReason != null)
-            payment.rejectionReason!,
-        ].join('\n'),
-      ),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.pushNamed(
-        AppRoutes.paymentDetailsName,
-        pathParameters: {'id': payment.id},
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: FitCard(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: ListTile(
+        leading: IconBadge(
+          icon: Icons.receipt_long_outlined,
+          tone: switch (payment.status) {
+            PaymentStatus.pending => FitTone.warning,
+            PaymentStatus.verified => FitTone.success,
+            PaymentStatus.rejected => FitTone.danger,
+          },
+        ),
+        title: Text(payment.package.name),
+        subtitle: Text(
+          [
+            if (review) payment.clientName,
+            '${packagePrice(payment.amountNpr)} · ${payment.status.label}',
+            review ? payment.reference : paymentDate(payment.createdAt),
+            if (!review && payment.rejectionReason != null)
+              payment.rejectionReason!,
+          ].join('\n'),
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => context.pushNamed(
+          AppRoutes.paymentDetailsName,
+          pathParameters: {'id': payment.id},
+        ),
       ),
     ),
   );

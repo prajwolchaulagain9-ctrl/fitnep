@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../model/consultations/consultation.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../widgets/consultation_details_view.dart';
+import '../../../repo/shared/friendly_error.dart';
 
 /// Every consultation for the clients currently assigned to the dietitian,
 /// grouped by upcoming, completed and cancelled. The backend scopes the list to
@@ -62,12 +64,22 @@ class _AgendaList extends StatelessWidget {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(20),
         children: const [
-          Card(
-            child: Padding(
-              padding: EdgeInsets.all(20),
-              child: Text(
-                'No consultations yet. Appointments for your assigned clients will appear here.',
-              ),
+          FitCard(
+            padding: EdgeInsets.all(20),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                IconBadge(
+                  icon: Icons.event_available_outlined,
+                  tone: FitTone.neutral,
+                ),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'No consultations yet. Appointments for your assigned clients will appear here.',
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -127,12 +139,12 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 10),
       child: Semantics(
         header: true,
         child: Text(
           '$label ($count)',
-          style: Theme.of(context).textTheme.titleMedium,
+          style: Theme.of(context).textTheme.titleLarge,
         ),
       ),
     );
@@ -188,7 +200,13 @@ class _AgendaCardState extends ConsumerState<_AgendaCard> {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(failure.toString())));
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(failure, action: 'update the consultation'),
+            ),
+          ),
+        );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -198,14 +216,24 @@ class _AgendaCardState extends ConsumerState<_AgendaCard> {
   Widget build(BuildContext context) {
     final consultation = widget.consultation;
     final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: FitCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
+                IconBadge(
+                  icon: Icons.event_note_outlined,
+                  size: 36,
+                  tone: switch (consultation.status) {
+                    ConsultationStatus.scheduled => FitTone.brand,
+                    ConsultationStatus.completed => FitTone.success,
+                    ConsultationStatus.cancelled => FitTone.neutral,
+                  },
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     consultation.clientName ?? 'Client',
@@ -213,9 +241,12 @@ class _AgendaCardState extends ConsumerState<_AgendaCard> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                ConsultationStatusChip(
-                  status: consultation.status,
-                  upcoming: consultation.isUpcoming,
+                const SizedBox(width: 8),
+                Flexible(
+                  child: ConsultationStatusChip(
+                    status: consultation.status,
+                    upcoming: consultation.isUpcoming,
+                  ),
                 ),
               ],
             ),
@@ -272,7 +303,7 @@ class _AgendaError extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              error.toString(),
+              friendlyErrorMessage(error, action: 'load your agenda'),
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium,
             ),

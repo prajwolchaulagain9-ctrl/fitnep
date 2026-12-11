@@ -13,9 +13,10 @@ export type RecordCategory = keyof typeof recordSharingChoices;
 export type RecordDetails = Record<string, string | number>;
 export type PrivateRecord = { id: string; recorded_at: string; details: RecordDetails };
 export type PrivatePhoto = { bytes: Buffer; contentType: string };
+export type ScheduledMealPhotoUpload = { uploadId: string; meal: Record<string, unknown>; contentType: string };
 
 export class PrivateRecordsError extends Error {
-  constructor(readonly status: 400 | 404 | 503, message: string) {
+  constructor(readonly status: 400 | 404 | 409 | 503, message: string) {
     super(message);
   }
 }
@@ -26,6 +27,8 @@ export interface PrivateRecordsStore {
   list(actor: AuthenticatedUser, clientId: string, category: RecordCategory, after?: string, correlationId?: string): Promise<PrivateRecord[]>;
   read(actor: AuthenticatedUser, clientId: string, category: RecordCategory, id: string, correlationId?: string): Promise<PrivateRecord>;
   collect(actor: AuthenticatedUser, clientId: string, category: RecordCategory, body: unknown): Promise<PrivateRecord>;
+  collectScheduledMealPhoto(actor: AuthenticatedUser, clientId: string,
+    body: unknown, upload: ScheduledMealPhotoUpload): Promise<PrivateRecord>;
   readPhoto(actor: AuthenticatedUser, clientId: string, category: RecordCategory, id: string, correlationId?: string): Promise<PrivatePhoto>;
 }
 
@@ -46,6 +49,7 @@ export function parseRecordId(value: string | undefined): string {
 export const maxPhotoBytes = 512 * 1024;
 export const photoContentTypes = ["image/jpeg", "image/png", "image/webp"];
 export const photoUploadOptions = { limit: maxPhotoBytes, type: photoContentTypes };
+export const photoUploadMessage = "Supply a JPEG, PNG or WebP photo up to 512 KiB.";
 
 export function isPhotoCategory(category: RecordCategory): boolean {
   return category === "meal-photos" || category === "progress-photos";
@@ -70,7 +74,7 @@ export function parseRecord(category: RecordCategory, body: unknown): { details:
     const contentType = Buffer.isBuffer(body) && body.length <= maxPhotoBytes
       ? photoContentType(body) : null;
     if (!Buffer.isBuffer(body) || !contentType) {
-      throw new PrivateRecordsError(400, "Supply a JPEG, PNG or WebP photo up to 512 KiB.");
+      throw new PrivateRecordsError(400, photoUploadMessage);
     }
     return { details: { content_type: contentType }, photo: body };
   }

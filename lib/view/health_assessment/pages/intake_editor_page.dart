@@ -13,12 +13,16 @@ import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../model/onboarding/client_onboarding_status.dart';
 import '../../../repo/health_assessment/client_intake_remote_datasource.dart';
 import '../../../repo/health_assessment/intake_workspace_repository.dart';
+import '../../../repo/health_assessment/intake_draft_checkpoint_store.dart';
 import '../../../model/health_assessment/client_intake.dart';
 import '../../../model/health_assessment/client_intake_form.dart';
+import '../../../viewmodel/client/client_dashboard_providers.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';
+import '../../../viewmodel/health_assessment/client_details_controller.dart';
 import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
 import '../widgets/intake_form_fields.dart';
 import '../widgets/intake_birth_date_dialog.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 class IntakeEditorPage extends ConsumerStatefulWidget {
   const IntakeEditorPage({super.key, required this.clientId});
@@ -34,15 +38,22 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
     for (final field in IntakeField.values) field: TextEditingController(),
   };
   late final AppLifecycleListener _lifecycle;
+  late final IntakeDraftCheckpointStore _checkpoints;
+  Timer? _draftTimer;
+  Future<void>? _draftRequest;
+  Map<IntakeField, String>? _syncingAnswers;
+  bool _checkpointFailed = false;
+  int _checkpointWrite = 0;
   IntakeFormWorkspace? _workspace;
   IntakeFormWorkspace? _newerWorkspace;
   String? _requestId;
   String? _loadError;
   String? _writeError;
-  bool _checking = true;
+  bool _checking = false;
   bool _saving = false;
   IntakeStep _step = IntakeStep.measurements;
   bool? _showValidation;
+  String? _packageName;
 
   IntakeWorkspaceRepository get _repository =>
       ref.read(intakeWorkspaceRepositoryProvider);
@@ -56,9 +67,11 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
   @override
   void initState() {
     super.initState();
+    _checkpoints = ref.read(intakeDraftCheckpointStoreProvider);
     _lifecycle = AppLifecycleListener(
+      onHide: () => unawaited(_syncDraft()),
       onResume: () {
-        if (!_saving && !_checking) unawaited(_load());
+        if (!_saving && !_checking && _draftRequest == null) unawaited(_load());
       },
     );
     unawaited(_load());
@@ -66,6 +79,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
 
   @override
   void dispose() {
+    _draftTimer?.cancel();
     _lifecycle.dispose();
     for (final controller in _controllers.values) {
       controller.dispose();
@@ -74,6 +88,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
   }
 
   Future<void> _load() async {
+    if (_checking) return;
     setState(() {
       _checking = true;
       _loadError = null;
@@ -85,6 +100,9 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
           _workspace == null && fresh.version == 0 && fresh.draftRevision == 0
           ? await _startingMeasurements()
           : const <IntakeField, String>{};
+      final checkpoint = _workspace == null
+          ? await _checkpoints.read(widget.clientId)
+          : null;
       if (!mounted) return;
       setState(() {
         final previous = _workspace;
@@ -103,7 +121,9 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
           if (defaults.isNotEmpty) {
             _writeAnswers({...defaults, ...fresh.answers});
           }
-          if (previous == null && fresh.draftRevision > 0) {
+          if (checkpoint != null && fresh.version == checkpoint.version) {
+            _restoreCheckpoint(fresh, checkpoint);
+          } else if (previous == null && fresh.draftRevision > 0) {
             _step = IntakeStep.values.firstWhere(
               (step) => _stepHasErrors(step, complete: true),
               orElse: () => IntakeStep.food,
@@ -112,6 +132,8 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
         }
         _checking = false;
       });
+      if (checkpoint != null) _scheduleDraftSync();
+      unawaited(_resolvePackageName());
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -119,6 +141,34 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
         _checking = false;
         _loadError = _errorMessage(error);
       });
+    }
+  }
+
+  Future<void> _resolvePackageName() async {
+    final controller = ref.read(
+      clientDetailsControllerProvider(widget.clientId),
+    );
+    try {
+      final package = await controller.currentPackage();
+      if (!mounted ||
+          package == null ||
+          _workspace == null ||
+          _saving ||
+          _newerWorkspace != null) {
+        return;
+      }
+      final field = _controllers[IntakeField.packageChoice]!;
+      final current = field.text.trim();
+      setState(() {
+        _packageName = package.name;
+        if (current.isEmpty || current == package.id) {
+          field.text = package.name;
+          _requestId = null;
+        }
+      });
+      if (_hasEdits) _rememberDraft();
+    } on Object {
+      // Package lookup is optional; the saved answer remains editable.
     }
   }
 
@@ -156,6 +206,129 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
     }
   }
 
+  void _restoreCheckpoint(
+    IntakeFormWorkspace fresh,
+    IntakeDraftCheckpoint checkpoint,
+  ) {
+    _step = checkpoint.step;
+    final overlaps = checkpoint.edited.entries.any((entry) {
+      final remote = fresh.answers[entry.key] ?? '';
+      return remote != (checkpoint.original[entry.key] ?? '') &&
+          remote != checkpoint.syncing[entry.key] &&
+          remote != entry.value.trim();
+    });
+    if (overlaps) {
+      _newerWorkspace = fresh;
+      _workspace = IntakeFormWorkspace(
+        answers: {
+          for (final entry in fresh.answers.entries)
+            if (!checkpoint.edited.containsKey(entry.key))
+              entry.key: entry.value,
+          ...checkpoint.original,
+        },
+        version: fresh.version,
+        draftRevision: fresh.draftRevision,
+        profileReady: fresh.profileReady,
+        paymentVerified: fresh.paymentVerified,
+        clientAge: fresh.clientAge,
+        latest: fresh.latest,
+      );
+    }
+    _writeAnswers({..._workspace!.answers, ...checkpoint.edited});
+  }
+
+  void _rememberDraft() {
+    final base = _workspace;
+    if (base == null) return;
+    final edited = <IntakeField, String>{
+      for (final entry in _controllers.entries)
+        if (entry.value.text != (base.answers[entry.key] ?? '') ||
+            _syncingAnswers != null &&
+                entry.value.text.trim() != (_syncingAnswers![entry.key] ?? ''))
+          entry.key: entry.value.text,
+    };
+    final write = ++_checkpointWrite;
+    unawaited(
+      _checkpoints
+          .save(widget.clientId, (
+            version: base.version,
+            step: _step,
+            original: {
+              for (final field in edited.keys) field: ?base.answers[field],
+            },
+            syncing: {
+              if (_syncingAnswers != null)
+                for (final field in edited.keys)
+                  field: _syncingAnswers![field] ?? '',
+            },
+            edited: edited,
+          ))
+          .then((saved) {
+            if (!mounted || write != _checkpointWrite) return;
+            final failed = !saved;
+            if (_checkpointFailed != failed) {
+              setState(() => _checkpointFailed = failed);
+            }
+          }),
+    );
+  }
+
+  void _scheduleDraftSync() {
+    _draftTimer?.cancel();
+    _draftTimer = Timer(
+      const Duration(milliseconds: 650),
+      () => unawaited(_syncDraft()),
+    );
+  }
+
+  Future<void> _syncDraft() {
+    _draftTimer?.cancel();
+    if (_draftRequest case final pending?) return pending;
+    final base = _workspace;
+    if (!_hasEdits ||
+        _checking ||
+        _saving ||
+        _newerWorkspace != null ||
+        base?.profileReady != true ||
+        IntakeStep.values.any(
+          (step) => _stepHasErrors(step, complete: false),
+        )) {
+      return Future.value();
+    }
+    final snapshot = _answers;
+    _syncingAnswers = snapshot;
+    _rememberDraft();
+    return _draftRequest = _writeServerDraft(base!, snapshot).whenComplete(() {
+      _draftRequest = null;
+      _syncingAnswers = null;
+      if (mounted) _rememberDraft();
+    });
+  }
+
+  Future<void> _writeServerDraft(
+    IntakeFormWorkspace base,
+    Map<IntakeField, String> snapshot,
+  ) async {
+    try {
+      final saved = await _repository.saveDraft(widget.clientId, (
+        answers: snapshot,
+        version: base.version,
+        draftRevision: base.draftRevision,
+      ));
+      if (!mounted) return;
+      setState(() => _workspace = saved);
+      if (!mapEquals(snapshot, _answers)) _scheduleDraftSync();
+      ref.invalidate(clientOnboardingJourneyProvider(widget.clientId));
+    } catch (error) {
+      if (!mounted) return;
+      if (_accessDenied(error) ||
+          error is ClientIntakeException &&
+              error.failure == ClientIntakeFailure.conflict) {
+        await _load();
+      }
+    }
+  }
+
   void _forgetIntake() {
     _workspace = null;
     _newerWorkspace = null;
@@ -179,6 +352,8 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
         });
       }
     });
+    _rememberDraft();
+    if (keepEdits) _scheduleDraftSync();
   }
 
   void _answerChanged(IntakeField field) {
@@ -186,6 +361,8 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
       _requestId = null;
       _writeError = null;
     });
+    _rememberDraft();
+    _scheduleDraftSync();
   }
 
   bool _stepHasErrors(IntakeStep step, {required bool complete}) {
@@ -207,6 +384,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
       _showValidation = complete;
       _writeError = 'Check the highlighted fields.';
     });
+    _rememberDraft();
   }
 
   void _goToStep(IntakeStep step) {
@@ -216,6 +394,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
       _showValidation = null;
       _writeError = null;
     });
+    _rememberDraft();
   }
 
   Future<void> _next() async {
@@ -223,20 +402,33 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
       _showErrors(_step, complete: true);
       return;
     }
-    final next = IntakeStep.values[_step.index + 1];
-    if (!_hasEdits || await _save(submit: false, announce: false)) {
-      if (mounted) _goToStep(next);
+    final base = _workspace;
+    if (base?.profileReady == false) {
+      setState(() => _saving = true);
+      try {
+        if (await _prepareProfileForSave(base!) == null || !mounted) return;
+      } catch (error) {
+        if (mounted) setState(() => _writeError = _errorMessage(error));
+        return;
+      } finally {
+        if (mounted) setState(() => _saving = false);
+      }
     }
+    _goToStep(IntakeStep.values[_step.index + 1]);
+    await _syncDraft();
   }
 
-  Future<bool> _save({required bool submit, bool announce = true}) async {
+  Future<bool> _submit() async {
+    _draftTimer?.cancel();
+    await _draftRequest;
+    if (!mounted) return false;
     final base = _workspace;
     if (base == null || _checking || _saving || _newerWorkspace != null) {
       return false;
     }
     for (final step in IntakeStep.values) {
-      if (_stepHasErrors(step, complete: submit)) {
-        _showErrors(step, complete: submit);
+      if (_stepHasErrors(step, complete: true)) {
+        _showErrors(step, complete: true);
         return false;
       }
     }
@@ -253,32 +445,28 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
         version: ready.version,
         draftRevision: ready.draftRevision,
       );
-      final saved = submit
-          ? await _repository.submit(
-              widget.clientId,
-              change,
-              _requestId ??= _newRequestId(),
-            )
-          : await _repository.saveDraft(widget.clientId, change);
+      final saved = await _repository.submit(
+        widget.clientId,
+        change,
+        _requestId ??= _newRequestId(),
+      );
+      await _checkpoints.save(widget.clientId, null);
       if (!mounted) return false;
       setState(() => _applyWorkspace(saved));
-      if (submit) {
-        ref.invalidate(ownClientIntakeProvider(widget.clientId));
-        ref.invalidate(clientOnboardingJourneyProvider(widget.clientId));
-      }
-      if (announce) {
-        final router = GoRouter.maybeOf(context);
-        _announce(
-          submit ? 'Health intake submitted.' : 'Draft saved.',
-          action: submit && router != null
-              ? SnackBarAction(
-                  label: 'Review sharing',
-                  onPressed: () =>
-                      router.push(AppRoutes.clientPrivacyPreferences),
-                )
-              : null,
-        );
-      }
+      ref.invalidate(clientOnboardingJourneyProvider(widget.clientId));
+      ref.invalidate(ownClientIntakeProvider(widget.clientId));
+      ref.invalidate(clientWeightHistoryProvider(widget.clientId));
+      final router = GoRouter.maybeOf(context);
+      _announce(
+        'Health intake submitted.',
+        action: router != null
+            ? SnackBarAction(
+                label: 'Review sharing',
+                onPressed: () =>
+                    router.push(AppRoutes.clientPrivacyPreferences),
+              )
+            : null,
+      );
       return true;
     } catch (error) {
       if (!mounted) return false;
@@ -288,7 +476,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
           _loadError = _errorMessage(error);
         });
       } else {
-        setState(() => _writeError = _errorMessage(error));
+        setState(() => _writeError = _errorMessage(error, saving: true));
         if (error is ClientIntakeException &&
             error.failure == ClientIntakeFailure.conflict) {
           await _load();
@@ -307,7 +495,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
     if (workspace.profileReady == null) {
       throw const ClientIntakeException(
         ClientIntakeFailure.server,
-        'FitNEP’s server needs an update before it can save this form.',
+        'FitNep’s server needs an update before it can save this form.',
       );
     }
 
@@ -351,7 +539,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
     if (fresh.profileReady != true) {
       throw const ClientIntakeException(
         ClientIntakeFailure.server,
-        'FitNEP could not confirm your date of birth. Please try again.',
+        'FitNep could not confirm your date of birth. Please try again.',
       );
     }
     setState(() => _workspace = fresh);
@@ -368,10 +556,13 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
       (error.failure == ClientIntakeFailure.forbidden ||
           error.failure == ClientIntakeFailure.unauthorized);
 
-  String _errorMessage(Object error) => switch (error) {
+  String _errorMessage(Object error, {bool saving = false}) => switch (error) {
     ClientIntakeException(:final message) => message,
     AuthorizationFailure(:final message) => message,
-    _ => 'Could not open your intake. Please try again.',
+    _ =>
+      saving
+          ? 'Could not confirm your intake was saved. Please try again.'
+          : 'Could not open your intake. Please try again.',
   };
 
   @override
@@ -397,15 +588,20 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
   );
 
   Widget _buildBody(BuildContext context) {
-    if (_checking) return const Center(child: CircularProgressIndicator());
-    if (_loadError case final message?) {
+    if (_workspace == null && _checking) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_workspace == null) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(message, textAlign: TextAlign.center),
+              Text(
+                _loadError ?? 'Could not open your intake.',
+                textAlign: TextAlign.center,
+              ),
               TextButton(onPressed: _load, child: const Text('Try again')),
             ],
           ),
@@ -416,8 +612,11 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
     final latest = workspace.latest;
     final pending = latest?.status == ClientIntakeStatus.informationRequested;
     final enabled = !_saving && _newerWorkspace == null;
+    final canSave = enabled && !_checking;
     final canSubmit =
-        enabled && (latest == null || workspace.draftRevision > 0 || _hasEdits);
+        canSave &&
+        workspace.paymentVerified &&
+        (latest == null || workspace.draftRevision > 0 || _hasEdits);
     final lastStep = _step == IntakeStep.food;
     return Form(
       autovalidateMode: _showValidation == null
@@ -429,14 +628,49 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Step ${_step.index + 1} of ${IntakeStep.values.length}'),
-            const SizedBox(height: 8),
-            LinearProgressIndicator(
-              value: (_step.index + 1) / IntakeStep.values.length,
-              semanticsLabel: 'Health intake progress',
+            GradientHeader(
+              key: const Key('intake_step_header'),
+              borderRadius: BorderRadius.circular(24),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Step ${_step.index + 1} of ${IntakeStep.values.length}',
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _step.label,
+                    style: Theme.of(context).textTheme.headlineSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      minHeight: 8,
+                      value: (_step.index + 1) / IntakeStep.values.length,
+                      semanticsLabel: 'Health intake progress',
+                    ),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 16),
-            Text(_step.label, style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 4),
+            if (_loadError case final message?)
+              Card(
+                child: ListTile(
+                  title: Text(message),
+                  subtitle: TextButton(
+                    onPressed: _checking || _saving ? null : _load,
+                    child: const Text('Reload saved intake'),
+                  ),
+                ),
+              ),
             if (latest != null)
               Card(
                 child: ListTile(
@@ -479,10 +713,20 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
                 ),
               ),
             const SizedBox(height: 12),
+            if (_step.fields.any((field) => field.required))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  '* Required fields',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
             IntakeFormFields(
               step: _step,
               controllers: _controllers,
-              enabled: enabled,
+              enabled: enabled && !_checking,
+              age: workspace.clientAge,
+              packageName: _packageName,
               onChanged: _answerChanged,
               validator: (field) => validateIntakeField(
                 field,
@@ -503,37 +747,45 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
                   ),
                 ),
               ),
-            if (_saving && (ModalRoute.isCurrentOf(context) ?? true))
+            if ((_saving || _checking) &&
+                (ModalRoute.isCurrentOf(context) ?? true))
               const LinearProgressIndicator(),
+            if (lastStep && !workspace.paymentVerified)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'You can submit once your package payment is verified.',
+                ),
+              ),
             if (lastStep)
               FilledButton(
-                onPressed: canSubmit ? () => _save(submit: true) : null,
+                onPressed: canSubmit ? _submit : null,
                 child: Text(
                   latest == null ? 'Submit intake' : 'Submit updated intake',
                 ),
               )
             else
               FilledButton(
-                onPressed: enabled ? _next : null,
+                onPressed: canSave ? _next : null,
                 child: const Text('Next'),
               ),
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              children: [
-                if (_step != IntakeStep.measurements)
-                  TextButton(
-                    onPressed: enabled
-                        ? () => _goToStep(IntakeStep.values[_step.index - 1])
-                        : null,
-                    child: const Text('Back'),
-                  ),
-                TextButton(
-                  onPressed: enabled && _hasEdits
-                      ? () => _save(submit: false)
+            if (_step != IntakeStep.measurements)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: canSave
+                      ? () => _goToStep(IntakeStep.values[_step.index - 1])
                       : null,
-                  child: const Text('Save draft'),
+                  child: const Text('Back'),
                 ),
-              ],
+              ),
+            const SizedBox(height: 8),
+            Text(
+              _checkpointFailed
+                  ? 'Draft could not be saved on this device.'
+                  : 'Draft saves automatically on this device.',
+              style: Theme.of(context).textTheme.bodySmall,
+              textAlign: TextAlign.center,
             ),
           ],
         ),

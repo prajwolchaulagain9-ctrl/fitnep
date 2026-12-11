@@ -112,6 +112,41 @@ a dietitian must be the current assignee and sharing must be enabled. Assignment
 storage is server-owned in `client_assignments/{clientId}`; direct mobile
 Firestore access remains denied.
 
+## Scheduled meal photo uploads
+
+`POST /clients/:clientId/records/meal-photos/scheduled` accepts the raw image
+bytes as JPEG, PNG, or WebP, up to 512 KiB. The `Content-Type` must match the
+image signature. Send the scheduled meal as JSON in `X-FitNep-Scheduled-Meal`.
+Send a unique `X-FitNep-Upload-Id` for each new photo using 16–128 letters,
+digits, underscores, or hyphens. Keep that ID when retrying the same photo.
+
+```json
+{"plan_id":"example-plan","plan_version":2,"scheduled_date":"2026-12-10","meal_key":"meal-0"}
+```
+
+The verified client must own the scheduled meal and enable **Share meal
+photos** in Privacy preferences. A successful request returns `201` with
+the private photo record and its meal association. A missing sharing
+preference returns `403` with code `meal-photo-sharing-required`. Invalid
+photos or meal details return `400`, and oversized photos return `413`.
+A retry with the same ID, scheduled meal, and image bytes returns the original
+record. Reusing the ID with a different meal or image returns `409`. IDs are
+scoped to the signed-in client.
+
+### Read meal photos
+
+- `GET /clients/:clientId/records/meal-photos` lists records. Pass the returned
+  `next_cursor` as `after` to continue.
+- `GET /clients/:clientId/records/meal-photos/:recordId` returns one record.
+- `GET /clients/:clientId/records/meal-photos/:recordId/photo` streams the image
+  through the authenticated API with `Cache-Control: no-store`.
+
+List and detail responses include `content_type` and, for a scheduled photo,
+`plan_id`, `plan_version`, `scheduled_date`, and `meal_key` in `details`.
+Older unlinked photos include the content type. The client can read their own
+photos. Care-team reads require a current assignment and the client's active
+meal-photo sharing consent. Use the API preview path to display the image.
+
 ## Notification APIs
 
 - `GET /notifications`
@@ -176,6 +211,23 @@ information, goals, restrictions, responses, and remaining intake fields are
 returned as complete sections. Direct mobile access to intake documents is
 denied.
 
+## Diet plan review and publishing
+
+Assigned staff decide on a submitted plan in one step. Every action uses `PATCH /clients/:id/diet-plans/:planId` with `action` and the plan's current `revision` (catalogue plans using `meal_days`) or `version` (plans using `days` or `food_items`).
+
+| Action | Who | From | To |
+|---|---|---|---|
+| `submit` | Assigned dietitian | draft | submitted |
+| `return` (requires `reason`, up to 500 characters) | Staff on the care team | submitted | returned |
+| `publish` | Staff on the care team | submitted, or approved under the earlier workflow | published |
+
+- There is no separate approval action: `approve` is refused with 400. Admins cannot publish or return plans. An admin on the care team can only read them.
+- `submit` is refused when the care team has no active staff member who can review the plan.
+- `publish` is refused, and the plan's status is unchanged, until payment, intake and consultation are complete.
+- Publishing a submitted plan records both `plan.approved` and `plan.published` in the audit log.
+- `return_reason` stays on the working plan through edits and resubmission until the plan is published or returned with a newer reason. Clients never receive it.
+- `GET /diet-plans/:id` includes `client_id` for assigned staff only, so the app can open the review screen from a notification.
+
 ## Diet plan versions
 
 New drafts use `meal_days`, an ordered array of day objects. Each day has a `meals` array, and each meal has nonempty catalog `food_ids`. Drafts can have empty or missing days, but the existing `submit` action requires exactly 15 days with at least one meal on each. Submission checks the selected ingredients against the latest intake and rejects conflicts without a current acknowledgement. Existing flat `food_ids` remain readable but do not count as scheduled meals.
@@ -199,15 +251,17 @@ dietitian who submitted it. The dietitian's version details retain their own
 earlier submissions. Client views never include this metadata. Older snapshots
 are not backfilled with names or statuses that were not captured at the time.
 
-A successful submission also queues a `plan.submitted` event in that transaction. The existing delivery worker adds one **New Diet Plan Submitted** notification per submitted version to each eligible reviewer's inbox, with the client and dietitian names, plan ID, and submission time. Eligible reviewers are active staff or admins on the client's current care team, with current consent and nutrition sharing. The inbox rechecks those conditions and hides the notice once the version is no longer under review. The linked Diet Plan Details screen uses the existing record permissions. Delivery retries do not repeat the submission or create duplicate notices.
+A successful submission of either plan layout also queues a `plan.submitted` event in that transaction. The existing delivery worker adds one **New Diet Plan Submitted** notification per submitted version to each eligible reviewer's inbox, with the client and dietitian names, plan ID, and submission time. Eligible reviewers are active staff on the client's current care team (never admins), with current consent and nutrition sharing. The inbox rechecks those conditions and hides the notice once the version is no longer under review. The linked Diet Plan Details screen uses the existing record permissions. Delivery retries do not repeat the submission or create duplicate notices.
+
+Returning a plan queues a `plan.returned` event, which adds one **Diet plan returned for changes** notification for the currently assigned dietitian. It never contains the reason. It is skipped if the plan is no longer returned at that version, or the client has another dietitian, by the time it is delivered.
 
 Run the submission-notification retry and access tests with
 `firebase emulators:exec --only auth,firestore --project demo-fitnep "npm --prefix functions run test:rbac:emulator"`.
 These tests use the worker directly to simulate a failed delivery and retry.
 
-Draft saves only update the working plan. Every update to an existing plan requires the current `revision` from the working plan response, not a version number from history. Submitting or publishing creates the next numbered snapshot with a create-only write. Editing, approving, and returning a working plan never alters a saved snapshot. The history endpoints reject writes, and Firestore rules deny direct client writes to plans and their versions. Clients continue to see only the latest published plan.
+Draft saves only update the working plan. Every update to an existing plan requires the current `revision` from the working plan response, not a version number from history. For catalogue plans, submitting or publishing creates the next numbered snapshot with a create-only write, and editing or returning the working plan never alters a saved snapshot. Plans using `days` or `food_items` get a new version on each saved edit; submitting, returning and publishing update the status of that version. The history endpoints reject writes, and Firestore rules deny direct client writes to plans and their versions. Clients continue to see only the latest published plan.
 
-An assigned dietitian can list `GET /diet-plans/:id/versions` (newest first, paginated with `after`) and open a complete snapshot with `GET /diet-plans/:id/versions/:version`. Both include `saved_by_name` and `saved_at`, captured when the dietitian submitted or published the version. For older snapshots, the API uses the matching plan audit event when available, otherwise the stored author and date. Both reads require current nutrition-record sharing. Existing historical numbers are preserved, so older histories can have gaps where drafts previously consumed a number.
+An assigned dietitian can list `GET /diet-plans/:id/versions` (newest first, paginated with `after`) and open a complete snapshot with `GET /diet-plans/:id/versions/:version`. Both include `saved_by_name` and `saved_at`, captured when the version was submitted or published. For older snapshots, the API uses the matching plan audit event when available, otherwise the stored author and date. Both reads require current nutrition-record sharing. Existing historical numbers are preserved, so older histories can have gaps where drafts previously consumed a number.
 
 `POST /diet-plans/:id/versions/:version/restore` takes the current working plan `revision` and returns the newly allocated `version`. The currently assigned dietitian can restore a previous version while nutrition sharing is enabled and the plan is not under review. The transaction creates a numbered, read-only draft snapshot, updates the working copy, and logs `plan.restored`. It leaves existing snapshots and the client-visible published plan unchanged. The new snapshot preserves the source content and records `restored_from_version_id`, `saved_by_id`, `saved_by_name`, and a server-set `created_at`. History and version details include `restored_from_version`. Prior food warning acknowledgements remain in the historical snapshot but do not carry forward to the editable draft, which goes through the ordinary submission and review checks.
 

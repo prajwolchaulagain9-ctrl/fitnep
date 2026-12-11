@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../repo/shared/firebase_providers.dart';
@@ -12,7 +13,8 @@ import '../../repo/authentication/session_preference_store.dart';
 import '../../repo/authentication/hosted_session_service.dart';
 import '../../repo/authentication/registration_privacy.dart';
 import '../../repo/authentication/hosted_auth_client.dart';
-import '../../model/authentication/privacy_policy.dart';
+import '../../repo/authorization/published_diet_plan_cache.dart';
+import '../../model/authentication/registration_consent.dart';
 import '../../repo/shared/api_client_provider.dart';
 
 final sessionPreferenceStoreProvider = Provider<SessionPreferenceStore>(
@@ -56,11 +58,21 @@ final authenticationBootstrapProvider = FutureProvider<AuthenticationService>((
   ref,
 ) async {
   await ref.watch(firebaseInitializationProvider.future);
+  final auth = ref.read(firebaseAuthProvider);
+  final hostedSession = ref.read(hostedSessionServiceProvider);
+  final planCache = ref.read(publishedDietPlanCacheProvider);
   final service = AuthenticationService(
-    auth: ref.read(firebaseAuthProvider),
+    auth: auth,
     sessionPreferences: ref.read(sessionPreferenceStoreProvider),
     googleCredentials: ref.read(googleCredentialProvider),
-    beforeSignOut: ref.read(hostedSessionServiceProvider).end,
+    beforeSignOut: () async {
+      final uid = auth.currentUser?.uid;
+      try {
+        await hostedSession.end();
+      } finally {
+        if (uid != null) await planCache.clear(uid);
+      }
+    },
     afterGoogleSignIn: ref.read(googlePasswordSetupProvider),
   );
   // The named emulator app has its own session; live Remember Me preferences
@@ -69,7 +81,7 @@ final authenticationBootstrapProvider = FutureProvider<AuthenticationService>((
   if (AppConfig.hostedSessionsEnabled) {
     // Network failure keeps pending logout encrypted for a later retry.
     try {
-      await ref.read(hostedSessionServiceProvider).reconcileLogout();
+      await hostedSession.reconcileLogout();
     } catch (_) {}
   }
   return service;
@@ -91,12 +103,27 @@ final staffPasswordChangeRequiredProvider = FutureProvider<bool>((ref) async {
   final user = await ref.watch(authenticationStateProvider.future);
   if (user == null) return false;
   if (AppConfig.hostedSessionsEnabled) {
-    final response = await ref
-        .watch(apiClientProvider)
-        .dio
-        .get<Map<String, dynamic>>('session')
-        .timeout(const Duration(seconds: 65));
-    return (response.data?['data'] as Map?)?['must_change_password'] == true;
+    final cache = ref.read(publishedDietPlanCacheProvider);
+    try {
+      final response = await ref
+          .watch(apiClientProvider)
+          .dio
+          .get<Map<String, dynamic>>('session')
+          .timeout(const Duration(seconds: 65));
+      final required =
+          (response.data?['data'] as Map?)?['must_change_password'] == true;
+      if (required && ref.mounted) unawaited(cache.clear(user.uid));
+      return required;
+    } on DioException catch (error) {
+      final nested = error.error;
+      final status =
+          error.response?.statusCode ??
+          (nested is DioException ? nested.response?.statusCode : null);
+      if (ref.mounted && (status == 401 || status == 403)) {
+        unawaited(cache.clear(user.uid));
+      }
+      rethrow;
+    }
   }
   final token = await user.getIdTokenResult();
   return token.claims?['mustChangePassword'] == true ||
@@ -105,21 +132,38 @@ final staffPasswordChangeRequiredProvider = FutureProvider<bool>((ref) async {
 
 final authenticationStateProvider = StreamProvider<User?>((ref) async* {
   final service = await ref.watch(authenticationBootstrapProvider.future);
-  yield* service.authStateChanges();
+  final planCache = ref.read(publishedDietPlanCacheProvider);
+  var previousUid = service.auth.currentUser?.uid;
+  yield* service.authStateChanges().map((user) {
+    if (previousUid case final uid? when uid != user?.uid) {
+      unawaited(planCache.clear(uid));
+    }
+    previousUid = user?.uid;
+    return user;
+  });
 }, retry: (retryCount, error) => null);
 
 class AuthenticationActionState {
   const AuthenticationActionState({
     this.isLoading = false,
     this.errorMessage,
+    this.errorCode,
     this.isGoogleSignIn = false,
     this.noticeMessage,
   });
 
   final bool isLoading;
   final String? errorMessage;
+
+  /// The Firebase Auth code for a failed action, when known. Network failures
+  /// can be retried without retyping the password.
+  final String? errorCode;
   final bool isGoogleSignIn;
   final String? noticeMessage;
+
+  bool get isNetworkFailure =>
+      errorCode == 'network-request-failed' ||
+      errorCode == 'auth-service-unavailable';
 }
 
 class AuthenticationController extends Notifier<AuthenticationActionState> {
@@ -152,7 +196,10 @@ class AuthenticationController extends Notifier<AuthenticationActionState> {
       state = const AuthenticationActionState();
       return true;
     } on AuthenticationFailure catch (error) {
-      state = AuthenticationActionState(errorMessage: error.message);
+      state = AuthenticationActionState(
+        errorMessage: error.message,
+        errorCode: error.code,
+      );
       return false;
     } catch (_) {
       state = const AuthenticationActionState(
@@ -242,7 +289,10 @@ class AuthenticationController extends Notifier<AuthenticationActionState> {
       return succeeded;
     } on AuthenticationFailure catch (error) {
       if (ref.mounted) {
-        state = AuthenticationActionState(errorMessage: error.message);
+        state = AuthenticationActionState(
+          errorMessage: error.message,
+          errorCode: error.code,
+        );
       }
     } catch (_) {
       if (ref.mounted) {
