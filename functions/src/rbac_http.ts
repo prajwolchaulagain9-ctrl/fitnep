@@ -30,6 +30,7 @@ import { createLibraryMeal, listLibraryMeals, parseMealId, setLibraryMealStatus,
 import { createExchangeList, listExchangeLists, parseExchangeListId, setExchangeListStatus,
   updateExchangeList } from "./exchange_lists";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
+import { isSupportChatRecord } from "./support_chat";
 import type { CheckoutPayments } from "./checkout_payments";
 
 export class BackendUnavailableError extends Error {}
@@ -566,7 +567,9 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       const user = actor(response);
       const doc = await store().firestore.collection(collection!).doc(identifier(request.params.id)).get();
       const data = doc.data();
-      if (!data || !canReadWorkflowRecord(user, path as "payments" | "tasks" | "messages" | "conversations", data)) {
+      // Support Chat documents are served only by the Support Chat service, never by these routes.
+      if (!data || isSupportChatRecord(data) ||
+        !canReadWorkflowRecord(user, path as "payments" | "tasks" | "messages" | "conversations", data)) {
         throw new PermissionDeniedError("The record is outside this account.");
       }
       const project = (record: Record<string, unknown>) => {
@@ -583,7 +586,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
         const clientId = await messageClient(data);
         safe = await readHealth(response, { clientId, category: "messages", recordId: doc.id }, async transaction => {
           const current = (await transaction.get(doc.ref)).data();
-          if (!current || !canReadWorkflowRecord(user, path as "messages" | "conversations", current) ||
+          if (!current || isSupportChatRecord(current) ||
+            !canReadWorkflowRecord(user, path as "messages" | "conversations", current) ||
             await messageClient(current, transaction) !== clientId) throw new PermissionDeniedError();
           return { data: project(current) };
         });

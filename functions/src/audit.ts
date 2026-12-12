@@ -17,6 +17,8 @@ export const auditActions = [
   "plan.allergy_acknowledged", "plan.food_conflict_acknowledged",
   "meal_library.created", "meal_library.updated", "meal_library.archived", "meal_library.restored",
   "exchange_list.created", "exchange_list.updated", "exchange_list.archived", "exchange_list.restored",
+  // Support Chat (Phase B). Identifiers only: never message text or photo content.
+  "chat.conversation_created", "chat.message_sent", "chat.messages_read", "chat.read", "chat.inbox_viewed",
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 
@@ -32,7 +34,7 @@ export interface AuditEventInput {
   action: AuditAction;
   targetType: "account" | "membership" | "package" | "payment" | "assignment" |
     "intake" | "plan" | "health_record" | "record_collection" | "api" | "meal_library_item" |
-    "exchange_list";
+    "exchange_list" | "support_chat" | "support_chat_inbox";
   targetId: string;
   outcome: "succeeded" | "denied" | "failed";
   correlationId: string;
@@ -118,7 +120,8 @@ function auditData(input: AuditEventInput): Record<string, unknown> {
     !auditActions.includes(input.action) || !isUserRole(input.actor?.role) ||
     !["succeeded", "denied", "failed"].includes(input.outcome) ||
     !["account", "membership", "package", "payment", "assignment", "intake",
-      "plan", "health_record", "record_collection", "api", "meal_library_item", "exchange_list"]
+      "plan", "health_record", "record_collection", "api", "meal_library_item", "exchange_list",
+      "support_chat", "support_chat_inbox"]
       .includes(input.targetType)) {
     throw new Error("Invalid audit metadata.");
   }

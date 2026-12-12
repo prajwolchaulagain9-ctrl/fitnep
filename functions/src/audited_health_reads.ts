@@ -20,7 +20,8 @@ export const healthSharingChoices = {
  * Categories only the client and their currently assigned, active staff may
  * read. The dietitian and admins are refused even when on the care team.
  */
-export const staffOnlyHealthCategories: ReadonlySet<keyof typeof healthSharingChoices> = new Set(["meal-photos"]);
+export const staffOnlyHealthCategories: ReadonlySet<keyof typeof healthSharingChoices> =
+  new Set(["meal-photos", "support-chat"]);
 
 export interface HealthReadTarget {
   clientId: string;

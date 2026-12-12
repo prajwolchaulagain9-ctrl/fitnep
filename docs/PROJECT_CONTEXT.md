@@ -219,6 +219,99 @@ sender. The locked-state request never creates a conversation.
 - Tests (2026-12-11): backend unit 257/257, emulator suite 281 passed and
   2 skipped, role-access emulator 76/76, Flutter 686/686.
 
+### B3 (Support Chat foundation) summary
+
+- `functions/src/support_chat.ts`, `SupportChatService` (service only; the
+  HTTP routes, messages, notifications and inbox are B4–B7, so nothing
+  calls it from the app yet). One conversation per client at
+  `conversations/{clientId}`: `kind: "support_chat"`, `client_id`,
+  `created_at`, `unlocked_at`, `unlocked_plan_id`, `last_message_at`,
+  `last_client_message_at`, `last_staff_message_at` (last three null
+  until B4). `messages` and `read_state` subcollections are reserved.
+- Rule (owner, 2026-12-11): a client is permanently eligible from their
+  first genuinely valid published plan, new or legacy. One resolver,
+  `firstValidPublication` (`functions/src/support_chat_unlock.ts`), serves
+  both the publication hook and the request-time fallback, so both record
+  the same plan and the same stored Timestamp (copied, never rebuilt;
+  Firestore keeps microseconds). Earliest wins; ties by plan ID.
+- A publication counts if either:
+  - current rules accept the plan now (`readOnboardingRecords`,
+    `publishedDietPlanFields`, as for plan access), counted from its
+    earliest publication record after the consultation (or, for plans with
+    no record, the stored `published_at` as before); or
+  - history proves, at its time T: T from an immutable publication record,
+    T on or after 2026-11-25 (Nepal; intake review history starts then), a
+    completed consultation at or before T (`consultationCompletedAt`, now
+    also returned by `readOnboardingRecords`), the intake submitted or
+    reviewed and not awaiting information at T (intake submissions plus
+    `intake_review_history`), and a verified package proven at or before T.
+- Publication records: catalogue versions (created at publication,
+  `created_at`), day-wise versions (`status: "published"`, `updated_at`
+  set at publication and never changed afterwards) and the new plan field
+  `first_published_at`. It is set only by a publication of a plan with no
+  earlier publication (no `published_at`, `published` or legacy status), so
+  republishing never moves it and legacy plans never get an invented time.
+- Package proof: (1) memberships with stored `status: "active"` (set at
+  activation and never changed back; expiry is derived from the dates, so
+  an expired or completed package still counts) and a `payment_id`: its
+  `start_at` (activation requires start at or after verification); the
+  payment's own time (manual `verified_at`; checkout `reviewed_at` with
+  `status: "verified"`), checked against client and membership; or a
+  `payment.verified` audit event for that payment (owner-approved
+  exception): `outcome: "succeeded"`, `status: "verified"`,
+  `target_type: "payment"`, `target_id` = the payment, `client_id` = the
+  client, `occurred_at` set. (2) Retained legacy `customer_purchases`
+  under the client, on the `assignmentStatus` terms: `is_active` not
+  false, `purchased_at` and `expires_at` Timestamps with `expires_at`
+  later, `customer_id` (if present) the client; proof time `purchased_at`,
+  whether or not it has expired since.
+- Precision (`provablyAtOrBefore`): Timestamps (publications, intake
+  events, audit events, purchases) compare exactly by seconds and
+  nanoseconds. ISO strings (membership `start_at`, payment times,
+  consultation `completed_at`) hold milliseconds only, so they count only
+  in an earlier millisecond than T. `consultationProgress` now also returns
+  the stored completion value (`completedStored`) for this; the current-
+  rules path keeps the gate's millisecond rule.
+- Reads: per-plan version queries and per-membership payment and audit
+  reads run in parallel; intake and package history is read only when a
+  historical candidate is earlier than the current-rules result. No caps,
+  no caches.
+- Field projections (owner-approved): plan, published-version and intake
+  head/version reads fetch only the fields the resolver uses
+  (`planHistoryFields`, `planVersionHistoryFields`, `intakeHistoryFields`
+  in `support_chat_unlock.ts`), never plan content or intake answers. A
+  test checks that the projected snapshots hold exactly those fields.
+- Publication hook: both layouts in `writeDietPlan` call
+  `prepareSupportChatUnlock` after the unchanged gate (`planPublishBlocker`)
+  and before any write. With no conversation yet it creates one with the
+  resolver's earliest publication, or else the plan being published at its
+  `published_at` (same commit); `created_at` is the commit time; one
+  `chat.conversation_created` event. An existing conversation is never
+  changed; concurrent publications conflict on its read and Firestore
+  retries one, and `transaction.create` never overwrites.
+- Request-time fallback (`SupportChatService.conversation`): if no
+  conversation exists, the same resolver creates it, so a legacy client
+  with a historically valid publication unlocks even after package expiry
+  or an intake re-request. Otherwise the state is `{status: "locked"}` and
+  nothing is written. Once created it never locks again.
+- Access (`authorize`, every request, inside the transaction): active
+  account with the current role revision; the client only for their own
+  conversation, reading without Support Chat consent but sending only with
+  it; staff only when on the current care team (role revision on the
+  assignment), the client has accepted the privacy policy and Support Chat
+  consent is on. The dietitian and admins are always refused, even in
+  `team_member_ids`. `support-chat` joined `staffOnlyHealthCategories`.
+- Legacy `GET /conversations/:id` and `GET /messages/:id` refuse any
+  document with `kind: "support_chat"` (also rechecked inside the read
+  transaction); other conversations and messages are unchanged.
+- Audit: actions `chat.conversation_created`, `chat.message_sent`,
+  `chat.messages_read`, `chat.read`, `chat.inbox_viewed`; target types
+  `support_chat` and `support_chat_inbox`. Only creation is written in B3.
+- No new permission: the role rules are in the service; the route
+  permission is added with the B4 endpoints (and must be mirrored in
+  `lib/model/authorization/role_permissions.dart`). Firestore rules
+  unchanged (B8).
+
 ## UI/UX Phase 1 (client dashboard and navigation) summary
 
 - `ClientTab`: Home, My Plan, Explore (`/client/explore`, permission

@@ -21,6 +21,9 @@ import { buildPlanReturnedNotification } from "../src/plan_review_notifications"
 import { HostedWorkflowDelivery } from "../src/workflow_delivery";
 import { requireClientScheduledMeal } from "../src/client_daily_meals";
 import { PermissionDeniedError } from "../src/authorization_policy";
+import { PrivateRecordAuthorizationError } from "../src/nutrition_record_access_service";
+import { SupportChatService } from "../src/support_chat";
+import { firstValidPublication } from "../src/support_chat_unlock";
 import { resetFirestoreEmulator } from "./reset_firestore_emulator";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -2417,6 +2420,189 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(logs.docs[0]!.get("record_id"), null);
     assert(!JSON.stringify(logs.docs[0]!.data()).includes(credential));
   });
+  // Support Chat foundation (B3): service-level rules; the HTTP routes come in B4.
+  const chatUser = (uid: string) => createFitnepDependencies(auth, db).authVerifier.verifyIdToken(tokens[uid]!);
+  const chatAudits = async () => (await db.collection("audit_events").get()).docs
+    .filter(event => String(event.get("action")).startsWith("chat."));
+  async function extraStaff(uid: string) {
+    await auth.createUser({ uid, email: uid + "@fitnep.test", password: "Password!123", emailVerified: true });
+    await auth.setCustomUserClaims(uid, { role: "staff" });
+    await accounts.provision(await auth.getUser(uid));
+    const signedIn = await fetch("http://" + authHost +
+      "/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: uid + "@fitnep.test", password: "Password!123", returnSecureToken: true }),
+    });
+    tokens[uid] = (await signedIn.json() as { idToken: string }).idToken;
+  }
+
+  it("for plans published before publication recorded the unlock, stays locked without writing until one is valid, then unlocks once for good", async () => {
+    const chat = new SupportChatService(db, new FirestoreAuditWriter(db));
+    const client = await chatUser("client");
+    const conversation = db.doc("conversations/client");
+    // No intake, consultation or plan yet: locked, nothing written.
+    assert.deepEqual(await chat.open(client, "client"), { status: "locked" });
+    assert.equal((await conversation.get()).exists, false);
+    // Onboarding complete, but plans are only drafts, submitted, or published before the consultation.
+    const completedAt = Date.now() - 2 * 86_400_000;
+    await seedPublicationHistory("client", completedAt);
+    await db.doc("diet_plans/draft-plan").set({ client_id: "client", status: "draft", version: 1 });
+    await db.doc("diet_plans/submitted-plan").set({ client_id: "client", status: "submitted", version: 1 });
+    await db.doc("diet_plans/early-plan").set({ client_id: "client", status: "published", version: 1,
+      published_at: Timestamp.fromMillis(completedAt - 60_000) });
+    await db.doc("diet_plans/other-client-plan").set({ client_id: "other", status: "published", version: 1,
+      published_at: Timestamp.fromMillis(completedAt + 60_000) });
+    assert.deepEqual(await chat.open(client, "client"), { status: "locked" });
+    assert.equal((await conversation.get()).exists, false);
+    assert.equal((await chatAudits()).length, 0);
+
+    // Two valid published plans: the earlier one unlocks.
+    const firstAt = completedAt + 3_600_000;
+    await db.doc("diet_plans/first-plan").set({ client_id: "client", status: "published", version: 1,
+      published_at: Timestamp.fromMillis(firstAt) });
+    await db.doc("diet_plans/later-plan").set({ client_id: "client", status: "published", version: 1,
+      published_at: Timestamp.fromMillis(firstAt + 3_600_000) });
+    const before = Date.now();
+    const [opened, concurrent] = await Promise.all([chat.open(client, "client", "chat-open-1"),
+      chat.open(client, "client", "chat-open-2")]);
+    assert.deepEqual(opened, concurrent);
+    assert.equal(opened.status, "unlocked");
+    const stored = (await conversation.get()).data()!;
+    assert.deepEqual(Object.keys(stored).sort(), ["client_id", "created_at", "kind", "last_client_message_at",
+      "last_message_at", "last_staff_message_at", "unlocked_at", "unlocked_plan_id"]);
+    assert.equal(stored.kind, "support_chat");
+    assert.equal(stored.client_id, "client");
+    assert.equal(stored.unlocked_plan_id, "first-plan");
+    assert.equal(stored.unlocked_at.toMillis(), firstAt);
+    assert(stored.created_at.toMillis() >= before - 5_000);
+    assert.equal(stored.last_message_at, null);
+    if (opened.status === "unlocked") {
+      assert.deepEqual(opened.conversation, { client_id: "client", created_at: stored.created_at.toDate().toISOString(),
+        unlocked_at: new Date(firstAt).toISOString(), last_message_at: null, last_client_message_at: null,
+        last_staff_message_at: null });
+    }
+    // One creation, audited once with identifiers only.
+    const audits = await chatAudits();
+    assert.equal(audits.length, 1);
+    assert.deepEqual(Object.keys(audits[0]!.data()).sort(), ["action", "actor_id", "actor_name", "actor_role",
+      "client_id", "correlation_id", "id", "occurred_at", "outcome", "target_id", "target_type"]);
+    assert.equal(audits[0]!.get("action"), "chat.conversation_created");
+    assert.equal(audits[0]!.get("target_type"), "support_chat");
+    assert.equal(audits[0]!.get("target_id"), "client");
+    assert.equal(audits[0]!.get("client_id"), "client");
+
+    // Package expiry keeps it unlocked.
+    await db.doc("customer_purchases/client/purchases/active-package").update({
+      purchased_at: Timestamp.fromMillis(Date.now() - 3 * 86_400_000),
+      expires_at: Timestamp.fromMillis(Date.now() - 86_400_000) });
+    assert.deepEqual(await chat.open(client, "client"), opened);
+    // An intake re-request, a removed package and an unpublished plan would lock a new client,
+    // but the recorded unlock stays.
+    await db.doc("client_intakes/client").update({ status: "information_requested",
+      review_action: "information_requested" });
+    await db.doc("customer_purchases/client/purchases/active-package").delete();
+    await db.doc("diet_plans/first-plan").update({ status: "draft" });
+    assert.equal(await db.runTransaction(tx => firstValidPublication(db, "client", tx)), null);
+    assert.deepEqual(await chat.open(client, "client"), opened);
+    assert.deepEqual((await conversation.get()).data(), stored);
+    assert.equal((await chatAudits()).length, 1);
+  });
+
+  it("lets the client and currently assigned staff into Support Chat, never the dietitian or admins", async () => {
+    const chat = new SupportChatService(db, new FirestoreAuditWriter(db));
+    const preferences = new FirestorePrivacyPreferencesRepository(db, new FirestoreAuditWriter(db));
+    const consent = (shareSupportChat: boolean) => preferences.updateSharing("client", { shareSupportChat }, clientConsent);
+    const tryOpen = (user: Awaited<ReturnType<typeof chatUser>>, clientId = "client") => chat.open(user, clientId);
+    const send = (user: Awaited<ReturnType<typeof chatUser>>) =>
+      db.runTransaction(tx => chat.authorize(tx, user, "client", "send"));
+    const refused = (promise: Promise<unknown>) => assert.rejects(promise, PrivateRecordAuthorizationError);
+    await seedMealPhotoPlan();
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff", "ceo"] }).expect(200);
+    const client = await chatUser("client"), staff = await chatUser("staff");
+    const dietitian = await chatUser("dietitian"), admin = await chatUser("ceo"), other = await chatUser("other");
+
+    // Consent off (the default): the client reads their history but cannot send; staff have no access.
+    const locked = await tryOpen(client);
+    assert(locked.status === "unlocked" && locked.can_send === false);
+    await assert.rejects(send(client), (error: PrivateRecordAuthorizationError) =>
+      error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareSupportChat");
+    await refused(tryOpen(staff));
+
+    await consent(true);
+    const opened = await tryOpen(client);
+    assert(opened.status === "unlocked" && opened.can_send === true);
+    assert.deepEqual(await db.runTransaction(tx => chat.authorize(tx, client, "client", "send")), { canSend: true });
+    const forStaff = await tryOpen(staff);
+    assert(forStaff.status === "unlocked" && forStaff.can_send === true);
+    assert.deepEqual(forStaff.conversation, opened.conversation);
+    // The assigned dietitian, an admin on the team and another client are refused.
+    for (const user of [dietitian, admin, other]) {
+      await refused(tryOpen(user));
+      await refused(send(user));
+    }
+    await refused(tryOpen(client, "other"));
+
+    // Turning consent off after unlock: staff lose access at once; the client still reads.
+    await consent(false);
+    await refused(tryOpen(staff));
+    const history = await tryOpen(client);
+    assert(history.status === "unlocked" && history.can_send === false);
+    await refused(send(client));
+    await consent(true);
+    await tryOpen(staff);
+
+    // Removed staff lose access immediately; newly assigned staff need no conversation update.
+    const before = (await db.doc("conversations/client").get()).data();
+    await extraStaff("new-staff");
+    const newStaff = await chatUser("new-staff");
+    await refused(tryOpen(newStaff));
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["new-staff", "ceo"] }).expect(200);
+    await refused(tryOpen(staff));
+    await refused(send(staff));
+    assert.equal((await tryOpen(newStaff)).status, "unlocked");
+    assert.deepEqual((await db.doc("conversations/client").get()).data(), before);
+
+    // Inactive accounts and stale role revisions are refused.
+    await db.doc("users/new-staff").update({ account_status: "inactive" });
+    await refused(tryOpen(newStaff));
+    await db.doc("users/new-staff").update({ account_status: "active" });
+    await tryOpen(newStaff);
+    await refused(tryOpen({ ...newStaff, roleRevision: (newStaff.roleRevision ?? 0) + 1 }));
+    await refused(tryOpen({ ...client, roleRevision: (client.roleRevision ?? 0) + 1 }));
+    await db.doc("client_assignments/client").update({ "team_member_role_revisions.new-staff": 7 });
+    await refused(tryOpen(newStaff));
+    await db.doc("users/client").update({ account_status: "inactive" });
+    await refused(tryOpen(client));
+    assert.equal((await chatAudits()).length, 1);
+  });
+
+  it("never returns Support Chat documents from the legacy conversation and message routes", async () => {
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_nutrition_records: true, share_support_chat: true }).expect(200);
+    // Records that pass every legacy participant, sender and recipient check.
+    const thread = { client_id: "client", participant_ids: ["client", "staff"], last_message: "Thread text" };
+    const message = { client_id: "client", sender_id: "client", recipient_id: "staff", body: "Message text" };
+    await db.doc("conversations/plain-thread").set(thread);
+    await db.doc("messages/plain-message").set(message);
+    await db.doc("conversations/client").set({ ...thread, kind: "support_chat", last_message: "Chat text" });
+    await db.doc("messages/chat-message").set({ ...message, kind: "support_chat", body: "Chat text" });
+    for (const uid of ["client", "staff"]) {
+      const plainThread = await request(api).get("/conversations/plain-thread").set(bearer(uid)).expect(200);
+      assert.equal(plainThread.body.data.conversation.last_message, "Thread text");
+      const plainMessage = await request(api).get("/messages/plain-message").set(bearer(uid)).expect(200);
+      assert.equal(plainMessage.body.data.message.body, "Message text");
+      for (const path of ["/conversations/client", "/messages/chat-message"]) {
+        const response = await request(api).get(path).set(bearer(uid));
+        denied(response);
+        assert(!JSON.stringify(response.body).includes("Chat text"));
+      }
+    }
+  });
+
   it("checks each workflow's owner fields and restricts financial data to its owner or authorized business admin", async () => {
     const data = { sender_id: "staff", recipient_id: "client", assignee_id: "client",
       participant_ids: ["client", "other"], title: "Protected record", body: "Record details" };

@@ -2,6 +2,42 @@
 
 Newest entries first.
 
+## 2026-12-11 — Phase B3: Support Chat foundation
+
+- New `SupportChatService` (`functions/src/support_chat.ts`): locked state
+  without writes until the first valid published plan, then one
+  `conversations/{clientId}` document (`kind: "support_chat"`) with
+  `unlocked_at` and `unlocked_plan_id`, created once with a
+  `chat.conversation_created` audit event, and never locked again.
+- Owner corrections: the unlock is recorded by plan publication itself
+  (`prepareSupportChatUnlock` in both publish paths of `writeDietPlan`,
+  same transaction, after the unchanged publication gate) and resolved by
+  one shared `firstValidPublication` (also used by the request-time
+  fallback): the earliest publication that current rules accept or that
+  history proves valid (immutable publication records from 2026-11-25,
+  consultation, intake history, package proof including owner-approved
+  `payment.verified` audit events), with its exact stored Timestamp. New
+  plan field `first_published_at`, set once. Never overwritten; concurrent
+  publications keep one unlock and one audit event.
+- Final corrections after review: retained legacy `customer_purchases`
+  count as package evidence (assignmentStatus terms, `purchased_at`);
+  exact Timestamp comparisons in history (ISO strings only before T's
+  millisecond); parallel per-plan and per-membership reads, history read
+  only when it could change the result.
+- Field projections on the plan, version and intake history reads (only
+  the fields the resolver uses; no plan content or intake answers), with a
+  test of the projected fields. Filters, rules and results unchanged.
+- Access on every request: client (own conversation; reads without
+  Support Chat consent, sends only with it) and active staff on the current
+  care team with consent on; dietitians and admins refused.
+- Legacy conversation and message routes refuse Support Chat documents.
+- Audit actions `chat.*` and target types `support_chat`,
+  `support_chat_inbox` registered.
+- No HTTP route, messages, notifications, inbox or app change (B4–B7, C).
+- Tests (after the correction): backend unit 258/258; emulator suite
+  287 passed, 0 failed, 2 skipped (test ports 9098/18090/5001, never the
+  demo emulator); role-access emulator 79/79. No app files changed.
+
 ## 2026-12-11 — Phase B2: meal photos for assigned staff only
 
 - Routine meal photos (list, record and preview) are now readable only by

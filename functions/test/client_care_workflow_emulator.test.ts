@@ -772,8 +772,16 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await api.get(`/diet-plans/${planId}`).auth(clientToken, { type: "bearer" }).expect(403);
     await act(admin, "publish", initialSubmission.revision).expect(403);
     await act(staff, "publish", initialSubmission.revision).expect(400);
+    // A refused publication does not unlock Support Chat.
+    assert.equal((await db.doc("conversations/other-client").get()).exists, false);
     await seedPublicationPrerequisites("other-client");
     const initialPublished = (await act(staff, "publish", initialSubmission.revision).expect(200)).body.data.plan;
+    // Catalogue-layout publication records the Support Chat unlock in the same commit.
+    const chatUnlock = (await db.doc("conversations/other-client").get()).data()!;
+    const publishedPlan = (await db.doc(`diet_plans/${planId}`).get()).data()!;
+    assert.equal(chatUnlock.kind, "support_chat");
+    assert.equal(chatUnlock.unlocked_plan_id, planId);
+    assert.equal(chatUnlock.unlocked_at.toMillis(), publishedPlan.published_at.toMillis());
     await assignment.update({ team_member_ids: [], team_member_role_revisions: {} });
     const expectPlanNotice = async (version: number) => {
       await new HostedWorkflowDelivery(db, () => Date.now() + 1000).drain();
