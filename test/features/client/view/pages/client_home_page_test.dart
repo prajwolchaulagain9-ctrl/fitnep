@@ -329,14 +329,10 @@ void main() {
       Brightness.dark,
     );
 
-    final mealsHeader = find.widgetWithText(ListTile, 'Meals');
-    await tester.scrollUntilVisible(
-      mealsHeader.hitTestable(),
-      160,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(mealsHeader);
+    // Meals is no longer on Home; it opens from My Plan (covered in
+    // client_tab_navigation_test). Open its route directly here.
+    expect(find.widgetWithText(ListTile, 'Meals'), findsNothing);
+    unawaited(router.push(AppRoutes.clientMeals));
     await tester.pumpAndSettle();
     expect(find.byType(ClientMealsPage), findsOneWidget);
     expect(find.text('No meals scheduled'), findsOneWidget);
@@ -586,20 +582,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final mealsHeader = find.widgetWithText(ListTile, 'Meals');
-    await tester.scrollUntilVisible(
-      mealsHeader.hitTestable(),
-      160,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-
+    // Meals is no longer on Home; it opens from My Plan (covered in
+    // client_tab_navigation_test). Home itself loads no meals.
+    expect(find.widgetWithText(ListTile, 'Meals'), findsNothing);
     expect(find.text('Meal 1'), findsNothing);
     expect(find.text('Daily Meal Progress'), findsNothing);
     expect(_mealDateControl('Next day'), findsNothing);
     expect(repository.loads, 0);
 
-    await tester.tap(mealsHeader);
+    unawaited(router.push(AppRoutes.clientMeals));
     await tester.pumpAndSettle();
 
     expect(find.byType(ClientMealsPage), findsOneWidget);
@@ -627,7 +618,7 @@ void main() {
     expect(find.text('Daily Meal Progress'), findsNothing);
     expect(repository.loads, 2);
 
-    await tester.tap(mealsHeader);
+    unawaited(router.push(AppRoutes.clientMeals));
     await tester.pumpAndSettle();
 
     expect(find.text('Logged'), findsNWidgets(2));

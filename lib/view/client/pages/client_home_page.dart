@@ -1,4 +1,3 @@
-import '../../../constants/app_assets.dart';
 import '../../../widgets/wellness_illustration.dart';
 
 import 'package:flutter/material.dart';
@@ -17,9 +16,7 @@ import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
 import '../widgets/client_bottom_navigation.dart';
-import '../widgets/client_dashboard_cards.dart';
 import '../widgets/client_quick_access.dart';
-import '../widgets/today_focus_card.dart';
 import '../../../model/health_assessment/client_intake_form.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -171,26 +168,9 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
               const SectionHeader(title: 'Quick access'),
               const SizedBox(height: 12),
               const ClientQuickAccessCarousel(),
+              // Nutrition and Meals live in My Plan (owner decision,
+              // 2026-12-13), so Home does not repeat them.
               const SizedBox(height: 20),
-              const SectionHeader(title: 'Your plan today'),
-              const SizedBox(height: 12),
-              TodayFocusCard(
-                title: 'Nutrition',
-                summary: 'Diet plans and meal records',
-                photo: AppAssets.nutrition,
-                icon: Icons.restaurant_menu_rounded,
-                action: TextButton.icon(
-                  onPressed: () => context.push(AppRoutes.clientRecords),
-                  label: const Text('View nutrition'),
-                  icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-                  iconAlignment: IconAlignment.end,
-                ),
-              ),
-              const SizedBox(height: 12),
-              ClientMealsShortcut(
-                onTap: () => context.push(AppRoutes.clientMeals),
-              ),
-              const SizedBox(height: 16),
               const SectionHeader(title: 'Membership'),
               const SizedBox(height: 12),
               if (purchase != null) ...[
@@ -401,19 +381,33 @@ class _WelcomeCard extends ConsumerWidget {
   }
 }
 
-/// BMI and weight recorded during setup, linking to the wellness page.
+/// The Home health overview: four cards in a responsive two-column grid,
+/// for every registered client whatever their package status.
+///
+/// BMI and Weight use the measurements recorded during setup and open the
+/// wellness page. Sleep Tracking and Steps Counter have no data source yet
+/// (no device integration), so they only say "Not connected": never show
+/// invented readings there. Real tracking is a separate future phase.
 class _HealthSnapshot extends ConsumerWidget {
   const _HealthSnapshot({required this.clientId});
 
   final String clientId;
 
+  static const sleepKey = Key('client_home_sleep_tile');
+  static const stepsKey = Key('client_home_steps_tile');
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final snapshot = ref.watch(clientHealthSnapshotProvider(clientId)).value;
-    if (snapshot == null || !snapshot.hasMeasurements) {
-      return const SizedBox.shrink();
-    }
-    final bmi = snapshot.bmi;
+    final state = ref.watch(clientHealthSnapshotProvider(clientId));
+    final snapshot = state.value;
+    final measured = snapshot != null && snapshot.hasMeasurements;
+    // Shown instead of a value when no measurement is available.
+    final missingCaption = state.isLoading && snapshot == null
+        ? 'Loading'
+        : state.hasError && snapshot == null
+        ? 'Could not load'
+        : 'Not recorded yet';
+    final bmi = measured ? snapshot.bmi : null;
     void openWellness() => context.pushNamed(AppRoutes.clientWellnessName);
     final tiles = [
       StatTile(
@@ -421,39 +415,69 @@ class _HealthSnapshot extends ConsumerWidget {
         icon: Icons.speed_rounded,
         label: 'BMI',
         value: bmi == null ? '—' : bmi.bmi.toStringAsFixed(1),
-        caption: bmi?.category == null ? 'Tap for details' : bmi!.headline,
-        tone: _bmiTone(bmi?.category),
-        onTap: openWellness,
+        caption: !measured
+            ? missingCaption
+            : bmi?.category == null
+            ? 'Tap for details'
+            : bmi!.headline,
+        tone: measured ? _bmiTone(bmi?.category) : FitTone.neutral,
+        onTap: measured ? openWellness : null,
       ),
       StatTile(
         key: const Key('client_home_weight_tile'),
         icon: Icons.monitor_weight_outlined,
         label: 'Weight',
-        value: '${_trim(snapshot.weightKg!)} kg',
-        caption: 'Height ${_trim(snapshot.heightCm!)} cm',
-        tone: FitTone.info,
-        onTap: openWellness,
+        value: measured ? '${_trim(snapshot.weightKg!)} kg' : '—',
+        caption: measured
+            ? 'Height ${_trim(snapshot.heightCm!)} cm'
+            : missingCaption,
+        tone: measured ? FitTone.info : FitTone.neutral,
+        onTap: measured ? openWellness : null,
+      ),
+      const StatTile(
+        key: sleepKey,
+        icon: Icons.bedtime_outlined,
+        label: 'Sleep Tracking',
+        value: '—',
+        caption: 'Not connected',
+        tone: FitTone.neutral,
+      ),
+      const StatTile(
+        key: stepsKey,
+        icon: Icons.directions_walk_rounded,
+        label: 'Steps Counter',
+        value: '—',
+        caption: 'Not connected',
+        tone: FitTone.neutral,
       ),
     ];
     return Padding(
+      key: const Key('client_home_health_overview'),
       padding: const EdgeInsets.only(bottom: 16),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final textScale = MediaQuery.textScalerOf(context).scale(1);
-          if (constraints.maxWidth < 360 * textScale.clamp(1, 1.6)) {
+          // Two columns unless large text would squeeze the cards.
+          if (constraints.maxWidth < 280 * textScale.clamp(1, 2)) {
             return Column(
-              children: [tiles[0], const SizedBox(height: 12), tiles[1]],
+              spacing: 12,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: tiles,
             );
           }
-          return IntrinsicHeight(
+          Widget row(Widget a, Widget b) => IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(child: tiles[0]),
+                Expanded(child: a),
                 const SizedBox(width: 12),
-                Expanded(child: tiles[1]),
+                Expanded(child: b),
               ],
             ),
+          );
+          return Column(
+            spacing: 12,
+            children: [row(tiles[0], tiles[1]), row(tiles[2], tiles[3])],
           );
         },
       ),

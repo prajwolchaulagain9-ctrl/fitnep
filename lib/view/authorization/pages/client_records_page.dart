@@ -41,6 +41,7 @@ import '../../../repo/shared/friendly_error.dart';
 import '../../client/widgets/client_bottom_navigation.dart';
 import '../../client/widgets/client_plan_content.dart';
 import '../../client/widgets/meal_photo_history_section.dart';
+import '../../client/widgets/client_dashboard_cards.dart';
 import '../../client/widgets/saved_plan_fallback.dart';
 
 class ClientRecordsPage extends ConsumerStatefulWidget {
@@ -656,6 +657,16 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                           ],
                         ],
                       ),
+                      // Today's meals and meal photos (the Meals page), the
+                      // same link the saved-plan view shows offline.
+                      if (isClient)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: ClientMealsShortcut(
+                            key: const Key('client_plan_meals_link'),
+                            onTap: () => context.push(AppRoutes.clientMeals),
+                          ),
+                        ),
                       if (plansError != null)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 16),

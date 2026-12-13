@@ -1410,42 +1410,30 @@ void main() {
     },
   );
 
-  testWidgets(
-    'the client dashboard nutrition action opens their records and diet plans',
-    (tester) async {
-      final repository = _Repository(FitNepRole.client);
-      await _open(tester, repository, AppRoutes.dashboard);
+  testWidgets('the client My Plan tab opens their records and diet plans', (
+    tester,
+  ) async {
+    final repository = _Repository(FitNepRole.client);
+    await _open(tester, repository, AppRoutes.dashboard);
 
-      final nutrition = find.text('View nutrition');
-      await tester.scrollUntilVisible(
-        nutrition.hitTestable(),
-        180,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(nutrition);
-      await tester.pumpAndSettle();
+    // Nutrition is no longer repeated on Home; My Plan holds it.
+    expect(find.text('View nutrition'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('client_tab_plan')));
+    await tester.pumpAndSettle();
 
-      expect(find.widgetWithText(AppBar, 'My Plan'), findsOneWidget);
-      expect(find.text('Published diet plans'), findsOneWidget);
-      expect(
-        find.textContaining('No published diet plans yet.'),
-        findsOneWidget,
-      );
-      await tester.scrollUntilVisible(
-        find.text('No entries yet for nutrition records.'),
-        200,
-      );
-      expect(
-        find.text('No entries yet for nutrition records.'),
-        findsOneWidget,
-      );
-      expect(find.text('Create new plan'), findsNothing);
-      expect(find.text('Approve and publish'), findsNothing);
-      expect(repository.recordRequests, 1);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+    expect(find.widgetWithText(AppBar, 'My Plan'), findsOneWidget);
+    expect(find.text('Published diet plans'), findsOneWidget);
+    expect(find.textContaining('No published diet plans yet.'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('No entries yet for nutrition records.'),
+      200,
+    );
+    expect(find.text('No entries yet for nutrition records.'), findsOneWidget);
+    expect(find.text('Create new plan'), findsNothing);
+    expect(find.text('Approve and publish'), findsNothing);
+    expect(repository.recordRequests, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets(
     'client opens their profile and reaches weight history from Home',
     (tester) async {

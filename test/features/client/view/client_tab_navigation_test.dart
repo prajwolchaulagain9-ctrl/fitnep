@@ -9,6 +9,10 @@ import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/pages/profile_page.dart';
 import 'package:fitnep/view/client/pages/client_explore_page.dart';
 import 'package:fitnep/view/client/pages/client_home_page.dart';
+import 'package:fitnep/view/client/pages/client_meals_page.dart';
+import 'package:fitnep/view/client/widgets/client_dashboard_cards.dart';
+import 'package:fitnep/view/consultations/widgets/consultation_card.dart';
+import 'package:fitnep/view/onboarding/widgets/onboarding_progress_panel.dart';
 import 'package:fitnep/view/client/pages/client_support_chat_page.dart';
 import 'package:fitnep/view/client/pages/client_wellness_essentials_page.dart';
 import 'package:fitnep/view/client/pages/client_workout_routine_page.dart';
@@ -524,6 +528,8 @@ void main() {
       for (final key in [
         'client_home_bmi_tile',
         'client_home_weight_tile',
+        'client_home_sleep_tile',
+        'client_home_steps_tile',
         'client_quick_access_progress',
         'client_home_dietitians_link',
       ]) {
@@ -706,19 +712,260 @@ void main() {
       });
     }
   });
+
+  group('Home health overview and My Plan (client Home task)', () {
+    const tileKeys = [
+      Key('client_home_bmi_tile'),
+      Key('client_home_weight_tile'),
+      Key('client_home_sleep_tile'),
+      Key('client_home_steps_tile'),
+    ];
+
+    Future<GoRouter> pumpHome(
+      WidgetTester tester, {
+      _ClientApi? api,
+      bool measured = true,
+      ThemeMode mode = ThemeMode.light,
+      double textScale = 1,
+    }) async {
+      final container = _container(api ?? _ClientApi(), measured: measured);
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      router.goNamed(AppRoutes.clientHomeName);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: mode,
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(textScale)),
+              child: child!,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return router;
+    }
+
+    Finder inTile(Key key, String text) =>
+        find.descendant(of: find.byKey(key), matching: find.text(text));
+
+    /// Every text drawn inside a tile.
+    List<String> tileTexts(WidgetTester tester, Key key) => tester
+        .widgetList<Text>(
+          find.descendant(of: find.byKey(key), matching: find.byType(Text)),
+        )
+        .map((text) => text.data ?? '')
+        .toList();
+
+    void expectNotConnected(WidgetTester tester) {
+      expect(tileTexts(tester, tileKeys[2]), [
+        'Sleep Tracking',
+        '—',
+        'Not connected',
+      ]);
+      expect(tileTexts(tester, tileKeys[3]), [
+        'Steps Counter',
+        '—',
+        'Not connected',
+      ]);
+    }
+
+    testWidgets('four cards: real BMI and weight, honest Sleep and Steps', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      for (final key in tileKeys) {
+        expect(find.byKey(key), findsOneWidget, reason: '$key');
+      }
+      // BMI and weight come from the recorded setup measurements.
+      expect(inTile(tileKeys[0], '25.0'), findsOneWidget);
+      expect(inTile(tileKeys[1], '64 kg'), findsOneWidget);
+      expect(inTile(tileKeys[1], 'Height 160 cm'), findsOneWidget);
+      // Sleep and Steps say they are not connected: no hours, no counts.
+      expectNotConnected(tester);
+      for (final key in tileKeys.skip(2)) {
+        final texts = tileTexts(tester, key).join(' ');
+        expect(texts, isNot(matches(RegExp(r'\d'))), reason: '$key');
+      }
+      expect(
+        find.descendant(
+          of: find.byKey(tileKeys[2]),
+          matching: find.byIcon(Icons.bedtime_outlined),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(tileKeys[3]),
+          matching: find.byIcon(Icons.directions_walk_rounded),
+        ),
+        findsOneWidget,
+      );
+      // Sleep and Steps do nothing when tapped (nothing to connect yet).
+      await tester.tap(find.byKey(tileKeys[2]));
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientHomePage), findsOneWidget);
+      // BMI still opens the wellness page.
+      await tester.tap(find.byKey(tileKeys[0]));
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientWellnessPage), findsOneWidget);
+    });
+
+    testWidgets('shown to an unpaid client without measurements, with no '
+        'invented values', (tester) async {
+      await pumpHome(tester, api: _ClientApi(paid: false), measured: false);
+      for (final key in tileKeys) {
+        expect(find.byKey(key), findsOneWidget, reason: '$key');
+      }
+      expect(tileTexts(tester, tileKeys[0]), ['BMI', '—', 'Not recorded yet']);
+      expect(tileTexts(tester, tileKeys[1]), [
+        'Weight',
+        '—',
+        'Not recorded yet',
+      ]);
+      expectNotConnected(tester);
+      expect(find.textContaining(' kg'), findsNothing);
+      // Without data the cards do not pretend to open anything.
+      await tester.tap(find.byKey(tileKeys[0]));
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientHomePage), findsOneWidget);
+    });
+
+    testWidgets('Home keeps its sections without repeating Nutrition and '
+        'Meals, which My Plan offers', (tester) async {
+      await pumpHome(tester);
+      final list = find.byType(Scrollable).first;
+      // Still on Home: onboarding, consultation, quick access, membership.
+      await tester.scrollUntilVisible(
+        find.byType(ClientOnboardingProgressCard),
+        200,
+        scrollable: list,
+      );
+      expect(find.byType(ClientOnboardingProgressCard), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byType(ConsultationCard),
+        200,
+        scrollable: list,
+      );
+      expect(find.byType(ConsultationCard), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(ClientQuickAccessCarousel.carouselKey),
+        200,
+        scrollable: list,
+      );
+      await tester.scrollUntilVisible(
+        find.widgetWithText(SectionHeader, 'Membership'),
+        200,
+        scrollable: list,
+      );
+      expect(find.widgetWithText(SectionHeader, 'Membership'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('client_home_dietitians_link')),
+        200,
+        scrollable: list,
+      );
+      // No longer on Home.
+      for (final text in ['Your plan today', 'Nutrition', 'View nutrition']) {
+        expect(find.text(text), findsNothing, reason: text);
+      }
+      expect(find.byType(ClientMealsShortcut), findsNothing);
+
+      // My Plan has the diet plans, records and the Meals link.
+      await tester.tap(find.byKey(const ValueKey('client_tab_plan')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientRecordsPage), findsOneWidget);
+      expect(find.text('Published diet plans'), findsOneWidget);
+      final meals = find.byKey(const Key('client_plan_meals_link'));
+      expect(meals, findsOneWidget);
+      await tester.ensureVisible(meals);
+      await tester.pumpAndSettle();
+      await tester.tap(meals.hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientMealsPage), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientRecordsPage), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Records'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Records'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets('health overview is a two-column grid at 320px '
+          '(${mode.name})', (tester) async {
+        tester.view.physicalSize = const Size(320, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await pumpHome(tester, mode: mode);
+        expect(tester.takeException(), isNull);
+        Rect rect(Key key) => tester.getRect(find.byKey(key));
+        expect(rect(tileKeys[0]).top, rect(tileKeys[1]).top);
+        expect(rect(tileKeys[2]).top, rect(tileKeys[3]).top);
+        expect(rect(tileKeys[2]).top, greaterThan(rect(tileKeys[0]).bottom));
+        for (final key in tileKeys) {
+          expect(rect(key).right, lessThanOrEqualTo(320), reason: '$key');
+        }
+        expect(
+          Theme.of(tester.element(find.byKey(tileKeys[2]))).brightness,
+          mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+        );
+      });
+
+      testWidgets('health overview fits 320px at 2x text (${mode.name})', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(320, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        Rect rect(Key key) => tester.getRect(find.byKey(key));
+        // 2x text: one column, nothing cut off or overflowing.
+        await pumpHome(tester, mode: mode, textScale: 2);
+        expect(tester.takeException(), isNull);
+        final list = find.byType(Scrollable).first;
+        for (final key in tileKeys) {
+          await tester.scrollUntilVisible(
+            find.byKey(key),
+            150,
+            scrollable: list,
+          );
+          expect(tester.takeException(), isNull, reason: '$key');
+          expect(rect(key).left, greaterThanOrEqualTo(0));
+          expect(rect(key).right, lessThanOrEqualTo(320));
+        }
+        expect(rect(tileKeys[1]).top, greaterThan(rect(tileKeys[0]).top));
+        expectNotConnected(tester);
+      });
+    }
+  });
 }
 
-ProviderContainer _container(_ClientApi api) {
+ProviderContainer _container(_ClientApi api, {bool measured = true}) {
   return ProviderContainer(
     retry: (_, _) => null,
     overrides: [
       offlineHostedSessionOverride,
       clientOnboardingProgressProvider.overrideWith(
-        (ref, uid) async => const ClientOnboardingProgress(
-          status: ClientOnboardingStatus.completed,
-          heightCm: 160,
-          weightKg: 64,
-        ),
+        (ref, uid) async => measured
+            ? const ClientOnboardingProgress(
+                status: ClientOnboardingStatus.completed,
+                heightCm: 160,
+                weightKg: 64,
+              )
+            : const ClientOnboardingProgress(
+                status: ClientOnboardingStatus.completed,
+              ),
       ),
       registrationAcceptedProvider.overrideWith((ref, uid) async => true),
       routeSessionProvider.overrideWith(
@@ -748,9 +995,12 @@ Map<String, dynamic> _consultation(String id, DateTime at, String status) => {
 };
 
 class _ClientApi extends Fake implements AuthorizationRepository {
-  _ClientApi({this.consultations = const []});
+  _ClientApi({this.consultations = const [], this.paid = true});
 
   final List<Map<String, dynamic>> consultations;
+
+  /// False: a registered client who has not paid for a package yet.
+  final bool paid;
 
   @override
   Future<Map<String, dynamic>> request(
@@ -765,16 +1015,16 @@ class _ClientApi extends Fake implements AuthorizationRepository {
         'steps': [
           for (final (key, state) in [
             ('registration', 'completed'),
-            ('package', 'completed'),
-            ('payment', 'completed'),
-            ('intake', 'in_progress'),
+            ('package', paid ? 'completed' : 'in_progress'),
+            ('payment', paid ? 'completed' : 'locked'),
+            ('intake', paid ? 'in_progress' : 'locked'),
             ('consultation', 'locked'),
             ('plan', 'locked'),
           ])
             {'key': key, 'label': key, 'state': state},
         ],
-        'current_step': 'intake',
-        'completed_count': 3,
+        'current_step': paid ? 'intake' : 'package',
+        'completed_count': paid ? 3 : 1,
         'total': 6,
       },
     },
