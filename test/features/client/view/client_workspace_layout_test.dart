@@ -117,7 +117,7 @@ void main() {
       expect(ClientTab.values.map((tab) => tab.label), [
         'Home',
         'My Plan',
-        'Explore',
+        'Support Chat',
         'Consultation',
       ]);
       expect(
