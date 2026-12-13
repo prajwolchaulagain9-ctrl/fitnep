@@ -2,6 +2,89 @@
 
 Newest entries first.
 
+## 2026-12-13 — Phase C Step 1: Support Chat consent (`7af4744`)
+
+Client consent in Privacy preferences; details in `docs/PROJECT_CONTEXT.md`
+(Phase C Step 1 summary). Six files: the model, repository, page, the
+approved wording (`lib/model/shared/support_chat_text.dart`) and two test
+files.
+
+- `share_support_chat`, off by default, saved on its own (only that field
+  is sent; other preferences unchanged). Turning it on is direct; turning it
+  off needs confirmation, and Keep on (or dismissing the dialog) changes
+  nothing. The wording says assigned support staff can read and reply when
+  it is on, that the dietitian and admins do not read the chat, that meal
+  photos need Share meal photos too, and that withdrawal stops new messages
+  and removes staff access while the history stays readable.
+- The work was paused for the dashboard redesign with five failing page
+  tests; all five were test problems (rows of the lazily built list not
+  scrolled into view; a dismissed dialog counted as open), fixed in the
+  test file only, without weakening assertions.
+- Not included: chat screens, sending, meal-photo upload in chat, the
+  persistent emergency notice (wording approved for the chat screen).
+- Tests: repository tests (default off, saving only this field, equality);
+  page tests 8/8 (enable, withdrawal confirmation, Keep on, dismissal,
+  retention wording, light and dark, 320 px at 2x text). Working tree
+  before the dashboard tasks: `flutter analyze` no issues, `flutter test`
+  695/695, `dart format` 0 of 416 changed, `git diff --check` clean. The
+  owner reports the staged diff check passed before the commit.
+
+## 2026-12-13 — Client Home health overview; Meals moves to My Plan (`abf3aa0`)
+
+- Home shows four cards in a two-column grid (one column with large text):
+  BMI and Weight from the existing setup measurements (unchanged source;
+  "—" and "Not recorded yet" without them), Sleep Tracking and Steps
+  Counter showing only "—" and "Not connected". For every registered
+  client, paid or not. No device integration, permissions, Health
+  Connect/HealthKit or backend changes; no invented readings.
+- Removed from Home: "Your plan today" (Nutrition card) and the Meals card.
+  My Plan gained a Meals link (`client_plan_meals_link`) to the existing
+  Meals screen and route. Plan access, payment restrictions and
+  published-plan visibility unchanged.
+- Tests: new client tests (four cards with real values, no digits in
+  Sleep/Steps, unpaid client without measurements, Home sections kept,
+  My Plan Meals link, 320 px at 1x and 2x text in light and dark); two
+  Meals-page tests now open the Meals route directly; the role test
+  reaches My Plan through its tab. Working tree: `flutter analyze` no
+  issues, `flutter test` 711/711, `dart format` 0 of 418 changed,
+  `git diff --check` clean. The owner tested and approved the client
+  dashboard on a phone.
+
+## 2026-12-13 — Client Support Chat tab placeholder (`74675ac`, `fc3fe7c`)
+
+- Client tabs: Home, My Plan, Support Chat, Consultation. Support Chat
+  opens a UI-only placeholder ("Support Chat is coming soon. You will be
+  able to message your FitNep care team here. Messaging is not available
+  yet."): no messages, typing box, sending, photo upload or API calls.
+  Explore is no longer a tab; its Home Quick Access card opens it.
+- `fc3fe7c`: follow-up update of the client workspace layout test's
+  expected tab labels (Explore → Support Chat), committed separately.
+- Tests: tab list, placeholder with no chat controls, other tabs from the
+  placeholder, Explore from Quick Access with no tab selected, 320 px at
+  2x text in light and dark. Working tree: `flutter test` 704/704,
+  `flutter analyze` no issues. The owner confirmed on a phone that Support
+  Chat appears in the client navigation.
+
+## 2026-12-13 — Dietitian D1: top bar and navigation (`9c48ab7`)
+
+First task of the dashboard redesign (owner-approved order D1, D2, S1, A1;
+D3 backend items deferred).
+
+- New shared `RoleDashboardAppBar`: wordmark and "Dietitian dashboard",
+  notifications bell with unread count, initials avatar opening Profile.
+- Dietitian tabs: Home, Clients, Agenda, Profile; Notifications opens from
+  the bell (route unchanged, no tab selected). Side menu and sign-out icon
+  removed from the dietitian Home after checking that every former menu
+  destination stays reachable; Appearance and confirmed sign-out are in
+  Profile.
+- Tests: five new D1 tests (tabs, no side menu or sign-out icon, bell badge
+  and route, avatar to Profile with Appearance and sign-out confirmation,
+  destination check), the 320 px / 2x text check now covering the bell and
+  avatar in light and dark; the shared bar test expects four dietitian
+  tabs. Working tree: `flutter analyze` no issues, `flutter test`
+  700/700, `dart format` 0 of 417 changed, `git diff --check` clean. Not
+  yet recorded as tested on a phone.
+
 ## 2026-12-12 — Phase B5: meal photos in Support Chat
 
 Four steps, each reviewed and approved by the owner. Backend only; details in

@@ -1,6 +1,6 @@
 # FitNEP project context
 
-Last updated: 2026-12-11
+Last updated: 2026-12-13
 
 ## Repository state
 
@@ -21,7 +21,13 @@ Last updated: 2026-12-11
   tested by the owner on an Android phone and committed (`e5c108b`,
   2026-12-10). The owner then merged further development work; `barsha`
   was at `d1afd00` when UI/UX Phase 1 started (2026-12-11).
-- Do not commit: `.scratch_emulators/`, the three `firebase-export-*` folders,
+- Support Chat backend B1–B5 is committed (`e042aea` B1, `065f9d6` B2,
+  `daee35e` B3, `ef8280e` B4+B5). On
+  2026-12-13 the owner committed, in order: `9c48ab7` dietitian D1 top bar
+  and navigation, `74675ac` client Support Chat tab (placeholder),
+  `abf3aa0` client Home health overview, `fc3fe7c` client navigation test
+  follow-up and `7af4744` Phase C Step 1 (Support Chat consent).
+- Do not commit: `.scratch_emulators/`, all `firebase-export-*` folders,
   `US-20-reference/`.
 
 ## Product
@@ -97,12 +103,15 @@ Revised plan (owner-approved structure, 2026-12-11, after phone testing):
   confirmed by the client; first name, initials or anonymous; separate
   consent per photo and detail; withdrawal unpublishes immediately. No
   sample or invented content; an empty state until approved content exists.
-- Final client tabs, exactly four in this order: Home, My Plan, Chat,
-  Consultation. The visible label is "Chat" (it opens Support Chat). Explore
+- Final client tabs, exactly four in this order: Home, My Plan, Support Chat,
+  Consultation. The visible label is "Support Chat". Explore
   is not kept as a fifth tab; it stays reachable from the Explore Quick
-  Access card on Home. Until Phase C the bar stays Home, My Plan, Explore,
-  Consultation; Chat replaces Explore only in Phase C, once Support Chat is
-  implemented, tested and ready for clients.
+  Access card on Home. (Original 2026-12-11 plan: keep Home, My Plan,
+  Explore, Consultation until the Phase C chat screens were ready.)
+  Current decision (owner, 2026-12-13): Support Chat replaced Explore in
+  the client bottom navigation on 2026-12-13, labelled "Support Chat". It
+  shows a placeholder for now; the actual chat UI is future work (Phase C).
+  See "Client UI updates, 2026-12-13".
 - Support Chat: one conversation per client with every active staff member
   on the current care team (each reply records its sender; removed staff
   lose access at once). Backend-enforced lock until the client's diet plan
@@ -140,6 +149,10 @@ Revised plan (owner-approved structure, 2026-12-11, after phone testing):
   on the device (Health Connect on Android 9+, HealthKit on iOS), never
   uploaded or shared; older devices show an unavailable state rather than
   raising the app's minimum Android version. Never fabricated values.
+  The four cards' UI was built on 2026-12-13 ahead of Phase F (see "Client
+  UI updates, 2026-12-13"): Sleep and Steps show only a not-connected
+  state until Phase F adds device data; staff weight recording and the
+  health-data work above are still future work.
 - Phases: A Explore card and stories empty state (implementation complete
   2026-12-11; the owner tested it on a physical Android phone, confirmed
   that the Explore Quick Access card opens the Explore page and that it
@@ -509,6 +522,101 @@ changes, backfill, migration or app screens (B6–B8, Phase C).
   locked fallback, visibility under both consents, hidden-photo paging,
   damaged records, cursor tampering and cross-client cursors, staff state
   values, legacy text messages without `type` and malformed ones). Results: development log, 2026-12-12.
+
+## Dashboard redesign roadmap (owner decisions, 2026-12-13)
+
+- The client dashboard is treated as complete for this redesign (owner
+  tested it on a phone); only bug fixes and previously approved features.
+- Order, one task at a time, each reviewed and phone-tested by the owner
+  before the next: D1 dietitian top bar and navigation (done, `9c48ab7`);
+  D2 dietitian workspace Home; S1 staff visual refresh and navigation; A1
+  admin consistency and navigation. D2, S1 and A1 have not started.
+- Staff and admin navigation: Option C (bell and avatar top bar; the side
+  menu and sign-out icon removed only after checking that every
+  destination, including Payments, Plan reviews and audit access, stays
+  reachable).
+- Deferred (backend, separate approval): assigned-client and pending-plan
+  counts without audit side effects, a dietitian-wide plans list (for a
+  Plans tab), Support Chat escalation and the dietitian Chat entry; B6/B7
+  and Phases D–F are not part of the redesign.
+
+## Dietitian D1 (top bar and navigation) summary
+
+- `RoleDashboardAppBar` (`lib/view/shared/role_dashboard_app_bar.dart`):
+  FitNep wordmark and the "Dietitian dashboard" title, a notifications bell
+  with the unread count (`unreadNotificationCountProvider`; badge "99+"
+  above 99; tooltip "Notifications, N unread") and a `ProfileAvatarButton`
+  with the dietitian's initials that opens Profile. Keys use the prefix
+  `dietitian_home` (`_notifications`, `_notifications_badge`, `_profile`).
+  The client Home keeps its own bar; staff and admin will reuse this one
+  in S1/A1.
+- `DietitianTab`: Home, Clients, Agenda, Profile. Notifications left the
+  bar: the bell opens the unchanged `/notifications` route, which keeps
+  the bar with no tab selected (`DietitianTabScaffold` without `current`).
+- The dietitian Home no longer has the side menu or the sign-out icon.
+  Every former side-menu destination for the dietitian (My profile,
+  Notifications, Assigned clients, Consultation agenda) is reachable from
+  a tab, the bell, the avatar or a Home shortcut; a test checks this.
+  Appearance and sign-out (with its confirmation) are in Profile.
+- Not changed: Home content and shortcuts, agenda, client pages, plan
+  editors, permissions, backend. Home still never loads `clients/assigned`.
+  No Plans tab until a plans list exists (deferred). Not yet recorded as
+  tested on a phone.
+
+## Client UI updates, 2026-12-13 summary
+
+- Support Chat tab (`74675ac`, test follow-up `fc3fe7c`): `ClientTab` is
+  Home, My Plan, Support Chat (`/client/support-chat`, chat-bubble icon),
+  Consultation. The tab opens `ClientSupportChatPage`, a UI-only
+  placeholder: "Support Chat is coming soon" / "You will be able to
+  message your FitNep care team here. Messaging is not available yet."
+  There is no message list, typing box, sending, photo upload or API call;
+  the real chat is Phase C. The route uses `view_client_dashboard`, like
+  Explore. Explore (`/client/explore`) is no longer a tab: its Home Quick
+  Access card opens it on top of Home, with the bar and no tab selected.
+  The owner confirmed on a phone that Support Chat appears in the client
+  navigation.
+- Home health overview (`abf3aa0`): four `StatTile` cards, BMI, Weight,
+  Sleep Tracking (moon icon) and Steps Counter (walking icon), in a
+  two-column grid (one column with large text), for every registered
+  client whatever their package or payment status. BMI and Weight use the
+  existing setup measurements (`clientHealthSnapshotProvider`) and open the
+  BMI and weight page; without measurements they show "—" and "Not recorded
+  yet" and do nothing when tapped. Sleep Tracking and Steps Counter always
+  show "—" and "Not connected": no readings, device integration,
+  permissions, Health Connect or HealthKit, or backend changes.
+- Home no longer has "Your plan today" (the Nutrition card, which only
+  opened My Plan) or the Meals card. My Plan (`ClientRecordsPage`, client
+  only) shows a Meals link (`client_plan_meals_link`) to the existing
+  Meals screen and route (`/client/meals`); the offline saved-plan view
+  already had one. Plan access, payment restrictions, published-plan
+  visibility and the other Home sections and tabs are unchanged.
+  `TodayFocusCard` is no longer used but was kept. The owner tested and
+  approved the client dashboard on a phone.
+
+## Phase C Step 1 (Support Chat consent) summary
+
+- `PrivacyPreferences.shareSupportChat` (`PrivacySharingCategory.supportChat`,
+  field `share_support_chat`), off by default; a missing or non-boolean value
+  reads as off. It is part of equality and is saved on its own: changing it
+  sends only `{share_support_chat: <bool>}`, other choices are unchanged.
+- Privacy preferences lists "Share Support Chat" first, with the approved
+  description for each state and an explanation: assigned support staff
+  can read and reply while it is on; the dietitian and FitNep admins do not
+  read the chat; meal photos in the chat are shown to staff only when Share
+  meal photos is also on.
+- Turning it on saves directly. Turning it off asks first ("Turn off
+  Support Chat sharing?"): Keep on, or tapping outside the dialog, changes
+  nothing; Turn off sends one change. The withdrawal note adds that turning
+  it off stops new messages and removes support staff access, while the
+  chat history is kept and stays readable by the client.
+- The approved wording (A1–A6) is in `lib/model/shared/support_chat_text.dart`
+  (`SupportChatConsentText`); tests match it exactly.
+- Not part of Step 1: the chat screens, sending, meal-photo upload in chat,
+  and the persistent "not an emergency service" notice. The owner approved
+  that notice's wording for the chat screen, opened by tapping the
+  persistent notice (no first-open popup, no device storage); it is not in
+  the app yet.
 
 ## UI/UX Phase 1 (client dashboard and navigation) summary
 
@@ -996,7 +1104,8 @@ date, and clients see all their published plans.
   `/dietitian/home`, Clients `/dietitian/assigned-clients`, Agenda
   `/dietitian/consultations`, Notifications `/notifications`, Profile
   `/account/profile`. The bar appears only for the dietitian role; staff
-  and admin pages are unchanged.
+  and admin pages are unchanged. (Since D1, 2026-12-13: four tabs, with
+  Notifications on the Home bell; see "Dietitian D1".)
 - Home (`DietitianHomePage`) uses only `GET dietitian/consultations`:
   consultations today, this week (Sunday–Saturday, Nepal time), today's
   agenda and shortcuts. It deliberately does **not** load assigned clients
