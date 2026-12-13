@@ -1091,7 +1091,8 @@ void main() {
       for (final label in ['Pro', 'Store', 'Tools', 'Notifications']) {
         expect(find.text(label), findsNothing);
       }
-      expect(find.widgetWithText(TextButton, 'Explore'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Support Chat'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Explore'), findsNothing);
       for (final tab in ClientTab.values.skip(1)) {
         final finder = find.widgetWithText(TextButton, tab.label);
         final button = tester.widget<TextButton>(finder);

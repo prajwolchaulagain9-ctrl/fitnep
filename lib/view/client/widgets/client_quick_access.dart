@@ -28,8 +28,8 @@ enum ClientQuickAccess {
     statusIcon: Icons.lock_outline_rounded,
   ),
 
-  /// Success stories that FitNep clients chose to share. Explore is still a
-  /// bottom tab, so the card switches to it rather than stacking it.
+  /// Success stories that FitNep clients chose to share. Explore is no
+  /// longer a tab, so this card is its only entry point.
   explore(
     'Explore',
     'Client stories and results',
@@ -119,9 +119,7 @@ class ClientQuickAccessCard extends StatelessWidget {
       key: ValueKey('client_quick_access_${item.name}'),
       padding: const EdgeInsets.all(14),
       semanticLabel: [item.title, item.description, ?status].join('. '),
-      onTap: () => item == ClientQuickAccess.explore
-          ? context.go(item.path)
-          : context.push(item.path),
+      onTap: () => context.push(item.path),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

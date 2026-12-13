@@ -9,6 +9,7 @@ import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/pages/profile_page.dart';
 import 'package:fitnep/view/client/pages/client_explore_page.dart';
 import 'package:fitnep/view/client/pages/client_home_page.dart';
+import 'package:fitnep/view/client/pages/client_support_chat_page.dart';
 import 'package:fitnep/view/client/pages/client_wellness_essentials_page.dart';
 import 'package:fitnep/view/client/pages/client_workout_routine_page.dart';
 import 'package:fitnep/view/client/pages/client_wellness_page.dart';
@@ -27,6 +28,7 @@ import 'package:fitnep/viewmodel/packages/membership_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../support/offline_hosted_session.dart';
 
@@ -63,7 +65,10 @@ void main() {
 
     final expectations = <ClientTab, (String, Type)>{
       ClientTab.plan: (AppRoutes.clientRecords, ClientRecordsPage),
-      ClientTab.explore: (AppRoutes.clientExplore, ClientExplorePage),
+      ClientTab.supportChat: (
+        AppRoutes.clientSupportChat,
+        ClientSupportChatPage,
+      ),
       ClientTab.consultations: (
         AppRoutes.clientConsultations,
         ClientConsultationsPage,
@@ -297,7 +302,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('client_tab_home')));
     await tester.pumpAndSettle();
 
-    // Explore: the stories page (still the Explore tab), empty for now.
+    // Explore: the stories page, empty for now. It is no longer a tab, so
+    // the card is its entry point: the bar stays, nothing is highlighted,
+    // and Back returns to Home.
     await open(ClientQuickAccess.explore);
     expect(find.byType(ClientExplorePage), findsOneWidget);
     expect(find.byKey(const Key('explore_stories_empty')), findsOneWidget);
@@ -305,10 +312,12 @@ void main() {
       tester
           .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
           .current,
-      ClientTab.explore,
+      isNull,
     );
-    await tester.tap(find.byKey(const ValueKey('client_tab_home')));
+    expect(find.byKey(const ValueKey('client_tab_explore')), findsNothing);
+    await tester.pageBack();
     await tester.pumpAndSettle();
+    expect(find.byType(ClientHomePage), findsOneWidget);
 
     // Progress: the existing BMI and weight page.
     await open(ClientQuickAccess.progress);
@@ -342,12 +351,12 @@ void main() {
     );
     expect(find.byKey(ClientQuickAccessCarousel.carouselKey), findsNothing);
     expect(find.byType(ClientQuickAccessCard), findsNothing);
-    // The bottom bar is unchanged in Phase A.
+    // Explore is not a tab: the bar stays with nothing highlighted.
     expect(
       tester
           .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
           .current,
-      ClientTab.explore,
+      isNull,
     );
     // Home's Quick access header has no Explore link any more.
     await tester.tap(find.byKey(const ValueKey('client_tab_home')));
@@ -577,6 +586,125 @@ void main() {
     expect(find.text('Payment verified'), findsOneWidget);
     expect(find.textContaining('Schedule'), findsNothing);
     expect(find.textContaining('Book'), findsNothing);
+  });
+
+  group('Support Chat tab (UI-only placeholder)', () {
+    Future<GoRouter> pumpAt(
+      WidgetTester tester,
+      String location, {
+      ThemeMode mode = ThemeMode.light,
+      double textScale = 1,
+    }) async {
+      final container = _container(_ClientApi());
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      router.go(location);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: mode,
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(textScale)),
+              child: child!,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return router;
+    }
+
+    testWidgets('the bar is exactly Home, My Plan, Support Chat, '
+        'Consultation', (tester) async {
+      await pumpAt(tester, AppRoutes.clientHome);
+      expect(ClientTab.values.map((tab) => tab.label), [
+        'Home',
+        'My Plan',
+        'Support Chat',
+        'Consultation',
+      ]);
+      for (final tab in ClientTab.values) {
+        expect(
+          find.byKey(ValueKey('client_tab_${tab.name}')),
+          findsOneWidget,
+          reason: tab.label,
+        );
+      }
+      expect(find.byKey(const ValueKey('client_tab_explore')), findsNothing);
+      expect(ClientTab.supportChat.icon, Icons.chat_bubble_outline_rounded);
+    });
+
+    testWidgets('the tab opens the placeholder, with no pretend chat', (
+      tester,
+    ) async {
+      final router = await pumpAt(tester, AppRoutes.clientHome);
+      await tester.tap(find.byKey(const ValueKey('client_tab_supportChat')));
+      await tester.pumpAndSettle();
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        '/client/support-chat',
+      );
+      expect(find.byType(ClientSupportChatPage), findsOneWidget);
+      expect(find.byKey(ClientSupportChatPage.placeholderKey), findsOneWidget);
+      expect(find.text('Support Chat is coming soon'), findsOneWidget);
+      // No pretend chat: no composer, send button or messages.
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byTooltip('Send'), findsNothing);
+      expect(
+        tester
+            .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
+            .current,
+        ClientTab.supportChat,
+      );
+      // The other tabs still work from here.
+      await tester.tap(find.byKey(const ValueKey('client_tab_consultations')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientConsultationsPage), findsOneWidget);
+    });
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets('placeholder and bar fit 320px at 2x text (${mode.name})', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(320, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await pumpAt(
+          tester,
+          AppRoutes.clientSupportChat,
+          mode: mode,
+          textScale: 2,
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.byType(ClientSupportChatPage), findsOneWidget);
+        expect(
+          Theme.of(
+            tester.element(find.byKey(ClientSupportChatPage.placeholderKey)),
+          ).brightness,
+          mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+        );
+        for (final tab in ClientTab.values) {
+          final rect = tester.getRect(
+            find.byKey(ValueKey('client_tab_${tab.name}')),
+          );
+          expect(rect.left, greaterThanOrEqualTo(0), reason: tab.label);
+          expect(rect.right, lessThanOrEqualTo(320), reason: tab.label);
+          expect(rect.height, greaterThanOrEqualTo(48), reason: tab.label);
+        }
+        final scrollable = find.byType(Scrollable);
+        if (scrollable.evaluate().isNotEmpty) {
+          await tester.fling(scrollable.first, const Offset(0, -800), 2000);
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }
 

@@ -43,6 +43,7 @@ import '../../model/admin/package_entity.dart';
 import '../consultations/pages/consultation_details_page.dart';
 import '../consultations/pages/dietitian_consultation_agenda_page.dart';
 import '../client/pages/client_explore_page.dart';
+import '../client/pages/client_support_chat_page.dart';
 import '../client/pages/client_wellness_essentials_page.dart';
 import '../client/pages/client_workout_routine_page.dart';
 import '../client/pages/client_home_page.dart';
@@ -665,13 +666,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
-        path: AppRoutes.clientExplore,
+        path: AppRoutes.clientSupportChat,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
           builder: (_) => const ClientTabScaffold(
-            current: ClientTab.explore,
-            child: ClientExplorePage(),
+            current: ClientTab.supportChat,
+            child: ClientSupportChatPage(),
           ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientExplore,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          // Not a tab: opened from its Home Quick Access card, with the bar
+          // and no tab highlighted.
+          builder: (_) => const ClientTabScaffold(child: ClientExplorePage()),
         ),
         routes: [
           GoRoute(

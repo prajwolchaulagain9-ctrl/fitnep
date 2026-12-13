@@ -5,8 +5,10 @@ import '../../../widgets/ui/fitnep_ui.dart';
 
 import '../../routes/app_routes.dart';
 
-/// The four client destinations shown in the bottom navigation.
-/// Notifications and Profile open from the Home top bar instead.
+/// The four client destinations shown in the bottom navigation: Home, My
+/// Plan, Support Chat, Consultation (owner decision, 2026-12-13). Explore
+/// opens from its Home Quick Access card; Notifications and Profile open
+/// from the Home top bar.
 enum ClientTab {
   home('Home', Icons.home_outlined, Icons.home_rounded, AppRoutes.clientHome),
   plan(
@@ -15,11 +17,11 @@ enum ClientTab {
     Icons.restaurant_menu_rounded,
     AppRoutes.clientRecords,
   ),
-  explore(
-    'Explore',
-    Icons.explore_outlined,
-    Icons.explore_rounded,
-    AppRoutes.clientExplore,
+  supportChat(
+    'Support Chat',
+    Icons.chat_bubble_outline_rounded,
+    Icons.chat_bubble_rounded,
+    AppRoutes.clientSupportChat,
   ),
   consultations(
     'Consultation',

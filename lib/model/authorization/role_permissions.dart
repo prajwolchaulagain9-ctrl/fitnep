@@ -118,6 +118,9 @@ String? permissionForRoute(String path) {
   if (path == '/client/home' ||
       path == '/client/meals' ||
       path == '/client/explore' ||
+      // UI-only Support Chat placeholder: no chat data, so the dashboard
+      // permission; the real chat uses use_support_chat on its API calls.
+      path == '/client/support-chat' ||
       path.startsWith('/client/explore/')) {
     return 'view_client_dashboard';
   }
