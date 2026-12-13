@@ -8,6 +8,7 @@ import { Account, AccountInputError, FirestoreAccountService, FirestoreAuditStor
 import { canReadWorkflowRecord, permissions, PermissionDeniedError, requirePermission } from "./authorization_policy";
 import { endpointAccess } from "./endpoint_access";
 import { listAssignedDietitianClients } from "./assigned_clients";
+import { dietitianDashboardSummary } from "./dietitian_dashboard_summary";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
@@ -108,6 +109,11 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     response.json({ data: {
       consultations: await listDietitianConsultations(store().firestore, actor(response)),
     } });
+  }));
+  // Dietitian Home figures: counts only (D2b). The service refuses every other role.
+  router.get("/dietitian/dashboard-summary", wrap(async (_request, response) => {
+    const data = await dietitianDashboardSummary(store().firestore, actor(response), response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data });
   }));
   router.get("/consultations/:id", wrap(async (request, response) => {
     const consultation = await getConsultation(store().firestore, actor(response),
