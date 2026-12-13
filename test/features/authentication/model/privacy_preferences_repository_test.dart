@@ -67,6 +67,98 @@ void main() {
     );
     expect(requests.map((request) => request.method), ['GET', 'PATCH', 'GET']);
   });
+
+  test(
+    'reads and saves share_support_chat on its own (Phase C step 1)',
+    () async {
+      final auth = _Auth()..user = _User('client');
+      final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
+      addTearDown(dio.close);
+      final repository = PrivacyPreferencesRepositoryImpl(
+        ApiClient(
+          tokenStorage: TokenStorage(auth: auth, expectedUid: 'client'),
+          dio: dio,
+        ),
+      );
+      final patches = <Object?>[];
+      var stored = <String, Object?>{
+        'share_nutrition_records': true,
+        'share_meal_photos': true,
+      };
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            if (request.method == 'PATCH') {
+              patches.add(request.data);
+              stored = {...stored, ...(request.data as Map<String, Object?>)};
+            }
+            handler.resolve(
+              Response<Object?>(
+                requestOptions: request,
+                statusCode: 200,
+                data: {
+                  'data': {'preferences': stored},
+                },
+              ),
+            );
+          },
+        ),
+      );
+
+      // Absent from the response: off.
+      final initial = await repository.loadPreferences();
+      expect(initial.shareSupportChat, isFalse);
+      expect(initial.isShared(PrivacySharingCategory.supportChat), isFalse);
+
+      final on = await repository.setSharing(
+        PrivacySharingCategory.supportChat,
+        true,
+      );
+      final off = await repository.setSharing(
+        PrivacySharingCategory.supportChat,
+        false,
+      );
+      // Only this one field is ever sent.
+      expect(patches, [
+        {'share_support_chat': true},
+        {'share_support_chat': false},
+      ]);
+      expect(on.shareSupportChat, isTrue);
+      expect(off.shareSupportChat, isFalse);
+      // The other choices come back unchanged.
+      for (final saved in [on, off]) {
+        expect(saved.shareNutritionRecords, isTrue);
+        expect(saved.shareMealPhotos, isTrue);
+        expect(saved.shareProgressPhotos, isFalse);
+        expect(saved.shareActivityData, isFalse);
+      }
+
+      // Only `true` counts as on.
+      stored = {'share_support_chat': 'true'};
+      expect((await repository.loadPreferences()).shareSupportChat, isFalse);
+    },
+  );
+
+  test('Support Chat consent is off by default and part of equality', () {
+    expect(PrivacyPreferences.defaults.shareSupportChat, isFalse);
+    expect(
+      PrivacyPreferences.defaults.isShared(PrivacySharingCategory.supportChat),
+      isFalse,
+    );
+    const on = PrivacyPreferences(shareSupportChat: true);
+    expect(on.isShared(PrivacySharingCategory.supportChat), isTrue);
+    for (final category in PrivacySharingCategory.values) {
+      if (category != PrivacySharingCategory.supportChat) {
+        expect(on.isShared(category), isFalse, reason: category.name);
+      }
+    }
+    expect(on == PrivacyPreferences.defaults, isFalse);
+    expect(on, const PrivacyPreferences(shareSupportChat: true));
+    expect(
+      on.hashCode,
+      const PrivacyPreferences(shareSupportChat: true).hashCode,
+    );
+  });
 }
 
 class _Auth extends Fake implements FirebaseAuth {

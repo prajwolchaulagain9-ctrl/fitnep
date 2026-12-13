@@ -9,6 +9,7 @@ class PrivacyPreferencesRepositoryImpl implements PrivacyPreferencesRepository {
     PrivacySharingCategory.mealPhotos: 'share_meal_photos',
     PrivacySharingCategory.progressPhotos: 'share_progress_photos',
     PrivacySharingCategory.activityData: 'share_activity_data',
+    PrivacySharingCategory.supportChat: 'share_support_chat',
   };
   final ApiClient _apiClient;
 
@@ -50,6 +51,7 @@ class PrivacyPreferencesRepositoryImpl implements PrivacyPreferencesRepository {
         shareMealPhotos: shared(PrivacySharingCategory.mealPhotos),
         shareProgressPhotos: shared(PrivacySharingCategory.progressPhotos),
         shareActivityData: shared(PrivacySharingCategory.activityData),
+        shareSupportChat: shared(PrivacySharingCategory.supportChat),
       );
     }
     throw const FormatException('Invalid privacy preferences response.');
