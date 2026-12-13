@@ -8,11 +8,18 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// A dietitian-facing API fake that records every path it is asked for.
 class DietitianApi extends Fake implements AuthorizationRepository {
-  DietitianApi({this.consultations = const [], this.role = 'dietitian'});
+  DietitianApi({
+    this.consultations = const [],
+    this.role = 'dietitian',
+    this.failedAgendaLoads = 0,
+  });
 
   final List<Map<String, dynamic>> consultations;
   final String role;
   final paths = <String>[];
+
+  /// The first N agenda requests fail, as a lost connection would.
+  int failedAgendaLoads;
 
   static Map<String, dynamic> account(String role) => {
     'id': 'dietitian-1',
@@ -32,6 +39,10 @@ class DietitianApi extends Fake implements AuthorizationRepository {
     Map<String, dynamic>? query,
   }) async {
     paths.add(path);
+    if (path == 'dietitian/consultations' && failedAgendaLoads > 0) {
+      failedAgendaLoads--;
+      throw StateError('agenda unavailable');
+    }
     return switch (path) {
       'dietitian/consultations' => {'consultations': consultations},
       'profile/me' => {'account': account(role)},

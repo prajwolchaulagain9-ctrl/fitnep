@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../model/consultations/consultation.dart';
+import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../../viewmodel/dietitian/dietitian_dashboard_summary.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -15,6 +16,11 @@ import '../../../viewmodel/account/own_profile_controller.dart';
 
 /// The dietitian's home screen. It only uses the consultation agenda, so
 /// opening it never reads client health records (no extra audit entries).
+///
+/// D2a layout: greeting, the two real consultation figures (today and this
+/// week), Clients and Agenda quick actions, today's agenda and Tools (Meal
+/// library, Exchange lists). Plans, Chat and client or plan counts need
+/// backend work and are deliberately absent (deferred, D3).
 class DietitianHomePage extends ConsumerStatefulWidget {
   const DietitianHomePage({super.key});
 
@@ -51,6 +57,11 @@ class _DietitianHomePageState extends ConsumerState<DietitianHomePage> {
   @override
   Widget build(BuildContext context) {
     final agenda = ref.watch(dietitianConsultationsProvider);
+    // One summary for the stats and the agenda list, present only when the
+    // agenda shows its data (not while loading or after an error).
+    final summary = agenda.whenOrNull(
+      data: (items) => summarizeDietitianAgenda(items, DateTime.now()),
+    );
     final name = dietitianFirstName(ownDisplayName(ref));
     return Scaffold(
       // D1: bell and avatar; Appearance and sign-out are in Profile.
@@ -83,39 +94,40 @@ class _DietitianHomePageState extends ConsumerState<DietitianHomePage> {
                   const SizedBox(height: 16),
                   ...agenda.when(
                     loading: () => const [
-                      Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Center(child: CircularProgressIndicator()),
+                      FitLoadingState(
+                        key: Key('dietitian_home_agenda_loading'),
+                        label: 'Loading your agenda',
                       ),
                     ],
                     error: (error, _) => [
                       FitCard(
                         key: const Key('dietitian_home_agenda_error'),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Your agenda could not be loaded.'),
-                            const SizedBox(height: 12),
-                            OutlinedButton.icon(
-                              onPressed: () => ref.invalidate(
-                                dietitianConsultationsProvider,
-                              ),
-                              icon: const Icon(Icons.refresh_rounded),
-                              label: const Text('Try again'),
-                            ),
-                          ],
+                        padding: EdgeInsets.zero,
+                        child: FitErrorState(
+                          title: 'Your agenda could not be loaded',
+                          message: friendlyErrorMessage(
+                            error,
+                            action: 'load your agenda',
+                          ),
+                          onRetry: () =>
+                              ref.invalidate(dietitianConsultationsProvider),
                         ),
                       ),
                     ],
-                    data: (items) => _agenda(
-                      context,
-                      summarizeDietitianAgenda(items, DateTime.now()),
-                    ),
+                    data: (_) => [_AgendaStats(summary: summary!)],
                   ),
                   const SizedBox(height: 20),
-                  const SectionHeader(title: 'Shortcuts'),
+                  const SectionHeader(title: 'Quick actions'),
                   const SizedBox(height: 12),
-                  const _Shortcuts(),
+                  const _QuickActions(),
+                  if (summary != null) ...[
+                    const SizedBox(height: 20),
+                    ..._agenda(context, summary),
+                  ],
+                  const SizedBox(height: 8),
+                  const SectionHeader(title: 'Tools'),
+                  const SizedBox(height: 12),
+                  const _Tools(),
                 ],
               ),
             ),
@@ -127,50 +139,7 @@ class _DietitianHomePageState extends ConsumerState<DietitianHomePage> {
 
   List<Widget> _agenda(BuildContext context, DietitianAgendaSummary summary) {
     final theme = Theme.of(context);
-    final scheduledToday = summary.todayScheduled.length;
-    final tiles = [
-      StatTile(
-        key: const Key('dietitian_home_today_tile'),
-        icon: Icons.today_rounded,
-        label: 'Today',
-        value: '${summary.today.length}',
-        caption: scheduledToday == 1
-            ? '1 still scheduled'
-            : '$scheduledToday still scheduled',
-        onTap: () => context.go(AppRoutes.dietitianConsultations),
-      ),
-      StatTile(
-        key: const Key('dietitian_home_week_tile'),
-        icon: Icons.date_range_rounded,
-        label: 'This week',
-        value: '${summary.thisWeekCount}',
-        caption: 'Sunday to Saturday',
-        tone: FitTone.info,
-        onTap: () => context.go(AppRoutes.dietitianConsultations),
-      ),
-    ];
     return [
-      LayoutBuilder(
-        builder: (context, constraints) {
-          final textScale = MediaQuery.textScalerOf(context).scale(1);
-          if (constraints.maxWidth < 360 * textScale.clamp(1, 1.6)) {
-            return Column(
-              children: [tiles[0], const SizedBox(height: 12), tiles[1]],
-            );
-          }
-          return IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: tiles[0]),
-                const SizedBox(width: 12),
-                Expanded(child: tiles[1]),
-              ],
-            ),
-          );
-        },
-      ),
-      const SizedBox(height: 20),
       SectionHeader(
         title: "Today's agenda",
         actionLabel: 'View all',
@@ -328,12 +297,200 @@ class _TodayConsultation extends StatelessWidget {
   }
 }
 
-class _Shortcuts extends StatelessWidget {
-  const _Shortcuts();
+/// The two consultation figures the agenda really provides, in one compact
+/// card: side by side, or stacked when large text needs the room. Both
+/// open the Agenda tab.
+class _AgendaStats extends StatelessWidget {
+  const _AgendaStats({required this.summary});
+
+  final DietitianAgendaSummary summary;
 
   @override
   Widget build(BuildContext context) {
-    Widget shortcut({
+    final scheduledToday = summary.todayScheduled.length;
+    void openAgenda() => context.go(AppRoutes.dietitianConsultations);
+    final today = _StatCell(
+      key: const Key('dietitian_home_today_tile'),
+      icon: Icons.today_rounded,
+      label: "Today's consultations",
+      value: '${summary.today.length}',
+      caption: scheduledToday == 1
+          ? '1 still scheduled'
+          : '$scheduledToday still scheduled',
+      onTap: openAgenda,
+    );
+    final week = _StatCell(
+      key: const Key('dietitian_home_week_tile'),
+      icon: Icons.date_range_rounded,
+      label: 'This week',
+      value: '${summary.thisWeekCount}',
+      caption: 'Sunday to Saturday',
+      tone: FitTone.info,
+      onTap: openAgenda,
+    );
+    return FitCard(
+      key: const Key('dietitian_home_stats'),
+      padding: EdgeInsets.zero,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final textScale = MediaQuery.textScalerOf(context).scale(1);
+          if (constraints.maxWidth < 260 * textScale.clamp(1, 2)) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [today, const Divider(height: 1), week],
+            );
+          }
+          return IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: today),
+                const VerticalDivider(width: 1),
+                Expanded(child: week),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _StatCell extends StatelessWidget {
+  const _StatCell({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.caption,
+    required this.onTap,
+    this.tone = FitTone.brand,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final String caption;
+  final VoidCallback onTap;
+  final FitTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Semantics(
+      button: true,
+      label: '$label, $value, $caption',
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              IconBadge(icon: icon, tone: tone, size: 36),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      value,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      label,
+                      style: theme.textTheme.labelLarge?.copyWith(color: muted),
+                    ),
+                    Text(caption, style: theme.textTheme.bodySmall),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Clients and Agenda, the two workspace actions that exist today. Plans
+/// and Chat (in the overview) need backend work first and are not shown.
+class _QuickActions extends StatelessWidget {
+  const _QuickActions();
+
+  @override
+  Widget build(BuildContext context) {
+    final clients = _QuickAction(
+      key: const Key('dietitian_home_clients_action'),
+      icon: Icons.people_outline_rounded,
+      label: 'Clients',
+      onTap: () => context.go(AppRoutes.assignedClients),
+    );
+    final agenda = _QuickAction(
+      key: const Key('dietitian_home_agenda_action'),
+      icon: Icons.event_note_outlined,
+      label: 'Agenda',
+      onTap: () => context.go(AppRoutes.dietitianConsultations),
+    );
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: clients),
+          const SizedBox(width: 12),
+          Expanded(child: agenda),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickAction extends StatelessWidget {
+  const _QuickAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return FitCard(
+      onTap: onTap,
+      semanticLabel: label,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconBadge(icon: icon),
+          const SizedBox(height: 8),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleSmall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The dietitian's own working tools.
+class _Tools extends StatelessWidget {
+  const _Tools();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget tool({
       required Key key,
       required IconData icon,
       required String title,
@@ -356,40 +513,19 @@ class _Shortcuts extends StatelessWidget {
 
     return Column(
       children: [
-        shortcut(
-          key: const Key('dietitian_home_clients_shortcut'),
-          icon: Icons.people_outline_rounded,
-          title: 'Assigned clients',
-          subtitle: 'Intakes, records and meal plans',
-          onTap: () => context.go(AppRoutes.assignedClients),
-        ),
-        shortcut(
-          key: const Key('dietitian_home_agenda_shortcut'),
-          icon: Icons.event_note_outlined,
-          title: 'Consultation agenda',
-          subtitle: 'Upcoming, completed and cancelled',
-          onTap: () => context.go(AppRoutes.dietitianConsultations),
-        ),
-        shortcut(
+        tool(
           key: const Key('dietitian_home_meal_library_shortcut'),
           icon: Icons.menu_book_outlined,
           title: 'Meal library',
           subtitle: 'Your saved, reusable meals',
           onTap: () => context.push(AppRoutes.dietitianMealLibrary),
         ),
-        shortcut(
+        tool(
           key: const Key('dietitian_home_exchange_lists_shortcut'),
           icon: Icons.swap_horiz,
           title: 'Exchange lists',
           subtitle: 'Food alternatives you choose',
           onTap: () => context.push(AppRoutes.dietitianExchangeLists),
-        ),
-        shortcut(
-          key: const Key('dietitian_home_notifications_shortcut'),
-          icon: Icons.notifications_none_rounded,
-          title: 'Notifications',
-          subtitle: 'Assignments, intakes and plan updates',
-          onTap: () => context.go(AppRoutes.notifications),
         ),
       ],
     );
