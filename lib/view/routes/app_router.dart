@@ -735,8 +735,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
           builder: (_) => switch (ref.read(routeSessionProvider).value?.role) {
+            // Not a dietitian tab since D1: opened from the Home bell.
             FitNepRole.dietitian => const DietitianTabScaffold(
-              current: DietitianTab.notifications,
               child: NotificationsPage(),
             ),
             FitNepRole.admin => const AdminTabScaffold(

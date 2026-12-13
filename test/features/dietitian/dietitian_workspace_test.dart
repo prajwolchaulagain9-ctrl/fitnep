@@ -5,6 +5,7 @@ import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/view/authorization/pages/assigned_clients_page.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/pages/profile_page.dart';
+import 'package:fitnep/view/authorization/pages/role_home_page.dart';
 import 'package:fitnep/view/consultations/pages/dietitian_consultation_agenda_page.dart';
 import 'package:fitnep/view/dietitian/pages/dietitian_client_page.dart';
 import 'package:fitnep/view/dietitian/pages/dietitian_home_page.dart';
@@ -13,6 +14,7 @@ import 'package:fitnep/view/notifications/pages/notifications_page.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:fitnep/view/shared/role_dashboard_app_bar.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/viewmodel/authorization/account_session.dart';
 import 'package:fitnep/viewmodel/dietitian/dietitian_dashboard_summary.dart';
@@ -99,10 +101,6 @@ void main() {
           AppRoutes.dietitianConsultations,
           DietitianConsultationAgendaPage,
         ),
-        DietitianTab.notifications: (
-          AppRoutes.notifications,
-          NotificationsPage,
-        ),
         DietitianTab.profile: (AppRoutes.ownProfile, ProfilePage),
         DietitianTab.home: (AppRoutes.dietitianHome, DietitianHomePage),
       };
@@ -133,6 +131,162 @@ void main() {
       expect(find.text('Intake: Pending information'), findsOneWidget);
     },
   );
+
+  group('D1 top bar and navigation', () {
+    const prefix = DietitianHomePage.keyPrefix;
+    final bell = find.byKey(RoleDashboardAppBar.notificationsKey(prefix));
+    final badge = find.byKey(RoleDashboardAppBar.notificationsBadgeKey(prefix));
+    final avatar = find.byKey(RoleDashboardAppBar.profileKey(prefix));
+
+    testWidgets('four tabs, no side menu or sign-out icon on Home', (
+      tester,
+    ) async {
+      await _pumpRouter(tester, DietitianApi(), AppRoutes.dietitianHome);
+      expect(DietitianTab.values.map((tab) => tab.label), [
+        'Home',
+        'Clients',
+        'Agenda',
+        'Profile',
+      ]);
+      expect(
+        find.byKey(const ValueKey('dietitian_tab_notifications')),
+        findsNothing,
+      );
+      expect(find.byType(Drawer), findsNothing);
+      expect(find.byType(RoleNavigationDrawer), findsNothing);
+      expect(find.byTooltip('Open navigation menu'), findsNothing);
+      expect(find.byTooltip('Sign out'), findsNothing);
+      expect(find.text('Dietitian dashboard'), findsOneWidget);
+      expect(bell.hitTestable(), findsOneWidget);
+      expect(avatar.hitTestable(), findsOneWidget);
+      // Initials of the signed-in dietitian.
+      expect(
+        find.descendant(of: avatar, matching: find.byType(CircleAvatar)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the bell shows the unread count and opens Notifications', (
+      tester,
+    ) async {
+      final router = await _pumpRouter(
+        tester,
+        DietitianApi(),
+        AppRoutes.dietitianHome,
+        unread: 3,
+      );
+      expect(badge, findsOneWidget);
+      expect(
+        find.descendant(of: badge, matching: find.text('3')),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Notifications, 3 unread'), findsOneWidget);
+
+      await tester.tap(bell);
+      await tester.pumpAndSettle();
+      // The existing Notifications route, opened on top of Home (as the
+      // client bell does), with the bar and no tab selected.
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        AppRoutes.notifications,
+      );
+      expect(find.byType(NotificationsPage), findsOneWidget);
+      final bar = tester.widget<DietitianBottomNavigation>(
+        find.byType(DietitianBottomNavigation),
+      );
+      expect(bar.current, isNull);
+      // Every tab still works from there.
+      await tester.tap(find.byKey(const ValueKey('dietitian_tab_agenda')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DietitianConsultationAgendaPage), findsOneWidget);
+    });
+
+    testWidgets('no unread notifications: no badge, plain tooltip', (
+      tester,
+    ) async {
+      await _pumpRouter(tester, DietitianApi(), AppRoutes.dietitianHome);
+      expect(badge, findsNothing);
+      expect(find.byTooltip('Notifications'), findsOneWidget);
+    });
+
+    testWidgets('the avatar opens Profile with Appearance and confirmed '
+        'sign-out', (tester) async {
+      final router = await _pumpRouter(
+        tester,
+        DietitianApi(),
+        AppRoutes.dietitianHome,
+      );
+      await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        '/account/profile',
+      );
+      expect(find.byType(ProfilePage), findsOneWidget);
+      expect(
+        tester
+            .widget<DietitianBottomNavigation>(
+              find.byType(DietitianBottomNavigation),
+            )
+            .current,
+        DietitianTab.profile,
+      );
+      final scrollable = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('account_appearance')),
+        200,
+        scrollable: scrollable,
+      );
+      expect(find.byKey(const Key('account_appearance')), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('account_sign_out')),
+        200,
+        scrollable: scrollable,
+      );
+      await tester.tap(find.byKey(const Key('account_sign_out')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sign_out_dialog')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sign_out_cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sign_out_dialog')), findsNothing);
+      expect(find.byType(ProfilePage), findsOneWidget);
+    });
+
+    testWidgets('every former side-menu destination is still reachable', (
+      tester,
+    ) async {
+      // What the removed side menu offered a dietitian.
+      final menu = menusForRole(FitNepRole.dietitian);
+      expect(menu, isNotEmpty);
+      // What Home reaches in one tap: tabs, bell, avatar and shortcuts.
+      final reachable = {
+        for (final tab in DietitianTab.values) tab.path,
+        AppRoutes.notifications,
+        AppRoutes.ownProfile,
+        AppRoutes.dietitianMealLibrary,
+        AppRoutes.dietitianExchangeLists,
+      };
+      for (final item in menu) {
+        expect(reachable, contains(item.path), reason: item.label);
+      }
+      // The Home shortcuts that back this list are still on Home.
+      await _pumpRouter(tester, DietitianApi(), AppRoutes.dietitianHome);
+      for (final key in [
+        'dietitian_home_clients_shortcut',
+        'dietitian_home_agenda_shortcut',
+        'dietitian_home_meal_library_shortcut',
+        'dietitian_home_exchange_lists_shortcut',
+        'dietitian_home_notifications_shortcut',
+      ]) {
+        await tester.scrollUntilVisible(
+          find.byKey(Key(key)),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.byKey(Key(key)), findsOneWidget, reason: key);
+      }
+    });
+  });
 
   testWidgets('staff and admin keep their pages without dietitian tabs', (
     tester,
@@ -229,7 +383,16 @@ void main() {
         await _pumpRouter(tester, api, path, mode: mode, textScale: 2);
         expect(tester.takeException(), isNull, reason: path);
         if (path == AppRoutes.dietitianHome) {
-          expect(find.byTooltip('Sign out').hitTestable(), findsOneWidget);
+          // The bell and avatar stay on screen next to the title.
+          for (final key in [
+            RoleDashboardAppBar.notificationsKey(DietitianHomePage.keyPrefix),
+            RoleDashboardAppBar.profileKey(DietitianHomePage.keyPrefix),
+          ]) {
+            final rect = tester.getRect(find.byKey(key));
+            expect(rect.left, greaterThanOrEqualTo(0));
+            expect(rect.right, lessThanOrEqualTo(320));
+            expect(find.byKey(key).hitTestable(), findsOneWidget);
+          }
         }
         final scrollable = find.byType(Scrollable);
         if (scrollable.evaluate().isNotEmpty) {
@@ -249,10 +412,13 @@ Future<GoRouter> _pumpRouter(
   FitNepRole role = FitNepRole.dietitian,
   ThemeMode mode = ThemeMode.light,
   double textScale = 1,
+  int? unread,
 }) async {
   final container = ProviderContainer(
     retry: (_, _) => null,
     overrides: [
+      if (unread != null)
+        unreadNotificationCountProvider.overrideWithValue(unread),
       offlineHostedSessionOverride,
       routeSessionProvider.overrideWith(
         (ref) async => (

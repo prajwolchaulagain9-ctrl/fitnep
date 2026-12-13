@@ -5,13 +5,11 @@ import 'package:go_router/go_router.dart';
 import '../../../model/consultations/consultation.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../../viewmodel/dietitian/dietitian_dashboard_summary.dart';
-import '../../../widgets/fitnep_wordmark.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../widgets/wellness_illustration.dart';
-import '../../authentication/widgets/dashboard_sign_out_button.dart';
-import '../../authorization/pages/role_home_page.dart';
 import '../../consultations/widgets/consultation_details_view.dart';
 import '../../routes/app_routes.dart';
+import '../../shared/role_dashboard_app_bar.dart';
 import '../widgets/dietitian_bottom_navigation.dart';
 import '../../../viewmodel/account/own_profile_controller.dart';
 
@@ -19,6 +17,10 @@ import '../../../viewmodel/account/own_profile_controller.dart';
 /// opening it never reads client health records (no extra audit entries).
 class DietitianHomePage extends ConsumerStatefulWidget {
   const DietitianHomePage({super.key});
+
+  /// Prefix of the top bar keys: `dietitian_home_notifications`,
+  /// `dietitian_home_notifications_badge` and `dietitian_home_profile`.
+  static const keyPrefix = 'dietitian_home';
 
   @override
   ConsumerState<DietitianHomePage> createState() => _DietitianHomePageState();
@@ -51,24 +53,12 @@ class _DietitianHomePageState extends ConsumerState<DietitianHomePage> {
     final agenda = ref.watch(dietitianConsultationsProvider);
     final name = dietitianFirstName(ownDisplayName(ref));
     return Scaffold(
-      drawer: const RoleNavigationDrawer(),
-      appBar: AppBar(
-        titleSpacing: 16,
-        actions: const [DashboardSignOutButton()],
-        title: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FitNepWordmark(width: 32),
-            SizedBox(width: 9),
-            Flexible(
-              child: Text(
-                'Dietitian dashboard',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
+      // D1: bell and avatar; Appearance and sign-out are in Profile.
+      appBar: RoleDashboardAppBar(
+        title: 'Dietitian dashboard',
+        keyPrefix: DietitianHomePage.keyPrefix,
+        onNotifications: () => context.push(AppRoutes.notifications),
+        onProfile: () => context.go(AppRoutes.ownProfile),
       ),
       bottomNavigationBar: DietitianBottomNavigation(onReselect: _scrollToTop),
       body: SafeArea(

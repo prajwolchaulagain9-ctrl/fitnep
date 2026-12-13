@@ -284,9 +284,11 @@ void main() {
         tester,
       ) async {
         _narrow(tester);
-        for (final (navigation, prefix) in [
-          (const DietitianBottomNavigation(), 'dietitian_tab_'),
-          (const AdminBottomNavigation(), 'admin_tab_'),
+        // Since D1 the dietitian bar has four tabs and no badge (the count
+        // is on the Home bell); the admin bar keeps five.
+        for (final (navigation, prefix, tabCount, badge) in [
+          (const DietitianBottomNavigation(), 'dietitian_tab_', 4, false),
+          (const AdminBottomNavigation(), 'admin_tab_', 5, true),
         ]) {
           await tester.pumpWidget(
             ProviderScope(
@@ -302,13 +304,17 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: prefix);
-          expect(find.text('99+'), findsOneWidget, reason: prefix);
+          expect(
+            find.text('99+'),
+            badge ? findsOneWidget : findsNothing,
+            reason: prefix,
+          );
           final tabs = find.byWidgetPredicate(
             (widget) =>
                 widget.key is ValueKey<String> &&
                 (widget.key! as ValueKey<String>).value.startsWith(prefix),
           );
-          expect(tabs, findsNWidgets(5));
+          expect(tabs, findsNWidgets(tabCount));
           for (final element in tabs.evaluate()) {
             final rect = tester.getRect(find.byWidget(element.widget));
             expect(rect.right, lessThanOrEqualTo(320), reason: prefix);
