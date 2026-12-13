@@ -15,6 +15,12 @@ import { UnconfiguredNotificationRepository } from "../src/notification_reposito
 import { foodCatalogueSeed } from "../src/food_catalogue_seed";
 import { parsePlanFoodSelections, resolvePlanFoodItems } from "../src/food_catalogue";
 import { foodsMatchingReportedAllergies } from "../src/plan_food_allergies";
+import { PrivateRecordAuthorizationError } from "../src/nutrition_record_access_service";
+import { PrivacyPreferencesRepository } from "../src/privacy_preferences_repository";
+import {
+  isSupportChatSharingRequired, isTransactionContention, runSupportChatTransaction, SupportChatError, supportChatErrors,
+  supportChatTransactionAttempts, SupportChatUnavailableError,
+} from "../src/support_chat";
 
 it("each of the four roles has a distinct dashboard and least-privilege permissions", () => {
   assert.deepEqual([...userRoles].sort(), ["admin", "client", "dietitian", "staff"]);
@@ -289,4 +295,136 @@ it("admin payment history marks only real payment records as openable", () => {
   assert.deepEqual(history[2], legacy[0]);
   assert.equal("source" in (history[2] as object), false);
   assert.deepEqual(mergePaymentHistory([], [null, legacy[0]]), [null, legacy[0]]);
+});
+
+describe("Support Chat permission and error plumbing (B4 step 1)", () => {
+  const chatRoutes = [["get", "/support-chat/client"], ["get", "/support-chat/client/messages"],
+    ["post", "/support-chat/client/messages"]] as const;
+  const tokenApp = (privacyPreferencesRepository?: PrivacyPreferencesRepository) => createNotificationApp({
+    authVerifier: {
+      async verifyIdToken(token) {
+        const unverified = /^unverified-(.+)$/.exec(token)?.[1];
+        if (unverified && isUserRole(unverified)) return { uid: token, role: unverified, emailVerified: false };
+        if (!isUserRole(token)) throw new AuthenticationError("Invalid token.");
+        return { uid: token, role: token, emailVerified: true };
+      },
+    },
+    notificationRepository: new UnconfiguredNotificationRepository(),
+    ...(privacyPreferencesRepository ? { privacyPreferencesRepository } : {}),
+  });
+
+  it("grants use_support_chat to clients and staff only, on the three Support Chat routes", () => {
+    for (const role of userRoles) {
+      assert.equal(hasPermission(role, "use_support_chat"), role === "client" || role === "staff", role);
+    }
+    // Staff grants never add or remove it.
+    assert.equal(hasPermission("dietitian", "use_support_chat", true, true, true), false);
+    assert.equal(hasPermission("admin", "use_support_chat", true, true, true), false);
+    for (const [method, path] of [["GET", "/support-chat/Client_1"], ["GET", "/support-chat/Client_1/messages"],
+      ["POST", "/support-chat/Client_1/messages"], ["HEAD", "/support-chat/Client_1/messages/"]]) {
+      assert.deepEqual(endpointAccess(method!, path!),
+        { permission: "use_support_chat", resource: "support_chat", recordId: "Client_1" }, `${method} ${path}`);
+    }
+    for (const [method, path] of [["POST", "/support-chat/client"], ["PATCH", "/support-chat/client/messages"],
+      ["DELETE", "/support-chat/client/messages"], ["GET", "/support-chat/client/messages/message-1"],
+      ["PATCH", "/support-chat/client/messages/message-1"], ["GET", "/support-chat"]]) {
+      assert.equal(endpointAccess(method!, path!), null, `${method} ${path}`);
+    }
+    // The legacy workflow routes keep their own permission.
+    assert.equal(endpointAccess("GET", "/conversations/client")?.permission, "view_own_workflow");
+    assert.equal(endpointAccess("GET", "/messages/message-1")?.permission, "view_own_workflow");
+  });
+
+  it("refuses signed-out, dietitian, admin and unverified callers before any Support Chat route", async () => {
+    const app = tokenApp();
+    for (const [method, path] of chatRoutes) {
+      await request(app)[method](path).send({}).expect(401);
+      for (const token of ["dietitian", "admin", "unverified-client", "unverified-staff"]) {
+        const denied = await request(app)[method](path).set("Authorization", `Bearer ${token}`).send({}).expect(403);
+        assert.equal(denied.body.code, "permission-denied", `${token} ${method} ${path}`);
+      }
+      // Clients and staff pass the permission check and reach the routes, which, with no database
+      // in this app, report the backend unavailable.
+      for (const token of ["client", "staff"]) {
+        await request(app)[method](path).set("Authorization", `Bearer ${token}`).send({}).expect(503);
+      }
+    }
+  });
+
+  it("defines the Support Chat errors with stable codes, statuses and Retry-After values", () => {
+    const cases: [SupportChatError, number, string, number | undefined][] = [
+      [supportChatErrors.locked(), 409, "support-chat-locked", undefined],
+      [supportChatErrors.requestConflict(), 409, "request-conflict", undefined],
+      [supportChatErrors.rateLimited(12.2), 429, "rate-limited", 13],
+      [supportChatErrors.rateLimited(0), 429, "rate-limited", 1],
+      [supportChatErrors.busy(), 503, "support-chat-busy", 1],
+      [new SupportChatUnavailableError(), 503, "unavailable", undefined],
+    ];
+    for (const [error, status, code, retryAfter] of cases) {
+      assert(error instanceof SupportChatError);
+      assert.equal(error.statusCode, status);
+      assert.equal(error.code, code);
+      assert.equal(error.retryAfterSeconds, retryAfter);
+    }
+    assert.equal(new SupportChatUnavailableError().message, "Support Chat is temporarily unavailable.");
+  });
+
+  it("maps only contention to support-chat-busy, never to rate-limited, with bounded attempts", async () => {
+    assert.equal(supportChatTransactionAttempts, 5);
+    for (const code of [10, "aborted", "ABORTED"]) assert.equal(isTransactionContention({ code }), true);
+    for (const value of [{ code: 4 }, { code: 14 }, { code: "resource-exhausted" }, new Error("x"), null, undefined]) {
+      assert.equal(isTransactionContention(value), false);
+    }
+    const options: unknown[] = [];
+    const db = (outcome: () => unknown) => ({
+      runTransaction: (async (update: unknown, settings: unknown) => {
+        options.push(settings);
+        void update;
+        return outcome();
+      }) as never,
+    });
+    assert.equal(await runSupportChatTransaction(db(() => "saved"), async () => "unused"), "saved");
+    assert.deepEqual(options, [{ maxAttempts: 5 }]);
+    await assert.rejects(runSupportChatTransaction(db(() => { throw Object.assign(new Error("aborted"), { code: 10 }); }),
+      async () => null), (error: unknown) => error instanceof SupportChatError && error.code === "support-chat-busy" &&
+      error.statusCode === 503);
+    const limited = supportChatErrors.rateLimited(30);
+    await assert.rejects(runSupportChatTransaction(db(() => { throw limited; }), async () => null),
+      (error: unknown) => error === limited);
+    const other = Object.assign(new Error("unavailable"), { code: 14 });
+    await assert.rejects(runSupportChatTransaction(db(() => { throw other; }), async () => null),
+      (error: unknown) => error === other);
+  });
+
+  it("tells only a client on a Support Chat route that Support Chat consent is off", () => {
+    const consentOff = new PrivateRecordAuthorizationError("off", "shareSupportChat");
+    assert.equal(isSupportChatSharingRequired("client", "use_support_chat", consentOff), true);
+    assert.equal(isSupportChatSharingRequired("staff", "use_support_chat", consentOff), false);
+    assert.equal(isSupportChatSharingRequired("client", "collect_own_records", consentOff), false);
+    assert.equal(isSupportChatSharingRequired("client", "use_support_chat",
+      new PrivateRecordAuthorizationError("off", "shareMealPhotos")), false);
+    assert.equal(isSupportChatSharingRequired("client", "use_support_chat", new PrivateRecordAuthorizationError()), false);
+    assert.equal(isSupportChatSharingRequired(undefined, undefined, consentOff), false);
+  });
+
+  it("sends Support Chat errors from the central handler with their status, code and Retry-After", async () => {
+    let failure: unknown;
+    const repository = { getForClient: async () => { throw failure; } } as unknown as PrivacyPreferencesRepository;
+    const app = tokenApp(repository);
+    const get = () => request(app).get("/privacy/preferences").set("Authorization", "Bearer client");
+    for (const [error, status, code, retryAfter] of [
+      [supportChatErrors.rateLimited(7), 429, "rate-limited", "7"],
+      [supportChatErrors.busy(), 503, "support-chat-busy", "1"],
+      [supportChatErrors.locked(), 409, "support-chat-locked", undefined],
+      [new SupportChatUnavailableError(), 503, "unavailable", undefined],
+    ] as const) {
+      failure = error;
+      const response = await get().expect(status);
+      assert.deepEqual(response.body, { code, error: error.message });
+      assert.equal(response.headers["retry-after"], retryAfter);
+    }
+    // Off a Support Chat route, a Support Chat consent refusal stays a generic denial.
+    failure = new PrivateRecordAuthorizationError("off", "shareSupportChat");
+    assert.equal((await get().expect(403)).body.code, "permission-denied");
+  });
 });

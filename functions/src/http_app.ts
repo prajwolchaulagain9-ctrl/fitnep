@@ -53,6 +53,7 @@ import {
   PrivacyPreferencesService,
 } from "./privacy_preferences_service";
 import { PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
+import { isSupportChatSharingRequired, SupportChatError, supportChatSharingRequired } from "./support_chat";
 import {
   PrivateRecordsError,
   PrivateRecordsStore,
@@ -845,6 +846,7 @@ export function createNotificationApp(
           error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareNutritionRecords";
         const mealPhotoSharingRequired = request.route?.path === scheduledMealPhotoPath &&
           error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareMealPhotos";
+        const chatSharingRequired = isSupportChatSharingRequired(user?.role, access?.permission, error);
         void Promise.all([
           dependencies.audit?.denied(attempt, !dependencies.auditWriter),
           user && dependencies.auditWriter?.append({ actor: user,
@@ -857,10 +859,16 @@ export function createNotificationApp(
           } : mealPhotoSharingRequired ? {
             code: "meal-photo-sharing-required",
             error: "Enable Share meal photos in Privacy preferences to upload a meal photo.",
-          } : { code: "permission-denied", error: "You do not have permission to access this feature." });
+          } : chatSharingRequired ? supportChatSharingRequired
+            : { code: "permission-denied", error: "You do not have permission to access this feature." });
         }).catch(() => {
           response.status(503).json({ code: "unavailable", error: "Authorization is temporarily unavailable. Try again." });
         });
+        return;
+      }
+      if (error instanceof SupportChatError) {
+        if (error.retryAfterSeconds !== undefined) response.set("Retry-After", String(error.retryAfterSeconds));
+        response.status(error.statusCode).json({ code: error.code, error: error.message });
         return;
       }
       if (error instanceof AuditUnavailableError) {

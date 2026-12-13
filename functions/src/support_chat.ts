@@ -12,9 +12,10 @@ import { firstValidPublication, supportChatRecord } from "./support_chat_unlock"
 
 /**
  * Support Chat foundation (Phase B3). One conversation per client at
- * `conversations/{clientId}`, marked `kind: "support_chat"`. Messages
- * (`conversations/{clientId}/messages/{messageId}`) and read state
- * (`conversations/{clientId}/read_state/{uid}`) are reserved for later tasks.
+ * `conversations/{clientId}`, marked `kind: "support_chat"`. Messages are at
+ * `conversations/{clientId}/messages/{messageId}` (`support_chat_messages.ts`,
+ * Phase B4); read state (`conversations/{clientId}/read_state/{uid}`) is
+ * reserved for a later task.
  *
  * Participants: the client and active staff on the client's current care team.
  * The assigned dietitian and admins are never routine participants.
@@ -46,11 +47,73 @@ export type SupportChatState =
   | { status: "locked" }
   | { status: "unlocked"; can_send: boolean; conversation: SupportChatConversation };
 
+/**
+ * A Support Chat request that cannot go ahead, with its HTTP status and stable
+ * API `code`. `retryAfterSeconds` becomes the `Retry-After` header.
+ */
+export class SupportChatError extends Error {
+  constructor(
+    readonly statusCode: 409 | 429 | 503, readonly code: string, message: string, readonly retryAfterSeconds?: number,
+  ) {
+    super(message);
+  }
+}
+
 /** A stored document at the conversation path that is not a valid Support Chat record. */
-export class SupportChatUnavailableError extends Error {
-  readonly statusCode = 503;
+export class SupportChatUnavailableError extends SupportChatError {
   constructor() {
-    super("Support Chat is temporarily unavailable.");
+    super(503, "unavailable", "Support Chat is temporarily unavailable.");
+  }
+}
+
+export const supportChatErrors = {
+  locked: () => new SupportChatError(409, "support-chat-locked",
+    "Support Chat opens after your first diet plan is published."),
+  requestConflict: () => new SupportChatError(409, "request-conflict",
+    "This message was already sent with different text."),
+  /** Only from the sender's committed rate log, never from transaction contention. */
+  rateLimited: (retryAfterSeconds: number) => new SupportChatError(429, "rate-limited",
+    "You are sending messages too quickly. Wait a moment and try again.",
+    Math.max(1, Math.ceil(retryAfterSeconds))),
+  /** Contention outlasted the bounded attempts: nothing was saved, so the same request can be sent again. */
+  busy: () => new SupportChatError(503, "support-chat-busy", "Chat is busy. Try sending again.", 1),
+};
+
+/** The client's 403 code when sending with Support Chat consent off. */
+export const supportChatSharingRequired = {
+  code: "support-chat-sharing-required",
+  error: "Turn on Support Chat in Privacy preferences to send messages.",
+} as const;
+
+export function isSupportChatSharingRequired(
+  role: string | undefined, permission: string | undefined, error: unknown,
+): boolean {
+  return role === "client" && permission === "use_support_chat" &&
+    error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareSupportChat";
+}
+
+/** Attempts for Support Chat write transactions (the Firestore default, stated explicitly). */
+export const supportChatTransactionAttempts = 5;
+
+/** Firestore gives up on a contended transaction with ABORTED (gRPC code 10). */
+export function isTransactionContention(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === 10 || code === "aborted" || code === "ABORTED";
+}
+
+/**
+ * Runs a Support Chat write transaction with bounded attempts. Contention that
+ * outlasts them becomes `support-chat-busy` (503), never `rate-limited`;
+ * Support Chat errors thrown by the transaction pass through unchanged.
+ */
+export async function runSupportChatTransaction<T>(
+  db: Pick<Firestore, "runTransaction">, update: (transaction: Transaction) => Promise<T>,
+): Promise<T> {
+  try {
+    return await db.runTransaction(update, { maxAttempts: supportChatTransactionAttempts });
+  } catch (error) {
+    if (!(error instanceof SupportChatError) && isTransactionContention(error)) throw supportChatErrors.busy();
+    throw error;
   }
 }
 
@@ -83,10 +146,12 @@ export class SupportChatService {
    */
   async authorize(
     transaction: Transaction, actor: AuthenticatedUser, clientId: string, access: SupportChatAccess,
-  ): Promise<{ canSend: boolean }> {
+  ): Promise<{ canSend: boolean; fullName: string }> {
     const account = accountFrom(actor.uid, (await transaction.get(this.db.collection("users").doc(actor.uid))).data());
     if (!accountMatchesActor(account, actor)) throw new PrivateRecordAuthorizationError();
     const preferences = new FirestorePrivacyPreferencesRepository(this.db);
+    // The stored account name, as it is now: the sender name on a message.
+    const fullName = account.full_name.trim();
 
     if (actor.role === "client") {
       if (actor.uid !== clientId) throw new PrivateRecordAuthorizationError();
@@ -95,7 +160,7 @@ export class SupportChatService {
         throw new PrivateRecordAuthorizationError(
           "Turn on Support Chat in Privacy preferences to send messages.", "shareSupportChat");
       }
-      return { canSend: consent };
+      return { canSend: consent, fullName };
     }
     if (actor.role !== "staff") throw new PrivateRecordAuthorizationError();
 
@@ -109,7 +174,7 @@ export class SupportChatService {
     }, {
       hasCurrentAcceptance: id => new FirestorePrivacyAcceptanceStore(this.db).hasCurrentAcceptance(id, transaction),
     }).assertCanRead(actor, clientId, healthSharingChoices["support-chat"], false, true);
-    return { canSend: true };
+    return { canSend: true, fullName };
   }
 
   /**
@@ -124,23 +189,44 @@ export class SupportChatService {
   async conversation(
     transaction: Transaction, actor: AuthenticatedUser, clientId: string, correlationId: string,
   ): Promise<SupportChatConversation | null> {
-    const reference = this.db.collection(supportChatCollection).doc(clientId);
-    const snapshot = await transaction.get(reference);
-    if (snapshot.exists) return toConversation(clientId, snapshot.data());
+    const prepared = await this.prepareConversation(transaction, clientId);
+    if (!prepared) return null;
+    if (prepared.create) this.createConversation(transaction, actor, clientId, correlationId, prepared.data);
+    return toConversation(clientId, prepared.data);
+  }
 
+  /**
+   * Reads only: the stored conversation, or the one the first valid
+   * publication unlocks (`create: true`, not yet written), or null while
+   * locked. A stored document that is not this client's Support Chat throws.
+   */
+  async prepareConversation(
+    transaction: Transaction, clientId: string,
+  ): Promise<{ data: DocumentData; create: boolean } | null> {
+    const snapshot = await transaction.get(this.db.collection(supportChatCollection).doc(clientId));
+    if (snapshot.exists) {
+      toConversation(clientId, snapshot.data());
+      return { data: snapshot.data()!, create: false };
+    }
     const first = await firstValidPublication(this.db, clientId, transaction);
     if (!first) return null;
-    const data = supportChatRecord(clientId, Timestamp.now(), first.planId, first.publishedAt);
-    transaction.create(reference, data);
+    return { data: supportChatRecord(clientId, Timestamp.now(), first.planId, first.publishedAt), create: true };
+  }
+
+  /** Writes a prepared new conversation (with any extra fields) and its one creation event. */
+  createConversation(
+    transaction: Transaction, actor: AuthenticatedUser, clientId: string, correlationId: string,
+    data: DocumentData, extra: DocumentData = {},
+  ): void {
+    transaction.create(this.db.collection(supportChatCollection).doc(clientId), { ...data, ...extra });
     this.audit.appendInTransaction(transaction, {
       actor, action: "chat.conversation_created", outcome: "succeeded",
       targetType: "support_chat", targetId: clientId, clientId, correlationId,
     });
-    return toConversation(clientId, data);
   }
 }
 
-function toConversation(clientId: string, data: DocumentData | undefined): SupportChatConversation {
+export function toConversation(clientId: string, data: DocumentData | undefined): SupportChatConversation {
   const time = (value: unknown) => value instanceof Timestamp ? value.toDate().toISOString() : null;
   const createdAt = time(data?.created_at);
   const unlockedAt = time(data?.unlocked_at);

@@ -2,6 +2,106 @@
 
 Newest entries first.
 
+## 2026-12-12 — Phase B5: meal photos in Support Chat
+
+Four steps, each reviewed and approved by the owner. Backend only; details in
+`docs/PROJECT_CONTEXT.md` (B5 summary).
+
+- Step 1, photo message model (`functions/src/support_chat_messages.ts`):
+  `type: "meal_photo"` messages with the photo record ID, content type,
+  meal identity (or null) and photo time; no text, fingerprint or image
+  bytes; deterministic ID per photo record; `type` added to every API
+  message; `toSupportChatTimelineMessage` reads both types.
+- Step 2, writing: `SupportChatPhotoMessageWriter`, called from
+  `collectRecord` and `finishPhotoUpload` (also used by upload recovery) in
+  `firestore_private_records_store.ts`, so the photo record and its message
+  commit together. Locked conversations get no message and no backfill; the
+  B3 fallback creates the conversation when a valid publication exists.
+  Conversation counters and last-client time updated, one
+  `chat.message_sent` event; the text rate limit does not apply.
+- Step 3, history: text and photo messages in order; the client sees all;
+  staff see photo messages only with Share meal photos on, otherwise none
+  and no metadata. Pages are filled by scanning older messages in batches of
+  50, so hidden or damaged messages never end or empty a page.
+- Step 3 privacy fix (owner-approved): staff with Share meal photos off get
+  state values computed without photo messages (a server-side count of
+  photo messages subtracted from `message_count`; last-message times from
+  the newest non-photo messages). Public messages (history and send) no
+  longer include `sequence`; `before`/`next_before` are now the ID of the
+  oldest returned message, looked up in that client's conversation (a
+  changed, damaged or foreign cursor is 400). API contract change for
+  Phase C: no numeric cursor, no `sequence`, keep the server's order.
+- Step 4, review, documentation and full regression. The review found one
+  inconsistency: a valid text message stored without `type` counted as
+  visible in the staff state but was left out of history.
+- Legacy-message fix (2026-12-13, owner decision): `toSupportChatMessage`
+  accepts a document with no `type` field as `type: "text"` only with the
+  full text structure, a 64-hex fingerprint and no meal-photo fields;
+  `type: null`, other values and malformed documents stay invalid. The
+  staff state's last-message times now use the same converter as history,
+  so invalid documents no longer set them. Photo filtering, the count
+  query, cursors and paging rules are unchanged. New unit test (legacy and
+  malformed cases) and emulator test (history, paging, cursors and staff
+  state with legacy and malformed documents).
+- No notifications, inbox, unread counts, read receipts, missing-meal
+  detection, `meal_type` choice, Firestore rule changes, backfill or app
+  screens. CLAUDE.md's Support Chat section now covers B1–B5.
+- Tests (2026-12-13, after the legacy-message fix; test emulator ports
+  9098/18090/5001, never the demo emulator): backend unit 290/290; `build`
+  and `typecheck` clean; `test:emulator` 325 passed, 0 failed, 2 skipped
+  (the two trigger-dependent role-access tests, which passed in the
+  role-access run); `test:rbac:emulator` 108/108; `test:packages:emulator`
+  13/13;
+  `dart format` 0 of 415 files changed; `flutter analyze` no issues;
+  `flutter test` 686/686; `git diff --check` clean.
+
+## 2026-12-12 — Phase B4: Support Chat conversation and text-message API
+
+Six steps, each reviewed and approved by the owner. Backend only; details in
+`docs/PROJECT_CONTEXT.md` (B4 summary).
+
+- Step 1, permission and errors: role permission `use_support_chat` for
+  client and staff (Flutter mirror in `role_permissions.dart`); endpoint
+  policies for the three routes; `SupportChatError` with stable codes
+  (`support-chat-locked`, `request-conflict`, `rate-limited`,
+  `support-chat-busy`, `unavailable`) and `Retry-After`; 403
+  `support-chat-sharing-required` for a client sending without consent;
+  `runSupportChatTransaction` (5 attempts, contention → 503, never 429).
+- Step 2, validation and model (`functions/src/support_chat_messages.ts`):
+  exact body keys, 1–2,000 code points after CRLF→LF and trimming, no
+  C0/C1 controls except newline and tab, no bidi overrides or isolates, no
+  lone surrogates; `request_id` `[A-Za-z0-9_-]{16,128}`; deterministic
+  message ID and text fingerprint; `toSupportChatMessage`.
+- Step 3, sending: `POST /support-chat/:clientId/messages`, one transaction
+  (B3 `authorize`, message, conversation; all reads before writes),
+  `transaction.create` only, sender details from the signed-in account,
+  201 new / 200 identical retry / 409 conflict; conversation
+  `message_count` and last-message times; one `chat.message_sent` event
+  with no content. B3 `conversation()` split into `prepareConversation`
+  (reads) and `createConversation` (writes) without behaviour change.
+- Step 4, rate limit: 30 new messages per sender per 61 s, timed by the
+  Firestore read time of `support_chat_rate_limits/{senderUid}` (verified
+  on the SDK and test emulator first), atomic with the send; identical
+  retries use no slot; 429 with `Retry-After`.
+- Step 5, reads: `GET /support-chat/:clientId` (locked or unlocked state
+  with `message_count`) and `GET /support-chat/:clientId/messages`
+  (`before`/`limit` ≤ 50 by `sequence`, oldest first, `next_before`), each
+  successful read audited as `chat.read` in the same transaction; malformed
+  records left out.
+- Step 6, documentation and full regression. During it I found that my
+  emulator runs in Steps 1–5 built their file list from the
+  `test:emulator` script and missed `test/auth-emulator.test.cjs`; the
+  Step 6 run used the project scripts unchanged and includes it.
+- No app screens, notifications, unread counts, read receipts, staff inbox
+  or Firestore rule changes. CLAUDE.md gained a Support Chat backend
+  section.
+- Tests (2026-12-12, test emulator ports 9098/18090/5001, never the demo
+  emulator): backend unit 284/284; `test:emulator` 313 passed, 0 failed,
+  2 skipped (the two trigger-dependent role-access tests, which passed in
+  the role-access run); `test:rbac:emulator` 96/96;
+  `test:packages:emulator` 13/13; `dart format` 0 of 415 files changed;
+  `flutter analyze` no issues; `flutter test` 686/686.
+
 ## 2026-12-11 — Phase B3: Support Chat foundation
 
 - New `SupportChatService` (`functions/src/support_chat.ts`): locked state

@@ -39,6 +39,7 @@ abstract final class FitNepPermissions {
       'view_own_diet_plans',
       'view_own_consultations',
       'view_consultations',
+      'use_support_chat',
     },
     FitNepRole.staff: {
       ...own,
@@ -47,6 +48,7 @@ abstract final class FitNepPermissions {
       'view_client_records',
       'view_own_diet_plans',
       'discuss_diet_plans',
+      'use_support_chat',
     },
     FitNepRole.dietitian: {
       ...own,

@@ -31,6 +31,8 @@ import { createExchangeList, listExchangeLists, parseExchangeListId, setExchange
   updateExchangeList } from "./exchange_lists";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import { isSupportChatRecord } from "./support_chat";
+import { publicSupportChatMessage, SupportChatMessageService } from "./support_chat_messages";
+import { FirestoreAuditWriter } from "./audit";
 import type { CheckoutPayments } from "./checkout_payments";
 
 export class BackendUnavailableError extends Error {}
@@ -238,6 +240,23 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   router.post("/food-catalogue/custom", wrap(async (request, response) => {
     const food = await createCustomFood(store().firestore, actor(response), body(request));
     response.status(201).json({ data: { food } });
+  }));
+  // Support Chat (Phase B4): the client and assigned staff; the service checks every request.
+  const supportChat = () => { const db = store().firestore; return new SupportChatMessageService(db, new FirestoreAuditWriter(db)); };
+  router.get("/support-chat/:clientId", wrap(async (request, response) => {
+    const state = await supportChat().state(actor(response), identifier(request.params.clientId),
+      response.locals.correlationId);
+    response.json({ data: { support_chat: state } });
+  }));
+  router.get("/support-chat/:clientId/messages", wrap(async (request, response) => {
+    const page = await supportChat().history(actor(response), identifier(request.params.clientId), request.query,
+      response.locals.correlationId);
+    response.json({ data: page });
+  }));
+  router.post("/support-chat/:clientId/messages", wrap(async (request, response) => {
+    const { message, created } = await supportChat()
+      .send(actor(response), identifier(request.params.clientId), request.body, response.locals.correlationId);
+    response.status(created ? 201 : 200).json({ data: { message: publicSupportChatMessage(message) } });
   }));
   // A dietitian's own reusable meals. Every path is scoped to the caller.
   router.get("/meal-library", wrap(async (request, response) => {

@@ -163,6 +163,7 @@ photos for assigned staff only; B3 chat access rules and data model; B4
 conversation and text-message API; B5 meal photos in the chat history; B6
 chat notifications; B7 staff inbox summary; B8 Firestore rules and full
 regression. One task at a time; the owner commits each task before the next.
+Progress (2026-12-12): B1–B5 complete; B6 starts only after owner approval.
 Owner decisions: sticky unlock (`unlocked_at`, `unlocked_plan_id`) after the
 first valid published plan; without Support Chat consent the client can
 read but not send and staff have no access; storage in
@@ -306,11 +307,208 @@ sender. The locked-state request never creates a conversation.
   transaction); other conversations and messages are unchanged.
 - Audit: actions `chat.conversation_created`, `chat.message_sent`,
   `chat.messages_read`, `chat.read`, `chat.inbox_viewed`; target types
-  `support_chat` and `support_chat_inbox`. Only creation is written in B3.
-- No new permission: the role rules are in the service; the route
-  permission is added with the B4 endpoints (and must be mirrored in
+  `support_chat` and `support_chat_inbox`. Only creation is written in B3
+  (B4 adds `chat.message_sent` and `chat.read`).
+- No new permission in B3: the role rules are in the service; B4 added
+  the route permission `use_support_chat` (mirrored in
   `lib/model/authorization/role_permissions.dart`). Firestore rules
   unchanged (B8).
+
+### B4 (conversation and text-message API) summary
+
+Completed 2026-12-12 in six reviewed steps. Backend only: no app screens,
+notifications, unread counts, read receipts or staff inbox (B6, B7, C).
+Firestore rules unchanged; the catch-all deny covers the new paths (B8).
+
+- Permission `use_support_chat`: a role permission for client and staff
+  only (`authorization_policy.ts`, mirrored in
+  `lib/model/authorization/role_permissions.dart`; not a per-account
+  grant). Dietitians, admins and unverified accounts get 403
+  `permission-denied` before any route. Routes (`endpoint_access.ts`,
+  `rbac_http.ts`):
+  - `GET /support-chat/:clientId` (state)
+  - `GET /support-chat/:clientId/messages?before=&limit=` (history)
+  - `POST /support-chat/:clientId/messages` (send)
+  The service then runs the B3 `authorize` inside each transaction.
+- Access: the client reads their own conversation with or without Support
+  Chat consent and sends only with it (403
+  `support-chat-sharing-required` otherwise). Staff read and send only while
+  active, on the current care team with the current role revision, with the
+  client's privacy acceptance and Support Chat consent; removal, an inactive
+  account or consent withdrawal refuses them at once (403
+  `permission-denied`). The dietitian and admins are always refused, even
+  in `team_member_ids`. Meal-photo and nutrition-record sharing neither
+  grant nor remove chat access, and Support Chat consent never allows a
+  meal-photo upload.
+- Locked and unlock: until the client's first valid published plan the
+  state is `{status: "locked"}` with nothing written; history and send give
+  409 `support-chat-locked`. The B3 unlock is unchanged: publication
+  normally creates the conversation; otherwise the first read or send
+  creates it from `firstValidPublication` (one `chat.conversation_created`
+  event, in the same commit), and it never locks again.
+- Validation (`support_chat_messages.ts`, `parseSendMessageInput`): the body
+  holds exactly `text` and `request_id` (other keys, including any sender
+  fields, are refused). Text: well-formed UTF-16; CRLF becomes LF; no C0
+  or C1 control characters except newline and tab (DEL and a lone CR
+  refused) and no bidi overrides or isolates (U+202A–U+202E,
+  U+2066–U+2069), checked before trimming; trimmed; 1–2,000 Unicode code
+  points (an emoji counts as its code points). Phone numbers, e-mail
+  addresses, emoji and any script are allowed; text is stored as sent (no
+  normalisation). `request_id` matches `[A-Za-z0-9_-]{16,128}`. Failures
+  are 400 `invalid-argument` before anything is read.
+- Messages: `conversations/{clientId}/messages/{messageId}`, `messageId` =
+  SHA-256 of sender, client and request ID. Fields: `kind:
+  "support_chat_message"`, `client_id`, `sequence` (1, 2, 3 … without
+  gaps), `type: "text"`, `sender_id`, `sender_role` (`client` or `staff`),
+  `sender_name` (the account's stored name at sending, else "Client" or
+  "FitNep staff", never an e-mail), `text`, `request_fingerprint` (SHA-256
+  of the text), `created_at` (server time). All set by the server from the
+  signed-in account; written with `transaction.create` and never changed.
+  The API shape leaves out the fingerprint and, since B5, the sequence.
+- Send (one transaction, every read before any write): authorize, the
+  message document, the conversation, then (new messages only) the
+  sender's rate log. Same request ID and text: 200 with the stored message,
+  nothing written, no rate slot used. Same request ID, other text: 409
+  `request-conflict`. New: 201; the message, the conversation update
+  (`message_count`, `last_message_at`, `last_client_message_at` or
+  `last_staff_message_at`), the rate log and one `chat.message_sent` event
+  commit together.
+- Rate limit: at most 30 new messages per sender (all their conversations
+  together) in a rolling window; each accepted message counts for 61
+  seconds (60 plus one second of margin). Log
+  `support_chat_rate_limits/{senderUid}`, `sent_at`: at most 30 Timestamps.
+  "Now" is the Firestore read time of that log in the transaction (checked
+  on the SDK and emulator), never the server clock. Over the limit: 429
+  `rate-limited` with `Retry-After` (seconds until a slot frees, at least
+  1), nothing written. A malformed log fails closed (503).
+- Contention: Support Chat transactions run with at most 5 attempts
+  (`runSupportChatTransaction`); contention beyond that is 503
+  `support-chat-busy` with `Retry-After: 1`, never 429. Nothing is saved,
+  so the same request can be sent again. In 40 concurrent sends at most 30
+  succeed; about half of a burst usually gets 503.
+- State response: `{data: {support_chat: {status: "locked"}}}` or
+  `{status: "unlocked", can_send, conversation: {client_id, created_at,
+  unlocked_at, last_message_at, last_client_message_at,
+  last_staff_message_at, message_count}}`. Same shape since B5; for staff
+  with Share meal photos off the values leave out photo messages (B5).
+- History response: `{data: {messages, next_before}}`, at most `limit`
+  (1–50, default 50) messages, oldest first. The first page is the newest
+  messages; `next_before` fetches the page before, or is null when nothing
+  older is visible. Sequences never change and new messages only get
+  higher ones, so pages neither repeat nor skip messages while new ones
+  arrive. Superseded by B5: `next_before` and `before` are now an opaque
+  message-ID cursor (no longer a number), messages no longer carry
+  `sequence`, and invalid stored documents are skipped while a page is
+  filled rather than returning empty pages. Other or repeated parameters
+  are 400; invalid documents are never returned raw; a fractional
+  sequence fails the read (503).
+- Audit (identifiers only, never text, fingerprints or request IDs):
+  `chat.conversation_created` once per conversation; `chat.message_sent`
+  per new message (`record_ids`: the message ID); `chat.read` per
+  successful state or history read, client or staff, in the same
+  transaction (history reads add the returned message IDs). Locked,
+  refused and invalid reads write nothing. `chat.messages_read` and
+  `chat.inbox_viewed` stay unused until B6/B7.
+- Errors: 400 `invalid-argument`; 401 signed out; 403 `permission-denied`
+  or `support-chat-sharing-required`; 409 `support-chat-locked` or
+  `request-conflict`; 429 `rate-limited`; 503 `support-chat-busy` or
+  `unavailable` (a stored document that is not valid Support Chat data).
+- Tests: `functions/test/support_chat_messages.test.ts` (validation, model,
+  rate-limit and query rules) and the Support Chat tests in
+  `rbac_policy.test.ts` and `rbac_emulator.test.ts`. Results: see the
+  development log, 2026-12-12.
+
+### B5 (meal photos in Support Chat) summary
+
+Completed 2026-12-12 in four reviewed steps (Step 3 with an approved
+privacy fix). Backend only: no notifications, inbox, unread counts, read
+receipts, missing-meal detection, `meal_type` choice, Firestore rule
+changes, backfill, migration or app screens (B6–B8, Phase C).
+
+- Photo messages (`support_chat_messages.ts`): every new meal-photo record
+  becomes one Support Chat message in the same Firestore transaction, so
+  both commit or neither does. Message ID: SHA-256 of
+  `support_chat_meal_photo`, the client ID and the photo record ID (one
+  message per photo, never two). Stored fields: `kind`, `client_id`,
+  `sequence` (the next number after text messages, shared counter),
+  `type: "meal_photo"`, `sender_id` (the client), `sender_role: "client"`,
+  `sender_name` (stored name, else "Client"), `photo_record_id`,
+  `content_type`, `meal` (the scheduled-meal identity, or null for a plain
+  upload), `photo_recorded_at` (the photo's time) and `created_at` (commit
+  time). No image bytes, text or fingerprint; the image stays in
+  `client_records/{clientId}/meal-photos`.
+- Upload paths (`firestore_private_records_store.ts`): the inline upload
+  (`collectRecord`) and the Cloudinary finish (`finishPhotoUpload`, also
+  used by `recoverPhotoUploads`) prepare the message before any write and
+  write it with the record. Recovery has no signed-in account: the sender
+  is still the client. Photo uploads, their consent rules and the photo
+  routes are otherwise unchanged; Support Chat consent is not needed for a
+  photo to reach the chat.
+- Locked conversation: no message, now or later (no backfill). If the
+  client has a valid published plan but no conversation yet, the B3
+  fallback creates it in the same commit (one
+  `chat.conversation_created`). Each photo message updates
+  `message_count`, `last_message_at` and `last_client_message_at` and
+  writes one `chat.message_sent` event (the message ID only). Photo
+  messages do not use the text rate limit.
+- History visibility (`GET /support-chat/:clientId/messages`): the client
+  sees every text and photo message, also after withdrawing Support Chat
+  or Share meal photos consent. Staff (still needing Support Chat consent
+  and the B4 access rules) see photo messages only while Share meal photos
+  is on; otherwise photo messages are left out completely, with no
+  placeholder or metadata. Nutrition-record sharing has no effect.
+  Dietitians, admins, unassigned and inactive accounts stay refused.
+- Public message shape (history and send, the same for clients and staff):
+  text `{id, type: "text", sender_id, sender_role, sender_name, text,
+  created_at}`; photo `{id, type: "meal_photo", sender_id, sender_role,
+  sender_name, created_at, photo: {record_id, content_type, meal,
+  recorded_at}}`. No `sequence` (its gaps would show staff how many
+  messages are hidden); it stays in Firestore for ordering and paging.
+  Phase C must keep messages in the order the server returns them.
+- Paging: `before` is an opaque cursor, the ID of the oldest message on
+  the previous page (64 lowercase hex characters), returned as
+  `next_before`. The server looks it up in that client's conversation and
+  pages below its stored sequence: a changed, unknown or damaged cursor,
+  or one from another client's conversation, is 400 `invalid-argument`
+  with nothing audited. A cursor naming a photo still works, so a consent
+  change between pages does not break paging. Pages are filled by reading
+  older messages in batches of 50 until `limit` visible messages plus one
+  are found or none are left, so hidden or damaged messages never end a
+  page early; `next_before` is null only when nothing older is visible.
+  `limit` rules are unchanged.
+- State for staff with Share meal photos off (`GET /support-chat/:clientId`,
+  same response shape): `message_count` is the stored count minus a count
+  of `type: "meal_photo"` messages; `last_message_at` and
+  `last_client_message_at` are the times of the newest messages history
+  would show that reader (read back in batches of 50 with the same
+  converter, so photos and invalid documents are skipped);
+  `last_staff_message_at` is unchanged (only clients send photos).
+  Clients, and staff with the consent on, get the stored values.
+- Legacy text messages (owner decision, 2026-12-13): a stored document
+  with no `type` field at all is read as `type: "text"` in history, state
+  and cursors, but only if it has the full text structure, a 64-hex
+  `request_fingerprint` and no meal-photo fields. `type: null` or any other
+  value, missing fields, or photo fields make it invalid, never text. The
+  service always stores `type`; no migration or backfill.
+- Audit and photos: `chat.read` lists only the returned message IDs, so a
+  staff read with photos hidden names no photo message. Images are served
+  only by the existing staff route
+  `GET /clients/:id/records/meal-photos/:recordId/photo`, with its consent
+  check and `health.read` audit; B5 adds no photo route.
+- Limitations: a staff read with photos hidden may scan far back through
+  hidden photos (no cap, by design, so nothing is skipped), which slows
+  very long conversations. `message_count` counts stored message
+  documents (minus photos for staff without meal-photo consent), so a
+  malformed document, which the service never writes, is still counted
+  although history leaves it out; excluding it would need a full scan per
+  read or a new counter. A photo message ID can be computed by someone
+  who already knows the photo record ID; used as a cursor it reveals
+  nothing new.
+- Tests: `support_chat_messages.test.ts` (photo model, cursor format) and
+  the B5 tests in `rbac_emulator.test.ts` (atomic upload paths, recovery,
+  locked fallback, visibility under both consents, hidden-photo paging,
+  damaged records, cursor tampering and cross-client cursors, staff state
+  values, legacy text messages without `type` and malformed ones). Results: development log, 2026-12-12.
 
 ## UI/UX Phase 1 (client dashboard and navigation) summary
 
