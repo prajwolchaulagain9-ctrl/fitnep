@@ -76,10 +76,16 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   let api: ReturnType<typeof request>;
   const admin = { uid: "admin", role: "admin" as const, roleRevision: 0, displayName: "Admin" };
   const time = (offsetDays: number) => Timestamp.fromMillis(Date.parse("2026-11-01T00:00:00Z") + offsetDays * 86_400_000);
-  // Fictional clients for the dietitian "dietitian". Counted as assigned: the
-  // first nine; awaiting review: only "c-submitted".
+  // Fictional clients for the dietitian "dietitian". Counted as assigned: all
+  // eleven; awaiting review: only "c-submitted"; to prepare: "c-draft" and
+  // "c-no-plan" (ready for a plan, latest plan draft or none); returned:
+  // only "c-returned". "c-older-submitted" (latest draft), "c-unpaid" and
+  // "c-no-consultation" are not ready, and "c-not-shared" does not share.
   const assignedClients = ["c-submitted", "c-older-submitted", "c-draft", "c-returned", "c-approved",
-    "c-published", "c-locked", "c-not-shared", "c-no-plan"];
+    "c-published", "c-locked", "c-not-shared", "c-no-plan", "c-unpaid", "c-no-consultation"];
+  // Ready for a plan: verified package, submitted intake, completed consultation.
+  const readyClients = ["c-submitted", "c-draft", "c-returned", "c-approved", "c-published", "c-locked",
+    "c-not-shared", "c-no-plan"];
   const excludedClients = ["c-inactive", "c-unassigned", "c-stale-client", "c-stale-dietitian", "c-other"];
   const clientName = (uid: string) => `Name ${uid}`;
 
@@ -149,6 +155,19 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
         [uid, `px${index}`, { status: "submitted", updated_at: time(1) }] as [string, string, Record<string, unknown>]),
     ];
     for (const [clientId, id, fields] of plans) batch.set(db.doc(`diet_plans/${id}`), { client_id: clientId, ...fields });
+    const nextMonth = Timestamp.fromMillis(Date.now() + 30 * 86_400_000);
+    for (const uid of [...readyClients, "c-unpaid", "c-no-consultation"]) {
+      if (uid !== "c-unpaid") {
+        batch.set(db.doc(`customer_purchases/${uid}/purchases/package`),
+          { is_active: true, purchased_at: time(0), expires_at: nextMonth });
+      }
+      batch.set(db.doc(`client_intakes/${uid}`),
+        { client_id: uid, status: "submitted", version: 1, submitted_at: time(1), updated_at: time(1) });
+      if (uid !== "c-no-consultation") {
+        batch.set(db.doc(`consultations/consultation-${uid}`), { client_id: uid, status: "completed",
+          completed_by: "dietitian", scheduled_at: time(2), completed_at: time(2) });
+      }
+    }
     await batch.commit();
     const acceptance = new FirestorePrivacyAcceptanceStore(db);
     const sharing = new FirestorePrivacyPreferencesRepository(db);
@@ -160,17 +179,40 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   });
   after(() => app && deleteApp(app));
 
-  it("returns only the two counts, for current assignments and submitted latest plans", async () => {
+  it("returns only the four counts, each client in at most one task", async () => {
     const response = await summary("dietitian");
     assert.equal(response.headers["cache-control"], "no-store");
-    assert.deepEqual(response.body, { data: { assigned_clients: 9, plans_awaiting_review: 1 } });
+    assert.deepEqual(response.body, { data: {
+      assigned_clients: 11, plans_awaiting_review: 1, plans_to_prepare: 2, plans_returned: 1 } });
     for (const uid of [...assignedClients, ...excludedClients]) {
       assert(!response.text.includes(uid), uid);
       assert(!response.text.includes(clientName(uid)), uid);
     }
     // The other dietitian sees only their own client.
     assert.deepEqual((await summary("other-dietitian")).body,
-      { data: { assigned_clients: 1, plans_awaiting_review: 1 } });
+      { data: { assigned_clients: 1, plans_awaiting_review: 1, plans_to_prepare: 0, plans_returned: 0 } });
+  });
+
+  it("counts a plan to prepare only once the client is ready, and moves it as the plan changes", async () => {
+    const counts = async () => (await summary("dietitian")).body.data;
+    // Completing the missing consultation makes "c-no-consultation" ready.
+    await db.doc("consultations/consultation-c-no-consultation").set({ client_id: "c-no-consultation",
+      status: "completed", completed_by: "dietitian", scheduled_at: time(2), completed_at: time(2) });
+    assert.equal((await counts()).plans_to_prepare, 3);
+    // Submitting "c-draft"'s plan moves it from to prepare to awaiting review.
+    await db.doc("diet_plans/p4").update({ status: "submitted" });
+    assert.deepEqual(await counts(), {
+      assigned_clients: 11, plans_awaiting_review: 2, plans_to_prepare: 2, plans_returned: 1 });
+    // Returning it moves it to plans returned; publishing removes it from every task.
+    await db.doc("diet_plans/p4").update({ status: "returned" });
+    assert.deepEqual(await counts(), {
+      assigned_clients: 11, plans_awaiting_review: 1, plans_to_prepare: 2, plans_returned: 2 });
+    await db.doc("diet_plans/p4").update({ status: "published" });
+    assert.deepEqual(await counts(), {
+      assigned_clients: 11, plans_awaiting_review: 1, plans_to_prepare: 2, plans_returned: 1 });
+    // A returned plan is counted whether or not the client is still ready (no time rule).
+    await db.doc("customer_purchases/c-returned/purchases/package").delete();
+    assert.equal((await counts()).plans_returned, 1);
   });
 
   it("records one aggregate audit event per request and no per-client health reads", async () => {
@@ -192,10 +234,14 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
   it("follows sharing and assignment changes without stored counters", async () => {
     await new FirestorePrivacyPreferencesRepository(db).updateSharing("c-submitted", { shareNutritionRecords: false });
-    assert.deepEqual((await summary("dietitian")).body,
-      { data: { assigned_clients: 9, plans_awaiting_review: 0 } });
+    assert.deepEqual((await summary("dietitian")).body, { data: {
+      assigned_clients: 11, plans_awaiting_review: 0, plans_to_prepare: 2, plans_returned: 1 } });
+    await new FirestorePrivacyPreferencesRepository(db).updateSharing("c-returned", { shareNutritionRecords: false });
+    assert.equal((await summary("dietitian")).body.data.plans_returned, 0);
     await accounts.change(admin, "c-draft", { account_status: "inactive" });
-    assert.equal((await summary("dietitian")).body.data.assigned_clients, 8);
+    const after = (await summary("dietitian")).body.data;
+    assert.equal(after.assigned_clients, 10);
+    assert.equal(after.plans_to_prepare, 1);
   });
 
   it("refuses client, staff, admin and an inactive dietitian", async () => {
@@ -216,8 +262,9 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual(Object.fromEntries(rows.map(row => [row.id, row.plan_status])), {
       "c-submitted": "submitted", "c-older-submitted": "draft", "c-draft": "draft", "c-returned": "returned",
       "c-approved": "approved", "c-published": "locked", "c-locked": "locked", "c-not-shared": "unavailable",
-      "c-no-plan": "no_plan",
+      "c-no-plan": "no_plan", "c-unpaid": "no_plan", "c-no-consultation": "no_plan",
     });
     assert.equal(rows.filter(row => row.plan_status === "submitted").length, counts.plans_awaiting_review);
+    assert.equal(rows.filter(row => row.plan_status === "returned").length, counts.plans_returned);
   });
 });

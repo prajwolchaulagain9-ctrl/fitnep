@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fitnep/model/authorization/account.dart';
 import 'package:fitnep/model/authorization/assigned_client.dart';
 import 'package:fitnep/model/notifications/notification_entity.dart';
@@ -12,6 +14,14 @@ class DietitianApi extends Fake implements AuthorizationRepository {
     this.consultations = const [],
     this.role = 'dietitian',
     this.failedAgendaLoads = 0,
+    this.summary = const {
+      'assigned_clients': 4,
+      'plans_awaiting_review': 1,
+      'plans_to_prepare': 3,
+      'plans_returned': 2,
+    },
+    this.failedSummaryLoads = 0,
+    this.summaryGate,
   });
 
   final List<Map<String, dynamic>> consultations;
@@ -20,6 +30,15 @@ class DietitianApi extends Fake implements AuthorizationRepository {
 
   /// The first N agenda requests fail, as a lost connection would.
   int failedAgendaLoads;
+
+  /// The `dietitian/dashboard-summary` answer (fictional counts).
+  Map<String, dynamic> summary;
+
+  /// The first N summary requests fail, as a lost connection would.
+  int failedSummaryLoads;
+
+  /// When set, summary requests wait for it before answering.
+  Completer<void>? summaryGate;
 
   static Map<String, dynamic> account(String role) => {
     'id': 'dietitian-1',
@@ -42,6 +61,14 @@ class DietitianApi extends Fake implements AuthorizationRepository {
     if (path == 'dietitian/consultations' && failedAgendaLoads > 0) {
       failedAgendaLoads--;
       throw StateError('agenda unavailable');
+    }
+    if (path == 'dietitian/dashboard-summary') {
+      await summaryGate?.future;
+      if (failedSummaryLoads > 0) {
+        failedSummaryLoads--;
+        throw StateError('summary unavailable');
+      }
+      return summary;
     }
     return switch (path) {
       'dietitian/consultations' => {'consultations': consultations},

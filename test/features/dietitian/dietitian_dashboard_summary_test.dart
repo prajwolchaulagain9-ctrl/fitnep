@@ -61,7 +61,12 @@ FitNepAccount _account(String id, String role) => FitNepAccount.fromJson({
   'email': '$id@example.test',
 });
 
-const _counts = {'assigned_clients': 12, 'plans_awaiting_review': 3};
+const _counts = {
+  'assigned_clients': 12,
+  'plans_awaiting_review': 3,
+  'plans_to_prepare': 4,
+  'plans_returned': 2,
+};
 
 ProviderContainer _container(
   AuthorizationRepository api,
@@ -85,21 +90,27 @@ ProviderContainer _container(
 
 void main() {
   group('DietitianDashboardSummary.fromJson', () {
-    test('reads both counts and ignores other fields', () {
+    test('reads the four counts and ignores other fields', () {
       final summary = DietitianDashboardSummary.fromJson({
         ..._counts,
         'unexpected': 'ignored',
       });
       expect(summary.assignedClients, 12);
       expect(summary.plansAwaitingReview, 3);
+      expect(summary.plansToPrepare, 4);
+      expect(summary.plansReturned, 2);
       expect(
         DietitianDashboardSummary.fromJson({
           'assigned_clients': 0,
           'plans_awaiting_review': 0,
+          'plans_to_prepare': 0,
+          'plans_returned': 0,
         }),
         const DietitianDashboardSummary(
           assignedClients: 0,
           plansAwaitingReview: 0,
+          plansToPrepare: 0,
+          plansReturned: 0,
         ),
       );
     });
@@ -110,12 +121,48 @@ void main() {
         'not a map',
         const <String, dynamic>{},
         {'assigned_clients': 1},
-        {'plans_awaiting_review': 1},
-        {'assigned_clients': null, 'plans_awaiting_review': 1},
-        {'assigned_clients': '4', 'plans_awaiting_review': 1},
-        {'assigned_clients': 4.5, 'plans_awaiting_review': 1},
-        {'assigned_clients': 4, 'plans_awaiting_review': -1},
-        {'assigned_clients': true, 'plans_awaiting_review': 1},
+        // A response from before the task counts existed.
+        {'assigned_clients': 1, 'plans_awaiting_review': 1},
+        {..._counts, 'plans_to_prepare': null},
+        {..._counts, 'plans_to_prepare': -1},
+        {..._counts, 'plans_returned': '2'},
+        {..._counts, 'plans_returned': 1.5},
+        {..._counts}..remove('plans_returned'),
+        {
+          'plans_awaiting_review': 1,
+          'plans_to_prepare': 0,
+          'plans_returned': 0,
+        },
+        {
+          'assigned_clients': null,
+          'plans_awaiting_review': 1,
+          'plans_to_prepare': 0,
+          'plans_returned': 0,
+        },
+        {
+          'assigned_clients': '4',
+          'plans_awaiting_review': 1,
+          'plans_to_prepare': 0,
+          'plans_returned': 0,
+        },
+        {
+          'assigned_clients': 4.5,
+          'plans_awaiting_review': 1,
+          'plans_to_prepare': 0,
+          'plans_returned': 0,
+        },
+        {
+          'assigned_clients': 4,
+          'plans_awaiting_review': -1,
+          'plans_to_prepare': 0,
+          'plans_returned': 0,
+        },
+        {
+          'assigned_clients': true,
+          'plans_awaiting_review': 1,
+          'plans_to_prepare': 0,
+          'plans_returned': 0,
+        },
       ];
       for (final json in invalid) {
         expect(
@@ -150,6 +197,8 @@ void main() {
         const DietitianDashboardSummary(
           assignedClients: 12,
           plansAwaitingReview: 3,
+          plansToPrepare: 4,
+          plansReturned: 2,
         ),
       );
     });
@@ -219,7 +268,12 @@ void main() {
     test('refresh fetches again; a failed refresh keeps the counts', () async {
       final api = _SummaryApi([
         _counts,
-        {'assigned_clients': 13, 'plans_awaiting_review': 2},
+        {
+          'assigned_clients': 13,
+          'plans_awaiting_review': 2,
+          'plans_to_prepare': 0,
+          'plans_returned': 0,
+        },
         Exception('offline'),
       ]);
       final container = _container(
@@ -237,6 +291,8 @@ void main() {
         const DietitianDashboardSummary(
           assignedClients: 13,
           plansAwaitingReview: 2,
+          plansToPrepare: 0,
+          plansReturned: 0,
         ),
       );
 
@@ -266,7 +322,12 @@ void main() {
       addTearDown(session.close);
       final api = _SummaryApi([
         _counts,
-        {'assigned_clients': 2, 'plans_awaiting_review': 0},
+        {
+          'assigned_clients': 2,
+          'plans_awaiting_review': 0,
+          'plans_to_prepare': 0,
+          'plans_returned': 0,
+        },
       ]);
       final container = _container(api, session.stream);
 
@@ -301,8 +362,18 @@ void main() {
       addTearDown(session.close);
       final api = _PendingApi();
       final container = _container(api, session.stream);
-      const forA = {'assigned_clients': 40, 'plans_awaiting_review': 7};
-      const forB = {'assigned_clients': 5, 'plans_awaiting_review': 1};
+      const forA = {
+        'assigned_clients': 40,
+        'plans_awaiting_review': 7,
+        'plans_to_prepare': 0,
+        'plans_returned': 0,
+      };
+      const forB = {
+        'assigned_clients': 5,
+        'plans_awaiting_review': 1,
+        'plans_to_prepare': 0,
+        'plans_returned': 0,
+      };
 
       // Dietitian A signs in; A's request is sent and stays open.
       session.add(_account('dietitian-a', 'dietitian'));
@@ -320,6 +391,8 @@ void main() {
         const DietitianDashboardSummary(
           assignedClients: 5,
           plansAwaitingReview: 1,
+          plansToPrepare: 0,
+          plansReturned: 0,
         ),
       );
 
@@ -333,6 +406,8 @@ void main() {
         const DietitianDashboardSummary(
           assignedClients: 5,
           plansAwaitingReview: 1,
+          plansToPrepare: 0,
+          plansReturned: 0,
         ),
       );
       expect(api.pending, hasLength(2));
