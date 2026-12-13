@@ -2,6 +2,49 @@
 
 Newest entries first.
 
+## 2026-12-13 — D2a: dietitian Home redesign (`c776d92`)
+
+Details in `docs/PROJECT_CONTEXT.md` (Dietitian D2).
+
+- One compact statistics card with Today's consultations and This week,
+  from the existing agenda; Clients and Agenda quick actions; Today's
+  agenda kept; Tools section with Meal library and Exchange lists. The
+  Assigned clients, Consultation agenda and Notifications shortcut rows
+  were removed (tabs, quick actions and the bell still reach them).
+- Agenda loading and error states use `FitLoadingState` and
+  `FitErrorState` with Try again. No new requests; Home still never loads
+  `clients/assigned`. No Plans, Chat or invented counts.
+- Tests: new D2a group (real figures only, section order, every action's
+  destination, agenda error and retry, loading state, no consultations
+  today with the next one, 320 px at 1x and 2x text in light and dark);
+  two D1 tests updated for the removed rows. `flutter test` 720/720,
+  `flutter analyze` no issues, `dart format` clean, `git diff --check`
+  clean. The owner tested and approved the screen on a phone.
+
+## 2026-12-13 — D2b backend: dietitian dashboard summary endpoint (`1b6d741`)
+
+Details in `docs/PROJECT_CONTEXT.md` (Dietitian D2).
+
+- `GET /dietitian/dashboard-summary` returns only `assigned_clients` and
+  `plans_awaiting_review`. Assigned clients follow `getCurrentAssignment`
+  (no stale or inactive assignments, no inactive accounts); awaiting
+  review counts clients who share nutrition records and whose latest plan
+  is `submitted` (legacy `approved` excluded).
+- Dietitian only (route permission and a role check in the service),
+  active-account check, one aggregate `dashboard.summary_viewed` audit
+  event per request, `Cache-Control: no-store`, no client personal or
+  health information in the response or the audit event.
+- Approved frontend design (next task): one horizontally scrollable row of
+  Assigned clients, Awaiting review (both open Clients) and Today's
+  consultations (opens Agenda, from the existing agenda data). New
+  messages is deferred: dietitians have no authorised message-count
+  source.
+- Tests: backend unit tests 294/294; dashboard summary emulator tests 5/5;
+  full emulator suite 334 passed, 0 failed, 2 skipped by design; RBAC
+  suite 108/108. No tests were weakened. A pre-existing meal-photo
+  contention issue (500 instead of 503) was found and left for owner
+  approval.
+
 ## 2026-12-13 — Phase C Step 1: Support Chat consent (`7af4744`)
 
 Client consent in Privacy preferences; details in `docs/PROJECT_CONTEXT.md`

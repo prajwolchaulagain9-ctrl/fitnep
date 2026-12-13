@@ -26,7 +26,9 @@ Last updated: 2026-12-13
   2026-12-13 the owner committed, in order: `9c48ab7` dietitian D1 top bar
   and navigation, `74675ac` client Support Chat tab (placeholder),
   `abf3aa0` client Home health overview, `fc3fe7c` client navigation test
-  follow-up and `7af4744` Phase C Step 1 (Support Chat consent).
+  follow-up and `7af4744` Phase C Step 1 (Support Chat consent). Then
+  `1b6d741` D2b dietitian dashboard summary endpoint (backend) and
+  `c776d92` D2a dietitian Home redesign.
 - Do not commit: `.scratch_emulators/`, all `firebase-export-*` folders,
   `US-20-reference/`.
 
@@ -529,16 +531,19 @@ changes, backfill, migration or app screens (B6–B8, Phase C).
   tested it on a phone); only bug fixes and previously approved features.
 - Order, one task at a time, each reviewed and phone-tested by the owner
   before the next: D1 dietitian top bar and navigation (done, `9c48ab7`);
-  D2 dietitian workspace Home; S1 staff visual refresh and navigation; A1
-  admin consistency and navigation. D2, S1 and A1 have not started.
+  D2 dietitian workspace Home (D2a layout done, `c776d92`; D2b backend
+  summary done, `1b6d741`; D2b frontend next); S1 staff visual refresh and
+  navigation; A1 admin consistency and navigation. S1 and A1 have not
+  started.
 - Staff and admin navigation: Option C (bell and avatar top bar; the side
   menu and sign-out icon removed only after checking that every
   destination, including Payments, Plan reviews and audit access, stays
   reachable).
-- Deferred (backend, separate approval): assigned-client and pending-plan
-  counts without audit side effects, a dietitian-wide plans list (for a
-  Plans tab), Support Chat escalation and the dietitian Chat entry; B6/B7
-  and Phases D–F are not part of the redesign.
+- Deferred (backend, separate approval): a dietitian-wide plans list (for a
+  Plans tab), Support Chat escalation, the dietitian Chat entry and a New
+  messages count; B6/B7 and Phases D–F are not part of the redesign. The
+  assigned-client and awaiting-review counts were approved and built in
+  D2b (see "Dietitian D2").
 
 ## Dietitian D1 (top bar and navigation) summary
 
@@ -561,7 +566,90 @@ changes, backfill, migration or app screens (B6–B8, Phase C).
 - Not changed: Home content and shortcuts, agenda, client pages, plan
   editors, permissions, backend. Home still never loads `clients/assigned`.
   No Plans tab until a plans list exists (deferred). Not yet recorded as
-  tested on a phone.
+  tested on a phone. (The Home content changed later in D2a; see
+  "Dietitian D2".)
+
+## Dietitian D2 (workspace Home) summary
+
+### D2a: Home layout (`c776d92`)
+
+- Order: greeting (unchanged), one compact statistics card, Quick actions,
+  Today's agenda (unchanged, with its consultation details), Tools.
+- Statistics card (`dietitian_home_stats`): Today's consultations (with
+  "N still scheduled") and This week (Sunday to Saturday, Nepal time),
+  both from the existing consultation agenda; side by side, stacked when
+  large text needs the room; each opens the Agenda tab. Keys
+  `dietitian_home_today_tile` and `dietitian_home_week_tile` kept.
+- Quick actions: Clients and Agenda (`dietitian_home_clients_action`,
+  `dietitian_home_agenda_action`), existing tab routes and permissions;
+  the tile is private to the dietitian Home.
+- Tools: Meal library and Exchange lists, existing keys and routes.
+- Removed: the Shortcuts rows for Assigned clients, Consultation agenda and
+  Notifications; the tabs, quick actions and bell still reach them.
+- Agenda loading and errors use `FitLoadingState` and `FitErrorState`
+  (Try again reloads the agenda; key `dietitian_home_agenda_error` kept);
+  after a failed load no figures or agenda are shown. Pull-to-refresh
+  unchanged. Home still makes one request (`dietitian/consultations`) and
+  never loads `clients/assigned`.
+- Responsive at 320 px with 1x and 2x text, light and dark. The owner
+  tested and approved the screen on a phone.
+
+### D2b backend: dashboard summary endpoint (`1b6d741`)
+
+- `GET /dietitian/dashboard-summary`
+  (`functions/src/dietitian_dashboard_summary.ts`) returns only
+  `{ assigned_clients, plans_awaiting_review }`, with
+  `Cache-Control: no-store`. No client IDs, names, plan statuses or health
+  information.
+- `assigned_clients`: assignments naming the dietitian that
+  `getCurrentAssignment` accepts (active assignment, active client and
+  dietitian accounts, current role revisions); unassigned, inactive and
+  stale assignments are excluded.
+- `plans_awaiting_review`: of those clients, the ones who share nutrition
+  records and whose latest plan is `submitted`. Draft, returned, published,
+  locked and legacy `approved` plans are not counted; clients are counted,
+  not plan documents. The latest plan is chosen by `latestOnboardingPlan`
+  (`functions/src/assigned_clients.ts`), shared with the Clients list,
+  whose behaviour is unchanged.
+- Access: permission `view_dietitian_dashboard` (dietitian only) on the
+  route, and the service refuses every other role before reading; the
+  dietitian's own account must still match the sign-in.
+- Audit: one `dashboard.summary_viewed` event per request (target type
+  `dietitian_dashboard`, the dietitian's own ID, no client IDs or record
+  details); no per-client `health.read` events.
+- Cost: one read-only transaction, about 7–8 Firestore reads per client
+  (more for clients with several plans). It also reads past assignments
+  that still name the dietitian. No stored counters, background jobs,
+  polling or changes to write paths.
+
+### D2b frontend: approved design (not built yet)
+
+- The two-statistics card becomes one horizontally scrollable row of three
+  statistics: Assigned clients (opens the Clients tab), Awaiting review
+  (opens the Clients tab) and Today's consultations (opens the Agenda
+  tab). This week leaves the card.
+- Today's consultations reuses the existing agenda data: no extra request.
+  The two other figures come from one summary request.
+- New messages is deferred: dietitians have no authorised Support Chat
+  message-count source.
+
+### D2 verification
+
+- D2a: `flutter test` 720/720, `flutter analyze` no issues, `dart format`
+  clean, `git diff --check` clean.
+- D2b backend: `npm --prefix functions test` 294/294; dashboard summary
+  emulator tests 5/5; full emulator suite (Auth, Functions and Firestore,
+  `FITNEP_RUN_TRIGGER_TESTS=true`) 334 passed, 0 failed, 2 skipped by
+  design; the RBAC suite without trigger tests 108/108, including those
+  two. No tests were weakened. Run on the test ports (Auth 9098, Firestore
+  18090, Functions 5001) with the current `firestore.rules`; the rules
+  copy in `.scratch_emulators/` is out of date and should not be used for
+  rules tests.
+- Found during verification, not changed: meal-photo record transactions
+  (`functions/src/firestore_private_records_store.ts`) return 500 instead
+  of 503 "busy" when Firestore contention outlasts its retries, which made
+  one Support Chat burst test fail once under load. Fixing it needs owner
+  approval.
 
 ## Client UI updates, 2026-12-13 summary
 
