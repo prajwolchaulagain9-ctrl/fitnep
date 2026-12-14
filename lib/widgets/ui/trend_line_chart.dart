@@ -1,3 +1,4 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
 import '../../view/theme/app_theme.dart';
@@ -11,8 +12,7 @@ class TrendPoint {
   final double value;
 }
 
-/// A lightweight line chart for trends such as weight history, drawn without
-/// a charting dependency. Screen readers get [semanticLabel] plus every value.
+/// A line chart for trends such as weight history, built with fl_chart.
 class TrendLineChart extends StatelessWidget {
   const TrendLineChart({
     required this.points,
@@ -27,157 +27,121 @@ class TrendLineChart extends StatelessWidget {
   final double height;
   final String unit;
 
+  static String _format(double value) => value == value.roundToDouble()
+      ? value.toStringAsFixed(0)
+      : value.toStringAsFixed(1);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final values = [
-      for (final point in points) '${point.label} ${_format(point.value)}$unit',
-    ].join(', ');
-    final labels = points.length <= 1
-        ? points
-        : [
-            points.first,
-            if (points.length > 2) points[points.length ~/ 2],
-            points.last,
-          ];
+    final lineColor = dark ? AppColors.darkAccent : AppColors.accent;
+
+    if (points.isEmpty) {
+      return Semantics(
+        label: semanticLabel,
+        excludeSemantics: true,
+        child: SizedBox(
+          height: height,
+          child: Center(
+            child: Text(
+              'No data yet',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final spots = points
+        .asMap()
+        .entries
+        .map((e) => FlSpot(e.key.toDouble(), e.value.value))
+        .toList();
+
     return Semantics(
-      label: values.isEmpty ? semanticLabel : '$semanticLabel. $values',
+      label: '$semanticLabel. ${points.map((p) => '${p.label} ${_format(p.value)}$unit').join(', ')}',
       excludeSemantics: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
             height: height,
-            child: points.isEmpty
-                ? Center(
-                    child: Text(
-                      'No data yet',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  )
-                : CustomPaint(
-                    painter: _TrendPainter(
-                      values: [for (final point in points) point.value],
-                      line: dark ? AppColors.darkAccent : AppColors.accent,
-                      grid: theme.colorScheme.outlineVariant,
+            child: LineChart(
+              LineChartData(
+                gridData: FlGridData(
+                  show: true,
+                  drawVerticalLine: false,
+                  horizontalInterval: 1,
+                  getDrawingHorizontalLine: (value) => FlLine(
+                    color: theme.colorScheme.outlineVariant,
+                    strokeWidth: 1,
+                  ),
+                ),
+                titlesData: FlTitlesData(
+                  show: true,
+                  rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 24,
+                      interval: 1,
+                      getTitlesWidget: (value, meta) {
+                        final index = value.toInt();
+                        if (index < 0 || index >= points.length) return const Text('');
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            points[index].label,
+                            style: theme.textTheme.bodySmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: points.length == 1
+                                ? TextAlign.center
+                                : index == 0
+                                    ? TextAlign.start
+                                    : index == points.length - 1
+                                        ? TextAlign.end
+                                        : TextAlign.center,
+                          ),
+                        );
+                      },
                     ),
                   ),
-          ),
-          if (points.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            // Each label shares the width equally so large text sizes
-            // truncate instead of overflowing.
-            Row(
-              children: [
-                for (final (index, point) in labels.indexed)
-                  Expanded(
-                    child: Text(
-                      point.label,
-                      style: theme.textTheme.bodySmall,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: labels.length == 1
-                          ? TextAlign.center
-                          : index == 0
-                          ? TextAlign.start
-                          : index == labels.length - 1
-                          ? TextAlign.end
-                          : TextAlign.center,
+                  leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                ),
+                borderData: FlBorderData(show: false),
+                lineBarsData: [
+                  LineChartBarData(
+                    spots: spots,
+                    isCurved: false,
+                    color: lineColor,
+                    barWidth: 3,
+                    isStrokeCapRound: true,
+                    dotData: FlDotData(
+                      show: true,
+                      getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
+                        radius: 4,
+                        color: lineColor,
+                        strokeWidth: 0,
+                        strokeColor: lineColor,
+                      ),
+                    ),
+                    belowBarData: BarAreaData(
+                      show: true,
+                      color: lineColor.withValues(alpha: 0.22),
                     ),
                   ),
-              ],
+                ],
+                lineTouchData: LineTouchData(enabled: false),
+                minX: 0,
+                maxX: (points.length - 1).toDouble(),
+              ),
             ),
-          ],
+          ),
         ],
       ),
     );
-  }
-
-  static String _format(double value) => value == value.roundToDouble()
-      ? value.toStringAsFixed(0)
-      : value.toStringAsFixed(1);
-}
-
-class _TrendPainter extends CustomPainter {
-  const _TrendPainter({
-    required this.values,
-    required this.line,
-    required this.grid,
-  });
-
-  final List<double> values;
-  final Color line;
-  final Color grid;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..color = grid
-      ..strokeWidth = 1;
-    for (var row = 0; row <= 3; row++) {
-      final y = size.height * row / 3;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-
-    var low = values.reduce((a, b) => a < b ? a : b);
-    var high = values.reduce((a, b) => a > b ? a : b);
-    if (high - low < 1e-9) {
-      low -= 1;
-      high += 1;
-    }
-    final padding = (high - low) * 0.15;
-    low -= padding;
-    high += padding;
-    const inset = 6.0;
-    Offset at(int index) => Offset(
-      values.length == 1
-          ? size.width / 2
-          : inset + (size.width - inset * 2) * index / (values.length - 1),
-      size.height - (values[index] - low) / (high - low) * size.height,
-    );
-
-    final path = Path()..moveTo(at(0).dx, at(0).dy);
-    for (var index = 1; index < values.length; index++) {
-      path.lineTo(at(index).dx, at(index).dy);
-    }
-    final fill = Path.from(path)
-      ..lineTo(at(values.length - 1).dx, size.height)
-      ..lineTo(at(0).dx, size.height)
-      ..close();
-    canvas.drawPath(
-      fill,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [line.withValues(alpha: .22), line.withValues(alpha: 0)],
-        ).createShader(Offset.zero & size),
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = line
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..strokeJoin = StrokeJoin.round
-        ..strokeCap = StrokeCap.round,
-    );
-    final dot = Paint()..color = line;
-    for (var index = 0; index < values.length; index++) {
-      canvas.drawCircle(at(index), 4, dot);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_TrendPainter old) =>
-      old.line != line || old.grid != grid || !_same(old.values, values);
-
-  static bool _same(List<double> a, List<double> b) {
-    if (a.length != b.length) return false;
-    for (var index = 0; index < a.length; index++) {
-      if (a[index] != b[index]) return false;
-    }
-    return true;
   }
 }

@@ -1,4 +1,5 @@
 import 'client_intake.dart';
+import 'package:validators/validators.dart';
 
 enum IntakeField {
   fullName('full_name', 'Full name', 160),
@@ -330,17 +331,11 @@ BmiAssessment bmiAssessmentFor(double bmi, {int? age}) {
 
 bool _isPhoneNumber(String value) {
   if (value.isEmpty) return false;
-  if (!RegExp(r'^\+?[0-9 ().-]+$').hasMatch(value)) return false;
-  var digits = 0;
-  for (final char in value.split('')) {
-    final code = char.codeUnitAt(0);
-    if (code >= 48 && code <= 57) digits++;
-  }
-  return digits >= 7 && digits <= 15;
+  final digitsOnly = value.replaceAll(RegExp(r'\D'), '');
+  return digitsOnly.length >= 7 && digitsOnly.length <= 15;
 }
 
-bool _isEmail(String value) =>
-    RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value);
+bool _isEmail(String value) => isEmail(value);
 
 bool _isChoice(IntakeField field, String value) {
   final choices = switch (field) {
