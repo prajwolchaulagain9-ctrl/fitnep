@@ -2,6 +2,7 @@ import '../authorization/diet_plan.dart' as structured;
 import '../authorization/diet_plan_meals.dart';
 import '../nutrition/diet_plan_day.dart' as catalogue;
 import '../nutrition/diet_plan_food.dart';
+import '../nutrition/diet_plan_nutrition.dart';
 
 class PublishedDietPlan {
   const PublishedDietPlan._({
@@ -78,6 +79,38 @@ class PublishedDietPlan {
     for (final food in portions)
       if (food.slot case final slot?) slot.day,
   }.toList()..sort();
+
+  /// Totals use portions and nutrition saved with this published version.
+  DietPlanDayNutrition nutritionForDay(int day) {
+    if (day > 0 && day <= catalogueDays.length) {
+      return catalogueDays[day - 1].nutrition;
+    }
+
+    final plannedMeals = structuredDays
+        .where((entry) => entry.number == day)
+        .firstOrNull;
+    if (plannedMeals != null) {
+      return (
+        total: const NutritionTotal.unavailable(),
+        meals: List.unmodifiable([
+          for (final meal in plannedMeals.meals)
+            (title: meal.type.label, total: const NutritionTotal.unavailable()),
+        ]),
+      );
+    }
+
+    final nutrition = DietPlanNutrition.calculate(
+      portions.where((food) => food.slot?.day == day),
+    );
+    return (
+      total: nutrition.byDay[day] ?? const NutritionTotal.unavailable(),
+      meals: List.unmodifiable([
+        for (final meal in DietPlanMeal.values)
+          if (nutrition.byMeal[(day: day, meal: meal)] case final total?)
+            (title: meal.label, total: total),
+      ]),
+    );
+  }
 
   static DateTime? _readDate(Object? value) =>
       value is String ? DateTime.tryParse(value)?.toUtc() : null;
