@@ -807,20 +807,27 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       .send({ title: "Updated training plan", description: "Synthetic plan details", draft: true,
         revision_reason: "Update the training plan", revision: initialPublished.revision,
         meal_days: mealDays }).expect(200);
-    assert.equal(firstDraft.body.data.plan.version, null);
+    assert.equal(firstDraft.body.data.plan.version, 3);
+    assert.equal(firstDraft.body.data.plan.previous_version, initialPublished.version);
+    assert.equal(firstDraft.body.data.plan.status, "draft");
+    const storedRevisionDraft = (await db.doc(`diet_plans/${planId}/versions/3`).get()).data()!;
+    assert.equal(storedRevisionDraft.status, "draft");
+    assert.equal(storedRevisionDraft.previous_version, initialPublished.version);
+    assert.equal(storedRevisionDraft.revision_reason, "Update the training plan");
+    assert.equal(storedRevisionDraft.saved_by_id, "dietitian");
     const supportedDraft = await list(dietitian).query({ search: "Asha", plan_status: "draft" }).expect(200);
     assert.equal(supportedDraft.body.data.clients[0].plan_status, "draft");
     assert.equal(supportedDraft.body.data.clients[0].package_status, "unavailable");
     const historyPath = `/diet-plans/${planId}/versions`;
     const history = (path = historyPath, token = dietitian) => api.get(path).auth(token, { type: "bearer" });
-    assert.deepEqual((await history().expect(200)).body.data.versions.map((entry: { version: number }) => entry.version), [2, 1]);
+    assert.deepEqual((await history().expect(200)).body.data.versions.map((entry: { version: number }) => entry.version), [3, 2, 1]);
     await history(historyPath, clientToken).expect(403);
     await history(`${historyPath}/1`, replacement).expect(403);
     const unreviewable = await act(dietitian, "submit", firstDraft.body.data.plan.revision).expect(400);
     assert.match(unreviewable.body.error, /no staff member to review the plan/);
     await assignment.update({ team_member_ids: ["staff"], team_member_role_revisions: { staff: 0 } });
     const submitted = (await act(dietitian, "submit", firstDraft.body.data.plan.revision).expect(200)).body.data.plan;
-    assert.equal(submitted.version, 3);
+    assert.equal(submitted.version, 4);
     await assignment.update({ team_member_ids: [], team_member_role_revisions: {} });
     await act(dietitian, "submit", firstDraft.body.data.plan.revision).expect(409);
     const secondRef = db.doc(`diet_plans/${planId}/versions/${submitted.version}`);
@@ -850,10 +857,12 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(revised.status, "draft");
     assert.equal(revised.return_reason, "Add the client's requested foods.");
     const resubmitted = (await act(dietitian, "submit", revised.revision).expect(200)).body.data.plan;
-    assert.equal(resubmitted.version, 4);
+    assert.equal(resubmitted.version, 5);
     assert.equal((await db.doc(`diet_plans/${planId}/versions/3`).get()).get("revision_reason"),
       "Update the training plan");
     assert.equal((await db.doc(`diet_plans/${planId}/versions/4`).get()).get("revision_reason"),
+      "Update the training plan");
+    assert.equal((await db.doc(`diet_plans/${planId}/versions/5`).get()).get("revision_reason"),
       "Address the reviewer feedback");
     await act(staff, "publish", returned.revision).expect(400);
     await assign("other-client", "replacement").expect(200);
@@ -861,10 +870,10 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await assignment.update({ team_member_ids: ["staff", "admin"], team_member_role_revisions: { staff: 0, admin: 0 } });
     await db.doc("package_memberships/malformed").delete();
     const publishedUpdate = (await act(staff, "publish", resubmitted.revision).expect(200)).body.data.plan;
-    assert.equal(publishedUpdate.version, 5);
-    await expectPlanNotice(5);
+    assert.equal(publishedUpdate.version, 6);
+    await expectPlanNotice(6);
     // Without a saved name, history falls back to the staff member's audit event.
-    await db.doc(`diet_plans/${planId}/versions/5`).update({
+    await db.doc(`diet_plans/${planId}/versions/6`).update({
       saved_by_id: FieldValue.delete(), saved_by_name: FieldValue.delete(),
     });
     const published = await api.get(`/diet-plans/${planId}`).auth(clientToken, { type: "bearer" }).expect(200);
@@ -875,8 +884,9 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const versions = (await history(historyPath, replacement).expect(200)).body.data.versions;
     assert.deepEqual(versions.map((entry: { version: number; status: string; saved_by_name: string }) =>
       [entry.version, entry.status, entry.saved_by_name]), [
-      [5, "published", staffName], [4, "submitted", "Dietitian A"],
-      [3, "submitted", "Dietitian A"], [2, "published", staffName], [1, "submitted", "Dietitian A"],
+      [6, "published", staffName], [5, "submitted", "Dietitian A"],
+      [4, "submitted", "Dietitian A"], [3, "draft", "Dietitian A"],
+      [2, "published", staffName], [1, "submitted", "Dietitian A"],
     ]);
     assert.equal(versions[0].saved_at, versions[0].created_at);
     assert.equal(versions[2].saved_at, secondSnapshot.saved_at);

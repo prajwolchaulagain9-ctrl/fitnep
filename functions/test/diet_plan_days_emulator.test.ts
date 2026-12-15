@@ -465,6 +465,93 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await waitForNotice(`plan:${id}:published:v3`);
   });
 
+  it("creates a separate draft version when a published catalogue plan is revised", async () => {
+    const fields = { title: "Catalogue plan", description: "Original catalogue guidance." };
+    const mealDays = Array.from({ length: 15 }, () => ({
+      meals: [{ food_ids: ["bhat-cooked"] }],
+    }));
+    await db.doc("client_intakes/client").update({ dietary_restrictions: [] });
+    await Promise.all([
+      db.doc("food_catalog/bhat-cooked").set({ name: "Bhat", allergens: [], restriction_conflicts: [] }),
+      db.doc("food_catalog/dal-cooked").set({ name: "Dal", allergens: [], restriction_conflicts: [] }),
+    ]);
+    const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+      .send({ ...fields, draft: true, meal_days: mealDays });
+    assert.equal(created.status, 201, created.text);
+    const id = created.body.data.plan.id as string;
+    const planPath = `/clients/client/diet-plans/${id}`;
+    const detailPath = `/diet-plans/${id}`;
+    const act = (uid: string, action: string, revision: number) =>
+      request(api).patch(planPath).set(bearer(uid)).send({ action, revision });
+
+    const submitted = (await act("dietitian", "submit", created.body.data.plan.revision).expect(200)).body.data.plan;
+    const published = (await act("staff", "publish", submitted.revision).expect(200)).body.data.plan;
+    const publishedVersion = (await db.doc(`diet_plans/${id}/versions/${published.version}`).get()).data()!;
+    const clientBefore = (await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan;
+    assert.equal(clientBefore.version, published.version);
+
+    const reason = "Update the published catalogue meals";
+    const revisedDays = mealDays.map((day, index) => index === 0
+      ? { meals: [{ food_ids: ["bhat-cooked", "dal-cooked"] }] }
+      : day);
+    const revised = await request(api).patch(planPath).set(bearer("dietitian"))
+      .send({ ...fields, title: "Catalogue plan revised", draft: true,
+        revision_reason: reason, revision: published.revision, meal_days: revisedDays }).expect(200);
+    const draft = revised.body.data.plan;
+    const draftVersion = published.version + 1;
+    assert.equal(draft.status, "draft");
+    assert.equal(draft.version, draftVersion);
+    assert.equal(draft.previous_version, published.version);
+    assert.equal(draft.revision_reason, reason);
+    assert.deepEqual(draft.meal_days[0], { meals: [{ food_ids: ["bhat-cooked", "dal-cooked"] }] });
+
+    const storedDraft = (await db.doc(`diet_plans/${id}/versions/${draftVersion}`).get()).data()!;
+    assert.equal(storedDraft.status, "draft");
+    assert.equal(storedDraft.previous_version, published.version);
+    assert.equal(storedDraft.revision_reason, reason);
+    assert.equal(storedDraft.client_id, "client");
+    assert.deepEqual((await db.doc(`diet_plans/${id}/versions/${published.version}`).get()).data(), publishedVersion);
+    assert.deepEqual((await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan,
+      clientBefore);
+    await request(api).get(`${detailPath}/versions/${draftVersion}`).set(bearer("client")).expect(403);
+
+    const duplicate = await request(api).patch(planPath).set(bearer("dietitian"))
+      .send({ ...fields, title: "Duplicate draft", draft: true, revision_reason: reason,
+        revision: published.revision, meal_days: revisedDays }).expect(400);
+    assert.match(duplicate.body.error, /plan changed/i);
+
+    const editedDays = [...revisedDays];
+    editedDays[1] = { meals: [{ food_ids: ["dal-cooked"] }] };
+    const edited = await request(api).patch(planPath).set(bearer("dietitian"))
+      .send({ ...fields, title: "Catalogue plan revised", draft: true,
+        revision_reason: reason, revision: draft.revision, meal_days: editedDays }).expect(200);
+    assert.equal(edited.body.data.plan.version, draftVersion);
+    assert.equal((await db.collection(`diet_plans/${id}/versions`).get()).size,
+      published.version + 1);
+    assert.deepEqual((await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan,
+      clientBefore);
+
+    const resubmitted = (await act("dietitian", "submit", edited.body.data.plan.revision).expect(200)).body.data.plan;
+    assert.equal(resubmitted.version, draftVersion + 1);
+    const republished = (await act("staff", "publish", resubmitted.revision).expect(200)).body.data.plan;
+    const clientAfter = (await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan;
+    assert.equal(clientAfter.version, draftVersion + 2);
+    assert.equal(clientAfter.title, "Catalogue plan revised");
+    assert.equal((await db.doc(`diet_plans/${id}/versions/${draftVersion}`).get()).get("status"), "draft");
+    assert.deepEqual((await db.doc(`diet_plans/${id}/versions/${published.version}`).get()).data(), publishedVersion);
+
+    const secondRevision = await request(api).patch(planPath).set(bearer("dietitian"))
+      .send({ ...fields, title: "Catalogue plan revised again", draft: true,
+        revision_reason: "Another client update", revision: republished.revision, meal_days: editedDays }).expect(200);
+    const secondDraft = secondRevision.body.data.plan;
+    assert.equal(secondDraft.version, republished.version + 1);
+    assert.equal(secondDraft.previous_version, republished.version);
+    assert.equal((await db.doc(`diet_plans/${id}/versions/${secondDraft.version}`).get()).get("previous_version"),
+      republished.version);
+    assert.deepEqual((await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan,
+      clientAfter);
+  });
+
   it("keeps legacy flat plans unchanged and refuses to convert their layout", async () => {
     const foods = [{ food_id: "bhat-cooked", amount: 150.5 }, { food_id: "dal-cooked", amount_text: "1 bowl" }];
     const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))

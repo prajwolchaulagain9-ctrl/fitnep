@@ -1138,8 +1138,17 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal((await fetch(directVersion, { method: "DELETE", headers: bearer("dietitian") })).status, 403);
     const draft = await edit({ ...fields, title: "Next draft", draft: true,
       revision_reason: "Refresh the plan", revision: published.body.data.plan.revision }).expect(200);
-    assert.equal(draft.body.data.plan.version, null);
-    assert.deepEqual((await storedVersions.get()).docs.map(doc => doc.data()), snapshotsBeforeDraft);
+    const draftVersion = draft.body.data.plan.version;
+    assert.equal(draftVersion, published.body.data.plan.version + 1);
+    assert.equal(draft.body.data.plan.status, "draft");
+    assert.equal(draft.body.data.plan.previous_version, published.body.data.plan.version);
+    const snapshotsAfterDraft = (await storedVersions.get()).docs.map(doc => doc.data());
+    assert.deepEqual(snapshotsAfterDraft.slice(0, snapshotsBeforeDraft.length), snapshotsBeforeDraft);
+    assert.equal(snapshotsAfterDraft.length, snapshotsBeforeDraft.length + 1);
+    const draftSnapshot = snapshotsAfterDraft.find(snapshot => snapshot.version === draftVersion)!;
+    assert.equal(draftSnapshot.status, "draft");
+    assert.equal(draftSnapshot.previous_version, published.body.data.plan.version);
+    assert.equal(draftSnapshot.revision_reason, "Refresh the plan");
     assert.deepEqual((await openVersion()).body.data.diet_plan, firstVersion);
     const customerPlan = await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200);
     assert.equal(customerPlan.body.data.diet_plan.title, fields.title);
@@ -1152,7 +1161,11 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
         revision: 1 }).expect(200);
     const preserved = await request(api).get(`${legacyHistory}/1`).set(bearer("dietitian")).expect(200);
     assert.deepEqual(preserved.body.data.diet_plan, original.body.data.diet_plan);
-    assert.equal((await legacy.collection("versions").get()).size, 1);
+    const legacyVersions = (await legacy.collection("versions").get()).docs.map(doc => doc.data());
+    assert.equal(legacyVersions.length, 2);
+    const legacyDraft = legacyVersions.find(snapshot => snapshot.version === 2)!;
+    assert.equal(legacyDraft.status, "draft");
+    assert.equal(legacyDraft.previous_version, 1);
     for (const uid of ["other", "ceo"]) denied(await request(api).get("/diet-plans/" + id).set(bearer(uid)));
     for (const path of ["/clients/client/diet-plans", "/CLIENTS/client/DIET-PLANS/", "/DIET-PLANS/" + id + "/"]) {
       await request(api).get(path).set(bearer("staff")).expect(200);

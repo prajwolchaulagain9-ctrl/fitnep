@@ -190,7 +190,8 @@ export function dietPlanSnapshot(id: string, data: DocumentData, owner = false, 
 }
 
 export function isSavedPlanVersion(data: DocumentData) {
-  return data.status !== "draft" || Number.isSafeInteger(data.restored_from_version) ||
+  return data.status !== "draft" || Number.isSafeInteger(data.previous_version) ||
+    Number.isSafeInteger(data.restored_from_version) ||
     data.days !== undefined || data.food_items !== undefined;
 }
 
@@ -396,8 +397,22 @@ async function writeCatalogueDietPlan(
     if (dayIssues.length) throw new AccountInputError(dayIssues.join("\n"));
     const status = transition?.to ?? "draft";
     const snapshot = status === "submitted" || status === "published";
-    const version = snapshot || restoring ? priorVersion + 1 : priorVersion;
+    // A published catalogue plan opens as its own draft version. Saving that
+    // draft again updates the same version; submitting or publishing keeps the
+    // existing catalogue workflow's next-version behaviour.
+    const versionedDraft = !restoring && status === "draft" && previous !== undefined &&
+      (priorStatus === "published" || priorStatus === "approved" ||
+        (priorStatus === "draft" && Number.isSafeInteger(previous.previous_version)));
+    const version = snapshot || restoring || (versionedDraft && priorStatus !== "draft")
+      ? priorVersion + 1 : priorVersion;
     const revision = priorRevision + 1;
+    const versionRef = versions.doc(String(version));
+    const versionSnapshot = versionedDraft ? await transaction.get(versionRef) : undefined;
+    // Only an already-versioned draft keeps its original link while it is
+    // edited. Once that draft moves through review, a later revision must link
+    // to the immediately preceding version rather than a stale draft link.
+    const previousVersion = versionedDraft && priorStatus === "draft"
+      ? previous!.previous_version as number : priorVersion;
     const legacyRef = legacy ? versions.doc(String(legacy.version)) : undefined;
     const preserveLegacy = legacyRef && !(await transaction.get(legacyRef)).exists;
     const reviewRef = publishingSubmission || action === "return" ? versions.doc(String(priorVersion)) : undefined;
@@ -441,6 +456,10 @@ async function writeCatalogueDietPlan(
       ...(restoring && savedDays === undefined ? { meal_days: FieldValue.delete() } : {}),
       ...(restoring ? { restored_from_version: restoreVersion } : {}),
       ...(published ? { published } : {}),
+      ...(versionedDraft ? { previous_version: previousVersion } : {}),
+      // Version snapshots carry their own link. The working head must not keep
+      // the previous draft's link after a submission or publication.
+      ...(current.exists && snapshot ? { previous_version: FieldValue.delete() } : {}),
       ...(status === "published" ? { published_at: updatedAt, restored_from_version: FieldValue.delete() } : {}),
       ...(status === "submitted" ? { latest_submission_version: version } : {}),
     };
@@ -456,6 +475,17 @@ async function writeCatalogueDietPlan(
     }
     recordPlanReview(transaction, ref, clientId, priorVersion, reviewStatus, update.return_reason, reviewer);
     if (preserveLegacy) transaction.create(legacyRef!, { ...legacy, ...snapshotScope });
+    if (versionedDraft) {
+      const draftVersion = {
+        ...content, ...snapshotScope, previous_version: previousVersion,
+        saved_by_id: update.saved_by_id, saved_by_name: update.saved_by_name,
+      };
+      if (versionSnapshot?.exists) {
+        transaction.update(versionRef, { ...draftVersion, updated_at: updatedAt });
+      } else {
+        transaction.create(versionRef, { ...draftVersion, created_at: updatedAt });
+      }
+    }
     if (restoring) {
       transaction.create(versions.doc(String(version)), {
         ...content, ...snapshotScope, restored_from_version: restoreVersion,
