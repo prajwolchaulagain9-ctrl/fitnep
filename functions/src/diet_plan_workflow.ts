@@ -176,6 +176,7 @@ export function dietPlanSnapshot(id: string, data: DocumentData, owner = false, 
     ...structuredSnapshot(data, owner),
     status: data.status ?? "published", version: isSavedPlanVersion(data) ? data.version ?? 1 : null,
     ...(owner ? {} : { return_reason: data.return_reason ?? null }),
+    ...(owner || data.revision_reason === undefined ? {} : { revision_reason: data.revision_reason }),
     ...(!owner && data.reviewed_by_name && (data.reviewed_version ?? data.version) === data.version ? {
       reviewed_by_name: data.reviewed_by_name,
       reviewed_at: data.reviewed_at instanceof Timestamp ? data.reviewed_at.toDate().toISOString() : null } : {}),
@@ -266,7 +267,7 @@ async function writeCatalogueDietPlan(
   }
   const transition = action === undefined ? undefined : transitions[action as keyof typeof transitions];
   assertTransitionRole(actor.role, transition);
-  const allowed = restoring ? ["revision"] : transition ? ["action", "revision", "reason"] : ["title", "description", "draft", "revision", "request_id", "food_ids", "food_acknowledgements", "meal_days"];
+  const allowed = restoring ? ["revision"] : transition ? ["action", "revision", "reason"] : ["title", "description", "draft", "revision", "request_id", "revision_reason", "food_ids", "food_acknowledgements", "meal_days"];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
       (input.draft !== undefined && typeof input.draft !== "boolean") ||
       (input.food_acknowledgements !== undefined && input.draft !== true)) {
@@ -278,6 +279,8 @@ async function writeCatalogueDietPlan(
   const requestedDays = input.meal_days === undefined ? undefined : readPlanDays(input.meal_days);
   const requestedAcknowledgements = planFoodAcknowledgements(input.food_acknowledgements);
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  const requestedRevisionReason = input.revision_reason === undefined ? undefined
+    : planText(input.revision_reason, "Reason for revision", 500);
   if ((!restoring && !transition && !completePlan(title, description)) ||
       (action === "return" ? !reason || reason.length > 500 : input.reason !== undefined)) {
     throw new AccountInputError(action === "return" ? "Enter a reason up to 500 characters." : "Supply a title and a diet plan description.");
@@ -303,6 +306,10 @@ async function writeCatalogueDietPlan(
     assertTransitionRole(account.role, transition);
     const previous = current.data();
     const priorStatus = (previous?.status ?? "published") as string;
+    // Restoring an older published snapshot is its own audited workflow, so it
+    // keeps working without the revision-reason prompt used by Revise Plan.
+    const revisionReason = restoring ? undefined
+      : revisionReasonFor(requestedRevisionReason, previous, priorStatus, transition !== undefined);
     const previousFoods: PlanFood[] = previous?.foods ?? [];
     const priorDays = restoring || previous?.meal_days === undefined ? undefined : readPlanDays(previous.meal_days);
     const mealDays = requestedDays ?? priorDays;
@@ -407,6 +414,7 @@ async function writeCatalogueDietPlan(
       dietitian_name: transition ? previous!.dietitian_name ?? "" : account.full_name,
       foods: checked.foods,
       ...(savedDays === undefined ? {} : { meal_days: savedDays }),
+      ...(revisionReason === undefined || status === "published" ? {} : { revision_reason: revisionReason }),
       status, version,
     };
     const updatedAt = FieldValue.serverTimestamp();
@@ -428,7 +436,8 @@ async function writeCatalogueDietPlan(
       ...(status === "published" ? { published_at: updatedAt } : {}),
       ...(status === "submitted" ? { latest_submission_version: version } : {}),
     };
-    if (current.exists) transaction.update(ref, update);
+    if (current.exists) transaction.update(ref,
+      status === "published" ? { ...update, revision_reason: FieldValue.delete() } : update);
     else transaction.create(ref, { ...update, created_at: updatedAt });
     const snapshotScope = { client_id: clientId, plan_id: ref.id, dietitian_id: assignment.team.dietitianId };
     if (reviewRef && !reviewSnapshot?.exists && reviewRef.id !== legacyRef?.id) {
@@ -490,6 +499,17 @@ function keptReturnReason(action: unknown, reason: string | undefined, previous:
   return action === "publish" ? null : previous?.return_reason ?? null;
 }
 
+const revisionReasonStatuses = new Set(["returned", "approved", "published"]);
+
+function revisionReasonFor(requested: string | undefined, previous: DocumentData | undefined,
+  status: string, transition: boolean) {
+  const saved = requested ?? (typeof previous?.revision_reason === "string" ? previous.revision_reason : undefined);
+  if (!transition && previous && revisionReasonStatuses.has(status) && !saved) {
+    throw new AccountInputError("Enter a reason for revising this plan.");
+  }
+  return saved;
+}
+
 function completePlan(title: unknown, description: unknown) {
   return typeof title === "string" && !!title.trim() && title.length <= 120 &&
     typeof description === "string" && !!description.trim() && description.length <= 10000;
@@ -540,7 +560,7 @@ async function writeStructuredDietPlan(
   const transition = action === undefined ? undefined : transitions[action as keyof typeof transitions];
   assertTransitionRole(actor.role, transition);
   const allowed = transition ? ["action", "version", "reason"]
-    : ["title", "description", "draft", "version", "request_id", "days", "food_items"];
+    : ["title", "description", "draft", "version", "request_id", "revision_reason", "days", "food_items"];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
       (input.draft !== undefined && typeof input.draft !== "boolean")) {
     throw new AccountInputError("The plan includes an unsupported field.");
@@ -550,6 +570,8 @@ async function writeStructuredDietPlan(
   const title = typeof input.title === "string" ? input.title.trim() : "";
   const description = typeof input.description === "string" ? input.description.trim() : "";
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  const requestedRevisionReason = input.revision_reason === undefined ? undefined
+    : planText(input.revision_reason, "Reason for revision", 500);
   if ((!transition && (!title || title.length > 120 || description.length > 10000 ||
       (input.description !== undefined && typeof input.description !== "string"))) ||
       (action === "return" ? !reason || reason.length > 500 : input.reason !== undefined)) {
@@ -646,6 +668,7 @@ async function writeStructuredDietPlan(
         (priorStatus === "submitted" || (priorStatus === "approved" && !previousFoods?.length && !previousNamedDays?.length))) {
       throw new AccountInputError("Wait for the current plan decision before editing.");
     }
+    const revisionReason = revisionReasonFor(requestedRevisionReason, previous, priorStatus, transition !== undefined);
     // Older editors omit this field. An explicit empty list removes the foods.
     const selectedFoods = selections === undefined ? previousFoods : resolvePlanFoodItems(selections,
       await customFoodsForPlan(db, transaction, actor.uid, selections, previousFoods ?? []), previousFoods);
@@ -710,6 +733,7 @@ async function writeStructuredDietPlan(
       dietitian_name: transition ? previous!.dietitian_name : account.full_name,
       ...(contentDays === undefined ? {} : { days: contentDays }),
       ...(selectedFoods === undefined ? {} : { food_items: selectedFoods }),
+      ...(revisionReason === undefined || status === "published" ? {} : { revision_reason: revisionReason }),
       status, version,
     };
     const updatedAt = FieldValue.serverTimestamp();
@@ -735,7 +759,8 @@ async function writeStructuredDietPlan(
       ...(published ? { published } : {}),
       ...(status === "published" ? { published_at: updatedAt } : {}),
     };
-    if (current.exists) transaction.update(ref, update);
+    if (current.exists) transaction.update(ref,
+      status === "published" ? { ...update, revision_reason: FieldValue.delete() } : update);
     else transaction.create(ref, { ...update, created_at: updatedAt,
       ...(requestFingerprint === undefined ? {} : { request_fingerprint: requestFingerprint }) });
     const snapshotScope = { client_id: clientId, plan_id: ref.id, dietitian_id: assignment.team.dietitianId };

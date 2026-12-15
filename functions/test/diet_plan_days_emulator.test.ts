@@ -218,7 +218,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     edited[0]!.meals.pop();
     edited[0]!.meals.reverse();
     const revised = await request(api).patch(planPath(id)).set(bearer("dietitian"))
-      .send({ title: "Unpublished revision", draft: true, version: 2, days: edited }).expect(200);
+      .send({ title: "Unpublished revision", draft: true, version: 2,
+        revision_reason: "Client requested breakfast changes", days: edited }).expect(200);
     assert.equal(revised.body.data.plan.status, "draft");
     assert.equal(revised.body.data.plan.version, 3);
     assert.equal(revised.body.data.plan.days[0].meals[1].note, "Unpublished breakfast note");
@@ -258,6 +259,61 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await request(api).get(detailPath).set(bearer("other-client")).expect(403);
   });
 
+  it("requires and records a revision reason for a published plan", async () => {
+    const plansPath = "/clients/client/diet-plans";
+    const created = await request(api).post(plansPath).set(bearer("dietitian"))
+      .send({ title: "Published plan", description: "Original plan.", draft: true,
+        days: fifteenDays() }).expect(201);
+    const id = created.body.data.plan.id as string;
+    await act(id, "dietitian", "submit", 1).expect(200);
+    await act(id, "staff", "publish", 1).expect(200);
+    const detailPath = `/diet-plans/${id}`;
+    const published = (await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan;
+
+    const edited = fifteenDays();
+    edited[0]!.meals[1]!.items[0] = { food_id: "bhat-cooked", amount: 175 };
+    const missingReason = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Published plan", description: "Original plan.", draft: true,
+        version: 1, days: edited }).expect(400);
+    assert.match(missingReason.body.error, /reason for revising/i);
+    assert.deepEqual((await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan,
+      published);
+
+    const reason = "Increase the lunch portion after the consultation";
+    const revised = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Published plan", description: "Original plan.", draft: true,
+        version: 1, revision_reason: reason, days: edited }).expect(200);
+    assert.equal(revised.body.data.plan.status, "draft");
+    assert.equal(revised.body.data.plan.version, 2);
+    assert.equal(revised.body.data.plan.revision_reason, reason);
+    assert.deepEqual((await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan,
+      published);
+
+    const revisedVersion = (await db.doc(`diet_plans/${id}/versions/2`).get()).data()!;
+    assert.equal(revisedVersion.status, "draft");
+    assert.equal(revisedVersion.revision_reason, reason);
+    const history = (await request(api).get(`${detailPath}/versions`).set(bearer("dietitian"))
+      .expect(200)).body.data.versions;
+    assert.equal(history.find((entry: { version: number }) => entry.version === 2).revision_reason, reason);
+
+    await act(id, "dietitian", "submit", 2).expect(200);
+    const review = (await request(api).get(detailPath).set(bearer("staff")).expect(200)).body.data.diet_plan;
+    assert.equal(review.revision_reason, reason);
+    assert.deepEqual((await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan,
+      published);
+    await act(id, "staff", "publish", 2).expect(200);
+    const updated = (await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan;
+    assert.equal(updated.version, 2);
+    assert.equal(updated.revision_reason, undefined);
+    assert.deepEqual(updated.days, revised.body.data.plan.days);
+    assert.equal((await db.doc(`diet_plans/${id}`).get()).get("revision_reason"), undefined);
+    // Publishing clears the old reason, so a later revision must supply a new one.
+    const staleReason = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Published plan", description: "Original plan.", draft: true, version: 2, days: edited });
+    assert.equal(staleReason.status, 400);
+    assert.match(staleReason.body.error, /reason for revising/i);
+  });
+
   it("keeps legacy flat plans unchanged and refuses to convert their layout", async () => {
     const foods = [{ food_id: "bhat-cooked", amount: 150.5 }, { food_id: "dal-cooked", amount_text: "1 bowl" }];
     const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
@@ -286,6 +342,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
     const incompatible = await request(api).patch(planPath(id)).set(bearer("dietitian"))
       .send({ title: "Flat plan", description: "Legacy layout.", draft: true, version: 3,
+        revision_reason: "Try a day-wise layout",
         days: fifteenDays() });
     assert.equal(incompatible.status, 400);
     assert.match(incompatible.body.error, /different meal layout/);
@@ -352,6 +409,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     ] }] }];
     const revised = await request(api).patch(planPath(id)).set(bearer("dietitian"))
       .send({ title: "Approved plan", description: "Revise me.", draft: true, version: 1,
+        revision_reason: "Add milk to breakfast",
         days: revisedDays }).expect(200);
     assert.equal(revised.body.data.plan.status, "draft");
     assert.equal(revised.body.data.plan.version, 2);

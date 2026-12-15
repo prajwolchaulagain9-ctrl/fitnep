@@ -201,6 +201,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
         }
         add('Dietitian', const ['dietitian_name', 'created_by_name']);
         add('Changes requested', const ['return_reason']);
+        add('Reason for revision', const ['revision_reason']);
         if (json['foods'] case final List foods) {
           final names = [
             for (final food in foods.whereType<Map>())

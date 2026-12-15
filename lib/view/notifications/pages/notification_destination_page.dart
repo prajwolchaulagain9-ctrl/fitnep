@@ -542,6 +542,12 @@ class _PlanHistoryPage extends ConsumerWidget {
             ),
             if (review?['reason'] case final String reason) Text(reason),
           ],
+          if (entry['revision_reason'] case final String reason
+              when reason.trim().isNotEmpty)
+            Text(
+              'Reason for revision: $reason',
+              key: ValueKey('version_revision_reason_$version'),
+            ),
           if (sourceVersion is int)
             Text('Restored from Version $sourceVersion'),
           TextButton(

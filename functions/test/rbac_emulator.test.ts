@@ -1136,7 +1136,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       body: JSON.stringify({ fields: { title: { stringValue: "Overwrite version 1" } } }),
     })).status, 403);
     assert.equal((await fetch(directVersion, { method: "DELETE", headers: bearer("dietitian") })).status, 403);
-    const draft = await edit({ ...fields, title: "Next draft", draft: true, revision: published.body.data.plan.revision }).expect(200);
+    const draft = await edit({ ...fields, title: "Next draft", draft: true,
+      revision_reason: "Refresh the plan", revision: published.body.data.plan.revision }).expect(200);
     assert.equal(draft.body.data.plan.version, null);
     assert.deepEqual((await storedVersions.get()).docs.map(doc => doc.data()), snapshotsBeforeDraft);
     assert.deepEqual((await openVersion()).body.data.diet_plan, firstVersion);
@@ -1147,7 +1148,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const legacyHistory = "/diet-plans/legacy/versions";
     const original = await request(api).get(`${legacyHistory}/1`).set(bearer("dietitian")).expect(200);
     await request(api).patch(`${path}/legacy`).set(bearer("dietitian"))
-      .send({ ...fields, title: "Legacy draft", draft: true, revision: 1 }).expect(200);
+      .send({ ...fields, title: "Legacy draft", draft: true, revision_reason: "Refresh the legacy plan",
+        revision: 1 }).expect(200);
     const preserved = await request(api).get(`${legacyHistory}/1`).set(bearer("dietitian")).expect(200);
     assert.deepEqual(preserved.body.data.diet_plan, original.body.data.diet_plan);
     assert.equal((await legacy.collection("versions").get()).size, 1);
@@ -1207,7 +1209,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   }
   async function revisePlan(layout: PlanLayout, plan: SavedPlan, title: string): Promise<SavedPlan> {
     return (await request(api).patch(`${publicationPlans}/${plan.id}`).set(bearer("dietitian"))
-      .send({ title, description: "Synthetic plan", draft: true, [layout.token]: plan.revision, ...layout.content() })
+      .send({ title, description: "Synthetic plan", draft: true, revision_reason: "Dietitian revision",
+        [layout.token]: plan.revision, ...layout.content() })
       .expect(200)).body.data.plan;
   }
   const storedPlan = async (id: string) => (await db.doc(`diet_plans/${id}`).get()).data()!;
@@ -1684,7 +1687,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert(notices.some((notice: { title: string }) => notice.title === "Diet plan returned for changes"));
     assert(!JSON.stringify(notices).includes(reason));
     assert.equal((await request(api).get("/notifications").set(client).expect(200)).body.data.notifications.length, 0);
-    await update(dietitian, { ...reviewDraft, meal_days: mealDays, revision: returned.revision }).expect(200);
+    await update(dietitian, { ...reviewDraft, meal_days: mealDays, revision: returned.revision,
+      revision_reason: "Address the reviewer's requested lunch option" }).expect(200);
 
     const publish = () => request(api).patch(structured).set(reviewer)
       .send({ action: "publish", version: structuredDraft.version });

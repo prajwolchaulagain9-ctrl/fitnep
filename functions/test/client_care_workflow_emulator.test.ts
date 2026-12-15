@@ -804,7 +804,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       package: { duration_days: 30 },
     });
     const firstDraft = await api.patch(`/clients/other-client/diet-plans/${planId}`).auth(dietitian, { type: "bearer" })
-      .send({ title: "Updated training plan", description: "Synthetic plan details", draft: true, revision: initialPublished.revision,
+      .send({ title: "Updated training plan", description: "Synthetic plan details", draft: true,
+        revision_reason: "Update the training plan", revision: initialPublished.revision,
         meal_days: mealDays }).expect(200);
     assert.equal(firstDraft.body.data.plan.version, null);
     const supportedDraft = await list(dietitian).query({ search: "Asha", plan_status: "draft" }).expect(200);
@@ -839,7 +840,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const beforePublish = await api.get(`/diet-plans/${planId}`).auth(clientToken, { type: "bearer" }).expect(200);
     assert.equal(beforePublish.body.data.diet_plan.title, "Training plan");
     const revised = (await api.patch(planPath).auth(dietitian, { type: "bearer" })
-      .send({ title: "Revised training plan", description: "New synthetic details", draft: true, revision: returned.revision }).expect(200)).body.data.plan;
+      .send({ title: "Revised training plan", description: "New synthetic details", draft: true,
+        revision_reason: "Address the reviewer feedback", revision: returned.revision }).expect(200)).body.data.plan;
     const resubmitted = (await act(dietitian, "submit", revised.revision).expect(200)).body.data.plan;
     assert.equal(resubmitted.version, 4);
     await act(staff, "publish", returned.revision).expect(400);
@@ -960,7 +962,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
     const updated = structuredClone(days);
     updated[14]!.meals[3]!.foods[0]!.portion = "2 cups";
-    const revision = { title: "Revised draft", version: 1, draft: true, days: updated };
+    const revision = { title: "Revised draft", version: 1, draft: true,
+      revision_reason: "Adjust the final day", days: updated };
     await change(dietitian).send(revision).expect(200);
     assert.deepEqual((await detailFor(dietitian).expect(200)).body.data.diet_plan.days, updated);
     assert.deepEqual((await detailFor(client).expect(200)).body.data.diet_plan.days, days);
@@ -1154,6 +1157,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await db.doc(`users/dietitian/custom_foods/${incompleteId}`).update({ fat_g: 0 });
     assert.equal((await publishedPlan()).food_items[2].nutrition.fat_g, null);
     const revised = await api.patch(path).auth(dietitian!, { type: "bearer" }).send({ ...plan, version: 2,
+      revision_reason: "Refresh custom food nutrition after the catalogue update",
       food_items: [rice, { ...soup, refresh_nutrition: true }, { ...soup, amount: 30, slot: { day: 2, meal: "dinner" } }] }).expect(200);
     for (const portion of revised.body.data.plan.food_items.slice(1)) {
       assert.equal(portion.nutrition.fat_g, 0);

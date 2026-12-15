@@ -199,6 +199,21 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   Future<void> _editPlan(Map<String, dynamic> plan) async {
     final viewer = ref.read(routeSessionProvider).value;
     if (viewer == null || viewer.role != FitNepRole.dietitian) return;
+    final status = AssignedClientPlanStatus.fromApi(
+      plan['status'] ?? AssignedClientPlanStatus.published.apiValue,
+    );
+    String? revisionReason;
+    if (status != AssignedClientPlanStatus.draft) {
+      revisionReason = await _askOnce<String>(
+        const _PlanReasonDialog(
+          key: Key('revision_reason_dialog'),
+          title: 'Reason for revision',
+          label: 'Reason for revision (required)',
+          actionLabel: 'Continue',
+        ),
+      );
+      if (revisionReason == null || !mounted) return;
+    }
     // Stored 15-day structured plans keep their dedicated editor.
     if (plan['days'] != null &&
         !named.DietPlanDay.isCatalogueDays(plan['days'])) {
@@ -213,6 +228,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               ...submission,
               'draft': true,
               'version': plan['version'] ?? 1,
+              'revision_reason': ?revisionReason,
             }, plan: plan),
           ),
         ),
@@ -231,7 +247,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     // portion editor; the 15-day editor preserves those portions as well.
     if (plan['food_items'] != null ||
         named.DietPlanDay.isCatalogueDays(plan['days'])) {
-      await _editNutritionPlan(plan);
+      await _editNutritionPlan(plan, revisionReason);
       return;
     }
     await showDialog<void>(
@@ -244,12 +260,16 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           ...submission,
           'draft': true,
           'revision': plan['revision'],
+          'revision_reason': ?revisionReason,
         }, plan: plan),
       ),
     );
   }
 
-  Future<void> _editNutritionPlan([Map<String, dynamic>? plan]) async {
+  Future<void> _editNutritionPlan([
+    Map<String, dynamic>? plan,
+    String? revisionReason,
+  ]) async {
     if (saving ||
         ref.read(routeSessionProvider).value?.role != FitNepRole.dietitian) {
       return;
@@ -266,6 +286,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             if (!submission.containsKey('days'))
               'food_items': submission['food_items'] ?? const [],
             if (plan != null) 'version': plan['version'] ?? 1,
+            'revision_reason': ?revisionReason,
             'request_id': ?requestId,
           },
           plan: plan,
@@ -1017,6 +1038,14 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             const SizedBox(height: 8),
             Text('Changes requested: $reason'),
           ],
+          if (plan['revision_reason'] case final String reason
+              when reason.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Reason for revision: $reason',
+              key: const Key('plan_revision_reason'),
+            ),
+          ],
           if (widget.reviewPlanId != null && actions.isEmpty)
             const Text('This plan is not waiting for review.'),
           if (canOpenDetails || actions.isNotEmpty)
@@ -1120,6 +1149,7 @@ class _PublishPlanDialog extends StatelessWidget {
 
 class _PlanReasonDialog extends StatefulWidget {
   const _PlanReasonDialog({
+    super.key,
     required this.title,
     required this.label,
     required this.actionLabel,

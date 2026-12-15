@@ -1031,6 +1031,26 @@ void main() {
     await tester.ensureVisible(find.text('Revise plan'));
     await tester.tap(find.text('Revise plan'));
     await tester.pumpAndSettle();
+    expect(find.text('Reason for revision (required)'), findsOneWidget);
+    final reasonDialog = find.byKey(const Key('revision_reason_dialog'));
+    final reasonField = find.descendant(
+      of: reasonDialog,
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(
+      reasonField,
+      'Client requested a revised breakfast.',
+    );
+    await tester.pump();
+    final continueButton = find.widgetWithText(FilledButton, 'Continue');
+    expect(
+      tester.widget<FilledButton>(continueButton).onPressed,
+      isNotNull,
+    );
+    await tester.ensureVisible(continueButton);
+    await tester.tap(continueButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Reason for revision (required)'), findsNothing);
     expect(find.text('Revise diet plan'), findsOneWidget);
     expect(
       find.textContaining('Saved versions stay unchanged.'),
@@ -1049,6 +1069,7 @@ void main() {
       'food_ids': [],
       'meal_days': List.generate(15, (_) => {'meals': []}),
       'draft': true,
+      'revision_reason': 'Client requested a revised breakfast.',
       'revision': 7,
     });
     await tester.pumpWidget(const SizedBox.shrink());
