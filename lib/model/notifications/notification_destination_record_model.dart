@@ -149,6 +149,14 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
           );
           add('Restored by', const ['saved_by_name']);
         }
+        if (json['previous_version'] case final int sourceVersion) {
+          fields.add(
+            NotificationDestinationField(
+              label: 'Revised from',
+              value: 'Version $sourceVersion',
+            ),
+          );
+        }
         if (submitted) {
           fields.add(
             NotificationDestinationField(

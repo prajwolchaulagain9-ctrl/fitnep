@@ -145,6 +145,7 @@ class _DietPlanApi extends Fake implements AuthorizationRepository {
       {
         'version': 3,
         'status': 'published',
+        'previous_version': 2,
         'saved_by_name': 'Dietitian A',
         'saved_at': '2026-11-30T12:00:00Z',
         'revision_reason': 'Increase the lunch portion.',
@@ -701,6 +702,7 @@ void main() {
       find.text('Reason for revision: Increase the lunch portion.'),
       findsOneWidget,
     );
+    expect(find.text('Revised from Version 2'), findsOneWidget);
     await tester.tap(find.text('View Version 3'));
     await tester.pumpAndSettle();
     final restore = find.text('Restore as New Version');

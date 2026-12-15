@@ -500,6 +500,7 @@ class _PlanHistoryPage extends ConsumerWidget {
         : DateFormat.yMMMMd().add_jm().format(savedAt.toLocal());
     final name = entry['saved_by_name'] as String?;
     final sourceVersion = entry['restored_from_version'];
+    final revisedFrom = entry['previous_version'];
     final action = sourceVersion is int
         ? 'Restored'
         : version == 1
@@ -550,6 +551,7 @@ class _PlanHistoryPage extends ConsumerWidget {
             ),
           if (sourceVersion is int)
             Text('Restored from Version $sourceVersion'),
+          if (revisedFrom is int) Text('Revised from Version $revisedFrom'),
           TextButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(

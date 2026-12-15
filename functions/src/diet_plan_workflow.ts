@@ -175,6 +175,7 @@ export function dietPlanSnapshot(id: string, data: DocumentData, owner = false, 
     ...(data.meal_days === undefined ? {} : { meal_days: data.meal_days }),
     ...structuredSnapshot(data, owner),
     status: data.status ?? "published", version: isSavedPlanVersion(data) ? data.version ?? 1 : null,
+    ...(Number.isSafeInteger(data.previous_version) ? { previous_version: data.previous_version as number } : {}),
     ...(owner ? {} : { return_reason: data.return_reason ?? null }),
     ...(owner || data.revision_reason === undefined ? {} : { revision_reason: data.revision_reason }),
     ...(!owner && data.reviewed_by_name && (data.reviewed_version ?? data.version) === data.version ? {
@@ -481,7 +482,9 @@ async function writeCatalogueDietPlan(
         operationId: `${status}-v${version}`,
       }, event);
       transaction.create(versions.doc(String(version)), {
-        ...content, ...snapshotScope, saved_by_id: actor.uid, saved_by_name: scopedActor.displayName, created_at: updatedAt,
+        ...content, ...snapshotScope,
+        ...(previous ? { previous_version: priorVersion } : {}),
+        saved_by_id: actor.uid, saved_by_name: scopedActor.displayName, created_at: updatedAt,
         ...(status === "submitted" ? {
           submission_id: eventId, client_name: assignment.client.full_name, previous_status: priorStatus,
         } : {}),
@@ -770,6 +773,7 @@ async function writeStructuredDietPlan(
     } else {
       transaction.create(versionRef, { ...content, ...snapshotScope, created_at: submittedAt ?? updatedAt,
         ...(transition ? decisionFields : {}),
+        ...(previous && version > priorVersion ? { previous_version: priorVersion } : {}),
         saved_by_id: update.saved_by_id, saved_by_name: update.saved_by_name });
     }
     recordPlanReview(transaction, ref, clientId, version, reviewStatus, update.return_reason, reviewer);

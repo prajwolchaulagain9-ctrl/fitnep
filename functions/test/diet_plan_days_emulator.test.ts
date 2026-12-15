@@ -269,6 +269,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await act(id, "staff", "publish", 1).expect(200);
     const detailPath = `/diet-plans/${id}`;
     const published = (await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan;
+    const firstVersionBefore = (await db.doc(`diet_plans/${id}/versions/1`).get()).data()!;
 
     const edited = fifteenDays();
     edited[0]!.meals[1]!.items[0] = { food_id: "bhat-cooked", amount: 175 };
@@ -288,13 +289,26 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(revised.body.data.plan.revision_reason, reason);
     assert.deepEqual((await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan,
       published);
+    // A repeated revision request cannot fork a second draft.
+    const duplicate = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Published plan", description: "Original plan.", draft: true,
+        version: 1, revision_reason: reason, days: edited }).expect(400);
+    assert.match(duplicate.body.error, /version changed/i);
 
     const revisedVersion = (await db.doc(`diet_plans/${id}/versions/2`).get()).data()!;
     assert.equal(revisedVersion.status, "draft");
+    assert.equal(revisedVersion.previous_version, 1);
     assert.equal(revisedVersion.revision_reason, reason);
+    assert.deepEqual(revisedVersion.days, revised.body.data.plan.days);
+    assert.deepEqual((await db.doc(`diet_plans/${id}/versions/1`).get()).data(), firstVersionBefore);
+    assert.deepEqual((await db.collection(`diet_plans/${id}/versions`).get()).docs.map(doc => doc.id).sort(),
+      ["1", "2"]);
+    await request(api).get(`${detailPath}/versions/2`).set(bearer("client")).expect(403);
     const history = (await request(api).get(`${detailPath}/versions`).set(bearer("dietitian"))
       .expect(200)).body.data.versions;
     assert.equal(history.find((entry: { version: number }) => entry.version === 2).revision_reason, reason);
+    assert.equal(history.find((entry: { version: number }) => entry.version === 2).previous_version, 1);
+    assert.equal(history.find((entry: { version: number }) => entry.version === 1).previous_version, undefined);
 
     await act(id, "dietitian", "submit", 2).expect(200);
     const review = (await request(api).get(detailPath).set(bearer("staff")).expect(200)).body.data.diet_plan;

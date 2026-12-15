@@ -497,10 +497,11 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
         readPlanVersionDecisions(transaction, ref, clientId, entries),
       ]);
       const history = entries.map((doc, index) => {
-        const { version, status, created_at, revision_reason } = dietPlanSnapshot(planId, doc);
+        const { version, status, created_at, revision_reason, previous_version } = dietPlanSnapshot(planId, doc);
         const review = reviews[index];
         return { version, status, created_at,
           ...(revision_reason === undefined ? {} : { revision_reason }),
+          ...(previous_version === undefined ? {} : { previous_version }),
           ...attributions[index], ...(review ? { review } : {}) };
       });
       return { data: { versions: history, next_cursor: next === null ? null : String(next) },
