@@ -355,6 +355,10 @@ async function writeCatalogueDietPlan(
     if (action === "submit" && !completePlan(previous?.title, previous?.description)) {
       throw new AccountInputError("Add a valid title and description before submitting this plan.");
     }
+    if (action === "submit") {
+      const revisionIssues = revisionSubmissionIssues(previous);
+      if (revisionIssues.length) throw new AccountInputError(revisionIssues.join("\n"));
+    }
     const versions = ref.collection("versions");
     const legacy = previous && legacyPublishedSnapshot(previous);
     let restored: DocumentData | undefined;
@@ -503,6 +507,16 @@ function keptReturnReason(action: unknown, reason: string | undefined, previous:
 }
 
 const revisionReasonStatuses = new Set(["returned", "approved", "published"]);
+
+/** A revision keeps its reason on the working draft until it is reviewed. */
+function revisionSubmissionIssues(plan: DocumentData | undefined) {
+  const revised = plan?.published !== undefined ||
+    (plan?.return_reason !== undefined && plan.return_reason !== null) ||
+    plan?.latest_submission_version !== undefined;
+  if (!revised) return [];
+  const reason = typeof plan?.revision_reason === "string" ? plan.revision_reason.trim() : "";
+  return reason ? [] : ["Enter a reason for revising this plan before submitting it for review."];
+}
 
 function revisionReasonFor(requested: string | undefined, previous: DocumentData | undefined,
   status: string, transition: boolean) {
@@ -653,6 +667,9 @@ async function writeStructuredDietPlan(
     }
     const priorVersion = (previous?.version ?? 1) as number;
     const priorStatus = (previous?.status ?? "published") as string;
+    if (action === "submit" && priorStatus === "submitted") {
+      throw new PlanAlreadySubmittedError();
+    }
     if (input.version !== undefined && input.version !== priorVersion) {
       throw new AccountInputError("This plan version changed. Refresh before continuing.");
     }
@@ -673,6 +690,10 @@ async function writeStructuredDietPlan(
     if (previous && !transition &&
         (priorStatus === "submitted" || (priorStatus === "approved" && !previousFoods?.length && !previousNamedDays?.length))) {
       throw new AccountInputError("Wait for the current plan decision before editing.");
+    }
+    if (action === "submit") {
+      const revisionIssues = revisionSubmissionIssues(previous);
+      if (revisionIssues.length) throw new AccountInputError(revisionIssues.join("\n"));
     }
     const revisionReason = revisionReasonFor(requestedRevisionReason, previous, priorStatus, transition !== undefined);
     // Older editors omit this field. An explicit empty list removes the foods.
@@ -753,6 +774,15 @@ async function writeStructuredDietPlan(
     const reviewStatus = publishingSubmission ? "approved" : status;
     const reviewer = reviewMetadata(reviewStatus, scopedActor, version, updatedAt);
     const submittedAt = action === "submit" ? updatedAt : previous && planSubmissionTime(previous);
+    const transitionEventId = transition ? audit.appendWithEvent(transaction, {
+      actor: scopedActor, action: transition.event, targetType: "plan", targetId: ref.id, clientId,
+      dietitianId: assignment.team.dietitianId, version, status, outcome: "succeeded", correlationId,
+      operationId: `${status}-v${version}`,
+    }, transition.event) : undefined;
+    const submissionFields = status === "submitted" ? {
+      submission_id: transitionEventId, client_name: assignment.client.full_name, previous_status: priorStatus,
+      submitted_at: updatedAt,
+    } : {};
     const update = {
       ...content, client_id: clientId, assigned_by_id: assignment.team.dietitianId, assigned_by_role: "dietitian",
       saved_by_id: transition ? previous?.saved_by_id ?? previous?.assigned_by_id ?? actor.uid : actor.uid,
@@ -764,6 +794,7 @@ async function writeStructuredDietPlan(
       ...(submittedAt === undefined ? {} : { submitted_at: submittedAt }),
       ...(published ? { published } : {}),
       ...(status === "published" ? { published_at: updatedAt } : {}),
+      ...(status === "submitted" ? { latest_submission_version: version } : {}),
     };
     if (current.exists) transaction.update(ref,
       status === "published" ? { ...update, revision_reason: FieldValue.delete() } : update);
@@ -772,10 +803,10 @@ async function writeStructuredDietPlan(
     const snapshotScope = { client_id: clientId, plan_id: ref.id, dietitian_id: assignment.team.dietitianId };
     const decisionFields = { return_reason: action === "return" ? reason : null, updated_at: updatedAt };
     if (transition && versionExists) {
-      transaction.update(versionRef, { status, ...decisionFields });
+      transaction.update(versionRef, { status, ...decisionFields, ...submissionFields });
     } else {
       transaction.create(versionRef, { ...content, ...snapshotScope, created_at: submittedAt ?? updatedAt,
-        ...(transition ? decisionFields : {}),
+        ...(transition ? { ...decisionFields, ...submissionFields } : {}),
         ...(previous && version > priorVersion ? { previous_version: priorVersion } : {}),
         saved_by_id: update.saved_by_id, saved_by_name: update.saved_by_name });
     }
@@ -786,11 +817,6 @@ async function writeStructuredDietPlan(
     // The immutable plan version keeps reasons inside the clinical access boundary.
     if (acknowledged) auditPlan("plan.conflict_acknowledged", status);
     if (status === "published") advanceMealReminderRevision(db, transaction, clientId);
-    if (transition) audit.appendWithEvent(transaction, {
-      actor: scopedActor, action: transition.event, targetType: "plan", targetId: ref.id, clientId,
-      dietitianId: assignment.team.dietitianId, version, status, outcome: "succeeded", correlationId,
-      operationId: `${status}-v${version}`,
-    }, transition.event);
   });
   return publicDietPlan(ref.id, (await ref.get()).data()!, false);
 }

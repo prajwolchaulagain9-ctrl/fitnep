@@ -12,6 +12,7 @@ import { createNotificationApp } from "../src/http_app";
 import { createFitnepDependencies } from "../src/api_factory";
 import { FirestorePrivacyAcceptanceStore, privacyPolicyVersion } from "../src/privacy_policy_acceptance";
 import { FirestorePrivacyPreferencesRepository } from "../src/firestore_privacy_preferences_repository";
+import { HostedWorkflowDelivery } from "../src/workflow_delivery";
 import { resetFirestoreEmulator } from "./reset_firestore_emulator";
 
 function catalogueDetails(foodId: string) {
@@ -358,6 +359,109 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(latest.version, 3);
     assert.equal(latest.revision_reason, undefined);
     assert.equal(latest.days[14].meals[2].note, "Lighter dinner");
+  });
+
+  it("sends a revised plan through review, return and publication without exposing drafts", async () => {
+    const plansPath = "/clients/client/diet-plans";
+    const created = await request(api).post(plansPath).set(bearer("dietitian"))
+      .send({ title: "Reviewed plan", description: "Initial guidance.", draft: true,
+        days: fifteenDays() }).expect(201);
+    const id = created.body.data.plan.id as string;
+    const detailPath = `/diet-plans/${id}`;
+    const planRef = db.doc(`diet_plans/${id}`);
+    const clientView = async () =>
+      (await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan;
+    await act(id, "dietitian", "submit", 1).expect(200);
+    await act(id, "staff", "publish", 1).expect(200);
+    const published = await clientView();
+    const publishedVersion = (await db.doc(`diet_plans/${id}/versions/1`).get()).data()!;
+    const waitForNotice = async (eventKey: string) => {
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const notices = await db.collection("notifications").where("event_key", "==", eventKey).get();
+        if (!notices.empty) return;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      assert.fail(`Notification ${eventKey} was not delivered.`);
+    };
+
+    const firstReason = "Add the client's requested evening snack";
+    const revisedDays = fifteenDays();
+    revisedDays[2]!.meals.push({ title: "Evening snack", time: "17:30", items: [
+      { food_id: "bhat-cooked", amount: 80 },
+    ] });
+    const revised = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Reviewed plan", description: "Initial guidance.", draft: true, version: 1,
+        revision_reason: firstReason, days: revisedDays }).expect(200);
+    assert.equal(revised.body.data.plan.version, 2);
+
+    // The reason is part of the submission requirements, not only the editor.
+    await planRef.update({ revision_reason: null });
+    const missingSubmitReason = await act(id, "dietitian", "submit", 2).expect(400);
+    assert.match(missingSubmitReason.body.error, /reason for revising this plan/i);
+    await planRef.update({ revision_reason: firstReason });
+    const submitted = await act(id, "dietitian", "submit", 2).expect(200);
+    assert.equal(submitted.body.data.plan.status, "submitted");
+    const submittedHead = (await planRef.get()).data()!;
+    assert.equal(submittedHead.saved_by_id, "dietitian");
+    assert.equal(submittedHead.latest_submission_version, 2);
+    assert(submittedHead.submitted_at instanceof Timestamp);
+    const submittedVersion = (await db.doc(`diet_plans/${id}/versions/2`).get()).data()!;
+    assert.equal(submittedVersion.status, "submitted");
+    assert.equal(submittedVersion.revision_reason, firstReason);
+    assert.equal(typeof submittedVersion.submission_id, "string");
+    assert.deepEqual(await clientView(), published);
+    await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Edited while submitted", description: "Should fail.", draft: true,
+        version: 2, revision_reason: firstReason, days: revisedDays }).expect(400);
+    const duplicateSubmit = await act(id, "dietitian", "submit", 2).expect(409);
+    assert.equal(duplicateSubmit.body.code, "plan-already-submitted");
+
+    await new HostedWorkflowDelivery(db, () => Date.now() + 1_000).drain();
+    await waitForNotice(`plan-review:2:${id}:staff`);
+    const review = (await request(api).get(detailPath).set(bearer("staff")).expect(200)).body.data.diet_plan;
+    assert.equal(review.revision_reason, firstReason);
+
+    const returnNote = "Add a vegetarian dinner option on day 3";
+    const returned = await request(api).patch(planPath(id)).set(bearer("staff"))
+      .send({ action: "return", version: 2, reason: returnNote }).expect(200);
+    assert.equal(returned.body.data.plan.status, "returned");
+    assert.equal(returned.body.data.plan.return_reason, returnNote);
+    assert.deepEqual(await clientView(), published);
+    const returnedVersion = (await db.doc(`diet_plans/${id}/versions/2`).get()).data()!;
+    assert.equal(returnedVersion.status, "returned");
+    assert.equal(returnedVersion.return_reason, returnNote);
+    assert.equal(returnedVersion.revision_reason, firstReason);
+
+    const returnedWithoutReason = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Reviewed plan", description: "Initial guidance.", draft: true, version: 2,
+        days: revisedDays }).expect(400);
+    assert.match(returnedWithoutReason.body.error, /reason for revising this plan/i);
+    const secondReason = "Address the reviewer's vegetarian dinner request";
+    const correctedDays = fifteenDays();
+    correctedDays[2]!.meals[2] = { title: "Dinner", time: "19:30", items: [
+      { food_id: "dal-cooked", amount_text: "1 bowl" },
+    ] };
+    const corrected = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Reviewed plan", description: "Initial guidance.", draft: true, version: 2,
+        revision_reason: secondReason, days: correctedDays }).expect(200);
+    assert.equal(corrected.body.data.plan.status, "draft");
+    assert.equal(corrected.body.data.plan.version, 3);
+    assert.equal(corrected.body.data.plan.return_reason, returnNote);
+    assert.deepEqual(await clientView(), published);
+
+    await act(id, "dietitian", "submit", 3).expect(200);
+    assert.deepEqual(await clientView(), published);
+    await new HostedWorkflowDelivery(db, () => Date.now() + 2_000).drain();
+    await waitForNotice(`plan-review:3:${id}:staff`);
+    await act(id, "staff", "publish", 3).expect(200);
+    const latest = await clientView();
+    assert.equal(latest.version, 3);
+    assert.equal(latest.days[2].meals[2].items[0].food_id, "dal-cooked");
+    assert.deepEqual((await db.doc(`diet_plans/${id}/versions/1`).get()).data(), publishedVersion);
+    assert.equal((await db.doc(`diet_plans/${id}/versions/2`).get()).get("revision_reason"), firstReason);
+    await act(id, "staff", "publish", 3).expect(400);
+    await new HostedWorkflowDelivery(db, () => Date.now() + 3_000).drain();
+    await waitForNotice(`plan:${id}:published:v3`);
   });
 
   it("keeps legacy flat plans unchanged and refuses to convert their layout", async () => {
