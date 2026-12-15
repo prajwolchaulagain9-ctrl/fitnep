@@ -114,18 +114,27 @@ class FitNepApp extends ConsumerWidget {
         if (authenticationBootstrap.isLoading ||
             authenticationState.isLoading ||
             (signedIn && completingSignIn)) {
-          return AppStartupView(recoveryAction: switchAccount);
+          // Only block the full UI while bootstrapping when there is a
+          // signed-in user to restore. A fresh install should reach the
+          // login page immediately without needing the backend.
+          if (signedIn || completingSignIn) {
+            return AppStartupView(recoveryAction: switchAccount);
+          }
         }
         if (authenticationBootstrap.hasError || authenticationState.hasError) {
-          return AppStartupView(
-            recoveryAction: switchAccount,
-            onRetry: () {
-              ref.invalidate(firebaseInitializationProvider);
-              ref.invalidate(authenticationBootstrapProvider);
-              ref.invalidate(authenticationStateProvider);
-              ref.invalidate(staffPasswordChangeRequiredProvider);
-            },
-          );
+          if (signedIn) {
+            return AppStartupView(
+              recoveryAction: switchAccount,
+              onRetry: () {
+                ref.invalidate(firebaseInitializationProvider);
+                ref.invalidate(authenticationBootstrapProvider);
+                ref.invalidate(authenticationStateProvider);
+                ref.invalidate(staffPasswordChangeRequiredProvider);
+              },
+            );
+          }
+          // Unauthenticated users can still reach the login page without the
+          // backend. Fall through to the router.
         }
         final Widget content;
         if (signedIn && (passwordChange.isLoading || passwordChange.hasError)) {
