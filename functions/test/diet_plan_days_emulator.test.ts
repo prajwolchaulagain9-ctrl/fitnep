@@ -277,6 +277,10 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       .send({ title: "Published plan", description: "Original plan.", draft: true,
         version: 1, days: edited }).expect(400);
     assert.match(missingReason.body.error, /reason for revising/i);
+    const blankReason = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Published plan", description: "Original plan.", draft: true,
+        version: 1, revision_reason: "   ", days: edited }).expect(400);
+    assert.match(blankReason.body.error, /Reason for revision/i);
     assert.deepEqual((await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan,
       published);
 
@@ -326,6 +330,34 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       .send({ title: "Published plan", description: "Original plan.", draft: true, version: 2, days: edited });
     assert.equal(staleReason.status, 400);
     assert.match(staleReason.body.error, /reason for revising/i);
+
+    const secondReason = "Adjust dinner after the follow-up consultation";
+    const secondEdited = fifteenDays();
+    secondEdited[14]!.meals[2]!.note = "Lighter dinner";
+    const secondRevision = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Published plan", description: "Original plan.", draft: true,
+        version: 2, revision_reason: secondReason, days: secondEdited }).expect(200);
+    assert.equal(secondRevision.body.data.plan.status, "draft");
+    assert.equal(secondRevision.body.data.plan.version, 3);
+    assert.equal(secondRevision.body.data.plan.revision_reason, secondReason);
+    assert.equal((await db.doc(`diet_plans/${id}/versions/2`).get()).get("revision_reason"), reason);
+    assert.equal((await db.doc(`diet_plans/${id}/versions/1`).get()).get("revision_reason"), undefined);
+    assert.deepEqual((await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan,
+      updated);
+    const twoRevisions = (await request(api).get(`${detailPath}/versions`).set(bearer("dietitian"))
+      .expect(200)).body.data.versions;
+    assert.equal(twoRevisions.find((entry: { version: number }) => entry.version === 2).revision_reason, reason);
+    assert.equal(twoRevisions.find((entry: { version: number }) => entry.version === 3).revision_reason, secondReason);
+    await act(id, "dietitian", "submit", 3).expect(200);
+    assert.equal((await request(api).get(detailPath).set(bearer("staff")).expect(200))
+      .body.data.diet_plan.revision_reason, secondReason);
+    assert.deepEqual((await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan,
+      updated);
+    await act(id, "staff", "publish", 3).expect(200);
+    const latest = (await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan;
+    assert.equal(latest.version, 3);
+    assert.equal(latest.revision_reason, undefined);
+    assert.equal(latest.days[14].meals[2].note, "Lighter dinner");
   });
 
   it("keeps legacy flat plans unchanged and refuses to convert their layout", async () => {

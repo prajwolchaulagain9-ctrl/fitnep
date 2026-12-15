@@ -232,8 +232,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       revisionReason = await _askOnce<String>(
         const _PlanReasonDialog(
           key: Key('revision_reason_dialog'),
-          title: 'Reason for revision',
-          label: 'Reason for revision (required)',
+          title: 'Revise diet plan',
+          label: 'Reason for Revision',
+          hintText: 'Explain why you are updating this diet plan.',
+          validationMessage: 'Enter a reason for revision.',
+          validateOnSubmit: true,
           actionLabel: 'Continue',
         ),
       );
@@ -1217,10 +1220,16 @@ class _PlanReasonDialog extends StatefulWidget {
     required this.title,
     required this.label,
     required this.actionLabel,
+    this.hintText,
+    this.validationMessage,
+    this.validateOnSubmit = false,
   });
   final String title;
   final String label;
   final String actionLabel;
+  final String? hintText;
+  final String? validationMessage;
+  final bool validateOnSubmit;
 
   @override
   State<_PlanReasonDialog> createState() => _PlanReasonDialogState();
@@ -1228,6 +1237,17 @@ class _PlanReasonDialog extends StatefulWidget {
 
 class _PlanReasonDialogState extends State<_PlanReasonDialog> {
   String reason = '';
+  String? error;
+
+  void _submit() {
+    if (reason.isEmpty) {
+      if (widget.validateOnSubmit) {
+        setState(() => error = widget.validationMessage ?? 'Enter a reason.');
+      }
+      return;
+    }
+    _closeDialog(context, reason);
+  }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -1236,9 +1256,18 @@ class _PlanReasonDialogState extends State<_PlanReasonDialog> {
     content: TextField(
       autofocus: true,
       maxLength: 500,
-      maxLines: 3,
-      decoration: InputDecoration(labelText: widget.label),
-      onChanged: (value) => setState(() => reason = value.trim()),
+      minLines: 3,
+      maxLines: 5,
+      keyboardType: TextInputType.multiline,
+      decoration: InputDecoration(
+        labelText: widget.label,
+        helperText: widget.hintText,
+        errorText: error,
+      ),
+      onChanged: (value) => setState(() {
+        reason = value.trim();
+        if (reason.isNotEmpty) error = null;
+      }),
     ),
     actions: [
       TextButton(
@@ -1246,7 +1275,9 @@ class _PlanReasonDialogState extends State<_PlanReasonDialog> {
         child: const Text('Cancel'),
       ),
       FilledButton(
-        onPressed: reason.isEmpty ? null : () => _closeDialog(context, reason),
+        onPressed: widget.validateOnSubmit || reason.isNotEmpty
+            ? _submit
+            : null,
         child: Text(widget.actionLabel),
       ),
     ],

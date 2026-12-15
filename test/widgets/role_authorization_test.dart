@@ -1040,23 +1040,37 @@ void main() {
     await tester.ensureVisible(find.text('Revise plan'));
     await tester.tap(find.text('Revise plan'));
     await tester.pumpAndSettle();
-    expect(find.text('Reason for revision (required)'), findsOneWidget);
+    expect(find.text('Reason for Revision'), findsOneWidget);
+    expect(
+      find.text('Explain why you are updating this diet plan.'),
+      findsOneWidget,
+    );
     final reasonDialog = find.byKey(const Key('revision_reason_dialog'));
     final reasonField = find.descendant(
       of: reasonDialog,
       matching: find.byType(TextField),
     );
+    final continueButton = find.widgetWithText(FilledButton, 'Continue');
+    expect(tester.widget<FilledButton>(continueButton).onPressed, isNotNull);
+    await tester.tap(continueButton);
+    await tester.pump();
+    expect(find.text('Enter a reason for revision.'), findsOneWidget);
+    await tester.enterText(reasonField, '   ');
+    await tester.pump();
+    await tester.tap(continueButton);
+    await tester.pump();
+    expect(find.text('Enter a reason for revision.'), findsOneWidget);
     await tester.enterText(
       reasonField,
       'Client requested a revised breakfast.',
     );
     await tester.pump();
-    final continueButton = find.widgetWithText(FilledButton, 'Continue');
+    expect(find.text('Enter a reason for revision.'), findsNothing);
     expect(tester.widget<FilledButton>(continueButton).onPressed, isNotNull);
     await tester.ensureVisible(continueButton);
     await tester.tap(continueButton);
     await tester.pumpAndSettle();
-    expect(find.text('Reason for revision (required)'), findsNothing);
+    expect(find.text('Reason for Revision'), findsNothing);
     expect(find.text('Revise diet plan'), findsOneWidget);
     expect(
       find.textContaining('Saved versions stay unchanged.'),

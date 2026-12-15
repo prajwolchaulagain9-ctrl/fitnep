@@ -64,3 +64,4 @@ flutter:
     - family: Inter
       fonts:
         - asset: lib/view/assets/fonts/Inter-Variable.ttf
+

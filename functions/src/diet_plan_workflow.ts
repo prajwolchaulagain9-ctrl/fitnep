@@ -506,7 +506,10 @@ const revisionReasonStatuses = new Set(["returned", "approved", "published"]);
 
 function revisionReasonFor(requested: string | undefined, previous: DocumentData | undefined,
   status: string, transition: boolean) {
-  const saved = requested ?? (typeof previous?.revision_reason === "string" ? previous.revision_reason : undefined);
+  // A draft keeps the reason supplied when this revision started. Returned,
+  // approved, and published plans start a new revision and need a fresh one.
+  const saved = requested ?? (status === "draft" && typeof previous?.revision_reason === "string"
+    ? previous.revision_reason : undefined);
   if (!transition && previous && revisionReasonStatuses.has(status) && !saved) {
     throw new AccountInputError("Enter a reason for revising this plan.");
   }

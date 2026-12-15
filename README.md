@@ -146,6 +146,10 @@ flutter run -d <device-id> --dart-define=USE_FIREBASE_EMULATORS=true \
 
 Sign in with the emulator password `FitnepDemo123!`. Each client below starts
 with a verified demo membership and is assigned to the dietitian in the same row.
+These accounts are seeded only in the local `demo-fitnep` emulator. A normal
+debug launch uses the live Firebase project, where they do not exist, and will
+report that the email or password is incorrect. Launch with the emulator
+defines shown above before signing in.
 
 | Program | Client | Assigned dietitian |
 | --- | --- | --- |

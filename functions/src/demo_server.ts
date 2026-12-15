@@ -149,6 +149,10 @@ async function main() {
   const recovery = startWorkflowRecovery(db, auth);
   const api = createNotificationApp({
     ...dependencies, manualVerificationEnabled: true, recoverCommittedEvents: recovery.drain,
+    health: {
+      buildSha: "0".repeat(40),
+      checkReady: async () => { await db.doc("_runtime/health").get(); },
+    },
   });
   const server = api.listen(3000, "127.0.0.1", () => {
     console.log("Free FitNEP demo ready at http://127.0.0.1:3000. No real money is processed.");

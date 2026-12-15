@@ -839,6 +839,10 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const returned = (await act(staff, "return", submitted.revision, "Add the client's requested foods.").expect(200)).body.data.plan;
     const beforePublish = await api.get(`/diet-plans/${planId}`).auth(clientToken, { type: "bearer" }).expect(200);
     assert.equal(beforePublish.body.data.diet_plan.title, "Training plan");
+    const returnedWithoutReason = await api.patch(planPath).auth(dietitian, { type: "bearer" })
+      .send({ title: "Revised training plan", description: "New synthetic details", draft: true,
+        revision: returned.revision }).expect(400);
+    assert.match(returnedWithoutReason.body.error, /reason for revising/i);
     const revised = (await api.patch(planPath).auth(dietitian, { type: "bearer" })
       .send({ title: "Revised training plan", description: "New synthetic details", draft: true,
         revision_reason: "Address the reviewer feedback", revision: returned.revision }).expect(200)).body.data.plan;
@@ -847,6 +851,10 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(revised.return_reason, "Add the client's requested foods.");
     const resubmitted = (await act(dietitian, "submit", revised.revision).expect(200)).body.data.plan;
     assert.equal(resubmitted.version, 4);
+    assert.equal((await db.doc(`diet_plans/${planId}/versions/3`).get()).get("revision_reason"),
+      "Update the training plan");
+    assert.equal((await db.doc(`diet_plans/${planId}/versions/4`).get()).get("revision_reason"),
+      "Address the reviewer feedback");
     await act(staff, "publish", returned.revision).expect(400);
     await assign("other-client", "replacement").expect(200);
     for (const token of [replacement, staff, admin]) await act(token, "publish", resubmitted.revision).expect(403);
