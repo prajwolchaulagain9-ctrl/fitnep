@@ -437,8 +437,9 @@ async function writeCatalogueDietPlan(
       ...reviewer,
       ...(submittedAt === undefined ? {} : { submitted_at: submittedAt }),
       ...(restoring && savedDays === undefined ? { meal_days: FieldValue.delete() } : {}),
+      ...(restoring ? { restored_from_version: restoreVersion } : {}),
       ...(published ? { published } : {}),
-      ...(status === "published" ? { published_at: updatedAt } : {}),
+      ...(status === "published" ? { published_at: updatedAt, restored_from_version: FieldValue.delete() } : {}),
       ...(status === "submitted" ? { latest_submission_version: version } : {}),
     };
     if (current.exists) transaction.update(ref,
@@ -510,6 +511,7 @@ const revisionReasonStatuses = new Set(["returned", "approved", "published"]);
 
 /** A revision keeps its reason on the working draft until it is reviewed. */
 function revisionSubmissionIssues(plan: DocumentData | undefined) {
+  if (Number.isSafeInteger(plan?.restored_from_version)) return [];
   const revised = plan?.published !== undefined ||
     (plan?.return_reason !== undefined && plan.return_reason !== null) ||
     plan?.latest_submission_version !== undefined;
