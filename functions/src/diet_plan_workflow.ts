@@ -176,6 +176,8 @@ export function dietPlanSnapshot(id: string, data: DocumentData, owner = false, 
     ...structuredSnapshot(data, owner),
     status: data.status ?? "published", version: isSavedPlanVersion(data) ? data.version ?? 1 : null,
     ...(Number.isSafeInteger(data.previous_version) ? { previous_version: data.previous_version as number } : {}),
+    ...(!owner && data.updated_at instanceof Timestamp
+      ? { updated_at: data.updated_at.toDate().toISOString() } : {}),
     ...(owner ? {} : { return_reason: data.return_reason ?? null }),
     ...(owner || data.revision_reason === undefined ? {} : { revision_reason: data.revision_reason }),
     ...(!owner && data.reviewed_by_name && (data.reviewed_version ?? data.version) === data.version ? {

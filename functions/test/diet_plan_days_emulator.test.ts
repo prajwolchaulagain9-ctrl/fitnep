@@ -209,6 +209,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
     const listed = await request(api).get(plansPath).set(bearer("dietitian")).expect(200);
     assert.deepEqual(listed.body.data.plans[0].days, saved.body.data.plan.days);
+    assert.equal(typeof listed.body.data.plans[0].updated_at, "string");
 
     await request(api).get("/clients/other-client/diet-plans").set(bearer("other-client")).expect(200);
     await request(api).get(plansPath).set(bearer("other-client")).expect(403);

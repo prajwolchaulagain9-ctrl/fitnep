@@ -205,6 +205,21 @@ List<Map<String, dynamic>> _submittedPlans() => [
   {..._approvedPlans().single, 'status': 'submitted'},
 ];
 
+Map<String, dynamic> _planWithStatus(
+  String id,
+  String title,
+  String status,
+  int version,
+) => {
+  ..._approvedPlans().single,
+  'id': id,
+  'title': title,
+  'status': status,
+  'version': version,
+  'submitted_at': '2026-12-10T10:00:00Z',
+  'updated_at': '2026-12-11T10:00:00Z',
+};
+
 Future<void> _pumpPage(
   WidgetTester tester,
   List<Map<String, dynamic>> plans, {
@@ -212,6 +227,7 @@ Future<void> _pumpPage(
   _PlansApi? api,
   ThemeData? theme,
   String? reviewPlanId,
+  String? clientName,
   ClientIntake? assignedIntake,
 }) async {
   await tester.pumpWidget(
@@ -238,6 +254,7 @@ Future<void> _pumpPage(
         theme: theme,
         home: ClientRecordsPage(
           clientId: 'client',
+          clientName: clientName,
           plansOnly: true,
           reviewPlanId: reviewPlanId,
         ),
@@ -345,7 +362,12 @@ void main() {
         ),
       );
 
-      await tester.ensureVisible(find.text('Revise plan'));
+      await tester.scrollUntilVisible(
+        find.text('Revise plan'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Revise plan'));
       await tester.pumpAndSettle();
       final reasonDialog = find.byKey(const Key('revision_reason_dialog'));
@@ -406,6 +428,73 @@ void main() {
       expect(api.actions, isEmpty);
     },
   );
+
+  testWidgets('dietitian filters plans by status and sees plan metadata', (
+    tester,
+  ) async {
+    final plans = [
+      _planWithStatus('plan-draft', 'Draft plan', 'draft', 2),
+      _planWithStatus('plan-submitted', 'Submitted plan', 'submitted', 3),
+      _planWithStatus('plan-returned', 'Returned plan', 'returned', 4),
+      _planWithStatus('plan-published', 'Published plan', 'published', 5),
+    ];
+    await _pumpPage(
+      tester,
+      plans,
+      role: FitNepRole.dietitian,
+      clientName: 'Record Client',
+    );
+
+    for (final title in [
+      'Draft plan',
+      'Submitted plan',
+      'Returned plan',
+      'Published plan',
+    ]) {
+      expect(find.text(title), findsOneWidget);
+    }
+    expect(find.textContaining('Client: Record Client'), findsNWidgets(4));
+    expect(find.textContaining('Last updated:'), findsNWidgets(4));
+
+    Future<void> select(String filter) async {
+      await tester.tap(find.byKey(ValueKey('plan_filter_$filter')));
+      await tester.pumpAndSettle();
+    }
+
+    await select('submitted');
+    expect(find.text('Submitted plan'), findsOneWidget);
+    expect(find.text('Draft plan'), findsNothing);
+    expect(find.text('Returned plan'), findsNothing);
+    expect(find.text('Published plan'), findsNothing);
+    expect(find.text('Read only while under review.'), findsOneWidget);
+    expect(find.text('Edit plan'), findsNothing);
+    expect(find.text('Revise plan'), findsNothing);
+
+    await select('returned');
+    expect(find.text('Returned plan'), findsOneWidget);
+    expect(find.text('Revise plan'), findsOneWidget);
+    expect(find.text('Edit plan'), findsNothing);
+
+    await select('published');
+    expect(find.text('Published plan'), findsOneWidget);
+    expect(find.text('Revise plan'), findsOneWidget);
+    expect(find.text('Edit plan'), findsNothing);
+
+    await select('draft');
+    expect(find.text('Draft plan'), findsOneWidget);
+    expect(find.text('Edit plan'), findsOneWidget);
+    expect(find.text('Submit for review'), findsOneWidget);
+
+    await select('all');
+    for (final title in [
+      'Draft plan',
+      'Submitted plan',
+      'Returned plan',
+      'Published plan',
+    ]) {
+      expect(find.text(title), findsOneWidget);
+    }
+  });
 
   testWidgets('offers review and publishing only to staff', (tester) async {
     for (final role in [

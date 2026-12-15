@@ -148,6 +148,7 @@ class NotificationDestinationPage extends ConsumerWidget {
                 ? () => context.pushNamed(
                     AppRoutes.assignedClientRecordsName,
                     pathParameters: {'id': referenceId},
+                    extra: record.title,
                   )
                 : null,
             onRefresh: () async {

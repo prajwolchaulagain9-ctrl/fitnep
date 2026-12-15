@@ -42,9 +42,10 @@ class DietitianClientPage extends ConsumerWidget {
           .then<void>((_) {}, onError: (Object _) {});
     }
 
-    void openRecords() => context.pushNamed(
+    void openRecords(String? clientName) => context.pushNamed(
       AppRoutes.assignedClientRecordsName,
       pathParameters: {'id': clientId},
+      extra: clientName,
     );
     void openIntake() => context.pushNamed(
       AppRoutes.dietitianClientIntakeName,
@@ -78,7 +79,7 @@ class DietitianClientPage extends ConsumerWidget {
                     const SizedBox(height: 16),
                     FilledButton.icon(
                       key: const Key('dietitian_client_records_button'),
-                      onPressed: openRecords,
+                      onPressed: () => openRecords(record.title),
                       icon: const Icon(Icons.folder_open_outlined),
                       label: const Text('Records and diet plans'),
                     ),

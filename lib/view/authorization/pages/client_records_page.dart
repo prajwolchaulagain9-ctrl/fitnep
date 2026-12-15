@@ -47,12 +47,14 @@ class ClientRecordsPage extends ConsumerStatefulWidget {
   const ClientRecordsPage({
     required this.clientId,
     this.initialCategory,
+    this.clientName,
     bool plansOnly = false,
     this.reviewPlanId,
     super.key,
   }) : plansOnly = plansOnly || reviewPlanId != null;
   final String clientId;
   final String? initialCategory;
+  final String? clientName;
   final bool plansOnly;
 
   /// Shows only this plan, for a reviewer who opened it from a notification.
@@ -78,6 +80,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   late final AppLifecycleListener _lifecycle;
   late final Timer _refreshTimer;
   String? _existingSubmissionPlanId;
+  _PlanFilter _planFilter = _PlanFilter.all;
   String get clientPath => 'clients/${Uri.encodeComponent(widget.clientId)}';
   @override
   void initState() {
@@ -181,6 +184,16 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     }
   }
 
+  /// Applies the dashboard status filter to the current client's plans. A
+  /// notification review always shows its single requested plan.
+  List<Map<String, dynamic>> _filteredPlans(List<Map<String, dynamic>> plans) {
+    if (widget.reviewPlanId != null) return plans;
+    return [
+      for (final plan in plans)
+        if (_planFilter.matches(plan)) plan,
+    ];
+  }
+
   Future<void> _openMealPhoto(
     MealPhotoHistoryTarget target,
     String photoId,
@@ -199,11 +212,22 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   Future<void> _editPlan(Map<String, dynamic> plan) async {
     final viewer = ref.read(routeSessionProvider).value;
     if (viewer == null || viewer.role != FitNepRole.dietitian) return;
-    var revisionPlan = plan;
-    ReturnedPlanRevisionContext? returnedContext;
-    var status = AssignedClientPlanStatus.fromApi(
+    final initialStatus = AssignedClientPlanStatus.fromApi(
       plan['status'] ?? AssignedClientPlanStatus.published.apiValue,
     );
+    if (initialStatus == AssignedClientPlanStatus.submitted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'This plan is under staff review and cannot be edited.',
+          ),
+        ),
+      );
+      return;
+    }
+    var revisionPlan = plan;
+    ReturnedPlanRevisionContext? returnedContext;
+    var status = initialStatus;
     if (status == AssignedClientPlanStatus.returned) {
       final loaded = await _loadReturnedPlanRevision(plan);
       if (!mounted) return;
@@ -680,6 +704,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                     if (reviewPlanId == null || plan['id'] == reviewPlanId)
                       plan,
                 ];
+                final visiblePlans = _filteredPlans(managedPlans);
                 final publishedPlans = sections.publishedPlans.items;
                 final plansError = isClient
                     ? sections.publishedPlans.error
@@ -729,6 +754,27 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                           ],
                         ],
                       ),
+                      if (role == FitNepRole.dietitian &&
+                          reviewPlanId == null &&
+                          plansError == null &&
+                          managedPlans.length > 1) ...[
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final filter in _PlanFilter.values)
+                              ChoiceChip(
+                                key: ValueKey('plan_filter_${filter.name}'),
+                                label: Text(filter.label),
+                                selected: _planFilter == filter,
+                                showCheckmark: false,
+                                onSelected: (_) =>
+                                    setState(() => _planFilter = filter),
+                              ),
+                          ],
+                        ),
+                      ],
                       if (plansError != null)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 16),
@@ -837,9 +883,48 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                                     plan: plan,
                                   ),
                               ] else
-                                for (final plan in managedPlans)
+                                for (final plan in visiblePlans)
                                   _planCard(plan, role),
                             ],
+                          ),
+                        ),
+                      if (hasPlans &&
+                          visiblePlans.isEmpty &&
+                          reviewPlanId == null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: FitCard(
+                            key: const Key('plan_filter_empty'),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const IconBadge(
+                                  icon: Icons.filter_alt_off_outlined,
+                                  tone: FitTone.neutral,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'No ${_planFilter.label.toLowerCase()} '
+                                        'for this client.',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium,
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Choose another status to see the '
+                                        "client's other plans.",
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       if (!widget.plansOnly) ...[
@@ -978,6 +1063,16 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             status == AssignedClientPlanStatus.submitted ||
             status == AssignedClientPlanStatus.returned ||
             status == AssignedClientPlanStatus.approved);
+    final planClientName = plan['client_name'];
+    final clientName =
+        widget.clientName ?? (planClientName is String ? planClientName : null);
+    final metadata = [
+      if (clientName != null && clientName.trim().isNotEmpty)
+        'Client: ${clientName.trim()}',
+      if (status == AssignedClientPlanStatus.draft && plan['version'] is int)
+        'Version ${plan['version']}',
+      'Last updated: ${_recordedAt(plan['updated_at'] ?? plan['created_at'])}',
+    ].join(' • ');
     final actions = switch ((role, status)) {
       (FitNepRole.dietitian, AssignedClientPlanStatus.draft) => const {
         'edit': 'Edit plan',
@@ -1032,16 +1127,31 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           ),
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: StatusChip(
-              label:
-                  status == AssignedClientPlanStatus.draft ||
-                      status == AssignedClientPlanStatus.unavailable
-                  ? statusLabel
-                  : 'Version ${plan['version'] ?? 1} • $statusLabel',
-              tone: planStatusTone(
-                status,
-                publicationLocked: plan['publication_locked'] == true,
-              ),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                StatusChip(
+                  label:
+                      status == AssignedClientPlanStatus.draft ||
+                          status == AssignedClientPlanStatus.unavailable
+                      ? statusLabel
+                      : 'Version ${plan['version'] ?? 1} • $statusLabel',
+                  tone: planStatusTone(
+                    status,
+                    publicationLocked: plan['publication_locked'] == true,
+                  ),
+                ),
+                if (role == FitNepRole.dietitian)
+                  Text(
+                    metadata,
+                    key: ValueKey('plan_metadata_${plan['id']}'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
             ),
           ),
           if (submitted) ...[
@@ -1787,6 +1897,31 @@ typedef _WorkspaceContents = ({
   _WorkspaceSection<Map<String, dynamic>> managedPlans,
   _WorkspaceSection<PublishedDietPlan> publishedPlans,
 });
+
+enum _PlanFilter {
+  all('All plans'),
+  draft('Draft plans'),
+  submitted('Submitted plans'),
+  returned('Returned plans'),
+  published('Published plans');
+
+  const _PlanFilter(this.label);
+
+  final String label;
+
+  bool matches(Map<String, dynamic> plan) {
+    final status = AssignedClientPlanStatus.fromApi(
+      plan['status'] ?? AssignedClientPlanStatus.published.apiValue,
+    );
+    return switch (this) {
+      _PlanFilter.all => true,
+      _PlanFilter.draft => status == AssignedClientPlanStatus.draft,
+      _PlanFilter.submitted => status == AssignedClientPlanStatus.submitted,
+      _PlanFilter.returned => status == AssignedClientPlanStatus.returned,
+      _PlanFilter.published => status == AssignedClientPlanStatus.published,
+    };
+  }
+}
 
 class _WorkspaceSection<T> {
   const _WorkspaceSection(this.items, this.error, [this.failure]);
