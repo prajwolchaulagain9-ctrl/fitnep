@@ -842,6 +842,9 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const revised = (await api.patch(planPath).auth(dietitian, { type: "bearer" })
       .send({ title: "Revised training plan", description: "New synthetic details", draft: true,
         revision_reason: "Address the reviewer feedback", revision: returned.revision }).expect(200)).body.data.plan;
+    // Reopening a returned plan keeps the reviewer's note on the draft.
+    assert.equal(revised.status, "draft");
+    assert.equal(revised.return_reason, "Add the client's requested foods.");
     const resubmitted = (await act(dietitian, "submit", revised.revision).expect(200)).body.data.plan;
     assert.equal(resubmitted.version, 4);
     await act(staff, "publish", returned.revision).expect(400);

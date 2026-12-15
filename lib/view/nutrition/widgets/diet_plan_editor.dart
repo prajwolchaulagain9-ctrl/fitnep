@@ -15,9 +15,15 @@ import 'plan_changes_requested.dart';
 import 'plan_meal_library_actions.dart';
 
 class DietPlanEditor extends ConsumerStatefulWidget {
-  const DietPlanEditor({required this.plan, required this.onSave, super.key});
+  const DietPlanEditor({
+    required this.plan,
+    required this.onSave,
+    this.revisionContext,
+    super.key,
+  });
 
   final Map<String, dynamic>? plan;
+  final ReturnedPlanRevisionContext? revisionContext;
   final Future<String?> Function(Map<String, dynamic>) onSave;
 
   @override
@@ -171,7 +177,10 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
             spacing: 12,
             children: [
               if (PlanChangesRequested.isNeeded(widget.plan))
-                PlanChangesRequested(plan: widget.plan),
+                PlanChangesRequested(
+                  plan: widget.plan,
+                  revisionContext: widget.revisionContext,
+                ),
               TextFormField(
                 controller: _title,
                 enabled: !_saving,

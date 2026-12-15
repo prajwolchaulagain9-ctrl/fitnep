@@ -199,9 +199,34 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   Future<void> _editPlan(Map<String, dynamic> plan) async {
     final viewer = ref.read(routeSessionProvider).value;
     if (viewer == null || viewer.role != FitNepRole.dietitian) return;
-    final status = AssignedClientPlanStatus.fromApi(
+    var revisionPlan = plan;
+    ReturnedPlanRevisionContext? returnedContext;
+    var status = AssignedClientPlanStatus.fromApi(
       plan['status'] ?? AssignedClientPlanStatus.published.apiValue,
     );
+    if (status == AssignedClientPlanStatus.returned) {
+      final loaded = await _loadReturnedPlanRevision(plan);
+      if (!mounted) return;
+      revisionPlan = loaded.plan;
+      returnedContext = loaded.context;
+      status = AssignedClientPlanStatus.fromApi(
+        revisionPlan['status'] ?? AssignedClientPlanStatus.returned.apiValue,
+      );
+      // Someone may have published or resubmitted this plan while the list was
+      // open. Do not reopen an older record as a draft in that case.
+      if (status != AssignedClientPlanStatus.returned) {
+        setState(_load);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'This plan is no longer returned. Its latest status is shown '
+              'below.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
     String? revisionReason;
     if (status != AssignedClientPlanStatus.draft) {
       revisionReason = await _askOnce<String>(
@@ -215,21 +240,22 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       if (revisionReason == null || !mounted) return;
     }
     // Stored 15-day structured plans keep their dedicated editor.
-    if (plan['days'] != null &&
-        !named.DietPlanDay.isCatalogueDays(plan['days'])) {
+    if (revisionPlan['days'] != null &&
+        !named.DietPlanDay.isCatalogueDays(revisionPlan['days'])) {
       final saved = await Navigator.of(context).push<bool>(
         MaterialPageRoute(
           fullscreenDialog: true,
           builder: (_) => DietPlanEditorPage(
             clientId: widget.clientId,
             viewerId: viewer.uid,
-            plan: plan,
+            plan: revisionPlan,
+            revisionContext: returnedContext,
             onSave: (submission) => _requestPlan({
               ...submission,
               'draft': true,
-              'version': plan['version'] ?? 1,
+              'version': revisionPlan['version'] ?? 1,
               'revision_reason': ?revisionReason,
-            }, plan: plan),
+            }, plan: revisionPlan),
           ),
         ),
       );
@@ -245,23 +271,59 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     }
     // Plans saved with food portions but no catalog schedule keep the
     // portion editor; the 15-day editor preserves those portions as well.
-    if (plan['food_items'] != null ||
-        named.DietPlanDay.isCatalogueDays(plan['days'])) {
-      await _editNutritionPlan(plan, revisionReason);
+    if (revisionPlan['food_items'] != null ||
+        named.DietPlanDay.isCatalogueDays(revisionPlan['days'])) {
+      await _editNutritionPlan(revisionPlan, revisionReason, returnedContext);
       return;
     }
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (context) => _DietPlanEditor(
-        plan: plan,
+        plan: revisionPlan,
+        revisionContext: returnedContext,
         foodsPath: '$clientPath/diet-plans/food-options',
         onSave: (submission) => _savePlan({
           ...submission,
           'draft': true,
-          'revision': plan['revision'],
+          'revision': revisionPlan['revision'],
           'revision_reason': ?revisionReason,
-        }, plan: plan),
+        }, plan: revisionPlan),
+      ),
+    );
+  }
+
+  /// Reads the latest reviewer note and client identity before the returned
+  /// plan is edited. The list copy is a safe fallback when either read fails.
+  Future<({Map<String, dynamic> plan, ReturnedPlanRevisionContext context})>
+  _loadReturnedPlanRevision(Map<String, dynamic> fallback) async {
+    final repository = ref.read(authorizationRepositoryProvider);
+    var plan = fallback;
+    String? clientName;
+    final planId = fallback['id'];
+    if (planId is String) {
+      try {
+        final detail = await repository.request(
+          'diet-plans/${Uri.encodeComponent(planId)}',
+        );
+        final loaded = detail['diet_plan'];
+        if (loaded is Map) plan = Map<String, dynamic>.from(loaded);
+      } catch (_) {
+        // The plan list already carries return_reason.
+      }
+    }
+    try {
+      final profile = await repository.request('$clientPath/profile');
+      final client = profile['client'];
+      if (client is Map) clientName = client['full_name'] as String?;
+    } catch (_) {
+      // Client identity is supplementary; keep the reviewer note available.
+    }
+    return (
+      plan: plan,
+      context: ReturnedPlanRevisionContext(
+        clientId: widget.clientId,
+        clientName: clientName,
       ),
     );
   }
@@ -269,6 +331,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   Future<void> _editNutritionPlan([
     Map<String, dynamic>? plan,
     String? revisionReason,
+    ReturnedPlanRevisionContext? revisionContext,
   ]) async {
     if (saving ||
         ref.read(routeSessionProvider).value?.role != FitNepRole.dietitian) {
@@ -279,6 +342,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       context: context,
       builder: (_) => DietPlanEditor(
         plan: plan,
+        revisionContext: revisionContext,
         onSave: (submission) => _savePlan(
           {
             ...submission,
@@ -1237,10 +1301,12 @@ class _ProtectedPhotoState extends ConsumerState<_ProtectedPhoto> {
 class _DietPlanEditor extends ConsumerStatefulWidget {
   const _DietPlanEditor({
     this.plan,
+    this.revisionContext,
     required this.foodsPath,
     required this.onSave,
   });
   final Map<String, dynamic>? plan;
+  final ReturnedPlanRevisionContext? revisionContext;
   final String foodsPath;
   final Future<void> Function(Map<String, dynamic>) onSave;
   @override
@@ -1614,7 +1680,10 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (PlanChangesRequested.isNeeded(widget.plan)) ...[
-                  PlanChangesRequested(plan: widget.plan),
+                  PlanChangesRequested(
+                    plan: widget.plan,
+                    revisionContext: widget.revisionContext,
+                  ),
                   const SizedBox(height: 12),
                 ],
                 if (isRevision)

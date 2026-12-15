@@ -373,6 +373,15 @@ class _Repository extends AuthorizationRepository {
       if (planStatusResponse case final respond?) return respond();
       return {'diet_plan': plans.single};
     }
+    if (path == 'clients/client/profile' && method == 'GET') {
+      return {
+        'client': {
+          'id': 'client',
+          'full_name': 'Record Client',
+          'email': 'client@fitnep.test',
+        },
+      };
+    }
     if ((path.endsWith('/diet-plans') && method == 'POST') ||
         (path == 'clients/client/diet-plans/plan' && method == 'PATCH')) {
       planWritePaths.add(path);
@@ -1043,10 +1052,7 @@ void main() {
     );
     await tester.pump();
     final continueButton = find.widgetWithText(FilledButton, 'Continue');
-    expect(
-      tester.widget<FilledButton>(continueButton).onPressed,
-      isNotNull,
-    );
+    expect(tester.widget<FilledButton>(continueButton).onPressed, isNotNull);
     await tester.ensureVisible(continueButton);
     await tester.tap(continueButton);
     await tester.pumpAndSettle();
@@ -1164,7 +1170,17 @@ void main() {
             child: Scaffold(
               body: SingleChildScrollView(
                 child: PlanChangesRequested(
-                  plan: {'return_reason': 'Change this meal. ' * 27},
+                  plan: {
+                    'title': 'Weekly plan',
+                    'version': 2,
+                    'return_reason': 'Change this meal. ' * 27,
+                    'returned_by_name': 'Admin Reviewer',
+                    'returned_at': '2026-12-10T10:00:00Z',
+                  },
+                  revisionContext: const ReturnedPlanRevisionContext(
+                    clientId: 'client',
+                    clientName: 'Record Client',
+                  ),
                 ),
               ),
             ),
