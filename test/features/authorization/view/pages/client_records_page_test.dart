@@ -397,6 +397,10 @@ void main() {
         findsOneWidget,
       );
       expect(
+        find.descendant(of: context, matching: find.text('Returned on')),
+        findsOneWidget,
+      );
+      expect(
         find.descendant(of: context, matching: find.text(note)),
         findsOneWidget,
       );

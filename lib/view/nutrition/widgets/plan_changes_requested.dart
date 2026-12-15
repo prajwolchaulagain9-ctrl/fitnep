@@ -88,15 +88,12 @@ class PlanChangesRequested extends StatelessWidget {
     ].whereType<String>().where((value) => value.trim().isNotEmpty).join(' · ');
     final reviewer = plan['returned_by_name'];
     final returnedAt = DateTime.tryParse('${plan['returned_at'] ?? ''}');
-    final reviewerLabel = switch ((reviewer, returnedAt)) {
-      (final String name, final DateTime at) when name.trim().isNotEmpty =>
-        '$name · ${DateFormat.yMMMd().add_jm().format(at.toLocal())}',
-      (final String name, _) when name.trim().isNotEmpty => name,
-      (_, final DateTime at) => DateFormat.yMMMd().add_jm().format(
-        at.toLocal(),
-      ),
-      _ => null,
-    };
+    final reviewerLabel = reviewer is String && reviewer.trim().isNotEmpty
+        ? reviewer.trim()
+        : null;
+    final returnedOn = returnedAt == null
+        ? 'Date not recorded'
+        : DateFormat.yMMMd().add_jm().format(returnedAt.toLocal());
     final version = plan['version'];
     return [
       _RevisionDetail(
@@ -110,6 +107,7 @@ class PlanChangesRequested extends StatelessWidget {
       if (version != null)
         _RevisionDetail(label: 'Version', value: 'Version $version'),
       const _RevisionDetail(label: 'Previous status', value: 'Returned'),
+      _RevisionDetail(label: 'Returned on', value: returnedOn),
       if (reviewerLabel != null)
         _RevisionDetail(label: 'Reviewer', value: reviewerLabel),
     ];
