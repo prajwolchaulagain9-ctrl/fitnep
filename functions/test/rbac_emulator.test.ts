@@ -8,6 +8,7 @@ import { FirestoreAccountService } from "../src/account_service";
 import { createNotificationApp } from "../src/http_app";
 import { FirestorePrivateRecordsStore } from "../src/firestore_private_records_store";
 import { FirestoreNotificationRepository } from "../src/firestore_notification_repository";
+import { FirestorePrivacyPreferencesRepository } from "../src/firestore_privacy_preferences_repository";
 import { FirestorePrivacyAcceptanceStore, privacyPolicyVersion } from "../src/privacy_policy_acceptance";
 import { AuditUnavailableError, FirestoreAuditWriter } from "../src/audit";
 import { ClientAssignmentAlreadyExistsError } from "../src/client_assignment_service";
@@ -20,6 +21,11 @@ import { buildPlanReturnedNotification } from "../src/plan_review_notifications"
 import { HostedWorkflowDelivery } from "../src/workflow_delivery";
 import { requireClientScheduledMeal } from "../src/client_daily_meals";
 import { PermissionDeniedError } from "../src/authorization_policy";
+import { PrivateRecordAuthorizationError } from "../src/nutrition_record_access_service";
+import { SupportChatService } from "../src/support_chat";
+import { mealPhotoMessageRecord, messageFingerprint, supportChatMessageId, supportChatPhotoMessageId }
+  from "../src/support_chat_messages";
+import { firstValidPublication } from "../src/support_chat_unlock";
 import { resetFirestoreEmulator } from "./reset_firestore_emulator";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -71,6 +77,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   }
   after(async () => { await deleteApp(app); });
   const bearer = (uid: string) => ({ Authorization: "Bearer " + tokens[uid] });
+  // The app's preference repository audits every change, so direct test changes name the client.
+  const clientConsent = { actor: { uid: "client", role: "client" as const }, correlationId: "test-consent-change" };
   const denied = (response: { status: number; body: { code?: string } }, code = "permission-denied") => {
     assert.equal(response.status, 403); assert.equal(response.body.code, code);
   };
@@ -448,9 +456,9 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const progress = "/clients/client/records/progress-photos";
     await media.post(meal).set(bearer("client")).type("png").send(png).expect(403);
     assert.equal(assets.size, 0);
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true, shareProgressPhotos: true });
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true, shareProgressPhotos: true }, clientConsent);
     await media.put("/admin/clients/client/assignment").set(bearer("ceo"))
-      .send({ dietitian_id: "dietitian", staff_ids: [] }).expect(200);
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
     await media.post(meal).set(bearer("other")).type("png").send(png).expect(403);
     await media.post(meal).set(bearer("client")).type("png").send(Buffer.from("not an image")).expect(400);
     assert.equal(assets.size, 0);
@@ -463,12 +471,14 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(stored.get("photo"), undefined);
     assert.deepEqual(assets.get(id), png);
     await media.get(`${meal}/${id}/photo`).set(bearer("other")).expect(403);
+    // Routine meal photos are for assigned staff, not the assigned dietitian.
+    await media.get(`${meal}/${id}/photo`).set(bearer("dietitian")).expect(403);
     assert.equal(reads, 0);
-    const photo = await media.get(`${meal}/${id}/photo`).set(bearer("dietitian"))
+    const photo = await media.get(`${meal}/${id}/photo`).set(bearer("staff"))
       .expect("Cache-Control", "no-store").expect("Content-Type", /image\/png/).expect(200);
     assert.deepEqual(photo.body, png);
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false });
-    await media.get(`${meal}/${id}/photo`).set(bearer("dietitian")).expect(403);
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
+    await media.get(`${meal}/${id}/photo`).set(bearer("staff")).expect(403);
     assert.equal(reads, 1);
 
     loseResponse = true;
@@ -514,7 +524,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       async write(id, bytes) {
         assets.set(id, bytes);
         if (withdrawConsent) {
-          await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false });
+          await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
         }
         if (deactivateOwner) await db.doc("users/client").update({ account_status: "inactive" });
       },
@@ -575,9 +585,123 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
     withdrawConsent = false;
     deactivateOwner = true;
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true });
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
     denied(await upload(media, "client", JSON.stringify(meal), "scheduled-photo-inactive-1").type("png").send(png));
     assert.equal((await records.get()).size, 2);
+  });
+  it("keeps Support Chat consent off by default, independent and audited once per actual change", async () => {
+    const path = "/privacy/preferences";
+    const preferences = async (uid: string) =>
+      (await request(api).get(path).set(bearer(uid)).expect(200)).body.data.preferences;
+    const patch = async (body: Record<string, unknown>) =>
+      (await request(api).patch(path).set(bearer("client")).send(body).expect(200)).body.data.preferences;
+    const audits = async () => (await db.collection("audit_events")
+      .where("action", "==", "privacy.updated").where("client_id", "==", "client").get()).docs
+      .map(doc => doc.data()).sort((a, b) => a.occurred_at.toMillis() - b.occurred_at.toMillis() ||
+        String(a.target_id).localeCompare(String(b.target_id)));
+
+    // New clients have no stored choices; an existing record without the field reads as off.
+    assert.equal((await preferences("client")).share_support_chat, false);
+    await db.doc("privacy_preferences/other").set({ share_nutrition_records: true, updated_at: Timestamp.now() });
+    const existing = await preferences("other");
+    assert.equal(existing.share_support_chat, false);
+    assert.equal(existing.share_nutrition_records, true);
+
+    let saved = await patch({ share_support_chat: true });
+    assert.deepEqual([saved.share_support_chat, saved.share_meal_photos, saved.share_nutrition_records,
+      saved.share_progress_photos, saved.share_activity_data], [true, false, false, false, false]);
+    let events = await audits();
+    assert.equal(events.length, 1);
+    assert.deepEqual(Object.keys(events[0]!).sort(), ["action", "actor_id", "actor_name", "actor_role", "client_id",
+      "correlation_id", "id", "occurred_at", "outcome", "status", "target_id", "target_type"]);
+    assert.equal(events[0]!.target_id, "client/privacy/share_support_chat");
+    assert.equal(events[0]!.target_type, "account");
+    assert.equal(events[0]!.status, "enabled");
+    assert.equal(events[0]!.actor_id, "client");
+
+    // Submitting current values changes nothing and writes no audit entry.
+    const before = (await db.doc("privacy_preferences/client").get()).get("updated_at");
+    saved = await patch({ share_support_chat: true, share_meal_photos: false });
+    assert.equal(saved.share_support_chat, true);
+    assert.equal((await audits()).length, 1);
+    assert.ok((await db.doc("privacy_preferences/client").get()).get("updated_at").isEqual(before));
+
+    // Each choice changes on its own; only the changed one is audited.
+    saved = await patch({ share_nutrition_records: true, share_support_chat: true });
+    assert.deepEqual([saved.share_nutrition_records, saved.share_support_chat, saved.share_meal_photos], [true, true, false]);
+    saved = await patch({ share_support_chat: false });
+    assert.deepEqual([saved.share_nutrition_records, saved.share_support_chat, saved.share_meal_photos], [true, false, false]);
+    saved = await patch({ share_meal_photos: true });
+    assert.deepEqual([saved.share_nutrition_records, saved.share_support_chat, saved.share_meal_photos], [true, false, true]);
+    saved = await patch({ share_nutrition_records: false });
+    assert.deepEqual([saved.share_nutrition_records, saved.share_support_chat, saved.share_meal_photos], [false, false, true]);
+    events = await audits();
+    assert.deepEqual(events.map(event => [event.target_id, event.status]), [
+      ["client/privacy/share_support_chat", "enabled"],
+      ["client/privacy/share_nutrition_records", "enabled"],
+      ["client/privacy/share_support_chat", "disabled"],
+      ["client/privacy/share_meal_photos", "enabled"],
+      ["client/privacy/share_nutrition_records", "disabled"],
+    ]);
+    assert.equal(new Set(events.map(event => event.correlation_id)).size, events.length);
+    assert.equal((await db.collection("audit_events").where("action", "==", "privacy.updated")
+      .where("client_id", "==", "other").get()).size, 0);
+  });
+  it("stores a consent change and its audit entry together or not at all", async () => {
+    const failing = new FirestorePrivacyPreferencesRepository(db, {
+      appendInTransaction() { throw new Error("Audit storage unavailable."); },
+    });
+    await assert.rejects(failing.updateSharing("client", { shareSupportChat: true, shareMealPhotos: true },
+      { actor: { uid: "client", role: "client" }, correlationId: "consent-atomic-1" }), /Audit storage unavailable/);
+    assert.equal((await db.doc("privacy_preferences/client").get()).exists, false);
+    const audited = new FirestorePrivacyPreferencesRepository(db, new FirestoreAuditWriter(db));
+    const saved = await audited.updateSharing("client", { shareSupportChat: true, shareMealPhotos: true },
+      { actor: { uid: "client", role: "client" }, correlationId: "consent-atomic-2" });
+    assert.equal(saved.shareSupportChat, true);
+    assert.equal(saved.shareMealPhotos, true);
+    const events = await db.collection("audit_events").where("correlation_id", "==", "consent-atomic-2").get();
+    assert.deepEqual(events.docs.map(doc => doc.get("target_id")).sort(),
+      ["client/privacy/share_meal_photos", "client/privacy/share_support_chat"]);
+    assert.equal((await db.collection("audit_events").where("correlation_id", "==", "consent-atomic-1").get()).size, 0);
+  });
+  it("refuses an unaudited consent change when an audit writer is configured", async () => {
+    const audited = new FirestorePrivacyPreferencesRepository(db, new FirestoreAuditWriter(db));
+    await assert.rejects(audited.updateSharing("client", { shareSupportChat: true, shareMealPhotos: true }),
+      /requires its audit context/);
+    await assert.rejects(audited.updateSharing("client", { shareSupportChat: true },
+      { actor: { uid: "", role: "client" }, correlationId: "consent-missing-1" }), /requires its audit context/);
+    await assert.rejects(audited.updateSharing("client", { shareSupportChat: true },
+      { actor: { uid: "client", role: "client" }, correlationId: "" }), /requires its audit context/);
+    assert.equal((await db.doc("privacy_preferences/client").get()).exists, false);
+    assert.equal((await db.collection("audit_events").where("action", "==", "privacy.updated").get()).size, 0);
+    // Without an audit writer (demo seeding), changes are still saved, unaudited.
+    const seeding = new FirestorePrivacyPreferencesRepository(db);
+    assert.equal((await seeding.updateSharing("client", { shareMealPhotos: true })).shareMealPhotos, true);
+    assert.equal((await db.doc("privacy_preferences/client").get()).get("share_meal_photos"), true);
+    assert.equal((await db.collection("audit_events").where("action", "==", "privacy.updated").get()).size, 0);
+  });
+  it("uploads scheduled meal photos with Share meal photos while Support Chat consent is off", async () => {
+    const meal = await seedMealPhotoPlan();
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=", "base64");
+    const upload = (key: string) => request(api).post("/clients/client/records/meal-photos/scheduled")
+      .set(bearer("client")).set("X-FitNep-Scheduled-Meal", JSON.stringify(meal)).set("X-FitNep-Upload-Id", key)
+      .type("png").send(png);
+    const patch = (body: Record<string, unknown>) =>
+      request(api).patch("/privacy/preferences").set(bearer("client")).send(body).expect(200);
+
+    // Support Chat consent alone never allows a meal photo.
+    await patch({ share_support_chat: true });
+    denied(await upload("chat-consent-photo-0001"), "meal-photo-sharing-required");
+    // Share meal photos allows it, with Support Chat consent on or off.
+    await patch({ share_meal_photos: true });
+    await upload("chat-consent-photo-0002").expect(201);
+    await patch({ share_support_chat: false });
+    const saved = (await upload("chat-consent-photo-0003").expect(201)).body.data.record;
+    assert.deepEqual(saved.details, { content_type: "image/png", ...meal });
+    assert.equal((await db.collection("client_records/client/meal-photos").get()).size, 2);
+    const stored = (await request(api).get("/privacy/preferences").set(bearer("client")).expect(200)).body.data.preferences;
+    assert.equal(stored.share_meal_photos, true);
+    assert.equal(stored.share_support_chat, false);
   });
   it("replays the same scheduled photo through failures and concurrent requests", async () => {
     const meal = await seedMealPhotoPlan();
@@ -601,7 +725,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       },
     };
     const deps = createFitnepDependencies(auth, db, storage);
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true });
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
     const media = request(createNotificationApp(deps));
     const path = "/clients/client/records/meal-photos/scheduled";
     const records = db.collection("client_records/client/meal-photos");
@@ -653,7 +777,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(assets.size, 3);
     assert.equal((await records.get()).size, 4);
     assert.equal((await pending.get()).size, 0);
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false });
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
     denied(await upload(media, lost), "meal-photo-sharing-required");
   });
   it("protects scheduled meal photo metadata and previews after sharing and assignment change", async () => {
@@ -675,9 +799,11 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const media = request(createNotificationApp(deps));
     const path = "/clients/client/records/meal-photos";
     const assignment = "/admin/clients/client/assignment";
+    // The admin is on the care team too, but routine meal photos stay staff-only.
     await media.put(assignment).set(bearer("ceo"))
-      .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true });
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff", "ceo"] }).expect(200);
+    assert.deepEqual((await db.doc("client_assignments/client").get()).get("team_member_ids"), ["staff", "ceo"]);
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
 
     const uploaded = (await media.post(`${path}/scheduled`).set(bearer("client"))
       .set("X-FitNep-Upload-Id", "scheduled-photo-read-check")
@@ -690,7 +816,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const preview = `${detail}/photo`;
     const get = (url: string, uid: string) => media.get(url).set(bearer(uid));
 
-    for (const uid of ["client", "dietitian", "staff"]) {
+    for (const uid of ["client", "staff"]) {
       const list = (await get(path, uid).expect("Cache-Control", "no-store").expect(200)).body.data.records;
       assert.deepEqual(list.find((record: { id: string }) => record.id === uploaded.id), uploaded);
       assert.deepEqual(list.find((record: { id: string }) => record.id === legacy.id), legacy);
@@ -700,32 +826,41 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       assert.deepEqual(photo.body, png);
       assert.equal(photo.headers.location, undefined);
     }
-    for (const uid of ["other", "ceo"]) {
+    // Neither the assigned dietitian nor an admin on the team can list, open or preview them.
+    for (const uid of ["other", "dietitian", "ceo"]) {
       for (const url of [path, detail, preview]) denied(await get(url, uid));
     }
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false });
-    for (const uid of ["dietitian", "staff"]) {
-      for (const url of [path, detail, preview]) denied(await get(url, uid));
-    }
-    assert.equal(downloads, 3);
+    assert.equal(downloads, 2);
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
+    for (const url of [path, detail, preview]) denied(await get(url, "staff"));
+    assert.equal(downloads, 2);
     await get(preview, "client").expect(200);
+    assert.equal(downloads, 3);
 
-    const replacement = await extraDietitian("replacement-photo-dietitian");
-    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true });
+    // Removing staff from the current assignment revokes access at once.
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
     await media.put(assignment).set(bearer("ceo"))
-      .send({ dietitian_id: "replacement-photo-dietitian", staff_ids: [] }).expect(200);
+      .send({ dietitian_id: "dietitian", staff_ids: [] }).expect(200);
     for (const url of [path, detail, preview]) {
       denied(await get(url, "dietitian"));
       denied(await get(url, "staff"));
     }
-    assert.equal(downloads, 4);
-    const current = await media.get(detail).set("Authorization", "Bearer " + replacement).expect(200);
+    assert.equal(downloads, 3);
+
+    // A replacement dietitian is refused too; staff added back can read again.
+    const replacement = await extraDietitian("replacement-photo-dietitian");
+    await media.put(assignment).set(bearer("ceo"))
+      .send({ dietitian_id: "replacement-photo-dietitian", staff_ids: ["staff"] }).expect(200);
+    for (const url of [path, detail, preview]) {
+      denied(await media.get(url).set("Authorization", "Bearer " + replacement));
+    }
+    const current = await get(detail, "staff").expect(200);
     assert.deepEqual(current.body.data.record, uploaded);
-    await media.get(preview).set("Authorization", "Bearer " + replacement).expect(200);
+    await get(preview, "staff").expect(200);
+    assert.equal(downloads, 4);
+    onDownload = () => deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
+    denied(await get(preview, "staff").expect("Content-Type", /json/));
     assert.equal(downloads, 5);
-    onDownload = () => deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false });
-    denied(await media.get(preview).set("Authorization", "Bearer " + replacement).expect("Content-Type", /json/));
-    assert.equal(downloads, 6);
   });
   it("rejects clients, staff and dietitians at administrative endpoints and logs all attempts", async () => {
     for (const uid of ["client", "staff", "dietitian"]) {
@@ -2289,6 +2424,1355 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(logs.docs[0]!.get("record_id"), null);
     assert(!JSON.stringify(logs.docs[0]!.data()).includes(credential));
   });
+  // Support Chat foundation (B3): service-level rules; the HTTP routes come in B4.
+  const chatUser = (uid: string) => createFitnepDependencies(auth, db).authVerifier.verifyIdToken(tokens[uid]!);
+  const chatAudits = async () => (await db.collection("audit_events").get()).docs
+    .filter(event => String(event.get("action")).startsWith("chat."));
+  async function extraStaff(uid: string) {
+    await auth.createUser({ uid, email: uid + "@fitnep.test", password: "Password!123", emailVerified: true });
+    await auth.setCustomUserClaims(uid, { role: "staff" });
+    await accounts.provision(await auth.getUser(uid));
+    const signedIn = await fetch("http://" + authHost +
+      "/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: uid + "@fitnep.test", password: "Password!123", returnSecureToken: true }),
+    });
+    tokens[uid] = (await signedIn.json() as { idToken: string }).idToken;
+  }
+
+  it("for plans published before publication recorded the unlock, stays locked without writing until one is valid, then unlocks once for good", async () => {
+    const chat = new SupportChatService(db, new FirestoreAuditWriter(db));
+    const client = await chatUser("client");
+    const conversation = db.doc("conversations/client");
+    // No intake, consultation or plan yet: locked, nothing written.
+    assert.deepEqual(await chat.open(client, "client"), { status: "locked" });
+    assert.equal((await conversation.get()).exists, false);
+    // Onboarding complete, but plans are only drafts, submitted, or published before the consultation.
+    const completedAt = Date.now() - 2 * 86_400_000;
+    await seedPublicationHistory("client", completedAt);
+    await db.doc("diet_plans/draft-plan").set({ client_id: "client", status: "draft", version: 1 });
+    await db.doc("diet_plans/submitted-plan").set({ client_id: "client", status: "submitted", version: 1 });
+    await db.doc("diet_plans/early-plan").set({ client_id: "client", status: "published", version: 1,
+      published_at: Timestamp.fromMillis(completedAt - 60_000) });
+    await db.doc("diet_plans/other-client-plan").set({ client_id: "other", status: "published", version: 1,
+      published_at: Timestamp.fromMillis(completedAt + 60_000) });
+    assert.deepEqual(await chat.open(client, "client"), { status: "locked" });
+    assert.equal((await conversation.get()).exists, false);
+    assert.equal((await chatAudits()).length, 0);
+
+    // Two valid published plans: the earlier one unlocks.
+    const firstAt = completedAt + 3_600_000;
+    await db.doc("diet_plans/first-plan").set({ client_id: "client", status: "published", version: 1,
+      published_at: Timestamp.fromMillis(firstAt) });
+    await db.doc("diet_plans/later-plan").set({ client_id: "client", status: "published", version: 1,
+      published_at: Timestamp.fromMillis(firstAt + 3_600_000) });
+    const before = Date.now();
+    const [opened, concurrent] = await Promise.all([chat.open(client, "client", "chat-open-1"),
+      chat.open(client, "client", "chat-open-2")]);
+    assert.deepEqual(opened, concurrent);
+    assert.equal(opened.status, "unlocked");
+    const stored = (await conversation.get()).data()!;
+    assert.deepEqual(Object.keys(stored).sort(), ["client_id", "created_at", "kind", "last_client_message_at",
+      "last_message_at", "last_staff_message_at", "unlocked_at", "unlocked_plan_id"]);
+    assert.equal(stored.kind, "support_chat");
+    assert.equal(stored.client_id, "client");
+    assert.equal(stored.unlocked_plan_id, "first-plan");
+    assert.equal(stored.unlocked_at.toMillis(), firstAt);
+    assert(stored.created_at.toMillis() >= before - 5_000);
+    assert.equal(stored.last_message_at, null);
+    if (opened.status === "unlocked") {
+      assert.deepEqual(opened.conversation, { client_id: "client", created_at: stored.created_at.toDate().toISOString(),
+        unlocked_at: new Date(firstAt).toISOString(), last_message_at: null, last_client_message_at: null,
+        last_staff_message_at: null });
+    }
+    // One creation, audited once with identifiers only.
+    const audits = await chatAudits();
+    assert.equal(audits.length, 1);
+    assert.deepEqual(Object.keys(audits[0]!.data()).sort(), ["action", "actor_id", "actor_name", "actor_role",
+      "client_id", "correlation_id", "id", "occurred_at", "outcome", "target_id", "target_type"]);
+    assert.equal(audits[0]!.get("action"), "chat.conversation_created");
+    assert.equal(audits[0]!.get("target_type"), "support_chat");
+    assert.equal(audits[0]!.get("target_id"), "client");
+    assert.equal(audits[0]!.get("client_id"), "client");
+
+    // Package expiry keeps it unlocked.
+    await db.doc("customer_purchases/client/purchases/active-package").update({
+      purchased_at: Timestamp.fromMillis(Date.now() - 3 * 86_400_000),
+      expires_at: Timestamp.fromMillis(Date.now() - 86_400_000) });
+    assert.deepEqual(await chat.open(client, "client"), opened);
+    // An intake re-request, a removed package and an unpublished plan would lock a new client,
+    // but the recorded unlock stays.
+    await db.doc("client_intakes/client").update({ status: "information_requested",
+      review_action: "information_requested" });
+    await db.doc("customer_purchases/client/purchases/active-package").delete();
+    await db.doc("diet_plans/first-plan").update({ status: "draft" });
+    assert.equal(await db.runTransaction(tx => firstValidPublication(db, "client", tx)), null);
+    assert.deepEqual(await chat.open(client, "client"), opened);
+    assert.deepEqual((await conversation.get()).data(), stored);
+    assert.equal((await chatAudits()).length, 1);
+  });
+
+  it("lets the client and currently assigned staff into Support Chat, never the dietitian or admins", async () => {
+    const chat = new SupportChatService(db, new FirestoreAuditWriter(db));
+    const preferences = new FirestorePrivacyPreferencesRepository(db, new FirestoreAuditWriter(db));
+    const consent = (shareSupportChat: boolean) => preferences.updateSharing("client", { shareSupportChat }, clientConsent);
+    const tryOpen = (user: Awaited<ReturnType<typeof chatUser>>, clientId = "client") => chat.open(user, clientId);
+    const send = (user: Awaited<ReturnType<typeof chatUser>>) =>
+      db.runTransaction(tx => chat.authorize(tx, user, "client", "send"));
+    const refused = (promise: Promise<unknown>) => assert.rejects(promise, PrivateRecordAuthorizationError);
+    await seedMealPhotoPlan();
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff", "ceo"] }).expect(200);
+    const client = await chatUser("client"), staff = await chatUser("staff");
+    const dietitian = await chatUser("dietitian"), admin = await chatUser("ceo"), other = await chatUser("other");
+
+    // Consent off (the default): the client reads their history but cannot send; staff have no access.
+    const locked = await tryOpen(client);
+    assert(locked.status === "unlocked" && locked.can_send === false);
+    await assert.rejects(send(client), (error: PrivateRecordAuthorizationError) =>
+      error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareSupportChat");
+    await refused(tryOpen(staff));
+
+    await consent(true);
+    const opened = await tryOpen(client);
+    assert(opened.status === "unlocked" && opened.can_send === true);
+    assert.equal((await db.runTransaction(tx => chat.authorize(tx, client, "client", "send"))).canSend, true);
+    const forStaff = await tryOpen(staff);
+    assert(forStaff.status === "unlocked" && forStaff.can_send === true);
+    assert.deepEqual(forStaff.conversation, opened.conversation);
+    // The assigned dietitian, an admin on the team and another client are refused.
+    for (const user of [dietitian, admin, other]) {
+      await refused(tryOpen(user));
+      await refused(send(user));
+    }
+    await refused(tryOpen(client, "other"));
+
+    // Turning consent off after unlock: staff lose access at once; the client still reads.
+    await consent(false);
+    await refused(tryOpen(staff));
+    const history = await tryOpen(client);
+    assert(history.status === "unlocked" && history.can_send === false);
+    await refused(send(client));
+    await consent(true);
+    await tryOpen(staff);
+
+    // Removed staff lose access immediately; newly assigned staff need no conversation update.
+    const before = (await db.doc("conversations/client").get()).data();
+    await extraStaff("new-staff");
+    const newStaff = await chatUser("new-staff");
+    await refused(tryOpen(newStaff));
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["new-staff", "ceo"] }).expect(200);
+    await refused(tryOpen(staff));
+    await refused(send(staff));
+    assert.equal((await tryOpen(newStaff)).status, "unlocked");
+    assert.deepEqual((await db.doc("conversations/client").get()).data(), before);
+
+    // Inactive accounts and stale role revisions are refused.
+    await db.doc("users/new-staff").update({ account_status: "inactive" });
+    await refused(tryOpen(newStaff));
+    await db.doc("users/new-staff").update({ account_status: "active" });
+    await tryOpen(newStaff);
+    await refused(tryOpen({ ...newStaff, roleRevision: (newStaff.roleRevision ?? 0) + 1 }));
+    await refused(tryOpen({ ...client, roleRevision: (client.roleRevision ?? 0) + 1 }));
+    await db.doc("client_assignments/client").update({ "team_member_role_revisions.new-staff": 7 });
+    await refused(tryOpen(newStaff));
+    await db.doc("users/client").update({ account_status: "inactive" });
+    await refused(tryOpen(client));
+    assert.equal((await chatAudits()).length, 1);
+  });
+
+  it("never returns Support Chat documents from the legacy conversation and message routes", async () => {
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_nutrition_records: true, share_support_chat: true }).expect(200);
+    // Records that pass every legacy participant, sender and recipient check.
+    const thread = { client_id: "client", participant_ids: ["client", "staff"], last_message: "Thread text" };
+    const message = { client_id: "client", sender_id: "client", recipient_id: "staff", body: "Message text" };
+    await db.doc("conversations/plain-thread").set(thread);
+    await db.doc("messages/plain-message").set(message);
+    await db.doc("conversations/client").set({ ...thread, kind: "support_chat", last_message: "Chat text" });
+    await db.doc("messages/chat-message").set({ ...message, kind: "support_chat", body: "Chat text" });
+    for (const uid of ["client", "staff"]) {
+      const plainThread = await request(api).get("/conversations/plain-thread").set(bearer(uid)).expect(200);
+      assert.equal(plainThread.body.data.conversation.last_message, "Thread text");
+      const plainMessage = await request(api).get("/messages/plain-message").set(bearer(uid)).expect(200);
+      assert.equal(plainMessage.body.data.message.body, "Message text");
+      for (const path of ["/conversations/client", "/messages/chat-message"]) {
+        const response = await request(api).get(path).set(bearer(uid));
+        denied(response);
+        assert(!JSON.stringify(response.body).includes("Chat text"));
+      }
+    }
+  });
+
+  // Support Chat sending (B4 step 3), over HTTP with real identities.
+  let chatRequestCounter = 0;
+  const newChatRequestId = () => `chat-request-${String(++chatRequestCounter).padStart(8, "0")}`;
+  const sendChat = (uid: string, text: unknown, requestId: unknown = newChatRequestId(), clientId = "client") =>
+    request(api).post(`/support-chat/${clientId}/messages`).set(bearer(uid)).send({ text, request_id: requestId });
+  const storedMessages = async (clientId = "client") =>
+    (await db.collection(`conversations/${clientId}/messages`).orderBy("sequence").get()).docs;
+  const sentAudits = async () => (await chatAudits()).filter(event => event.get("action") === "chat.message_sent");
+  async function openChat(staffIds = ["staff"], shareSupportChat = true) {
+    await seedMealPhotoPlan();
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: staffIds }).expect(200);
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_support_chat: shareSupportChat }).expect(200);
+  }
+  async function assertNoChatWrites(conversationExists: boolean) {
+    assert.equal((await db.doc("conversations/client").get()).exists, conversationExists);
+    assert.equal((await storedMessages()).length, 0);
+    assert.equal((await sentAudits()).length, 0);
+  }
+
+  it("sends Support Chat messages from the client and assigned staff with server-side sender details", async () => {
+    await openChat();
+    await db.doc("users/staff").update({ full_name: "Sita Staff" });
+    const clientRequest = newChatRequestId();
+    const first = await sendChat("client", "  Hello, I had lunch.\r\nCall me on +977 9801234567  ", clientRequest)
+      .expect(201);
+    const message = first.body.data.message;
+    assert.deepEqual(Object.keys(message).sort(),
+      ["created_at", "id", "sender_id", "sender_name", "sender_role", "text", "type"]);
+    assert.equal(message.id, supportChatMessageId("client", "client", clientRequest));
+    assert.equal(message.text, "Hello, I had lunch.\nCall me on +977 9801234567");
+    assert.deepEqual([message.sender_id, message.sender_role, message.sender_name],
+      ["client", "client", "Client"]);   // no stored name: the role, never the e-mail address
+    const second = (await sendChat("staff", "Thanks! Write to staff@example.com 😀").expect(201)).body.data.message;
+    assert.deepEqual([second.sender_id, second.sender_role, second.sender_name],
+      ["staff", "staff", "Sita Staff"]);
+    const third = (await sendChat("client", "Dinner was dal bhat.").expect(201)).body.data.message;
+    // Sequences stay internal (B5 privacy fix): 1, 2, 3 in Firestore, never in the response.
+    for (const sent of [message, second, third]) assert.equal(sent.sequence, undefined);
+
+    const stored = await storedMessages();
+    assert.deepEqual(stored.map(doc => doc.id), [message.id, second.id, third.id]);
+    for (const [index, doc] of stored.entries()) {
+      const data = doc.data();
+      assert.deepEqual(Object.keys(data).sort(), ["client_id", "created_at", "kind", "request_fingerprint",
+        "sender_id", "sender_name", "sender_role", "sequence", "text", "type"]);
+      assert.equal(data.kind, "support_chat_message");
+      assert.equal(data.type, "text");
+      assert.equal(data.client_id, "client");
+      assert.equal(data.sequence, index + 1);
+      assert.equal(data.request_fingerprint, messageFingerprint(data.text));
+      assert(data.created_at instanceof Timestamp);
+    }
+    assert.equal(message.created_at, stored[0]!.get("created_at").toDate().toISOString());
+    const conversation = (await db.doc("conversations/client").get()).data()!;
+    assert.equal(conversation.kind, "support_chat");
+    assert.equal(conversation.unlocked_plan_id, "meal-photo-plan");
+    assert.equal(conversation.message_count, 3);
+    assert(conversation.last_message_at.isEqual(stored[2]!.get("created_at")));
+    assert(conversation.last_client_message_at.isEqual(stored[2]!.get("created_at")));
+    assert(conversation.last_staff_message_at.isEqual(stored[1]!.get("created_at")));
+
+    // The first message unlocked the conversation in the same commit: one creation event, then one per message.
+    const audits = await chatAudits();
+    assert.deepEqual(audits.map(event => event.get("action")).sort(),
+      ["chat.conversation_created", "chat.message_sent", "chat.message_sent", "chat.message_sent"]);
+    const sent = await sentAudits();
+    for (const event of sent) {
+      assert.deepEqual(Object.keys(event.data()).sort(), ["action", "actor_id", "actor_name", "actor_role", "client_id",
+        "correlation_id", "id", "occurred_at", "outcome", "record_ids", "target_id", "target_type"]);
+      assert.equal(event.get("target_type"), "support_chat");
+      assert.equal(event.get("target_id"), "client");
+      assert.equal(event.get("outcome"), "succeeded");
+    }
+    assert.deepEqual(sent.map(event => event.get("record_ids")[0]).sort(), [message.id, second.id, third.id].sort());
+    const allAudits = JSON.stringify((await db.collection("audit_events").get()).docs.map(doc => doc.data()));
+    for (const secret of ["Hello", "lunch", "9801234567", "staff@example.com", "dal bhat", clientRequest,
+      ...stored.map(doc => doc.get("request_fingerprint"))]) {
+      assert(!allAudits.includes(secret), secret);
+    }
+
+    // Sender details in the request are refused, never used.
+    for (const extra of [{ sender_id: "staff" }, { sender_role: "staff" }, { sender_name: "Admin" }, { sequence: 9 }]) {
+      const response = await request(api).post("/support-chat/client/messages").set(bearer("client"))
+        .send({ text: "Spoofed", request_id: newChatRequestId(), ...extra }).expect(400);
+      assert.equal(response.body.code, "invalid-argument");
+    }
+    assert.equal((await storedMessages()).length, 3);
+  });
+
+  it("refuses Support Chat messages from anyone but the client and current, assigned, active staff", async () => {
+    await openChat(["staff", "ceo"]);
+    await extraStaff("other-staff");
+    const before = await db.doc("conversations/client").get();
+    // The dietitian and an admin are refused even on the care team; another client and unassigned staff too.
+    for (const uid of ["dietitian", "ceo", "other", "other-staff"]) {
+      denied(await sendChat(uid, "Hello"));
+    }
+    denied(await sendChat("client", "Hello", newChatRequestId(), "other"));
+    // Removed staff lose access at once.
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["other-staff"] }).expect(200);
+    denied(await sendChat("staff", "Hello"));
+    await sendChat("other-staff", "Hello from the new team").expect(201);
+    // Inactive accounts are refused.
+    await db.doc("users/other-staff").update({ account_status: "inactive" });
+    denied(await sendChat("other-staff", "Hello"));
+    assert.equal(before.exists, false);
+    assert.equal((await storedMessages()).length, 1);
+    assert.equal((await sentAudits()).length, 1);
+    await request(api).post("/support-chat/bad.id/messages").set(bearer("client"))
+      .send({ text: "Hello", request_id: newChatRequestId() }).expect(400);
+  });
+
+  it("lets the client send only with Support Chat consent, independent of meal-photo consent", async () => {
+    await openChat(["staff"], false);
+    const meal = await seedMealPhotoPlan();
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=", "base64");
+    const upload = (key: string) => request(api).post("/clients/client/records/meal-photos/scheduled")
+      .set(bearer("client")).set("X-FitNep-Scheduled-Meal", JSON.stringify(meal)).set("X-FitNep-Upload-Id", key)
+      .type("png").send(png);
+    const patch = (body: Record<string, unknown>) =>
+      request(api).patch("/privacy/preferences").set(bearer("client")).send(body).expect(200);
+
+    // Support Chat consent off, meal photos on: photos upload, the client cannot send and staff are refused.
+    await patch({ share_meal_photos: true });
+    await upload("chat-send-photo-00001").expect(201);
+    denied(await sendChat("client", "Hello"), "support-chat-sharing-required");
+    denied(await sendChat("staff", "Hello"));
+    // The refused texts wrote nothing; the photo alone unlocked the chat and became its message (B5).
+    assert.deepEqual((await storedMessages()).map(doc => doc.get("type")), ["meal_photo"]);
+    assert.equal((await sentAudits()).length, 1);
+    // Support Chat consent on, meal photos off: messages send, photos are refused.
+    await patch({ share_support_chat: true, share_meal_photos: false });
+    await sendChat("client", "Hello").expect(201);
+    await sendChat("staff", "Hi there").expect(201);
+    denied(await upload("chat-send-photo-00002"), "meal-photo-sharing-required");
+    // Turning Support Chat consent off again stops sending at once; meal photos follow their own choice.
+    await patch({ share_support_chat: false, share_meal_photos: true });
+    denied(await sendChat("client", "Again"), "support-chat-sharing-required");
+    denied(await sendChat("staff", "Again"));
+    await upload("chat-send-photo-00003").expect(201);
+    // Two texts, plus (B5) one chat message per saved meal photo, whatever the Support Chat consent.
+    const stored = await storedMessages();
+    assert.equal(stored.filter(doc => doc.get("type") === "text").length, 2);
+    assert.equal(stored.filter(doc => doc.get("type") === "meal_photo").length, 2);
+    assert.equal((await sentAudits()).length, 4);
+    assert.equal((await db.collection("client_records/client/meal-photos").get()).size, 2);
+  });
+
+  it("refuses messages while Support Chat is locked and creates nothing", async () => {
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_support_chat: true }).expect(200);
+    for (const uid of ["client", "staff"]) {
+      const response = await sendChat(uid, "Hello").expect(409);
+      assert.deepEqual(response.body, { code: "support-chat-locked",
+        error: "Support Chat opens after your first diet plan is published." });
+    }
+    await assertNoChatWrites(false);
+    assert.equal((await chatAudits()).length, 0);
+  });
+
+  it("refuses invalid messages and request IDs without writing anything", async () => {
+    await openChat();
+    for (const [text, requestId] of [["", undefined], ["   \n\t ", undefined], ["a".repeat(2001), undefined],
+      ["Hi\u0000", undefined], ["Pay \u202eabc", undefined], ["Hi \ud83d", undefined], [42, undefined],
+      [undefined, undefined], ["Hello", "short"], ["Hello", "bad id with spaces"], ["Hello", 1234567890123456]]) {
+      const response = await sendChat("client", text, requestId ?? newChatRequestId()).expect(400);
+      assert.equal(response.body.code, "invalid-argument");
+    }
+    await request(api).post("/support-chat/client/messages").set(bearer("client"))
+      .send({ text: "Hello", request_id: newChatRequestId(), type: "photo" }).expect(400);
+    await request(api).post("/support-chat/client/messages").set(bearer("client")).send([]).expect(400);
+    await assertNoChatWrites(false);
+    assert.equal((await chatAudits()).length, 0);
+    // 2,000 emoji are accepted.
+    await sendChat("client", "😀".repeat(2000)).expect(201);
+  });
+
+  it("returns the stored message for an identical retry and refuses different text under the same request ID", async () => {
+    await openChat();
+    const requestId = newChatRequestId();
+    const first = (await sendChat("client", "Hello", requestId).expect(201)).body.data.message;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      assert.deepEqual((await sendChat("client", "  Hello\r\n", requestId).expect(200)).body.data.message, first);
+    }
+    const conflict = await sendChat("client", "Hello again", requestId).expect(409);
+    assert.deepEqual(conflict.body, { code: "request-conflict", error: "This message was already sent with different text." });
+    // The same request ID from another sender is a different message.
+    const staffMessage = (await sendChat("staff", "Hello", requestId).expect(201)).body.data.message;
+    assert.notEqual(staffMessage.id, first.id);
+    const stored = await storedMessages();
+    assert.deepEqual(stored.map(doc => [doc.id, doc.get("text")]), [[first.id, "Hello"], [staffMessage.id, "Hello"]]);
+    assert.equal((await sentAudits()).length, 2);
+    assert.equal((await db.doc("conversations/client").get()).get("message_count"), 2);
+  });
+
+  it("creates one message for concurrent identical requests and gapless sequences for concurrent sends", async () => {
+    await openChat();
+    await sendChat("client", "First").expect(201);   // the conversation exists from here on
+    const requestId = newChatRequestId();
+    const identical = await Promise.all(Array.from({ length: 6 }, () => sendChat("client", "Same message", requestId)));
+    for (const response of identical) {
+      assert([200, 201, 503].includes(response.status), String(response.status));
+      if (response.status === 503) assert.equal(response.body.code, "support-chat-busy");
+    }
+    assert(identical.filter(response => response.status === 201).length <= 1);
+    const replay = (await sendChat("client", "Same message", requestId)).body.data.message;
+    assert.equal(replay.id, supportChatMessageId("client", "client", requestId));
+    for (const response of identical.filter(response => response.status < 300)) {
+      assert.deepEqual(response.body.data.message, replay);
+    }
+    assert.equal((await storedMessages()).filter(doc => doc.id === replay.id).length, 1);
+    assert.equal((await sentAudits()).filter(event => event.get("record_ids")[0] === replay.id).length, 1);
+
+    // Different messages at once: each accepted one gets the next sequence number, with no gaps or repeats.
+    const distinct = await Promise.all(Array.from({ length: 6 }, (_, index) =>
+      sendChat(index % 2 ? "staff" : "client", `Message ${index}`)));
+    for (const response of distinct) {
+      assert([201, 503].includes(response.status), String(response.status));
+    }
+    const stored = await storedMessages();
+    assert.deepEqual(stored.map(doc => doc.get("sequence")), Array.from({ length: stored.length }, (_, index) => index + 1));
+    assert.equal(stored.length, 2 + distinct.filter(response => response.status === 201).length);
+    assert.equal((await db.doc("conversations/client").get()).get("message_count"), stored.length);
+    assert.equal((await sentAudits()).length, stored.length);
+  });
+
+  // Support Chat rate limit (B4 step 4): 30 new messages per sender in 61 seconds, by Firestore read time.
+  const rateLog = (uid: string) => db.doc(`support_chat_rate_limits/${uid}`);
+  const recentEntries = (count: number, millisAgo = 1_000) =>
+    Array.from({ length: count }, (_, index) => Timestamp.fromMillis(Date.now() - millisAgo - index * 10));
+
+  it("refuses the 31st message in the window with 429 and writes nothing", async () => {
+    await openChat();
+    await sendChat("client", "First").expect(201);
+    const conversationBefore = (await db.doc("conversations/client").get()).data();
+    await rateLog("client").set({ sent_at: recentEntries(30) });
+    const response = await sendChat("client", "One too many").expect(429);
+    assert.deepEqual(response.body, { code: "rate-limited",
+      error: "You are sending messages too quickly. Wait a moment and try again." });
+    const retryAfter = Number(response.headers["retry-after"]);
+    assert(Number.isInteger(retryAfter) && retryAfter >= 1 && retryAfter <= 61, String(retryAfter));
+    assert.deepEqual((await db.doc("conversations/client").get()).data(), conversationBefore);
+    assert.equal((await storedMessages()).length, 1);
+    assert.equal((await sentAudits()).length, 1);
+    assert.equal((await rateLog("client").get()).get("sent_at").length, 30);
+    // The limit is per sender: staff can still reply.
+    await sendChat("staff", "Staff reply").expect(201);
+    // Once the entries are older than the window, the client can send again and the log is pruned.
+    await rateLog("client").set({ sent_at: recentEntries(30, 62_000) });
+    await sendChat("client", "Back again").expect(201);
+    const log = (await rateLog("client").get()).data()!;
+    assert.deepEqual(Object.keys(log), ["sent_at"]);
+    assert.equal(log.sent_at.length, 1);
+    // The stored entry is the Firestore read time: close to, never after, the message's commit time.
+    const latest = (await storedMessages()).at(-1)!.get("created_at") as Timestamp;
+    assert(log.sent_at[0].toMillis() <= latest.toMillis() && latest.toMillis() - log.sent_at[0].toMillis() < 5_000);
+    // A malformed log fails closed.
+    await rateLog("client").set({ sent_at: ["not a time"] });
+    assert.equal((await sendChat("client", "Hello")).status, 503);
+    assert.equal((await storedMessages()).length, 3);
+  });
+
+  it("uses no rate-limit slot for an identical retry", async () => {
+    await openChat();
+    await sendChat("client", "First").expect(201);
+    await rateLog("client").set({ sent_at: recentEntries(28) });
+    const requestId = newChatRequestId();
+    const message = (await sendChat("client", "The 30th message", requestId).expect(201)).body.data.message;
+    assert.equal((await rateLog("client").get()).get("sent_at").length, 29);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      assert.deepEqual((await sendChat("client", "The 30th message", requestId).expect(200)).body.data.message, message);
+    }
+    assert.equal((await rateLog("client").get()).get("sent_at").length, 29);
+    await sendChat("client", "Really the 30th").expect(201);
+    // The window is full: new messages are refused, retries of sent ones still return them.
+    await sendChat("client", "The 31st").expect(429);
+    await sendChat("client", "The 30th message", requestId).expect(200);
+    assert.equal((await rateLog("client").get()).get("sent_at").length, 30);
+    assert.equal((await storedMessages()).length, 3);
+    assert.equal((await sentAudits()).length, 3);
+  });
+
+  it("accepts at most 30 of 40 concurrent sends; contention is 503, never 429", async () => {
+    await openChat();
+    await sendChat("client", "First").expect(201);
+    await rateLog("client").delete();
+    const responses = await Promise.all(Array.from({ length: 40 }, (_, index) => sendChat("client", `Burst ${index}`)));
+    const byStatus = new Map<number, number>();
+    for (const response of responses) {
+      byStatus.set(response.status, (byStatus.get(response.status) ?? 0) + 1);
+      assert([201, 429, 503].includes(response.status), `${response.status} ${JSON.stringify(response.body)}`);
+      if (response.status === 429) {
+        assert.equal(response.body.code, "rate-limited");
+        assert(Number(response.headers["retry-after"]) >= 1);
+      }
+      if (response.status === 503) {
+        assert.equal(response.body.code, "support-chat-busy");
+        assert.equal(response.headers["retry-after"], "1");
+      }
+    }
+    const accepted = byStatus.get(201) ?? 0;
+    assert(accepted >= 1 && accepted <= 30, JSON.stringify([...byStatus]));
+    const stored = await storedMessages();
+    assert.equal(stored.length, 1 + accepted);
+    assert.deepEqual(stored.map(doc => doc.get("sequence")), Array.from({ length: stored.length }, (_, index) => index + 1));
+    assert.equal((await db.doc("conversations/client").get()).get("message_count"), stored.length);
+    assert.equal((await sentAudits()).length, stored.length);
+    assert.equal((await rateLog("client").get()).get("sent_at").length, accepted);
+    // Refused sends saved nothing, so sending the same request again is safe; the log decides the outcome.
+    const more = await sendChat("client", "After the burst");
+    assert.equal(more.status, accepted === 30 ? 429 : 201);
+    console.log(`B4 step 4 burst: ${JSON.stringify(Object.fromEntries(byStatus))}`);
+
+    // With 25 slots already used, a second burst of 40 can add at most 5, whatever the contention.
+    await rateLog("client").set({ sent_at: recentEntries(25) });
+    const before = (await storedMessages()).length;
+    const second = await Promise.all(Array.from({ length: 40 }, (_, index) => sendChat("client", `Second burst ${index}`)));
+    for (const response of second) assert([201, 429, 503].includes(response.status), String(response.status));
+    const secondAccepted = second.filter(response => response.status === 201).length;
+    assert(secondAccepted <= 5, String(secondAccepted));
+    assert.equal((await storedMessages()).length, before + secondAccepted);
+    assert.equal((await rateLog("client").get()).get("sent_at").length, 25 + secondAccepted);
+    // Fill the window, then every send in a burst is refused with 429.
+    await rateLog("client").set({ sent_at: recentEntries(30) });
+    const full = await Promise.all(Array.from({ length: 10 }, (_, index) => sendChat("client", `Full ${index}`)));
+    for (const response of full) assert([429, 503].includes(response.status), String(response.status));
+    assert(full.some(response => response.status === 429));
+    assert.equal((await storedMessages()).length, before + secondAccepted);
+    console.log(`B4 step 4 second burst accepted ${secondAccepted}; full window: ${full.map(r => r.status).join(",")}`);
+  });
+
+  // Support Chat state and history (B4 step 5).
+  const chatState = (uid: string, clientId = "client") =>
+    request(api).get(`/support-chat/${clientId}`).set(bearer(uid));
+  const chatHistory = (uid: string, query: Record<string, string> = {}, clientId = "client") =>
+    request(api).get(`/support-chat/${clientId}/messages`).query(query).set(bearer(uid));
+  const readAudits = async () => (await chatAudits()).filter(event => event.get("action") === "chat.read");
+  /** Everything a read must leave unchanged: messages, the conversation and the rate logs. */
+  const chatSnapshot = async () => JSON.stringify({
+    messages: (await storedMessages()).map(doc => [doc.id, doc.data()]),
+    conversation: (await db.doc("conversations/client").get()).data() ?? null,
+    rateLogs: (await db.collection("support_chat_rate_limits").get()).docs.map(doc => [doc.id, doc.data()]),
+  });
+  /** The stored sequences of API messages (the API itself no longer returns them). */
+  const sequencesOf = (messages: { id: string }[]) => Promise.all(messages.map(async message =>
+    (await db.doc(`conversations/client/messages/${message.id}`).get()).get("sequence") as number));
+  /** The ID (and so the cursor) of the stored message with this sequence. */
+  const idAt = async (sequence: number) =>
+    (await db.collection("conversations/client/messages").where("sequence", "==", sequence).get()).docs[0]!.id;
+  async function readAllPages(uid: string, limit: string) {
+    const pages: number[][] = [];
+    let before: string | null | undefined;
+    do {
+      const query: Record<string, string> = { limit };
+      if (before) query.before = before;
+      const page = (await chatHistory(uid, query).expect(200)).body.data;
+      if (page.next_before !== null) assert.match(page.next_before, /^[a-f0-9]{64}$/);
+      pages.push(await sequencesOf(page.messages));
+      before = page.next_before;
+    } while (before);
+    return pages;
+  }
+
+  it("returns the locked state and refuses history before unlock, writing nothing", async () => {
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_support_chat: true }).expect(200);
+    for (const uid of ["client", "staff"]) {
+      assert.deepEqual((await chatState(uid).expect(200)).body, { data: { support_chat: { status: "locked" } } });
+      const history = await chatHistory(uid).expect(409);
+      assert.equal(history.body.code, "support-chat-locked");
+    }
+    assert.equal((await db.doc("conversations/client").get()).exists, false);
+    assert.equal((await db.collection("conversations/client/messages").get()).size, 0);
+    assert.equal((await chatAudits()).length, 0);
+  });
+
+  it("lets the client and assigned staff read the chat state and history with content-free read audits", async () => {
+    await openChat();
+    // The first read unlocks a client whose plan was published before publication recorded it (B3).
+    const firstState = (await chatState("client").expect(200)).body.data.support_chat;
+    assert.equal(firstState.status, "unlocked");
+    assert.equal(firstState.can_send, true);
+    assert.deepEqual(Object.keys(firstState.conversation).sort(), ["client_id", "created_at", "last_client_message_at",
+      "last_message_at", "last_staff_message_at", "message_count", "unlocked_at"]);
+    assert.equal(firstState.conversation.message_count, 0);
+    assert.deepEqual((await chatAudits()).map(event => event.get("action")).sort(), ["chat.conversation_created", "chat.read"]);
+    // Empty history.
+    assert.deepEqual((await chatHistory("staff").expect(200)).body, { data: { messages: [], next_before: null } });
+
+    await sendChat("client", "Hello, I had lunch: rice and dal.").expect(201);
+    await sendChat("staff", "Thanks, call 9801234567 if needed.").expect(201);
+    const before = await chatSnapshot();
+    const auditsBefore = new Set((await readAudits()).map(event => event.id));
+    for (const uid of ["client", "staff"]) {
+      const state = (await chatState(uid).expect(200)).body.data.support_chat;
+      assert.equal(state.conversation.message_count, 2);
+      assert.notEqual(state.conversation.last_client_message_at, null);
+      assert.notEqual(state.conversation.last_staff_message_at, null);
+      const page = (await chatHistory(uid).expect(200)).body.data;
+      assert.equal(page.next_before, null);
+      assert.deepEqual(page.messages.map((message: { text: string }) => message.text),
+        ["Hello, I had lunch: rice and dal.", "Thanks, call 9801234567 if needed."]);
+      for (const message of page.messages) {
+        assert.deepEqual(Object.keys(message).sort(),
+          ["created_at", "id", "sender_id", "sender_name", "sender_role", "text", "type"]);
+      }
+      assert(!JSON.stringify(page).includes("request_fingerprint"));
+      assert(!JSON.stringify(page).includes("sent_at"));
+    }
+    // Reads change no message, conversation or rate log; each read wrote one chat.read event.
+    assert.equal(await chatSnapshot(), before);
+    const reads = (await readAudits()).filter(event => !auditsBefore.has(event.id));
+    assert.equal(reads.length, 4);
+    const messageIds = (await storedMessages()).map(doc => doc.id).sort();
+    for (const event of reads) {
+      const keys = Object.keys(event.data()).sort();
+      assert.equal(event.get("target_type"), "support_chat");
+      assert.equal(event.get("target_id"), "client");
+      assert.equal(event.get("client_id"), "client");
+      if (keys.includes("record_ids")) assert.deepEqual([...event.get("record_ids")].sort(), messageIds);
+      assert.deepEqual(keys.filter(key => key !== "record_ids"), ["action", "actor_id", "actor_name", "actor_role",
+        "client_id", "correlation_id", "id", "occurred_at", "outcome", "target_id", "target_type"]);
+    }
+    assert.equal(reads.filter(event => event.get("record_ids")).length, 2);
+    const audits = JSON.stringify((await db.collection("audit_events").get()).docs.map(doc => doc.data()));
+    for (const secret of ["rice", "dal", "9801234567", ...(await storedMessages()).map(doc => doc.get("request_fingerprint"))]) {
+      assert(!audits.includes(secret), secret);
+    }
+  });
+
+  it("refuses chat reads to everyone but the client and current, assigned, active staff", async () => {
+    await openChat(["staff", "ceo"]);
+    await sendChat("client", "Private message").expect(201);
+    await extraStaff("other-staff");
+    const reads = (await readAudits()).length;
+    await request(api).get("/support-chat/client").expect(401);
+    await request(api).get("/support-chat/client/messages").expect(401);
+    const refusedAll = async (uid: string, clientId = "client") => {
+      for (const response of [await chatState(uid, clientId), await chatHistory(uid, {}, clientId)]) {
+        denied(response);
+        assert(!JSON.stringify(response.body).includes("Private message"));
+      }
+    };
+    // The dietitian and an admin on the care team, another client and unassigned staff.
+    for (const uid of ["dietitian", "ceo", "other", "other-staff"]) await refusedAll(uid);
+    await refusedAll("client", "other");
+    // Removed staff lose access at once; the newly assigned staff member can read.
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["other-staff"] }).expect(200);
+    await refusedAll("staff");
+    await chatHistory("other-staff").expect(200);
+    // Inactive accounts are refused.
+    await db.doc("users/other-staff").update({ account_status: "inactive" });
+    await refusedAll("other-staff");
+    await db.doc("users/client").update({ account_status: "inactive" });
+    await refusedAll("client");
+    assert.equal((await readAudits()).length, reads + 1);
+  });
+
+  it("keeps the client's history readable without Support Chat consent and refuses staff, apart from meal-photo consent", async () => {
+    await openChat();
+    await sendChat("client", "Before withdrawal").expect(201);
+    await sendChat("staff", "Staff reply").expect(201);
+    const patch = (body: Record<string, unknown>) =>
+      request(api).patch("/privacy/preferences").set(bearer("client")).send(body).expect(200);
+    // Consent withdrawn; meal-photo and nutrition-record sharing on.
+    await patch({ share_support_chat: false, share_meal_photos: true, share_nutrition_records: true });
+    const state = (await chatState("client").expect(200)).body.data.support_chat;
+    assert.equal(state.status, "unlocked");
+    assert.equal(state.can_send, false);
+    assert.equal((await chatHistory("client").expect(200)).body.data.messages.length, 2);
+    denied(await sendChat("client", "Again"), "support-chat-sharing-required");
+    denied(await chatState("staff"));
+    denied(await chatHistory("staff"));
+    // Consent back on: staff read again; meal photos off does not matter.
+    await patch({ share_support_chat: true, share_meal_photos: false });
+    assert.equal((await chatHistory("staff").expect(200)).body.data.messages.length, 2);
+    assert.equal((await chatState("client").expect(200)).body.data.support_chat.can_send, true);
+  });
+
+  it("pages history oldest first without repeats or gaps, also while messages arrive", async () => {
+    await openChat();
+    for (let index = 1; index <= 12; index++) await sendChat(index % 3 ? "client" : "staff", `Message ${index}`).expect(201);
+    const sequences = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index);
+    assert.deepEqual(await readAllPages("client", "5"), [sequences(8, 12), sequences(3, 7), sequences(1, 2)]);
+    assert.deepEqual(await readAllPages("staff", "4"), [sequences(9, 12), sequences(5, 8), sequences(1, 4)]);
+    assert.deepEqual(await readAllPages("client", "50"), [sequences(1, 12)]);
+    assert.deepEqual(await readAllPages("client", "12"), [sequences(1, 12)]);   // exactly one full page
+    // Default page size is 50.
+    assert.equal((await chatHistory("client").expect(200)).body.data.messages.length, 12);
+
+    // New messages between pages do not shift older pages.
+    const first = (await chatHistory("client", { limit: "5" }).expect(200)).body.data;
+    assert.deepEqual(await sequencesOf(first.messages), sequences(8, 12));
+    await sendChat("staff", "Arrived while paging").expect(201);
+    await sendChat("client", "Also new").expect(201);
+    const second = (await chatHistory("client", { limit: "5", before: String(first.next_before) }).expect(200)).body.data;
+    assert.deepEqual(await sequencesOf(second.messages), sequences(3, 7));
+    const third = (await chatHistory("client", { limit: "5", before: String(second.next_before) }).expect(200)).body.data;
+    assert.deepEqual(await sequencesOf(third.messages), sequences(1, 2));
+    assert.equal(third.next_before, null);
+    // The newest page now starts with the new messages.
+    const newest = (await chatHistory("client", { limit: "2" }).expect(200)).body.data;
+    assert.deepEqual(newest.messages.map((message: { text: string }) => message.text), ["Arrived while paging", "Also new"]);
+    // The cursor is the oldest message's ID, never its sequence.
+    assert.equal(newest.next_before, await idAt(13));
+    assert.equal(newest.next_before, newest.messages[0].id);
+  });
+
+  it("refuses invalid cursors and page sizes without reading or auditing", async () => {
+    await openChat();
+    await sendChat("client", "Hello").expect(201);
+    const reads = (await readAudits()).length;
+    const invalid: Record<string, string>[] = [{ before: "0" }, { before: "-1" }, { before: "1.5" }, { before: "abc" },
+      { before: "" }, { before: "1" }, { before: "A".repeat(64) }, { before: "a".repeat(63) },
+      { limit: "0" }, { limit: "51" }, { limit: "ten" }, { after: "1" }, { cursor: "x" }];
+    for (const query of invalid) {
+      const response = await chatHistory("client", query).expect(400);
+      assert.equal(response.body.code, "invalid-argument", JSON.stringify(query));
+    }
+    const repeated = await request(api).get("/support-chat/client/messages?before=2&before=3").set(bearer("client"))
+      .expect(400);
+    assert.equal(repeated.body.code, "invalid-argument");
+    await request(api).get("/support-chat/bad.id/messages").set(bearer("client")).expect(400);
+    assert.equal((await readAudits()).length, reads);
+  });
+
+  it("never returns malformed stored message records", async () => {
+    await openChat();
+    await sendChat("client", "Valid one").expect(201);
+    await sendChat("staff", "Valid two").expect(201);
+    const messages = db.collection("conversations/client/messages");
+    const valid = (await storedMessages())[0]!.data();
+    // Damaged documents with whole-number sequences are left out; their fields never appear.
+    await messages.doc("wrong-kind").set({ ...valid, sequence: 3, kind: "other", text: "Leaked wrong kind" });
+    await messages.doc("wrong-role").set({ ...valid, sequence: 4, sender_role: "admin", text: "Leaked role" });
+    await messages.doc("wrong-client").set({ ...valid, sequence: 5, client_id: "other", text: "Leaked client" });
+    await messages.doc("no-time").set({ ...valid, sequence: 6, created_at: "yesterday", text: "Leaked time" });
+    await messages.doc("text-sequence").set({ ...valid, sequence: "7", text: "Leaked string sequence" });
+    await messages.doc("no-sequence").set({ ...valid, sequence: null, text: "Leaked null sequence" });
+    const page = (await chatHistory("client").expect(200)).body;
+    assert.deepEqual(page.data.messages.map((message: { text: string }) => message.text), ["Valid one", "Valid two"]);
+    assert(!JSON.stringify(page).includes("Leaked"));
+    // Paging over them still reaches every valid message.
+    // Damaged documents are skipped while filling a page (B5 step 3), so no page comes back empty.
+    assert.deepEqual(await readAllPages("client", "2"), [[1, 2]]);
+    // A sequence that is not a whole number fails the read rather than risk an unstable cursor.
+    await messages.doc("fraction").set({ ...valid, sequence: 2.5, text: "Leaked fraction" });
+    const failed = await chatHistory("client");
+    assert.equal(failed.status, 503);
+    assert(!JSON.stringify(failed.body).includes("Leaked"));
+  });
+
+  // Meal photos in Support Chat (B5 step 2): every new meal-photo record gets one message in the same commit.
+  const chatPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=", "base64");
+  const otherPng = (index: number) => Buffer.concat([chatPng, Buffer.from([index])]);
+  const scheduledPhoto = (key: string, meal: object, bytes = chatPng, target = request(api)) =>
+    target.post("/clients/client/records/meal-photos/scheduled").set(bearer("client"))
+      .set("X-FitNep-Upload-Id", key).set("X-FitNep-Scheduled-Meal", JSON.stringify(meal)).type("png").send(bytes);
+  const plainPhoto = (bytes = chatPng, target = request(api)) =>
+    target.post("/clients/client/records/meal-photos").set(bearer("client")).type("png").send(bytes);
+  const photoMessages = async () => (await storedMessages()).filter(doc => doc.get("type") === "meal_photo");
+  const photoRecords = async () => (await db.collection("client_records/client/meal-photos").get()).docs;
+  const shareMealPhotos = () => request(api).patch("/privacy/preferences").set(bearer("client"))
+    .send({ share_meal_photos: true }).expect(200);
+  /** Every meal-photo record has exactly one photo message, and every photo message a record. */
+  async function assertOneMessagePerPhoto() {
+    const records = (await photoRecords()).map(doc => doc.id).sort();
+    const messages = await photoMessages();
+    assert.deepEqual(messages.map(doc => doc.get("photo_record_id")).sort(), records);
+    for (const doc of messages) assert.equal(doc.id, supportChatPhotoMessageId("client", doc.get("photo_record_id")));
+  }
+  function cloudinaryFake() {
+    const assets = new Map<string, Buffer>();
+    const control: { failure?: "after" } = {};
+    const storage = {
+      async write(id: string, photo: Buffer) {
+        if (assets.has(id)) throw new Error("Upload unavailable.");
+        assets.set(id, photo);
+        if (control.failure === "after") throw new Error("Lost storage response.");
+      },
+      async read(id: string) {
+        if (control.failure === "after") throw new PrivateRecordsError(503, "Read unavailable.");
+        const photo = assets.get(id);
+        if (!photo) throw new PrivateRecordsError(404, "Photo not found.");
+        return photo;
+      },
+    };
+    const deps = createFitnepDependencies(auth, db, storage);
+    return { deps, control, assets, media: () => request(createNotificationApp(deps)) };
+  }
+
+  it("adds one meal-photo message per new photo with the next sequence and counters, using the unlock fallback", async () => {
+    await openChat();
+    await shareMealPhotos();
+    const meal = await seedMealPhotoPlan();
+    assert.equal((await db.doc("conversations/client").get()).exists, false);
+    // The first photo unlocks the conversation through the B3 fallback, in the same commit.
+    const first = (await scheduledPhoto("chat-photo-upload-0001", meal).expect(201)).body.data.record;
+    assert.deepEqual(Object.keys(first).sort(), ["details", "id", "recorded_at"]);   // upload response unchanged
+    let conversation = (await db.doc("conversations/client").get()).data()!;
+    assert.equal(conversation.kind, "support_chat");
+    assert.equal(conversation.unlocked_plan_id, "meal-photo-plan");
+    assert.equal(conversation.message_count, 1);
+    assert.deepEqual((await chatAudits()).map(event => event.get("action")).sort(),
+      ["chat.conversation_created", "chat.message_sent"]);
+    const [message] = await photoMessages();
+    assert.equal(message!.id, supportChatPhotoMessageId("client", first.id));
+    const stored = message!.data();
+    assert.deepEqual(Object.keys(stored).sort(), ["client_id", "content_type", "created_at", "kind", "meal",
+      "photo_record_id", "photo_recorded_at", "sender_id", "sender_name", "sender_role", "sequence", "type"]);
+    assert.deepEqual([stored.kind, stored.type, stored.sequence, stored.sender_id, stored.sender_role, stored.sender_name,
+      stored.photo_record_id, stored.content_type],
+      ["support_chat_message", "meal_photo", 1, "client", "client", "Client", first.id, "image/png"]);
+    assert.deepEqual(stored.meal, meal);
+    assert.equal(stored.photo_recorded_at.toDate().toISOString(), first.recorded_at);
+    assert(conversation.last_message_at.isEqual(stored.created_at));
+    assert(conversation.last_client_message_at.isEqual(stored.created_at));
+    assert.equal(conversation.last_staff_message_at, null);
+
+    // Retries of the same upload return the same record and add nothing.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      assert.deepEqual((await scheduledPhoto("chat-photo-upload-0001", meal).expect(201)).body.data.record, first);
+    }
+    await scheduledPhoto("chat-photo-upload-0001", meal, otherPng(1)).expect(409);
+    assert.equal((await photoMessages()).length, 1);
+    assert.equal((await db.doc("conversations/client").get()).get("message_count"), 1);
+    // A text, then a second photo of the same meal and an unscheduled photo: each gets the next sequence.
+    await sendChat("staff", "Looks balanced").expect(201);
+    const second = (await scheduledPhoto("chat-photo-upload-0002", meal, otherPng(2)).expect(201)).body.data.record;
+    const plain = (await plainPhoto(otherPng(3)).expect(201)).body.data.record;
+    const all = await storedMessages();
+    assert.deepEqual(all.map(doc => [doc.get("sequence"), doc.get("type")]),
+      [[1, "meal_photo"], [2, "text"], [3, "meal_photo"], [4, "meal_photo"]]);
+    assert.equal(all[2]!.get("photo_record_id"), second.id);
+    assert.deepEqual(all[2]!.get("meal"), meal);
+    assert.equal(all[3]!.get("photo_record_id"), plain.id);
+    assert.equal(all[3]!.get("meal"), null);
+    conversation = (await db.doc("conversations/client").get()).data()!;
+    assert.equal(conversation.message_count, 4);
+    assert(conversation.last_client_message_at.isEqual(all[3]!.get("created_at")));
+    assert(conversation.last_staff_message_at.isEqual(all[1]!.get("created_at")));
+    await assertOneMessagePerPhoto();
+    // Photo messages never use the text rate log.
+    assert.equal((await rateLog("client").get()).exists, false);
+    assert.equal((await chatAudits()).filter(event => event.get("action") === "chat.conversation_created").length, 1);
+  });
+
+  it("saves photos while Support Chat is locked without creating a conversation or message, and never adds them later", async () => {
+    await shareMealPhotos();
+    const locked = (await plainPhoto().expect(201)).body.data.record;
+    assert.equal((await db.doc("conversations/client").get()).exists, false);
+    assert.equal((await db.collection("conversations/client/messages").get()).size, 0);
+    assert.equal((await chatAudits()).length, 0);
+    // Unlocking later does not backfill it; only photos after the unlock become messages.
+    const meal = await seedMealPhotoPlan();
+    const after = (await scheduledPhoto("chat-photo-after-unlock", meal).expect(201)).body.data.record;
+    const messages = await photoMessages();
+    assert.deepEqual(messages.map(doc => doc.get("photo_record_id")), [after.id]);
+    assert(!messages.some(doc => doc.get("photo_record_id") === locked.id));
+    assert.equal(messages[0]!.get("sequence"), 1);
+  });
+
+  it("adds the message without Support Chat consent and keeps the upload rules unchanged", async () => {
+    const meal = await seedMealPhotoPlan();
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
+    // Support Chat consent alone never allows an upload; nothing is written.
+    await request(api).patch("/privacy/preferences").set(bearer("client")).send({ share_support_chat: true }).expect(200);
+    denied(await scheduledPhoto("chat-photo-no-consent", meal), "meal-photo-sharing-required");
+    assert.equal((await db.doc("conversations/client").get()).exists, false);
+    // Share meal photos on, Support Chat consent off: the photo and its message are saved.
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_support_chat: false, share_meal_photos: true }).expect(200);
+    await scheduledPhoto("chat-photo-chat-consent-off", meal).expect(201);
+    await assertOneMessagePerPhoto();
+    assert.equal((await photoMessages()).length, 1);
+    // Staff, the dietitian and admins still cannot upload; invalid photos write nothing.
+    for (const uid of ["staff", "dietitian", "ceo"]) {
+      const response = await request(api).post("/clients/client/records/meal-photos/scheduled").set(bearer(uid))
+        .set("X-FitNep-Upload-Id", "chat-photo-wrong-role-" + uid).set("X-FitNep-Scheduled-Meal", JSON.stringify(meal))
+        .type("png").send(chatPng);
+      assert.equal(response.status, 403, uid);
+    }
+    await scheduledPhoto("chat-photo-bad-meal-00001", { ...meal, meal_key: "meal-9" }).expect(400);
+    await scheduledPhoto("bad id", meal).expect(400);
+    await request(api).post("/clients/client/records/meal-photos").set(bearer("client")).type("png")
+      .send(Buffer.from("not an image")).expect(400);
+    assert.equal((await photoMessages()).length, 1);
+    await assertOneMessagePerPhoto();
+  });
+
+  it("keeps photo messages outside the text rate limit", async () => {
+    await openChat();
+    await shareMealPhotos();
+    const meal = await seedMealPhotoPlan();
+    await sendChat("client", "First").expect(201);
+    await rateLog("client").set({ sent_at: recentEntries(30) });
+    const before = (await rateLog("client").get()).data();
+    await scheduledPhoto("chat-photo-rate-limit-01", meal).expect(201);
+    await plainPhoto(otherPng(4)).expect(201);
+    assert.deepEqual((await rateLog("client").get()).data(), before);
+    assert.equal((await photoMessages()).length, 2);
+    await sendChat("client", "Text is still limited").expect(429);
+  });
+
+  it("adds one message when a Cloudinary upload finishes, after recovery and on repeated finishes", async () => {
+    await openChat();
+    await shareMealPhotos();
+    const meal = await seedMealPhotoPlan();
+    await sendChat("client", "Before the photos").expect(201);
+    const { deps, control, media } = cloudinaryFake();
+    const pending = db.collection("private_photo_uploads");
+
+    // Normal finish.
+    const finished = (await scheduledPhoto("chat-cloud-finish-0001", meal, chatPng, media()).expect(201)).body.data.record;
+    assert.equal((await photoMessages()).length, 1);
+    assert.equal((await photoMessages())[0]!.get("photo_record_id"), finished.id);
+    // Retries and concurrent duplicates of a finished upload add nothing.
+    await Promise.all([scheduledPhoto("chat-cloud-finish-0001", meal, chatPng, media()).expect(201),
+      scheduledPhoto("chat-cloud-finish-0001", meal, chatPng, media()).expect(201)]);
+    assert.equal((await photoMessages()).length, 1);
+
+    // Concurrent first uploads of the same key: one record, one message.
+    await Promise.all([scheduledPhoto("chat-cloud-race-00001", meal, otherPng(5), media()),
+      scheduledPhoto("chat-cloud-race-00001", meal, otherPng(5), media())]);
+    assert.equal((await photoMessages()).length, 2);
+
+    // The stored upload's response is lost: recovery finishes it with one message, named without the account ID.
+    control.failure = "after";
+    await scheduledPhoto("chat-cloud-recover-001", meal, otherPng(6), media()).expect(503);
+    const reservation = (await pending.get()).docs[0]!;
+    assert.equal((await photoMessages()).length, 2);
+    control.failure = undefined;
+    await reservation.ref.update({ retry_at: Timestamp.fromMillis(Date.now() - 1000) });
+    await deps.privateRecordsStore.recoverPhotoUploads();
+    assert.equal((await pending.get()).size, 0);
+    const recovered = (await photoMessages()).find(doc => doc.get("photo_record_id") === reservation.id)!;
+    assert.equal(recovered.get("sender_name"), "Client");
+    const recoveryAudit = (await sentAudits()).find(event => event.get("record_ids")[0] === recovered.id)!;
+    assert.equal(recoveryAudit.get("actor_id"), "client");
+    assert.equal(recoveryAudit.get("actor_role"), "client");
+    assert.equal(recoveryAudit.get("actor_name"), "Client");
+    // Recovering again, and retrying the upload, change nothing.
+    await deps.privateRecordsStore.recoverPhotoUploads();
+    const replay = (await scheduledPhoto("chat-cloud-recover-001", meal, otherPng(6), media()).expect(201)).body.data.record;
+    assert.equal(replay.id, reservation.id);
+    const all = await storedMessages();
+    assert.deepEqual(all.map(doc => doc.get("sequence")), [1, 2, 3, 4]);
+    assert.equal((await db.doc("conversations/client").get()).get("message_count"), 4);
+    assert.equal((await sentAudits()).length, 4);
+    await assertOneMessagePerPhoto();
+    // The stored photo is still served only through the existing audited route.
+    const preview = await media().get(`/clients/client/records/meal-photos/${finished.id}/photo`).set(bearer("staff"));
+    assert.equal(preview.status, 200);
+    denied(await media().get(`/clients/client/records/meal-photos/${finished.id}/photo`).set(bearer("dietitian")));
+  });
+
+  it("keeps sequences unique and gapless when photos and texts arrive together, with content-free audits", async () => {
+    await openChat();
+    await shareMealPhotos();
+    const meal = await seedMealPhotoPlan();
+    await sendChat("client", "Opening message").expect(201);
+    const { media } = cloudinaryFake();
+    const responses = await Promise.all([
+      ...Array.from({ length: 4 }, (_, index) => scheduledPhoto(`chat-mixed-inline-${String(index).padStart(5, "0")}`,
+        meal, otherPng(10 + index))),
+      ...Array.from({ length: 4 }, (_, index) => scheduledPhoto(`chat-mixed-cloud-${String(index).padStart(6, "0")}`,
+        meal, otherPng(20 + index), media())),
+      ...Array.from({ length: 6 }, (_, index) => sendChat(index % 2 ? "staff" : "client", `Mixed text ${index}`)),
+    ]);
+    for (const response of responses) assert([201, 503].includes(response.status), `${response.status} ${JSON.stringify(response.body)}`);
+    const stored = await storedMessages();
+    assert.deepEqual(stored.map(doc => doc.get("sequence")), Array.from({ length: stored.length }, (_, index) => index + 1));
+    assert.equal(new Set(stored.map(doc => doc.id)).size, stored.length);
+    assert.equal((await db.doc("conversations/client").get()).get("message_count"), stored.length);
+    assert.equal((await sentAudits()).length, stored.length);
+    await assertOneMessagePerPhoto();
+    // Audit events hold identifiers only: no image data, text, fingerprints or upload IDs.
+    const audits = JSON.stringify((await db.collection("audit_events").get()).docs.map(doc => doc.data()));
+    const records = await photoRecords();
+    for (const secret of [chatPng.toString("base64"), "Mixed text", "Opening message", "chat-mixed-", "image/png",
+      ...records.map(doc => doc.get("request_fingerprint")).filter(Boolean)]) {
+      assert(!audits.includes(secret), secret);
+    }
+    console.log(`B5 step 2 mixed burst: ${JSON.stringify(responses.map(response => response.status))}`);
+  });
+
+  // Meal photos in Support Chat history (B5 step 3).
+  const sharing = (body: Record<string, boolean>) =>
+    request(api).patch("/privacy/preferences").set(bearer("client")).send(body).expect(200);
+  const historyTypes = async (uid: string) => ((await chatHistory(uid).expect(200)).body.data.messages as
+    { type: string; text?: string }[]).map(message => message.type === "text" ? message.text : "photo");
+  /** Adds `count` valid photo messages straight to Firestore, continuing the conversation's sequence. */
+  async function seedPhotoMessages(count: number, prefix: string) {
+    const conversation = db.doc("conversations/client");
+    let sequence = (await conversation.get()).get("message_count") as number;
+    const batch = db.batch();
+    for (let index = 0; index < count; index++) {
+      const recordId = `${prefix}-${index}`;
+      batch.create(db.doc(`conversations/client/messages/${supportChatPhotoMessageId("client", recordId)}`),
+        mealPhotoMessageRecord({ clientId: "client", sequence: ++sequence, senderName: "Client", photoRecordId: recordId,
+          contentType: "image/png", meal: null, photoRecordedAt: Timestamp.now(), createdAt: Timestamp.now() }));
+    }
+    batch.update(conversation, { message_count: sequence });
+    await batch.commit();
+  }
+
+  it("returns text and photo messages to the client and to staff with both consents, and hides photos from staff otherwise", async () => {
+    await openChat();
+    await shareMealPhotos();
+    const meal = await seedMealPhotoPlan();
+    await sendChat("client", "Here is my lunch").expect(201);
+    const lunch = (await scheduledPhoto("chat-history-photo-001", meal).expect(201)).body.data.record;
+    await sendChat("staff", "Nice portion").expect(201);
+    const snack = (await plainPhoto(otherPng(30)).expect(201)).body.data.record;
+    await sendChat("client", "And a snack").expect(201);
+
+    // Client and staff with both consents: all five, in order, with the approved photo shape.
+    for (const uid of ["client", "staff"]) {
+      const messages = (await chatHistory(uid).expect(200)).body.data.messages;
+      assert.deepEqual(await sequencesOf(messages), [1, 2, 3, 4, 5]);
+      assert(messages.every((message: { sequence?: number }) => message.sequence === undefined));
+      assert.deepEqual(messages.map((message: { type: string }) => message.type),
+        ["text", "meal_photo", "text", "meal_photo", "text"]);
+      const photo = messages[1];
+      assert.deepEqual(Object.keys(photo).sort(),
+        ["created_at", "id", "photo", "sender_id", "sender_name", "sender_role", "type"]);
+      assert.deepEqual(photo.photo, { record_id: lunch.id, content_type: "image/png", meal, recorded_at: lunch.recorded_at });
+      assert.equal(messages[3].photo.meal, null);
+      assert.equal(messages[3].photo.record_id, snack.id);
+      assert.equal(messages[0].type, "text");
+      assert(!JSON.stringify(messages).includes("fingerprint"));
+      assert(!JSON.stringify(messages).includes(chatPng.toString("base64")));
+    }
+    // The image itself comes only from the existing audited route.
+    await request(api).get(`/clients/client/records/meal-photos/${lunch.id}/photo`).set(bearer("staff")).expect(200);
+
+    // Share meal photos off: staff get the texts only, with no trace of the photos; the client keeps everything.
+    await sharing({ share_meal_photos: false });
+    const auditsBefore = new Set((await readAudits()).map(event => event.id));
+    const staffPage = (await chatHistory("staff").expect(200)).body;
+    assert.deepEqual(staffPage.data.messages.map((message: { text: string }) => message.text),
+      ["Here is my lunch", "Nice portion", "And a snack"]);
+    assert.equal(staffPage.data.next_before, null);
+    const staffJson = JSON.stringify(staffPage);
+    for (const hidden of ["meal_photo", "photo", lunch.id, snack.id, "meal-photo-plan", meal.meal_key, "scheduled_date",
+      "image/png", supportChatPhotoMessageId("client", lunch.id), supportChatPhotoMessageId("client", snack.id)]) {
+      assert(!staffJson.includes(hidden), hidden);
+    }
+    assert.equal((await request(api).get(`/clients/client/records/meal-photos/${lunch.id}/photo`).set(bearer("staff"))).status, 403);
+    assert.deepEqual(await historyTypes("client"), ["Here is my lunch", "photo", "Nice portion", "photo", "And a snack"]);
+    // The staff read's audit names only the visible text messages.
+    const staffRead = (await readAudits()).filter(event => !auditsBefore.has(event.id) && event.get("actor_id") === "staff");
+    assert.equal(staffRead.length, 1);
+    const textIds = (await storedMessages()).filter(doc => doc.get("type") === "text").map(doc => doc.id).sort();
+    assert.deepEqual([...staffRead[0]!.get("record_ids")].sort(), textIds);
+    const audits = JSON.stringify((await db.collection("audit_events").get()).docs
+      .filter(doc => String(doc.get("action")).startsWith("chat.")).map(doc => doc.data()));
+    for (const secret of ["Here is my lunch", "Nice portion", "And a snack", lunch.id, snack.id, meal.meal_key]) {
+      assert(!audits.includes(secret), secret);
+    }
+
+    // Nutrition-record sharing changes nothing either way.
+    await sharing({ share_nutrition_records: false });
+    assert.deepEqual(await historyTypes("staff"), ["Here is my lunch", "Nice portion", "And a snack"]);
+    await sharing({ share_meal_photos: true, share_nutrition_records: true });
+    assert.deepEqual(await historyTypes("staff"), ["Here is my lunch", "photo", "Nice portion", "photo", "And a snack"]);
+    await sharing({ share_nutrition_records: false });
+    assert.deepEqual(await historyTypes("staff"), ["Here is my lunch", "photo", "Nice portion", "photo", "And a snack"]);
+
+    // Support Chat consent off: staff are refused; the client still reads everything, also with meal photos off.
+    await sharing({ share_support_chat: false });
+    denied(await chatHistory("staff"));
+    assert.deepEqual(await historyTypes("client"), ["Here is my lunch", "photo", "Nice portion", "photo", "And a snack"]);
+    await sharing({ share_meal_photos: false });
+    assert.deepEqual(await historyTypes("client"), ["Here is my lunch", "photo", "Nice portion", "photo", "And a snack"]);
+    // The dietitian, admins, unassigned and inactive staff stay refused.
+    await sharing({ share_support_chat: true, share_meal_photos: true });
+    await extraStaff("other-staff");
+    for (const uid of ["dietitian", "ceo", "other", "other-staff"]) denied(await chatHistory(uid));
+    await db.doc("users/staff").update({ account_status: "inactive" });
+    denied(await chatHistory("staff"));
+  });
+
+  it("pages staff history past runs of hidden photos, including whole batches, without gaps or repeats", async () => {
+    await openChat();
+    await sendChat("client", "T1").expect(201);                 // 1
+    await seedPhotoMessages(55, "hidden-run-a");                 // 2–56
+    await sendChat("staff", "T2").expect(201);                  // 57
+    await seedPhotoMessages(3, "hidden-run-b");                  // 58–60
+    await sendChat("client", "T3").expect(201);                 // 61
+    await seedPhotoMessages(2, "hidden-run-c");                  // 62–63 (newest)
+    await sharing({ share_meal_photos: false });
+    const staffPages = async (limit: string) => {
+      const pages: (string | number)[][] = [];
+      let before: string | null | undefined;
+      do {
+        const query: Record<string, string> = { limit };
+        if (before) query.before = before;
+        const page = (await chatHistory("staff", query).expect(200)).body.data;
+        // The cursor is the oldest visible message's own ID: nothing about the hidden photos.
+        if (page.next_before !== null) assert.equal(page.next_before, page.messages[0].id);
+        assert(!JSON.stringify(page).includes("sequence"));
+        pages.push(page.messages.map((message: { text: string }) => message.text));
+        before = page.next_before;
+      } while (before);
+      return pages;
+    };
+    assert.deepEqual(await staffPages("1"), [["T3"], ["T2"], ["T1"]]);
+    assert.deepEqual(await staffPages("2"), [["T2", "T3"], ["T1"]]);
+    assert.deepEqual(await staffPages("50"), [["T1", "T2", "T3"]]);
+    // Starting just below T2, the first 50 messages read are all hidden photos; T1 is still found and ends the history.
+    const belowT2 = (await chatHistory("staff", { before: await idAt(57), limit: "1" }).expect(200)).body.data;
+    assert.deepEqual(await sequencesOf(belowT2.messages), [1]);
+    assert.equal(belowT2.next_before, null);
+    // The cursor is the ID of the oldest visible message on the page (T3, sequence 61).
+    assert.equal((await chatHistory("staff", { limit: "1" }).expect(200)).body.data.next_before, await idAt(61));
+    // Nothing visible below the first message: an empty final page.
+    assert.deepEqual((await chatHistory("staff", { before: await idAt(1) }).expect(200)).body.data,
+      { messages: [], next_before: null });
+
+    // The client sees every message once across pages.
+    const clientSequences: number[] = [];
+    let before: string | null = null;
+    do {
+      const query: Record<string, string> = { limit: "7" };
+      if (before) query.before = before;
+      const page = (await chatHistory("client", query).expect(200)).body.data;
+      clientSequences.unshift(...await sequencesOf(page.messages));
+      before = page.next_before;
+    } while (before);
+    assert.deepEqual(clientSequences, Array.from({ length: 63 }, (_, index) => index + 1));
+
+    // New messages during paging do not shift older pages.
+    const first = (await chatHistory("staff", { limit: "1" }).expect(200)).body.data;
+    assert.deepEqual(first.messages.map((message: { text: string }) => message.text), ["T3"]);
+    await sendChat("staff", "T4").expect(201);
+    await seedPhotoMessages(4, "hidden-run-d");
+    const second = (await chatHistory("staff", { limit: "1", before: String(first.next_before) }).expect(200)).body.data;
+    assert.deepEqual(second.messages.map((message: { text: string }) => message.text), ["T2"]);
+    const third = (await chatHistory("staff", { limit: "1", before: String(second.next_before) }).expect(200)).body.data;
+    assert.deepEqual(third.messages.map((message: { text: string }) => message.text), ["T1"]);
+    assert.equal(third.next_before, null);
+    assert.deepEqual(await staffPages("2"), [["T3", "T4"], ["T1", "T2"]]);
+    // Limit validation is unchanged.
+    for (const limit of ["0", "51"]) await chatHistory("staff", { limit }).expect(400);
+  });
+
+  it("leaves damaged text and photo records out of every history page", async () => {
+    await openChat();
+    await shareMealPhotos();
+    await sendChat("client", "Valid text").expect(201);
+    await seedPhotoMessages(1, "valid-photo");
+    const messages = db.collection("conversations/client/messages");
+    const photo = (await photoMessages())[0]!.data();
+    await messages.doc("photo-with-text").set({ ...photo, sequence: 3, text: "Leaked photo text" });
+    await messages.doc("photo-with-fingerprint").set({ ...photo, sequence: 4, request_fingerprint: "Leakedfp" });
+    await messages.doc("photo-bad-type").set({ ...photo, sequence: 5, content_type: "image/gif", photo_record_id: "Leaked-gif" });
+    await messages.doc("photo-staff-sender").set({ ...photo, sequence: 6, sender_id: "staff", sender_role: "staff",
+      photo_record_id: "Leaked-staff" });
+    await messages.doc("unknown-type").set({ ...photo, sequence: 7, type: "video", photo_record_id: "Leaked-video" });
+    await messages.doc("text-bad-role").set({ kind: "support_chat_message", client_id: "client", sequence: 8, type: "text",
+      sender_id: "x", sender_role: "admin", sender_name: "X", text: "Leaked text", request_fingerprint: "f",
+      created_at: Timestamp.now() });
+    await db.doc("conversations/client").update({ message_count: 8 });
+    await sendChat("staff", "Valid reply").expect(201);   // 9
+    for (const uid of ["client", "staff"]) {
+      for (const limit of ["1", "2", "50"]) {
+        const seen: number[] = [];
+        let before: string | null = null;
+        do {
+          const query: Record<string, string> = { limit };
+          if (before) query.before = before;
+          const page = (await chatHistory(uid, query).expect(200)).body;
+          assert(!JSON.stringify(page).includes("Leaked"), `${uid} ${limit}`);
+          assert(page.data.messages.length > 0);
+          seen.unshift(...await sequencesOf(page.data.messages));
+          before = page.data.next_before;
+        } while (before);
+        assert.deepEqual(seen, [1, 2, 9], `${uid} ${limit}`);
+      }
+    }
+    // A damaged message is never accepted as a cursor.
+    for (const damaged of ["photo-with-text", "unknown-type"]) {
+      await chatHistory("client", { before: damaged }).expect(400);
+    }
+  });
+
+  // B5 privacy fixes: opaque cursors and staff state without hidden photo activity.
+  it("accepts only unmodified cursors from the same conversation", async () => {
+    await openChat();
+    for (let index = 1; index <= 5; index++) await sendChat("client", `Cursor message ${index}`).expect(201);
+    const first = (await chatHistory("client", { limit: "2" }).expect(200)).body.data;
+    const cursor: string = first.next_before;
+    assert.match(cursor, /^[a-f0-9]{64}$/);
+    assert.equal(cursor, first.messages[0].id);
+    // Not a number, not Base64 or JSON of one.
+    assert(!/^\d+$/.test(cursor));
+    assert(!Buffer.from(cursor, "base64").toString("utf8").includes("sequence"));
+    assert.equal((await storedMessages()).find(doc => doc.id === cursor)?.get("sequence"), 4);   // only stored internally
+    assert.deepEqual((await chatHistory("client", { limit: "2", before: cursor }).expect(200)).body.data.messages
+      .map((message: { text: string }) => message.text), ["Cursor message 2", "Cursor message 3"]);
+    // Any change to the cursor is refused, without a read audit.
+    const reads = (await readAudits()).length;
+    const flipped = cursor.slice(0, -1) + (cursor.endsWith("0") ? "1" : "0");
+    for (const tampered of [flipped, cursor.toUpperCase(), cursor + "0", cursor.slice(1), "0".repeat(64),
+      Buffer.from("3").toString("base64"), JSON.stringify({ sequence: 3 })]) {
+      const response = await chatHistory("client", { before: tampered }).expect(400);
+      assert.equal(response.body.code, "invalid-argument");
+    }
+    assert.equal((await readAudits()).length, reads);
+    // A cursor from this client's conversation is refused in another client's conversation.
+    // Another client's unlocked conversation (the stored B3 shape).
+    await db.doc("conversations/other").set({ kind: "support_chat", client_id: "other", created_at: Timestamp.now(),
+      unlocked_at: Timestamp.now(), unlocked_plan_id: "other-plan", last_message_at: null, last_client_message_at: null,
+      last_staff_message_at: null });
+    await request(api).get("/support-chat/other/messages").set(bearer("other")).expect(200);
+    const foreign = await request(api).get("/support-chat/other/messages").query({ before: cursor }).set(bearer("other"))
+      .expect(400);
+    assert.equal(foreign.body.code, "invalid-argument");
+    // The client's own cursor still works.
+    await chatHistory("client", { before: cursor }).expect(200);
+  });
+
+  it("gives staff text-only state values while meal photos are hidden, and full values otherwise", async () => {
+    await openChat();
+    await shareMealPhotos();
+    const meal = await seedMealPhotoPlan();
+    const stateOf = async (uid: string) => (await chatState(uid).expect(200)).body.data.support_chat.conversation;
+    const createdAt = async (sequence: number) => ((await db.collection("conversations/client/messages")
+      .where("sequence", "==", sequence).get()).docs[0]!.get("created_at") as Timestamp).toDate().toISOString();
+    await sendChat("client", "Client text").expect(201);                                  // 1
+    await sendChat("staff", "Staff text").expect(201);                                    // 2
+    await scheduledPhoto("chat-state-photo-00001", meal).expect(201);                      // 3
+
+    // Both consents on: staff and client see the full values.
+    const full = await stateOf("client");
+    assert.equal(full.message_count, 3);
+    assert.equal(full.last_message_at, await createdAt(3));
+    assert.equal(full.last_client_message_at, await createdAt(3));
+    assert.equal(full.last_staff_message_at, await createdAt(2));
+    assert.deepEqual(await stateOf("staff"), full);
+
+    // Share meal photos off: staff see the text-only values; the shape is unchanged.
+    await sharing({ share_meal_photos: false });
+    const hidden = await stateOf("staff");
+    assert.deepEqual(Object.keys(hidden).sort(), Object.keys(full).sort());
+    assert.deepEqual(hidden, { ...full, message_count: 2, last_message_at: await createdAt(2),
+      last_client_message_at: await createdAt(1) });
+    assert.deepEqual(await stateOf("client"), full);
+
+    // A later photo changes nothing staff can see while photos are hidden.
+    await sharing({ share_meal_photos: true });
+    await scheduledPhoto("chat-state-photo-00002", meal, otherPng(40)).expect(201);       // 4
+    await sharing({ share_meal_photos: false });
+    assert.deepEqual(await stateOf("staff"), hidden);
+    // The client keeps the full values after withdrawing either consent.
+    const clientFull = await stateOf("client");
+    assert.equal(clientFull.message_count, 4);
+    assert.equal(clientFull.last_client_message_at, await createdAt(4));
+    await sharing({ share_support_chat: false });
+    assert.deepEqual(await stateOf("client"), clientFull);
+    denied(await chatState("staff"));
+    await sharing({ share_support_chat: true });
+
+    // A text message stored without a type still counts as visible (only meal photos are hidden).
+    const untypedAt = Timestamp.fromMillis(Date.now());
+    await db.doc("conversations/client/messages/untyped-text").set({ kind: "support_chat_message", client_id: "client",
+      sequence: 5, sender_id: "client", sender_role: "client", sender_name: "Client", text: "Old text",
+      request_fingerprint: messageFingerprint("Old text"), created_at: untypedAt });
+    await db.doc("conversations/client").update({ message_count: 5, last_message_at: untypedAt,
+      last_client_message_at: untypedAt });
+    const withUntyped = await stateOf("staff");
+    assert.equal(withUntyped.message_count, 3);
+    assert.equal(withUntyped.last_message_at, untypedAt.toDate().toISOString());
+    assert.equal(withUntyped.last_client_message_at, untypedAt.toDate().toISOString());
+    // With photos shown again, staff get the stored values.
+    await sharing({ share_meal_photos: true });
+    assert.deepEqual(await stateOf("staff"), await stateOf("client"));
+    assert.equal((await stateOf("staff")).message_count, 5);
+  });
+
+  it("reads valid legacy text messages without a type in history and state, and never malformed ones", async () => {
+    await openChat();
+    await shareMealPhotos();
+    const messages = db.collection("conversations/client/messages");
+    const base = Date.now() - 60_000;
+    const at = (offset: number) => Timestamp.fromMillis(base + offset * 1000);
+    const legacyText = (sequence: number, role: "client" | "staff", text: string) => ({
+      kind: "support_chat_message", client_id: "client", sequence, sender_id: role, sender_role: role,
+      sender_name: role === "client" ? "Client" : "Sita Staff", text, request_fingerprint: messageFingerprint(text),
+      created_at: at(sequence),
+    });
+    await sendChat("client", "Typed text").expect(201);                                          // 1
+    // Real IDs (as B4 stored them), so they also work as history cursors.
+    const legacyClientId = supportChatMessageId("client", "client", "legacy-request-client-1");
+    const legacyStaffId = supportChatMessageId("staff", "client", "legacy-request-staff-01");
+    await messages.doc(legacyClientId).set(legacyText(2, "client", "Legacy client text"));
+    await messages.doc(legacyStaffId).set(legacyText(3, "staff", "Legacy staff text"));
+    await db.doc("conversations/client").update({ message_count: 3 });
+    await seedPhotoMessages(1, "legacy-photo");                                                  // 4
+    const stateOf = async (uid: string) => (await chatState(uid).expect(200)).body.data.support_chat.conversation;
+    const iso = (sequence: number) => at(sequence).toDate().toISOString();
+
+    // History: legacy messages come back as type "text" for the client and for staff.
+    assert.deepEqual(await historyTypes("client"), ["Typed text", "Legacy client text", "Legacy staff text", "photo"]);
+    const page = (await chatHistory("client").expect(200)).body.data.messages;
+    assert.deepEqual(page.slice(1, 3).map((message: { id: string; type: string }) => [message.id, message.type]),
+      [[legacyClientId, "text"], [legacyStaffId, "text"]]);
+    assert.deepEqual(Object.keys(page[1]).sort(),
+      ["created_at", "id", "sender_id", "sender_name", "sender_role", "text", "type"]);
+    await sharing({ share_meal_photos: false });
+    assert.deepEqual(await historyTypes("staff"), ["Typed text", "Legacy client text", "Legacy staff text"]);
+    // Paging one at a time passes through legacy messages without gaps; a legacy ID is a valid cursor.
+    const seen: string[] = [];
+    let before: string | null = null;
+    do {
+      const query: Record<string, string> = { limit: "1" };
+      if (before) query.before = before;
+      const data = (await chatHistory("staff", query).expect(200)).body.data;
+      seen.unshift(...data.messages.map((message: { text: string }) => message.text));
+      before = data.next_before;
+    } while (before);
+    assert.deepEqual(seen, ["Typed text", "Legacy client text", "Legacy staff text"]);
+
+    // State for staff with photos hidden agrees with that history: 3 visible messages, the
+    // newest visible one is the legacy staff text, the newest client one the legacy client text.
+    const hidden = await stateOf("staff");
+    assert.equal(hidden.message_count, 3);
+    assert.equal(hidden.last_message_at, iso(3));
+    assert.equal(hidden.last_client_message_at, iso(2));
+
+    // Malformed documents, newer than everything else: never text, in history or in state times.
+    await messages.doc("no-type-photo-fields").set({ ...legacyText(5, "client", "Malformed A"), photo_record_id: "p1",
+      content_type: "image/png", meal: null });
+    await messages.doc("null-type").set({ ...legacyText(6, "client", "Malformed B"), type: null });
+    const noFingerprint: Record<string, unknown> = legacyText(7, "client", "Malformed C");
+    delete noFingerprint.request_fingerprint;
+    await messages.doc("no-fingerprint").set(noFingerprint);
+    const noText: Record<string, unknown> = legacyText(8, "client", "Malformed D");
+    delete noText.text;
+    await messages.doc("no-text").set(noText);
+    await db.doc("conversations/client").update({ message_count: 8 });
+    for (const uid of ["client", "staff"]) {
+      const body = JSON.stringify((await chatHistory(uid).expect(200)).body);
+      assert(!body.includes("Malformed"), uid);
+    }
+    assert.deepEqual(await historyTypes("staff"), ["Typed text", "Legacy client text", "Legacy staff text"]);
+    const afterMalformed = await stateOf("staff");
+    assert.equal(afterMalformed.last_message_at, iso(3));
+    assert.equal(afterMalformed.last_client_message_at, iso(2));
+    // message_count is the stored count minus photo messages for every reader's purposes: it
+    // still includes the malformed documents (as the client's stored count does).
+    assert.equal(afterMalformed.message_count, 8 - 1);
+    await sharing({ share_meal_photos: true });
+    assert.deepEqual(await historyTypes("staff"), ["Typed text", "Legacy client text", "Legacy staff text", "photo"]);
+  });
+
   it("checks each workflow's owner fields and restricts financial data to its owner or authorized business admin", async () => {
     const data = { sender_id: "staff", recipient_id: "client", assignee_id: "client",
       participant_ids: ["client", "other"], title: "Protected record", body: "Record details" };

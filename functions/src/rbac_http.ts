@@ -8,6 +8,7 @@ import { Account, AccountInputError, FirestoreAccountService, FirestoreAuditStor
 import { canReadWorkflowRecord, permissions, PermissionDeniedError, requirePermission } from "./authorization_policy";
 import { endpointAccess } from "./endpoint_access";
 import { listAssignedDietitianClients } from "./assigned_clients";
+import { dietitianDashboardSummary } from "./dietitian_dashboard_summary";
 import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
@@ -30,6 +31,9 @@ import { createLibraryMeal, listLibraryMeals, parseMealId, setLibraryMealStatus,
 import { createExchangeList, listExchangeLists, parseExchangeListId, setExchangeListStatus,
   updateExchangeList } from "./exchange_lists";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
+import { isSupportChatRecord } from "./support_chat";
+import { publicSupportChatMessage, SupportChatMessageService } from "./support_chat_messages";
+import { FirestoreAuditWriter } from "./audit";
 import type { CheckoutPayments } from "./checkout_payments";
 
 export class BackendUnavailableError extends Error {}
@@ -105,6 +109,11 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     response.json({ data: {
       consultations: await listDietitianConsultations(store().firestore, actor(response)),
     } });
+  }));
+  // Dietitian Home figures: counts only (D2b). The service refuses every other role.
+  router.get("/dietitian/dashboard-summary", wrap(async (_request, response) => {
+    const data = await dietitianDashboardSummary(store().firestore, actor(response), response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data });
   }));
   router.get("/consultations/:id", wrap(async (request, response) => {
     const consultation = await getConsultation(store().firestore, actor(response),
@@ -237,6 +246,23 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   router.post("/food-catalogue/custom", wrap(async (request, response) => {
     const food = await createCustomFood(store().firestore, actor(response), body(request));
     response.status(201).json({ data: { food } });
+  }));
+  // Support Chat (Phase B4): the client and assigned staff; the service checks every request.
+  const supportChat = () => { const db = store().firestore; return new SupportChatMessageService(db, new FirestoreAuditWriter(db)); };
+  router.get("/support-chat/:clientId", wrap(async (request, response) => {
+    const state = await supportChat().state(actor(response), identifier(request.params.clientId),
+      response.locals.correlationId);
+    response.json({ data: { support_chat: state } });
+  }));
+  router.get("/support-chat/:clientId/messages", wrap(async (request, response) => {
+    const page = await supportChat().history(actor(response), identifier(request.params.clientId), request.query,
+      response.locals.correlationId);
+    response.json({ data: page });
+  }));
+  router.post("/support-chat/:clientId/messages", wrap(async (request, response) => {
+    const { message, created } = await supportChat()
+      .send(actor(response), identifier(request.params.clientId), request.body, response.locals.correlationId);
+    response.status(created ? 201 : 200).json({ data: { message: publicSupportChatMessage(message) } });
   }));
   // A dietitian's own reusable meals. Every path is scoped to the caller.
   router.get("/meal-library", wrap(async (request, response) => {
@@ -566,7 +592,9 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       const user = actor(response);
       const doc = await store().firestore.collection(collection!).doc(identifier(request.params.id)).get();
       const data = doc.data();
-      if (!data || !canReadWorkflowRecord(user, path as "payments" | "tasks" | "messages" | "conversations", data)) {
+      // Support Chat documents are served only by the Support Chat service, never by these routes.
+      if (!data || isSupportChatRecord(data) ||
+        !canReadWorkflowRecord(user, path as "payments" | "tasks" | "messages" | "conversations", data)) {
         throw new PermissionDeniedError("The record is outside this account.");
       }
       const project = (record: Record<string, unknown>) => {
@@ -583,7 +611,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
         const clientId = await messageClient(data);
         safe = await readHealth(response, { clientId, category: "messages", recordId: doc.id }, async transaction => {
           const current = (await transaction.get(doc.ref)).data();
-          if (!current || !canReadWorkflowRecord(user, path as "messages" | "conversations", current) ||
+          if (!current || isSupportChatRecord(current) ||
+            !canReadWorkflowRecord(user, path as "messages" | "conversations", current) ||
             await messageClient(current, transaction) !== clientId) throw new PermissionDeniedError();
           return { data: project(current) };
         });

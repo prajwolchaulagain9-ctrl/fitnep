@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { Transaction } from "firebase-admin/firestore";
 
-import { AuditEventInput, AuditUnavailableError } from "../src/audit";
-import { AuditedHealthReadService, healthSharingChoices } from "../src/audited_health_reads";
+import { AuditEventInput, auditActions, AuditUnavailableError, FirestoreAuditWriter } from "../src/audit";
+import { AuditedHealthReadService, healthSharingChoices, staffOnlyHealthCategories } from "../src/audited_health_reads";
 import { AuthenticatedUser } from "../src/domain";
 import { currentAssignedTeam, PrivateRecordAccessService, PrivateRecordAuthorizationError } from "../src/nutrition_record_access_service";
 import { defaultSharingChoices } from "../src/privacy_preferences_repository";
+import { isSupportChatRecord } from "../src/support_chat";
 
 const client: AuthenticatedUser = { uid: "client-a", role: "client" };
 const otherClient: AuthenticatedUser = { uid: "client-b", role: "client" };
@@ -22,7 +23,7 @@ function fixture() {
   }, {
     async getForClient() {
       return { ...defaultSharingChoices, shareNutritionRecords: state.shared, shareMealPhotos: state.shared,
-        shareProgressPhotos: state.shared, shareActivityData: state.shared, updatedAt: null };
+        shareProgressPhotos: state.shared, shareActivityData: state.shared, shareSupportChat: state.shared, updatedAt: null };
     },
   }, { async hasCurrentAcceptance() { return state.accepted; } });
   return { state, access };
@@ -36,6 +37,80 @@ it("uses one owner/current-team policy for current reads and future plan, weight
       await assert.rejects(access.assertCanRead(actor, client.uid, choice), PrivateRecordAuthorizationError);
     }
   }
+});
+
+it("keeps Support Chat, meal-photo and nutrition-record consent independent", async () => {
+  assert.equal(defaultSharingChoices.shareSupportChat, false);
+  assert.equal(healthSharingChoices["support-chat"], "shareSupportChat");
+  assert.equal(healthSharingChoices["meal-photos"], "shareMealPhotos");
+  const choices = { ...defaultSharingChoices };
+  const access = new PrivateRecordAccessService({
+    async getCurrentTeam() {
+      return currentAssignedTeam({ active: true, dietitian_id: dietitian.uid, team_member_ids: [staff.uid] });
+    },
+  }, { async getForClient() { return { ...choices, updatedAt: null }; } },
+  { async hasCurrentAcceptance() { return true; } });
+
+  // Meal-photo uploads follow Share meal photos only, never Support Chat consent.
+  choices.shareMealPhotos = true;
+  await access.assertCanCollect(client, client.uid, "shareMealPhotos");
+  choices.shareSupportChat = true;
+  choices.shareMealPhotos = false;
+  await assert.rejects(access.assertCanCollect(client, client.uid, "shareMealPhotos"), PrivateRecordAuthorizationError);
+
+  // Turning nutrition sharing off leaves Support Chat consent in force, and the reverse.
+  choices.shareNutritionRecords = false;
+  await access.assertCanRead(staff, client.uid, "shareSupportChat");
+  await assert.rejects(access.assertCanRead(staff, client.uid, "shareNutritionRecords"), PrivateRecordAuthorizationError);
+  choices.shareSupportChat = false;
+  choices.shareNutritionRecords = true;
+  await assert.rejects(access.assertCanRead(staff, client.uid, "shareSupportChat"), PrivateRecordAuthorizationError);
+  await access.assertCanRead(staff, client.uid, "shareNutritionRecords");
+});
+
+it("lets only the client and current assigned staff read routine meal photos, not the dietitian or admins", async () => {
+  const { state, access } = fixture();
+  assert.deepEqual([...staffOnlyHealthCategories], ["meal-photos", "support-chat"]);
+  const events: AuditEventInput[] = [];
+  const reader = new AuditedHealthReadService(access, {
+    appendInTransaction(_transaction, event) { events.push(event); return "audit-id"; },
+  });
+  const read = async (actor: AuthenticatedUser, category: keyof typeof healthSharingChoices, recordId?: string) => {
+    let loaded = false;
+    const result = reader.read({} as Transaction, actor, { clientId: client.uid, category, recordId }, "request-1",
+      async () => { loaded = true; return { data: "record" }; });
+    return { result, wasLoaded: () => loaded };
+  };
+  // List (no record ID) and single-record reads use the same rule.
+  for (const recordId of [undefined, "meal-1"]) {
+    for (const actor of [client, staff]) assert.equal(await (await read(actor, "meal-photos", recordId)).result, "record");
+    for (const actor of [dietitian, admin]) {
+      const attempt = await read(actor, "meal-photos", recordId);
+      await assert.rejects(attempt.result, PrivateRecordAuthorizationError);
+      assert.equal(attempt.wasLoaded(), false);
+    }
+  }
+  assert.equal(events.length, 4);
+  // Support Chat follows the same staff-only rule.
+  for (const actor of [client, staff]) assert.equal(await (await read(actor, "support-chat")).result, "record");
+  for (const actor of [dietitian, admin]) await assert.rejects((await read(actor, "support-chat")).result, PrivateRecordAuthorizationError);
+  // Every other category keeps its earlier care-team access.
+  for (const category of Object.keys(healthSharingChoices) as (keyof typeof healthSharingChoices)[]) {
+    if (staffOnlyHealthCategories.has(category)) continue;
+    for (const actor of [client, dietitian, staff, admin]) assert.equal(await (await read(actor, category)).result, "record");
+  }
+  // Staff removed from the current assignment, or inactive on it, lose access at once.
+  state.assignment = { active: true, dietitian_id: dietitian.uid, team_member_ids: [admin.uid] };
+  await assert.rejects((await read(staff, "meal-photos")).result, PrivateRecordAuthorizationError);
+  state.assignment = { active: false, dietitian_id: dietitian.uid, team_member_ids: [staff.uid] };
+  await assert.rejects((await read(staff, "meal-photos")).result, PrivateRecordAuthorizationError);
+  // Share meal photos still governs staff reads; the client keeps their own.
+  state.assignment = { active: true, dietitian_id: dietitian.uid, team_member_ids: [staff.uid] };
+  state.shared = false;
+  await assert.rejects((await read(staff, "meal-photos")).result, PrivateRecordAuthorizationError);
+  assert.equal(await (await read(client, "meal-photos")).result, "record");
+  // The flag is ignored for the owner and never widens access for other clients.
+  await assert.rejects(access.assertCanRead(otherClient, client.uid, "shareMealPhotos", false, true), PrivateRecordAuthorizationError);
 });
 
 it("rechecks assignment and sharing on every request and leaves owner-only drafts private", async () => {
@@ -101,4 +176,23 @@ it("returns no health result when authorization or audit persistence fails", asy
   assert.equal(loaded, false);
   await assert.rejects(reader.read({} as Transaction, staff, target, "request-2", load), AuditUnavailableError);
   assert.equal(loaded, true);
+});
+
+it("registers Support Chat audit actions and target types, and marks chat documents for the legacy routes", () => {
+  for (const action of ["chat.conversation_created", "chat.message_sent", "chat.messages_read", "chat.read",
+    "chat.inbox_viewed"] as const) assert(auditActions.includes(action));
+  const appended: Record<string, unknown>[] = [];
+  const writer = new FirestoreAuditWriter({ collection: () => ({ doc: () => ({ id: "audit-1" }) }) } as never);
+  const transaction = { create: (_reference: unknown, data: Record<string, unknown>) => appended.push(data) } as never;
+  for (const targetType of ["support_chat", "support_chat_inbox"] as const) {
+    writer.appendInTransaction(transaction, { actor: staff, action: "chat.inbox_viewed", outcome: "succeeded",
+      targetType, targetId: staff.uid, correlationId: "request-1" });
+  }
+  assert.deepEqual(appended.map(event => event.target_type), ["support_chat", "support_chat_inbox"]);
+  assert.throws(() => writer.appendInTransaction(transaction, { actor: staff, action: "chat.read", outcome: "succeeded",
+    targetType: "chat_message" as never, targetId: "client-a", correlationId: "request-1" }), /Invalid audit metadata/);
+  assert.equal(isSupportChatRecord({ kind: "support_chat" }), true);
+  for (const data of [undefined, {}, { kind: "direct" }, { participant_ids: ["client-a"] }]) {
+    assert.equal(isSupportChatRecord(data), false);
+  }
 });

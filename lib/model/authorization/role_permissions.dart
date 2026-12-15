@@ -39,6 +39,7 @@ abstract final class FitNepPermissions {
       'view_own_diet_plans',
       'view_own_consultations',
       'view_consultations',
+      'use_support_chat',
     },
     FitNepRole.staff: {
       ...own,
@@ -47,6 +48,7 @@ abstract final class FitNepPermissions {
       'view_client_records',
       'view_own_diet_plans',
       'discuss_diet_plans',
+      'use_support_chat',
     },
     FitNepRole.dietitian: {
       ...own,
@@ -113,7 +115,13 @@ String dashboardForRole(FitNepRole role) => switch (role) {
 };
 String? permissionForRoute(String path) {
   if (path == '/dashboard') return 'view_dashboard';
-  if (path == '/client/home' || path == '/client/meals') {
+  if (path == '/client/home' ||
+      path == '/client/meals' ||
+      path == '/client/explore' ||
+      // UI-only Support Chat placeholder: no chat data, so the dashboard
+      // permission; the real chat uses use_support_chat on its API calls.
+      path == '/client/support-chat' ||
+      path.startsWith('/client/explore/')) {
     return 'view_client_dashboard';
   }
   if (path == '/staff/home') return 'view_staff_dashboard';

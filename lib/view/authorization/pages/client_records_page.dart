@@ -41,6 +41,7 @@ import '../../../repo/shared/friendly_error.dart';
 import '../../client/widgets/client_bottom_navigation.dart';
 import '../../client/widgets/client_plan_content.dart';
 import '../../client/widgets/meal_photo_history_section.dart';
+import '../../client/widgets/client_dashboard_cards.dart';
 import '../../client/widgets/saved_plan_fallback.dart';
 
 class ClientRecordsPage extends ConsumerStatefulWidget {
@@ -69,6 +70,18 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     'activity-data': 'Device activity',
     'weight-history': 'Weight history',
   };
+
+  /// Routine meal photos are for the client and assigned staff only; the
+  /// server refuses dietitians and admins, so the category is hidden for them.
+  static bool _showsMealPhotos(FitNepRole? role) =>
+      role == FitNepRole.client || role == FitNepRole.staff;
+
+  static Map<String, String> _categoriesFor(FitNepRole? role) => {
+    for (final entry in categories.entries)
+      if (entry.key != 'meal-photos' || _showsMealPhotos(role))
+        entry.key: entry.value,
+  };
+
   late String category;
   late Future<_WorkspaceContents> contents;
   String? error;
@@ -83,7 +96,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   void initState() {
     super.initState();
     final requested = widget.initialCategory;
-    category = requested != null && categories.containsKey(requested)
+    final available = _categoriesFor(
+      ref.read(routeSessionProvider).value?.role,
+    );
+    category = requested != null && available.containsKey(requested)
         ? requested
         : 'nutrition-records';
     _load();
@@ -641,6 +657,16 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                           ],
                         ],
                       ),
+                      // Today's meals and meal photos (the Meals page), the
+                      // same link the saved-plan view shows offline.
+                      if (isClient)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: ClientMealsShortcut(
+                            key: const Key('client_plan_meals_link'),
+                            onTap: () => context.push(AppRoutes.clientMeals),
+                          ),
+                        ),
                       if (plansError != null)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 16),
@@ -768,7 +794,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                             labelText: 'Record category',
                           ),
                           items: [
-                            for (final entry in categories.entries)
+                            for (final entry in _categoriesFor(role).entries)
                               DropdownMenuItem(
                                 value: entry.key,
                                 child: Text(
@@ -789,7 +815,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                         ),
                         const SizedBox(height: 16),
                         if (category == 'meal-photos') ...[
-                          if (photoTarget != null)
+                          if (photoTarget != null && _showsMealPhotos(role))
                             MealPhotoHistorySection(
                               target: photoTarget,
                               onOpenPhoto: (photoId) =>

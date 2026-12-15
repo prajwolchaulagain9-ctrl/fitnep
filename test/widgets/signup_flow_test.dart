@@ -34,6 +34,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/memory_session_preference_store.dart';
 import '../support/empty_notifications.dart';
@@ -269,6 +270,7 @@ Future<ProviderContainer> _open(
     await tester.runAsync(_loadCaptureFonts);
   }
   FlutterSecureStorage.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues({});
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(390, 844);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -730,7 +732,11 @@ void main() {
         AppRoutes.clientHome,
       );
       expect(find.text('Available packages'), findsNothing);
-      await tester.scrollUntilVisible(find.text('Body measurements'), 200);
+      await tester.scrollUntilVisible(
+        find.text('Body measurements'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Body measurements'), findsOneWidget);
       router.go(AppRoutes.ownProfile);
       await tester.pumpAndSettle();

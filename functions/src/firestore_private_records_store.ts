@@ -4,7 +4,7 @@ import { ClientIntakeError } from "./client_intake_service";
 import { parseScheduledMealIdentity, requireClientScheduledMeal, ScheduledMealIdentity } from "./client_daily_meals";
 
 import { AuditWriter, AuditUnavailableError, FirestoreAuditWriter } from "./audit";
-import { AuditedHealthReadService, HealthReadTarget } from "./audited_health_reads";
+import { AuditedHealthReadService, HealthReadTarget, staffOnlyHealthCategories } from "./audited_health_reads";
 import { AuthenticatedUser } from "./domain";
 import { accountFrom, AccountInputError, accountMatchesActor, assignmentIncludesActor, getCurrentAssignment } from "./account_service";
 import { PermissionDeniedError } from "./authorization_policy";
@@ -12,6 +12,7 @@ import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_prefe
 import { PrivateRecordAccessService, PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
 import { isPhotoMimeType, PhotoMimeType, PrivatePhotoStorage } from "./cloudinary_photo_storage";
+import { SupportChatPhotoMessageWriter } from "./support_chat_messages";
 import {
   PrivatePhoto,
   PrivateRecord,
@@ -94,9 +95,17 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
         await requireClientScheduledMeal(this.firestore, transaction, actor, clientId, meal);
       }
       const recordedAt = Timestamp.now();
+      // Every new meal photo also becomes a Support Chat message, in this commit (B5).
+      const chatMessage = category === "meal-photos"
+        ? await this.photoMessages().prepare(transaction, clientId, reference.id) : null;
       transaction.create(reference, {
         ...record, details, recorded_at: recordedAt, ...(fingerprint ? { request_fingerprint: fingerprint } : {}),
       });
+      if (chatMessage) {
+        this.photoMessages().write(transaction, chatMessage, {
+          contentType: String(record.details.content_type), meal: meal ?? null, recordedAt, actor,
+        });
+      }
       return {
         id: reference.id, recorded_at: recordedAt.toDate().toISOString(), details,
       };
@@ -154,7 +163,8 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
     if (category === "meal-photos" && actor.uid !== clientId) {
       // Sharing or assignment may change while the private download is in flight.
       await this.withCurrentActor(actor, transaction =>
-        this.access(transaction, actor).assertCanRead(actor, clientId, recordSharingChoices[category]));
+        this.access(transaction, actor).assertCanRead(actor, clientId, recordSharingChoices[category], false,
+          staffOnlyHealthCategories.has(category)));
     }
     return { bytes, contentType: photo.contentType };
   }
@@ -206,7 +216,7 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
           await storage.read(ref.id, reservation.content_type);
         }
       }
-      return await this.finishPhotoUpload(ref, reservation);
+      return await this.finishPhotoUpload(ref, reservation, actor);
     } catch (error) {
       if (error instanceof PrivateRecordAuthorizationError ||
           error instanceof PrivateRecordsError && error.status === 409) throw error;
@@ -246,7 +256,13 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
     }));
   }
 
-  private finishPhotoUpload(pending: DocumentReference, reservation: PendingPhoto): Promise<PrivateRecord> {
+  /**
+   * Creates the record of an uploaded photo (and, for meal photos, its Support
+   * Chat message in the same commit). `actor` is the uploading client; recovery
+   * has none.
+   */
+  private finishPhotoUpload(pending: DocumentReference, reservation: PendingPhoto,
+    actor?: AuthenticatedUser): Promise<PrivateRecord> {
     const record = this.records(reservation.client_id, reservation.category).doc(pending.id);
     return this.firestore.runTransaction(async transaction => {
       const staged = await transaction.get(pending);
@@ -266,6 +282,8 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
         return this.toRecord(saved, reservation.category);
       }
       if (reservation.request_fingerprint) requireMatchingUpload(staged, reservation.request_fingerprint);
+      const chatMessage = reservation.category === "meal-photos"
+        ? await this.photoMessages().prepare(transaction, reservation.client_id, record.id) : null;
       transaction.create(record, {
         details,
         recorded_at: reservation.recorded_at,
@@ -273,8 +291,18 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
         ...(reservation.request_fingerprint ? { request_fingerprint: reservation.request_fingerprint } : {}),
       });
       transaction.delete(pending);
+      if (chatMessage) {
+        this.photoMessages().write(transaction, chatMessage, {
+          contentType: reservation.content_type, meal: reservation.meal ?? null, recordedAt: reservation.recorded_at,
+          actor: actor?.uid === reservation.client_id ? actor : undefined,
+        });
+      }
       return { id: record.id, details, recorded_at: reservation.recorded_at.toDate().toISOString() };
     });
+  }
+
+  private photoMessages() {
+    return new SupportChatPhotoMessageWriter(this.firestore, this.audit);
   }
 
   private records(clientId: string, category: RecordCategory) {

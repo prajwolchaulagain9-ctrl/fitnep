@@ -625,6 +625,41 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AccountHeader), findsOneWidget);
     });
+
+    testWidgets('a failed load still offers appearance and sign-out', (
+      tester,
+    ) async {
+      final api = _FailingOnce(FitNepRole.client);
+      await _open(tester, api, AppRoutes.ownProfile);
+      expect(find.text('Profile unavailable'), findsOneWidget);
+      // Sign-out stays in the app bar until the profile loads.
+      expect(find.byTooltip('Sign out').hitTestable(), findsOneWidget);
+      // Appearance and the information pages need no profile data.
+      for (final key in [
+        'account_appearance',
+        'account_about',
+        'account_privacy_policy',
+        'account_terms',
+      ]) {
+        await _scrollTo(tester, find.byKey(Key(key)));
+        expect(find.byKey(Key(key)), findsOneWidget, reason: key);
+      }
+      await _scrollTo(tester, find.byKey(const Key('account_appearance')));
+      await tester.tap(find.byKey(const Key('account_appearance')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dark').last);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('account_appearance')),
+          matching: find.text('Dark'),
+        ),
+        findsOneWidget,
+      );
+      // Personal details and sign-out from the loaded hub are not shown.
+      expect(find.byKey(const Key('account_sign_out')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   for (final (role, homePath, homeType, before, after) in [

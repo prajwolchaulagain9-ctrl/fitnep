@@ -12,7 +12,16 @@ export const healthSharingChoices = {
   "weight-history": "shareNutritionRecords",
   messages: "shareNutritionRecords",
   intakes: "shareNutritionRecords",
+  // Support Chat has its own consent, independent of nutrition records.
+  "support-chat": "shareSupportChat",
 } as const;
+
+/**
+ * Categories only the client and their currently assigned, active staff may
+ * read. The dietitian and admins are refused even when on the care team.
+ */
+export const staffOnlyHealthCategories: ReadonlySet<keyof typeof healthSharingChoices> =
+  new Set(["meal-photos", "support-chat"]);
 
 export interface HealthReadTarget {
   clientId: string;
@@ -46,7 +55,7 @@ export class AuditedHealthReadService {
     load: () => Promise<{ data: T; recordIds?: readonly string[] }>,
   ): Promise<T> {
     const team = await this.access.assertCanRead(actor, target.clientId,
-      healthSharingChoices[target.category], target.ownerOnly);
+      healthSharingChoices[target.category], target.ownerOnly, staffOnlyHealthCategories.has(target.category));
     const { data, recordIds } = await load();
     this.audit.appendInTransaction(transaction, {
       actor, action: "health.read", outcome: "succeeded", correlationId,

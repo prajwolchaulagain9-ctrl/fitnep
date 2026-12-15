@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../viewmodel/notifications/notification_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 
-/// The five dietitian destinations shown in the bottom navigation.
+/// The dietitian destinations shown in the bottom navigation (D1,
+/// 2026-12-13). Notifications opens from the bell on Home instead, with the
+/// unread count; its route is unchanged.
 enum DietitianTab {
   home(
     'Home',
@@ -26,12 +26,6 @@ enum DietitianTab {
     Icons.event_note_rounded,
     AppRoutes.dietitianConsultations,
   ),
-  notifications(
-    'Notifications',
-    Icons.notifications_none_rounded,
-    Icons.notifications_rounded,
-    AppRoutes.notifications,
-  ),
   profile(
     'Profile',
     Icons.person_outline_rounded,
@@ -47,15 +41,13 @@ enum DietitianTab {
   final String path;
 }
 
-/// Wraps a dietitian page with the shared bottom navigation.
+/// Wraps a dietitian page with the shared bottom navigation. Pages that are
+/// not tabs (Notifications) pass no [current], so no tab is highlighted but
+/// the dietitian can still move between tabs.
 class DietitianTabScaffold extends StatelessWidget {
-  const DietitianTabScaffold({
-    required this.current,
-    required this.child,
-    super.key,
-  });
+  const DietitianTabScaffold({required this.child, this.current, super.key});
 
-  final DietitianTab current;
+  final DietitianTab? current;
   final Widget child;
 
   @override
@@ -65,7 +57,7 @@ class DietitianTabScaffold extends StatelessWidget {
   );
 }
 
-class DietitianBottomNavigation extends ConsumerWidget {
+class DietitianBottomNavigation extends StatelessWidget {
   const DietitianBottomNavigation({
     this.current = DietitianTab.home,
     this.onReselect,
@@ -73,7 +65,8 @@ class DietitianBottomNavigation extends ConsumerWidget {
     super.key,
   });
 
-  final DietitianTab current;
+  /// The highlighted tab, or null on a page that is not a tab.
+  final DietitianTab? current;
 
   /// Called when the already selected tab is tapped again.
   final VoidCallback? onReselect;
@@ -82,8 +75,8 @@ class DietitianBottomNavigation extends ConsumerWidget {
   final ValueChanged<DietitianTab>? onNavigate;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => FitTabBar(
-    selectedIndex: current.index,
+  Widget build(BuildContext context) => FitTabBar(
+    selectedIndex: current?.index ?? -1,
     items: [
       for (final tab in DietitianTab.values)
         FitTabItem(
@@ -91,9 +84,6 @@ class DietitianBottomNavigation extends ConsumerWidget {
           label: tab.label,
           icon: tab.icon,
           selectedIcon: tab.selectedIcon,
-          badgeCount: tab == DietitianTab.notifications
-              ? ref.watch(unreadNotificationCountProvider)
-              : 0,
         ),
     ],
     onSelected: (index) {

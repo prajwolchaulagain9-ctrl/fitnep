@@ -13,6 +13,7 @@ import 'package:fitnep/viewmodel/authorization/account_session.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -21,6 +22,7 @@ void main() {
 
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({});
     cache = PublishedDietPlanCache();
     api = _PlanApi();
   });
@@ -51,7 +53,9 @@ void main() {
     expect(breakfast.foods.single.portionLabel, '60 g');
     expect(await reopened.read('another-client'), isNull);
     final storage = await const FlutterSecureStorage().readAll();
-    expect(storage.values.single, isNot(contains('private_revision')));
+    expect(storage.values, everyElement(isNot(contains('private_revision'))));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getKeys().single, isNot(contains('private_revision')));
   });
 
   test(

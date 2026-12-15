@@ -226,25 +226,32 @@ export async function getConsultation(
 
 export async function consultationProgress(
   db: Firestore, clientId: string, firstSubmittedAt: number, transaction: Transaction,
-): Promise<{ status: ConsultationStatus | null; completedAt: number | null }> {
+): Promise<{ status: ConsultationStatus | null; completedAt: number | null; completedStored: unknown }> {
   const records = db.collection("consultations").where("client_id", "==", clientId);
   const completed = records.where("status", "==", "completed")
     .select("completed_at", "completed_by", "scheduled_at");
   const snapshot = await transaction.get(completed);
   let completedAt = Infinity;
+  // The stored value of that earliest completion, unrounded (Support Chat history compares it exactly).
+  let completedStored: unknown = null;
   const now = Date.now();
   for (const doc of snapshot.docs) {
     const at = storedTimeMillis(doc.get("completed_at"));
     const by = doc.get("completed_by");
     if (typeof by === "string" && by.trim() && firstSubmittedAt <= at && at <= now &&
         storedTimeMillis(doc.get("scheduled_at")) <= at) {
+      const stored = doc.get("completed_at");
+      if (at < completedAt || (at === completedAt && stored instanceof Timestamp &&
+          completedStored instanceof Timestamp && stored.valueOf() < completedStored.valueOf())) {
+        completedStored = stored;
+      }
       completedAt = Math.min(completedAt, at);
     }
   }
-  if (Number.isFinite(completedAt)) return { status: "completed", completedAt };
+  if (Number.isFinite(completedAt)) return { status: "completed", completedAt, completedStored };
   const scheduled = records.where("status", "==", "scheduled").select().limit(1);
   const pending = await transaction.get(scheduled);
-  return { status: pending.empty ? null : "scheduled", completedAt: null };
+  return { status: pending.empty ? null : "scheduled", completedAt: null, completedStored: null };
 }
 
 export async function scheduleConsultation(

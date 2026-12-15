@@ -51,32 +51,27 @@ void main() {
   }
 
   testWidgets(
-    'startup failure stays retryable and opens the app after recovery',
+    'startup failure does not block signed-out visitors from the welcome screen',
     (tester) async {
-      var attempts = 0;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             offlineHostedSessionOverride,
             firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
             firebaseInitializationProvider.overrideWith((ref) async {
-              attempts++;
-              if (attempts == 1) throw StateError('Test connection failure');
+              throw StateError('Test connection failure');
             }),
           ],
           child: const FitNepApp(),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('We couldn’t connect.'), findsOneWidget);
-      await tester.tap(find.text('Try again'));
-      await tester.pumpAndSettle();
+      expect(find.text('We couldn’t connect.'), findsNothing);
       expect(find.text('Learn about FitNep'), findsOneWidget);
-      expect(attempts, 2);
     },
   );
 
-  testWidgets('startup does not expose app routes before Firebase is ready', (
+  testWidgets('signed-out startup shows the welcome screen before Firebase is ready', (
     tester,
   ) async {
     final ready = Completer<void>();
@@ -91,12 +86,11 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('Learn about FitNep'), findsOneWidget);
     expect(find.byType(FitNepWordmark), findsOneWidget);
     final logo = tester.widget<Image>(find.byType(Image));
     expect((logo.image as AssetImage).assetName, FitNepWordmark.assetPath);
     expect(logo.width! / logo.height!, closeTo(641 / 615, 0.001));
-    expect(find.text('Learn about FitNep'), findsNothing);
     ready.complete();
     await tester.pumpAndSettle();
     expect(find.text('Learn about FitNep'), findsOneWidget);

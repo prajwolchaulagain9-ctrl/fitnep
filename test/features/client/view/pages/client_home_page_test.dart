@@ -22,7 +22,6 @@ import 'package:fitnep/view/client/pages/client_home_page.dart';
 import 'package:fitnep/view/client/pages/client_meals_page.dart';
 import 'package:fitnep/view/client/widgets/client_bottom_navigation.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
-import 'package:fitnep/widgets/ui/fitnep_ui.dart' show fitTabBadgeKey;
 import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
 import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
 import 'package:fitnep/model/health_assessment/client_intake.dart';
@@ -230,10 +229,10 @@ void main() {
     );
     // The bell's tooltip carries the unread count.
     expect(find.byTooltip('Notifications, 2 unread'), findsOneWidget);
-    // The Notifications tab shows the same unread count.
+    // Notifications are no longer a tab, so the bell is the only badge.
     expect(
-      find.byKey(fitTabBadgeKey(const ValueKey('client_tab_notifications'))),
-      findsOneWidget,
+      find.byKey(const ValueKey('client_tab_notifications')),
+      findsNothing,
     );
     expect(tester.takeException(), isNull);
 
@@ -246,15 +245,22 @@ void main() {
     ]) {
       expect(find.text(label), findsNothing);
     }
-    final signOut = find.byTooltip('Sign out');
-    expect(signOut.hitTestable(), findsOneWidget);
+    // The bell and the profile avatar sit together at the top right.
+    // Privacy preferences and sign-out moved to Profile; Home has no
+    // side menu.
+    final profile = find.byKey(ClientHomePage.profileButtonKey);
+    expect(profile.hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Profile'), findsOneWidget);
     expect(
-      tester.getCenter(signOut).dx,
+      tester.getCenter(profile).dx,
       greaterThan(
         tester.getCenter(find.byKey(ClientHomePage.notificationButtonKey)).dx,
       ),
     );
-    expect(find.byTooltip('My profile'), findsNothing);
+    expect(find.byTooltip('Sign out'), findsNothing);
+    expect(find.byTooltip('Privacy preferences'), findsNothing);
+    expect(find.byTooltip('Open navigation menu'), findsNothing);
+    expect(find.byType(Drawer), findsNothing);
     expect(
       tester.widget<ListView>(find.byType(ListView).first).physics,
       isA<AlwaysScrollableScrollPhysics>(),
@@ -323,14 +329,10 @@ void main() {
       Brightness.dark,
     );
 
-    final mealsHeader = find.widgetWithText(ListTile, 'Meals');
-    await tester.scrollUntilVisible(
-      mealsHeader.hitTestable(),
-      160,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(mealsHeader);
+    // Meals is no longer on Home; it opens from My Plan (covered in
+    // client_tab_navigation_test). Open its route directly here.
+    expect(find.widgetWithText(ListTile, 'Meals'), findsNothing);
+    unawaited(router.push(AppRoutes.clientMeals));
     await tester.pumpAndSettle();
     expect(find.byType(ClientMealsPage), findsOneWidget);
     expect(find.text('No meals scheduled'), findsOneWidget);
@@ -580,20 +582,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final mealsHeader = find.widgetWithText(ListTile, 'Meals');
-    await tester.scrollUntilVisible(
-      mealsHeader.hitTestable(),
-      160,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-
+    // Meals is no longer on Home; it opens from My Plan (covered in
+    // client_tab_navigation_test). Home itself loads no meals.
+    expect(find.widgetWithText(ListTile, 'Meals'), findsNothing);
     expect(find.text('Meal 1'), findsNothing);
     expect(find.text('Daily Meal Progress'), findsNothing);
     expect(_mealDateControl('Next day'), findsNothing);
     expect(repository.loads, 0);
 
-    await tester.tap(mealsHeader);
+    unawaited(router.push(AppRoutes.clientMeals));
     await tester.pumpAndSettle();
 
     expect(find.byType(ClientMealsPage), findsOneWidget);
@@ -621,7 +618,7 @@ void main() {
     expect(find.text('Daily Meal Progress'), findsNothing);
     expect(repository.loads, 2);
 
-    await tester.tap(mealsHeader);
+    unawaited(router.push(AppRoutes.clientMeals));
     await tester.pumpAndSettle();
 
     expect(find.text('Logged'), findsNWidgets(2));
@@ -1082,9 +1079,11 @@ void main() {
       final style = tester.widget<TextButton>(home).style!;
       expect(style.foregroundColor!.resolve({}), colors.primary);
       expect(style.backgroundColor!.resolve({}), colors.primaryContainer);
-      for (final label in ['Pro', 'Explore', 'Store', 'Tools']) {
+      for (final label in ['Pro', 'Store', 'Tools', 'Notifications']) {
         expect(find.text(label), findsNothing);
       }
+      expect(find.widgetWithText(TextButton, 'Support Chat'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Explore'), findsNothing);
       for (final tab in ClientTab.values.skip(1)) {
         final finder = find.widgetWithText(TextButton, tab.label);
         final button = tester.widget<TextButton>(finder);

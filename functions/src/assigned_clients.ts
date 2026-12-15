@@ -36,10 +36,7 @@ export async function listAssignedDietitianClients(
       if (search && !normalizedName(client.full_name).includes(search)) return null;
       const shared = await onboardingSharingEnabled(db, id, transaction);
       const plans = shared ? await readOnboardingPlans(db, id, transaction) : [];
-      const plan = plans.map(doc => ({
-        doc,
-        updatedAt: latestDate(doc.get("updated_at"), doc.get("created_at"), doc.get("published_at")),
-      })).sort((left, right) => (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""))[0];
+      const plan = latestOnboardingPlan(plans);
       const rawStatus: PlanStatus = !shared ? "unavailable" : plan ? latestPlanStatus(plan.doc.data()) : "no_plan";
       if (planFilter && rawStatus !== planFilter && !(planFilter === "published" && rawStatus === "locked")) {
         return null;
@@ -103,6 +100,18 @@ export async function listAssignedDietitianClients(
     const clients = summaries.map(({ row }) => row);
     return { clients, next_cursor: matches.length > limit ? clients.at(-1)!.id : null };
   });
+}
+
+/**
+ * The plan whose status the Clients list shows: the most recently updated,
+ * created or published one (ties keep the query's document-ID order).
+ * Shared with the dietitian dashboard summary so both count the same plan.
+ */
+export function latestOnboardingPlan<T extends { get(field: string): unknown }>(plans: readonly T[]) {
+  return plans.map(doc => ({
+    doc,
+    updatedAt: latestDate(doc.get("updated_at"), doc.get("created_at"), doc.get("published_at")),
+  })).sort((left, right) => (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""))[0];
 }
 
 function parseQuery(query: Record<string, unknown>) {

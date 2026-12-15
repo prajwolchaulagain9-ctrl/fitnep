@@ -21,6 +21,7 @@ import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../account/widgets/account_header.dart';
 import '../../authentication/confirm_sign_out.dart';
+import '../../authentication/widgets/dashboard_sign_out_button.dart';
 import '../../notifications/widgets/notification_settings.dart';
 
 /// How the signed-in person signs in ("Google", "Email and password"), or
@@ -257,13 +258,28 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   Widget build(BuildContext context) {
     final current = account;
     return Scaffold(
-      appBar: AppBar(title: const Text('My profile')),
+      appBar: AppBar(
+        title: const Text('My profile'),
+        // The account hub is the client's only sign-out, so it stays
+        // available while the profile is loading or could not be loaded
+        // (for example offline).
+        actions: [if (current == null) const DashboardSignOutButton()],
+      ),
       body: switch ((loading, current)) {
         (true, null) => const FitLoadingState(label: 'Loading your profile'),
-        (_, null) => FitErrorState(
-          title: 'Profile unavailable',
-          message: loadError ?? 'FitNep could not load your profile.',
-          onRetry: _load,
+        // Appearance and the About, Privacy Policy and Terms pages need no
+        // profile data, so they stay available when it cannot load.
+        (_, null) => ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          children: [
+            FitErrorState(
+              title: 'Profile unavailable',
+              message: loadError ?? 'FitNep could not load your profile.',
+              onRetry: _load,
+            ),
+            const SizedBox(height: 24),
+            _app(context),
+          ],
         ),
         (_, final FitNepAccount current) => ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),

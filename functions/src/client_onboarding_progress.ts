@@ -208,6 +208,11 @@ export async function readOnboardingRecords(
     intakeUpdatedAt,
     publicationAfter: hasVerifiedPackage(membershipStatus) && intakeIsComplete(intakeStatus)
       ? consultation.completedAt : null,
+    /**
+     * The completed consultation's stored time (Timestamp or ISO string, unrounded), whatever the
+     * current package or intake state (Support Chat history).
+     */
+    consultationCompleted: consultation.completedStored,
   };
 }
 
