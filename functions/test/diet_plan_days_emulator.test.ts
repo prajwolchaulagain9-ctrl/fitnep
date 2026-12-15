@@ -245,6 +245,59 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   const provesLegacyPlan = async (expected: boolean) =>
     assert.equal((await resolve())?.planId ?? null, expected ? "legacy-a" : null);
 
+  const bmiSchedule = (viewer = "client", owner = "client") =>
+    request(api).get(`/clients/${owner}/bmi-check-in-schedule`).set(bearer(viewer));
+
+  it("starts the BMI schedule only after publication and scopes it to the client", async () => {
+    const plan = await submittedPlan("First plan");
+    await bmiSchedule().expect(200, { data: { schedule: null } });
+    await bmiSchedule("other-client").expect(403);
+    await bmiSchedule("staff").expect(403);
+    await bmiSchedule("dietitian").expect(403);
+
+    await act(plan, "staff", "publish", 1).expect(200);
+    const started = (await bmiSchedule().expect(200)).body.data.schedule;
+    assert.equal(started.plan_id, plan);
+    assert.equal(started.every_days, 15);
+    await bmiSchedule("other-client", "other-client").expect(200, { data: { schedule: null } });
+
+    const next = await submittedPlan("Next plan");
+    await act(next, "staff", "publish", 1).expect(200);
+    assert.deepEqual((await bmiSchedule().expect(200)).body.data.schedule, started);
+  });
+
+  it("anchors BMI to verified version history and counts 15 Nepal calendar days across a republication", async () => {
+    const nepalStart = new Date(hoursAgo(6 * 24));
+    nepalStart.setUTCHours(0, 0, 0, 0);
+    const publicationAt = nepalStart.getTime() - (5 * 60 + 45) * 60_000;
+    await onboardingHistory(publicationAt - 48 * 3_600_000, publicationAt - 36 * 3_600_000);
+    await membership("bmi-membership", publicationAt - 72 * 3_600_000);
+    const dateOnly = Timestamp.fromMillis(publicationAt - 24 * 3_600_000);
+    await db.doc("diet_plans/date-only").set({
+      client_id: "client", status: "published", published_at: dateOnly, created_at: dateOnly,
+    });
+    await bmiSchedule().expect(200, { data: { schedule: null } });
+
+    const first = precise(publicationAt);
+    await legacyPlan("bmi-legacy", [first], "days");
+    const firstDue = new Date(nepalStart);
+    firstDue.setUTCDate(firstDue.getUTCDate() + 15);
+    const expected = { data: { schedule: {
+      plan_id: "bmi-legacy",
+      plan_start_date: nepalStart.toISOString().slice(0, 10),
+      first_due_date: firstDue.toISOString().slice(0, 10),
+      every_days: 15,
+    } } };
+    await bmiSchedule().expect(200, expected);
+
+    await legacyPlan("bmi-legacy", [first, precise(publicationAt + 2 * 86_400_000)], "days");
+    await bmiSchedule().expect(200, expected);
+
+    await currentRulesFail(hoursAgo(1));
+    await db.doc("package_memberships/bmi-membership").update({ end_at: iso(hoursAgo(2)) });
+    await bmiSchedule().expect(200, expected);
+  });
+
   it("publishing a new plan records an earlier legacy plan with its exact stored Timestamp", async () => {
     await onboardingHistory(hoursAgo(11), hoursAgo(10));
     await membership("m1", hoursAgo(12));

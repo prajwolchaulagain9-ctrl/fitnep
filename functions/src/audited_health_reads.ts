@@ -10,6 +10,7 @@ export const healthSharingChoices = {
   ...recordSharingChoices,
   "diet-plans": "shareNutritionRecords",
   "weight-history": "shareNutritionRecords",
+  "bmi-check-ins": "shareNutritionRecords",
   messages: "shareNutritionRecords",
   intakes: "shareNutritionRecords",
   // Support Chat has its own consent, independent of nutrition records.

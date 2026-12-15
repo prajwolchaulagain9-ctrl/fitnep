@@ -14,6 +14,7 @@ import { intakeFields } from "./client_intake_answers";
 import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
 import { isScheduledMealDate, readDailyMeals, readMealReminderPlan, saveDailyMealStatus } from "./client_daily_meals";
+import { readBmiCheckInSchedule } from "./client_bmi_check_ins";
 import { readWeightReminderSchedule, saveWeightReminderSchedule } from "./weight_reminders";
 import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
   updateConsultation } from "./consultation_scheduling";
@@ -410,6 +411,15 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     const data = await readHealth(response, { clientId, category: "weight-history", ownerOnly: true }, async transaction => {
       await saveWeightReminderSchedule(store().firestore, transaction, clientId, schedule);
       return { data: { saved: true } };
+    });
+    response.json({ data });
+  }));
+  router.get("/clients/:id/bmi-check-in-schedule", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const db = store().firestore;
+    const data = await readHealth(response, { clientId, category: "bmi-check-ins", ownerOnly: true }, async transaction => {
+      const schedule = await readBmiCheckInSchedule(db, clientId, transaction);
+      return { data: { schedule }, recordIds: schedule ? [schedule.plan_id] : [] };
     });
     response.json({ data });
   }));

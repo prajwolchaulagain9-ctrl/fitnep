@@ -37,9 +37,12 @@ export interface FirstPublication {
  *   `publishedDietPlanFields`) accept the plan now, as for plan access.
  * Ties on time are broken by plan ID. History evidence is compared with
  * `provablyAtOrBefore`, never rounded to milliseconds.
+ * Schedules can require a recorded publication time because the legacy
+ * document dates can change when a plan is revised.
  */
 export async function firstValidPublication(
   db: Firestore, clientId: string, transaction: Transaction,
+  { requireRecordedTime = false }: { requireRecordedTime?: boolean } = {},
 ): Promise<FirstPublication | null> {
   const [records, plans] = await Promise.all([
     readOnboardingRecords(db, clientId, transaction, true, false),
@@ -65,7 +68,8 @@ export async function firstValidPublication(
       const fields = publishedDietPlanFields(data, records.publicationAfter);
       if (fields) {
         const qualifying = times.filter(at => at.toMillis() >= records.publicationAfter! && at.toMillis() <= now);
-        const legacy = storedPublication(data.published_at ?? fields.created_at ?? data.created_at);
+        const legacy = requireRecordedTime
+          ? null : storedPublication(data.published_at ?? fields.created_at ?? data.created_at);
         for (const at of qualifying.length ? qualifying : legacy ? [legacy] : []) consider(plan.id, at);
       }
     }
