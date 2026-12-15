@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fitnep/model/client/client_health_measurements.dart';
 import 'package:fitnep/model/notifications/weight_reminder_schedule.dart';
 import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
 import 'package:fitnep/model/shared/nepal_time.dart';
@@ -56,8 +57,37 @@ void main() {
     expect(firstNameOf(' '), isNull);
     const snapshot = ClientHealthSnapshot(heightCm: 160, weightKg: 64, age: 30);
     expect(snapshot.bmi!.bmi, 25);
-    expect(snapshot.bmiFor(56)!.headline, 'Normal weight');
+    const teen = ClientHealthSnapshot(heightCm: 160, weightKg: 56, age: 17);
+    expect(teen.bmi!.category, isNull);
+    expect(teen.bmi!.headline, 'Age-specific assessment needed');
     expect(const ClientHealthSnapshot(weightKg: 60).bmi, isNull);
+  });
+
+  test('a legacy weight uses the last valid submitted height or setup', () {
+    final legacy = WeightEntry.fromJson(
+      _record('legacy', 60, '2026-03-01T04:00:00Z', height: 0),
+    )!;
+    final previous = WeightEntry.fromJson(
+      _record('previous', 65, '2026-02-01T04:00:00Z', height: 170),
+    )!;
+    const setup = ClientOnboardingProgress(
+      status: ClientOnboardingStatus.completed,
+      heightCm: 160,
+      weightKg: 64,
+    );
+    expect(legacy.heightCm, isNull);
+    final withPrevious = ClientHealthSnapshot.fromSaved(
+      history: [previous, legacy],
+      setup: setup,
+    );
+    expect(withPrevious.heightCm, 170);
+    expect(withPrevious.weightKg, 60);
+    final withSetup = ClientHealthSnapshot.fromSaved(
+      history: [legacy],
+      setup: setup,
+    );
+    expect(withSetup.heightCm, 160);
+    expect(withSetup.weightKg, 60);
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
@@ -69,8 +99,8 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final api = _HistoryApi([
-        _record('v2', 62.5, '2026-03-01T04:00:00Z'),
-        _record('v1', 65, '2026-01-01T04:00:00Z'),
+        _record('v2', 62.5, '2026-03-01T04:00:00Z', height: 175),
+        _record('v1', 65, '2026-01-01T04:00:00Z', height: 165),
       ]);
       await tester.pumpWidget(_app(api, mode: mode, textScale: 2));
       await tester.pumpAndSettle();
@@ -78,8 +108,8 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(api.paths, ['clients/wellness-client/weight-history']);
       expect(find.byKey(const Key('client_wellness_bmi_card')), findsOneWidget);
-      // Latest weight 62.5 kg with the setup height of 160 cm.
-      expect(find.text('24.4 kg/m²'), findsOneWidget);
+      // Latest intake has both 62.5 kg and 175 cm.
+      expect(find.text('20.4 kg/m²'), findsOneWidget);
       expect(find.text('Normal weight'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.byKey(const Key('client_wellness_weight_history')),
@@ -212,11 +242,12 @@ ReminderPreferences _preferences({
   isSaving: false,
 );
 
-Map<String, dynamic> _record(String id, num weight, String at) => {
-  'id': id,
-  'details': {'weight_kg': weight},
-  'recorded_at': at,
-};
+Map<String, dynamic> _record(String id, num weight, String at, {num? height}) =>
+    {
+      'id': id,
+      'details': {'weight_kg': weight, 'height_cm': ?height},
+      'recorded_at': at,
+    };
 
 class _HistoryApi extends Fake implements AuthorizationRepository {
   _HistoryApi(this.records);

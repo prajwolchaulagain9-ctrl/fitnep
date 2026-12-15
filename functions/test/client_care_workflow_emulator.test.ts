@@ -335,7 +335,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal((await otherPreferences.get()).get("weight_reminder_completed_period"), undefined);
     const history = await api.get("/clients/client/weight-history").auth(owner, { type: "bearer" }).expect(200);
     assert.deepEqual(history.body.data.records.filter((record: { id: string }) => record.id === "2"), [
-      { id: "2", details: { weight_kg: 70 }, recorded_at: submitted.get("submitted_at").toDate().toISOString() },
+      { id: "2", details: { weight_kg: 70, height_cm: 175 }, recorded_at: submitted.get("submitted_at").toDate().toISOString() },
     ]);
     await api.get("/clients/client/weight-history").auth(other, { type: "bearer" }).expect(403);
 
@@ -431,7 +431,9 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const history = await weightHistory(owner).expect(200);
     assert.deepEqual(history.body.data.records.map((row: { details: { weight_kg: number } }) => row.details.weight_kg), [71, 70]);
     await weightHistory(unrelated).expect(403);
-    await weightHistory(dietitian).expect(200);
+    const teamHistory = await weightHistory(dietitian).expect(200);
+    assert.deepEqual(teamHistory.body.data.records.map((row: { details: unknown }) => row.details),
+      [{ weight_kg: 71 }, { weight_kg: 70 }]);
     await sharing.updateSharing("client", { shareNutritionRecords: false });
     await weightHistory(dietitian).expect(403);
     await sharing.updateSharing("client", { shareNutritionRecords: true });

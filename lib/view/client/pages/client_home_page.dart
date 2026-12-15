@@ -139,9 +139,11 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
         child: RefreshIndicator(
           onRefresh: () async {
             ref.invalidate(clientOnboardingJourneyProvider(clientId));
+            ref.invalidate(clientWeightHistoryProvider(clientId));
             _refreshDashboardRecords();
             await Future.wait<Object?>([
               ref.read(clientOnboardingJourneyProvider(clientId).future),
+              ref.read(clientHealthSnapshotProvider(clientId).future),
               ref.read(ownConsultationsProvider(clientId).future),
             ]).then<void>((_) {}, onError: (Object _) {});
           },
@@ -384,8 +386,8 @@ class _WelcomeCard extends ConsumerWidget {
 /// The Home health overview: four cards in a responsive two-column grid,
 /// for every registered client whatever their package status.
 ///
-/// BMI and Weight use the measurements recorded during setup and open the
-/// wellness page. Sleep Tracking and Steps Counter have no data source yet
+/// BMI and Weight use the client's saved measurements and open the wellness
+/// page. Sleep Tracking and Steps Counter have no data source yet
 /// (no device integration), so they only say "Not connected": never show
 /// invented readings there. Real tracking is a separate future phase.
 class _HealthSnapshot extends ConsumerWidget {
@@ -400,14 +402,15 @@ class _HealthSnapshot extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(clientHealthSnapshotProvider(clientId));
     final snapshot = state.value;
-    final measured = snapshot != null && snapshot.hasMeasurements;
     // Shown instead of a value when no measurement is available.
     final missingCaption = state.isLoading && snapshot == null
         ? 'Loading'
         : state.hasError && snapshot == null
         ? 'Could not load'
         : 'Not recorded yet';
-    final bmi = measured ? snapshot.bmi : null;
+    final bmi = snapshot?.bmi;
+    final weight = snapshot?.weightKg;
+    final height = snapshot?.heightCm;
     void openWellness() => context.pushNamed(AppRoutes.clientWellnessName);
     final tiles = [
       StatTile(
@@ -415,24 +418,26 @@ class _HealthSnapshot extends ConsumerWidget {
         icon: Icons.speed_rounded,
         label: 'BMI',
         value: bmi == null ? '—' : bmi.bmi.toStringAsFixed(1),
-        caption: !measured
+        caption: bmi == null
             ? missingCaption
-            : bmi?.category == null
+            : bmi.category == null
             ? 'Tap for details'
-            : bmi!.headline,
-        tone: measured ? _bmiTone(bmi?.category) : FitTone.neutral,
-        onTap: measured ? openWellness : null,
+            : bmi.headline,
+        tone: bmi == null ? FitTone.neutral : _bmiTone(bmi.category),
+        onTap: bmi == null ? null : openWellness,
       ),
       StatTile(
         key: const Key('client_home_weight_tile'),
         icon: Icons.monitor_weight_outlined,
         label: 'Weight',
-        value: measured ? '${_trim(snapshot.weightKg!)} kg' : '—',
-        caption: measured
-            ? 'Height ${_trim(snapshot.heightCm!)} cm'
-            : missingCaption,
-        tone: measured ? FitTone.info : FitTone.neutral,
-        onTap: measured ? openWellness : null,
+        value: weight == null ? '—' : '${_trim(weight)} kg',
+        caption: weight == null
+            ? missingCaption
+            : height == null
+            ? 'Tap for details'
+            : 'Height ${_trim(height)} cm',
+        tone: weight == null ? FitTone.neutral : FitTone.info,
+        onTap: weight == null ? null : openWellness,
       ),
       const StatTile(
         key: sleepKey,

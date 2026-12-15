@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../model/client/client_health_measurements.dart';
 import '../../../model/health_assessment/client_intake_form.dart';
 import '../../../model/notifications/weight_reminder_schedule.dart';
 import '../../../model/shared/nepal_time.dart';
@@ -23,21 +24,14 @@ class ClientWellnessPage extends ConsumerWidget {
     final history = ref.watch(clientWeightHistoryProvider(clientId));
 
     Future<void> refresh() async {
-      ref.invalidate(clientHealthSnapshotProvider(clientId));
       ref.invalidate(clientWeightHistoryProvider(clientId));
       ref.invalidate(reminderPreferencesProvider(clientId));
-      await Future.wait<Object?>([
-        ref.read(clientHealthSnapshotProvider(clientId).future),
-        ref.read(clientWeightHistoryProvider(clientId).future),
-      ]).then<void>((_) {}, onError: (Object _) {});
+      await ref
+          .read(clientHealthSnapshotProvider(clientId).future)
+          .then<void>((_) {}, onError: (Object _) {});
     }
 
-    final entries = history.value ?? const <WeightEntry>[];
-    final setup = snapshot.value;
-    final latestWeight = entries.isEmpty
-        ? setup?.weightKg
-        : entries.last.weightKg;
-    final bmi = setup?.bmiFor(latestWeight);
+    final bmi = snapshot.value?.bmi;
 
     return Scaffold(
       appBar: AppBar(title: const Text('BMI and weight')),

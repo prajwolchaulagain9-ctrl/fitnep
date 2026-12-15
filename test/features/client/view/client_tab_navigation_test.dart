@@ -837,6 +837,30 @@ void main() {
       expect(find.byType(ClientHomePage), findsOneWidget);
     });
 
+    testWidgets('Home and Progress use the same submitted BMI measurements', (
+      tester,
+    ) async {
+      await pumpHome(
+        tester,
+        api: _ClientApi(
+          weights: [
+            {
+              'details': {'weight_kg': 70, 'height_cm': 175},
+              'recorded_at': '2026-03-01T04:00:00Z',
+            },
+          ],
+        ),
+      );
+      expect(inTile(tileKeys[0], '22.9'), findsOneWidget);
+      expect(inTile(tileKeys[1], '70 kg'), findsOneWidget);
+      expect(inTile(tileKeys[1], 'Height 175 cm'), findsOneWidget);
+
+      await tester.tap(find.byKey(tileKeys[0]));
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientWellnessPage), findsOneWidget);
+      expect(find.text('22.9 kg/m²'), findsOneWidget);
+    });
+
     testWidgets('Home keeps its sections without repeating Nutrition and '
         'Meals, which My Plan offers', (tester) async {
       await pumpHome(tester);
@@ -995,9 +1019,14 @@ Map<String, dynamic> _consultation(String id, DateTime at, String status) => {
 };
 
 class _ClientApi extends Fake implements AuthorizationRepository {
-  _ClientApi({this.consultations = const [], this.paid = true});
+  _ClientApi({
+    this.consultations = const [],
+    this.weights = const [],
+    this.paid = true,
+  });
 
   final List<Map<String, dynamic>> consultations;
+  final List<Map<String, dynamic>> weights;
 
   /// False: a registered client who has not paid for a package yet.
   final bool paid;
@@ -1048,7 +1077,7 @@ class _ClientApi extends Fake implements AuthorizationRepository {
     String path,
     String key, {
     Map<String, dynamic>? query,
-  }) async => const [];
+  }) async => path == 'clients/tab-client/weight-history' ? weights : const [];
 
   @override
   Future<PublishedPlanRows> publishedPlans(String clientId) async =>

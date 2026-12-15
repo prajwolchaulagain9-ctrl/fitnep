@@ -10,6 +10,7 @@ import { endpointAccess } from "./endpoint_access";
 import { listAssignedDietitianClients } from "./assigned_clients";
 import { dietitianDashboardSummary } from "./dietitian_dashboard_summary";
 import { listAuditEvents } from "./audit_reader";
+import { intakeFields } from "./client_intake_answers";
 import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
 import { isScheduledMealDate, readDailyMeals, readMealReminderPlan, saveDailyMealStatus } from "./client_daily_meals";
@@ -368,6 +369,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }));
   router.get("/clients/:id/weight-history", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
+    const user = actor(response);
+    const isOwner = user.role === "client" && user.uid === clientId;
     const after = cursor(request);
     const data = await readHealth(response, { clientId, category: "weight-history" }, async transaction => {
       const versions = store().firestore.collection(`client_intakes/${clientId}/versions`);
@@ -383,9 +386,18 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       const records = rows.docs.flatMap(doc => {
         const weight = doc.get("health_information.weight_kg");
         const recordedAt = doc.get("submitted_at");
-        return doc.get("client_id") === clientId && Number.isFinite(weight) && weight >= 1 && weight <= 500 &&
-          recordedAt instanceof Timestamp
-          ? [{ id: doc.id, details: { weight_kg: weight }, recorded_at: recordedAt.toDate().toISOString() }] : [];
+        if (doc.get("client_id") !== clientId || !Number.isFinite(weight) || weight < 1 || weight > 500 ||
+            !(recordedAt instanceof Timestamp)) return [];
+        const height = isOwner ? doc.get("health_information.height_cm") : undefined;
+        const { minValue, maxValue } = intakeFields.height_cm;
+        return [{
+          id: doc.id,
+          details: {
+            weight_kg: weight,
+            ...(Number.isFinite(height) && height >= minValue && height <= maxValue ? { height_cm: height } : {}),
+          },
+          recorded_at: recordedAt.toDate().toISOString(),
+        }];
       });
       return { data: { records, next_cursor: rows.size === 50 ? rows.docs.at(-1)!.id : null },
         recordIds: records.map(record => record.id) };
