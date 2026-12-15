@@ -297,6 +297,76 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     return { api, draft, owner, submit };
   }
 
+  async function seedBmiPlan(daysAgo: number) {
+    const offset = (5 * 60 + 45) * 60_000;
+    const day = 86_400_000;
+    const nepalToday = Math.floor((now + offset) / day) * day;
+    const planDay = nepalToday - daysAgo * day;
+    const publishedAt = Timestamp.fromMillis(planDay - offset);
+    await db.doc("customer_purchases/client/purchases/intake-membership").update({
+      purchased_at: Timestamp.fromMillis(publishedAt.toMillis() - 4 * day),
+    });
+    await db.doc("client_intakes/client").update({ submitted_at: Timestamp.fromMillis(publishedAt.toMillis() - 3 * day) });
+    await db.doc("consultations/bmi-consultation").set({
+      client_id: "client", status: "completed", completed_by: "dietitian",
+      scheduled_at: Timestamp.fromMillis(publishedAt.toMillis() - 2 * day),
+      completed_at: Timestamp.fromMillis(publishedAt.toMillis() - day),
+    });
+    await db.doc("diet_plans/bmi-plan").set({
+      client_id: "client", status: "published",
+      first_published_at: publishedAt, published_at: publishedAt, created_at: publishedAt,
+    });
+    return planDay;
+  }
+
+  it("records one BMI check-in per Nepal cycle and safely replaces it on a later submission", async () => {
+    const { api, draft, owner, submit } = await submissionFixture();
+    const planDay = await seedBmiPlan(31);
+    const cycleDate = (days: number) => new Date(planDay + days * 86_400_000).toISOString().slice(0, 10);
+    const checkIns = db.collection("client_intakes/client/bmi_check_ins");
+    const firstCycle = checkIns.doc(cycleDate(15));
+    const earlierReading = {
+      client_id: "client", plan_id: "bmi-plan", cycle_start_date: firstCycle.id, intake_version: 1,
+      recorded_at: Timestamp.fromDate(new Date(firstCycle.id + "T07:00:00+05:45")), height_cm: 175, weight_kg: 69, bmi: 22.5,
+    };
+    await firstCycle.set(earlierReading);
+    const schedule = (token = owner) => api.get("/clients/client/bmi-check-in-schedule").auth(token, { type: "bearer" });
+    const input = { ...draft, expected_version: 1 };
+    await api.put("/intakes/me/draft").auth(owner, { type: "bearer" }).send(input).expect(200);
+    assert.equal((await checkIns.get()).size, 1);
+    assert.equal((await schedule().expect(200)).body.data.current_check_in, null);
+
+    const first = { ...input, expected_draft_revision: 1, request_id: "first-bmi-cycle-submission" };
+    await Promise.all([submit(first).expect(200), submit(first).expect(200)]);
+    const current = checkIns.doc(cycleDate(30));
+    assert.equal((await current.get()).get("weight_kg"), 70);
+    assert.equal((await current.get()).get("intake_version"), 2);
+
+    await submit({
+      ...input, expected_version: 2, request_id: "updated-bmi-cycle-submission",
+      answers: { ...input.answers, weight_kg: "72" },
+    }).expect(200);
+    await submit(first).expect(200);
+    const stored = (await current.get()).data()!;
+    assert.deepEqual((await schedule().expect(200)).body.data.current_check_in, {
+      cycle_start_date: current.id, recorded_at: stored.recorded_at.toDate().toISOString(), intake_version: 3,
+      height_cm: 175, weight_kg: 72, bmi: 23.5,
+    });
+    assert.equal((await checkIns.get()).size, 2);
+    assert.deepEqual((await firstCycle.get()).data(), earlierReading);
+    await schedule(await intakeTestToken(auth, "other-client")).expect(403);
+  });
+
+  it("saves an intake before the first BMI due date without creating a check-in", async () => {
+    const { api, draft, owner, submit } = await submissionFixture();
+    await seedBmiPlan(2);
+    await submit({ ...draft, expected_version: 1, request_id: "before-first-bmi-check-in" }).expect(200);
+    const { data } = (await api.get("/clients/client/bmi-check-in-schedule").auth(owner, { type: "bearer" }).expect(200)).body;
+    assert(data.schedule);
+    assert.equal(data.current_check_in, null);
+    assert.equal((await db.collection("client_intakes/client/bmi_check_ins").get()).size, 0);
+  });
+
   it("keeps the weight reminder schedule owner-only and completes only the submitted period", async () => {
     const { api, draft, owner, submit } = await submissionFixture();
     const other = await intakeTestToken(auth, "other-client");

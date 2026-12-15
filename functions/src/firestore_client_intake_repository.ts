@@ -9,6 +9,7 @@ import {
 
 import { AuditWriter, FirestoreAuditWriter } from "./audit";
 import { getCurrentAssignment, legacyProfileDetails } from "./account_service";
+import { prepareBmiCheckIn } from "./client_bmi_check_ins";
 import {
   ageRequiresGuardian, hasLegacyIntakeDetails, intakeAge, IntakeAnswerError, IntakeAnswers,
   parseIntakeAnswers, validateIntakeSubmission, IntakeField,
@@ -211,10 +212,11 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
       }
       const versions = intake.ref.collection("versions");
       const reminderRef = weightReminderPreferences(this.firestore, actor.uid);
-      const [previous, assignment, reminderPreferences] = await Promise.all([
+      const [previous, assignment, reminderPreferences, saveCheckIn] = await Promise.all([
         workspace.version === 0 ? null : transaction.get(versions.doc(String(workspace.version))),
         getCurrentAssignment(this.firestore, actor.uid, transaction),
         transaction.get(reminderRef),
+        prepareBmiCheckIn(this.firestore, transaction, actor.uid, now),
       ]);
       const guardianConfirmed = healthOnly ? workspace.guardianConfirmed
         : this.confirmGuardian(transaction, actor, acceptance, input, correlationId, profile.get("date_of_birth"));
@@ -239,6 +241,14 @@ export class FirestoreClientIntakeRepository implements ClientIntakeRepository {
       }
       transaction.create(versions.doc(String(version)), submitted);
       transaction.set(intake.ref, submitted);
+      if (saveCheckIn) {
+        saveCheckIn({
+          intake_version: version,
+          height_cm: submitted.health_information.height_cm,
+          weight_kg: submitted.health_information.weight_kg,
+          bmi,
+        });
+      }
       const period = completedWeightPeriod(reminderPreferences.get("weight_reminder_schedule"), now);
       if (period) transaction.update(reminderRef, { weight_reminder_completed_period: period });
       if (draft.exists) transaction.delete(draft.ref);

@@ -250,7 +250,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
   it("starts the BMI schedule only after publication and scopes it to the client", async () => {
     const plan = await submittedPlan("First plan");
-    await bmiSchedule().expect(200, { data: { schedule: null } });
+    await bmiSchedule().expect(200, { data: { schedule: null, current_check_in: null } });
     await bmiSchedule("other-client").expect(403);
     await bmiSchedule("staff").expect(403);
     await bmiSchedule("dietitian").expect(403);
@@ -259,7 +259,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const started = (await bmiSchedule().expect(200)).body.data.schedule;
     assert.equal(started.plan_id, plan);
     assert.equal(started.every_days, 15);
-    await bmiSchedule("other-client", "other-client").expect(200, { data: { schedule: null } });
+    await bmiSchedule("other-client", "other-client").expect(200, { data: { schedule: null, current_check_in: null } });
 
     const next = await submittedPlan("Next plan");
     await act(next, "staff", "publish", 1).expect(200);
@@ -276,7 +276,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await db.doc("diet_plans/date-only").set({
       client_id: "client", status: "published", published_at: dateOnly, created_at: dateOnly,
     });
-    await bmiSchedule().expect(200, { data: { schedule: null } });
+    await bmiSchedule().expect(200, { data: { schedule: null, current_check_in: null } });
 
     const first = precise(publicationAt);
     await legacyPlan("bmi-legacy", [first], "days");
@@ -287,7 +287,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       plan_start_date: nepalStart.toISOString().slice(0, 10),
       first_due_date: firstDue.toISOString().slice(0, 10),
       every_days: 15,
-    } } };
+    }, current_check_in: null } };
     await bmiSchedule().expect(200, expected);
 
     await legacyPlan("bmi-legacy", [first, precise(publicationAt + 2 * 86_400_000)], "days");
