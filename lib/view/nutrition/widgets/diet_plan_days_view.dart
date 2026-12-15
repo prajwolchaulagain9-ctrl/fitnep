@@ -66,18 +66,23 @@ class DietPlanDayView extends StatelessWidget {
               isDaily: true,
             ),
           for (final (index, meal) in day.meals.indexed)
-            _MealSection(meal: meal, nutrition: nutrition.meals[index].total),
+            DietPlanMealView(
+              meal: meal,
+              nutrition: meal.foods.isEmpty
+                  ? null
+                  : nutrition.meals[index].total,
+            ),
         ],
       ),
     );
   }
 }
 
-class _MealSection extends StatelessWidget {
-  const _MealSection({required this.meal, required this.nutrition});
+class DietPlanMealView extends StatelessWidget {
+  const DietPlanMealView({required this.meal, this.nutrition, super.key});
 
   final DietPlanMeal meal;
-  final NutritionTotal nutrition;
+  final NutritionTotal? nutrition;
 
   @override
   Widget build(BuildContext context) {
@@ -103,10 +108,10 @@ class _MealSection extends StatelessWidget {
               height: 1.4,
             ),
           ),
-        if (meal.foods.isNotEmpty) ...[
-          DietPlanNutritionSummary(title: 'Meal nutrition', total: nutrition),
+        if (nutrition case final total?)
+          DietPlanNutritionSummary(title: 'Meal nutrition', total: total),
+        if (meal.foods.isNotEmpty)
           DietPlanPortions(foods: meal.foods, showHeader: false),
-        ],
       ],
     );
   }

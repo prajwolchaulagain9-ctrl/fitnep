@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../model/client/published_diet_plan.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../nutrition/widgets/diet_plan_days_view.dart';
+import '../../nutrition/widgets/diet_plan_nutrition_summary.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
 import 'diet_plan_meal_widgets.dart';
 
@@ -164,11 +165,11 @@ class _Meals extends StatelessWidget {
   Widget build(BuildContext context) {
     final days = plan.scheduleDays;
     final day = days.contains(selectedDay) ? selectedDay : days.firstOrNull;
-    final catalogueDay =
+    final nutrition = day == null ? null : plan.nutritionForDay(day);
+    final catalogueMeals =
         day != null && day > 0 && day <= plan.catalogueDays.length
-        ? plan.catalogueDays[day - 1]
-        : null;
-    final hasCatalogueMeals = catalogueDay?.meals.isNotEmpty ?? false;
+        ? plan.catalogueDays[day - 1].meals
+        : const [];
     final structuredMeals =
         plan.structuredDays
             .where((entry) => entry.number == day)
@@ -184,7 +185,7 @@ class _Meals extends StatelessWidget {
         .where((food) => food.slot == null)
         .toList();
     final hasMeals =
-        hasCatalogueMeals ||
+        catalogueMeals.isNotEmpty ||
         structuredMeals.isNotEmpty ||
         legacyMeals != null ||
         scheduledPortions.isNotEmpty;
@@ -193,7 +194,7 @@ class _Meals extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
-        if (day != null) ...[
+        if (day != null && nutrition != null) ...[
           InputDecorator(
             decoration: const InputDecoration(labelText: 'Plan day'),
             child: DropdownButtonHideUnderline(
@@ -210,6 +211,13 @@ class _Meals extends StatelessWidget {
               ),
             ),
           ),
+          if (hasMeals)
+            DietPlanNutritionSummary(
+              title: 'Daily nutrition',
+              total: nutrition.total,
+              isDaily: true,
+              announceChanges: true,
+            ),
           AnimatedSwitcher(
             duration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
@@ -217,17 +225,31 @@ class _Meals extends StatelessWidget {
             child: Column(
               key: ValueKey(day),
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 8,
+              spacing: 12,
               children: [
-                if (hasCatalogueMeals) DietPlanDayView(day: catalogueDay!),
-                for (final meal in structuredMeals)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(meal.type.label),
-                    subtitle: DietPlanMealDetails(meal: meal),
+                for (final (index, meal) in catalogueMeals.indexed)
+                  DietPlanMealView(
+                    meal: meal,
+                    nutrition: nutrition.meals[index].total,
+                  ),
+                for (final (index, meal) in structuredMeals.indexed)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 8,
+                    children: [
+                      DietPlanNutritionSummary(
+                        title: meal.type.label,
+                        total: nutrition.meals[index].total,
+                      ),
+                      DietPlanMealDetails(meal: meal),
+                    ],
                   ),
                 if (scheduledPortions.isNotEmpty)
-                  DietPlanPortions(foods: scheduledPortions, showHeader: false),
+                  DietPlanPortions(
+                    foods: scheduledPortions,
+                    showHeader: false,
+                    showDailyNutrition: false,
+                  ),
                 if (legacyMeals != null) Text(legacyMeals),
                 if (!hasMeals) const Text('No meals planned for this day.'),
               ],

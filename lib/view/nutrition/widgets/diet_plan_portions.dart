@@ -38,6 +38,7 @@ class DietPlanPortions extends StatelessWidget {
     this.onMove,
     this.enabled = true,
     this.showHeader = true,
+    this.showDailyNutrition = true,
     this.showEmptyDays = false,
     super.key,
   });
@@ -55,6 +56,7 @@ class DietPlanPortions extends StatelessWidget {
 
   /// Hidden when a parent (for example a meal heading) already labels the list.
   final bool showHeader;
+  final bool showDailyNutrition;
   final bool showEmptyDays;
 
   @override
@@ -79,19 +81,20 @@ class DietPlanPortions extends StatelessWidget {
             child: Text('Food portions', style: theme.textTheme.titleSmall),
           ),
         for (final day in days) ...[
-          if (nutrition.byDay[day] case final total?)
-            DietPlanNutritionSummary(
-              title: 'Day $day',
-              total: total,
-              isDaily: true,
-              announceChanges: onEdit != null,
-            )
-          else
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text('Day $day'),
-              subtitle: const Text('No meals on this day.'),
-            ),
+          if (showDailyNutrition)
+            if (nutrition.byDay[day] case final total?)
+              DietPlanNutritionSummary(
+                title: 'Day $day',
+                total: total,
+                isDaily: true,
+                announceChanges: onEdit != null,
+              )
+            else
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('Day $day'),
+                subtitle: const Text('No meals on this day.'),
+              ),
           for (final meal in DietPlanMeal.values)
             if (bySlot[(day: day, meal: meal)] case final indices?) ...[
               DietPlanNutritionSummary(
