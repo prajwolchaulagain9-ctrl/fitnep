@@ -26,7 +26,7 @@ class PasswordResetSessionObserver extends ConsumerStatefulWidget {
 class _PasswordResetSessionObserverState
     extends ConsumerState<PasswordResetSessionObserver>
     with WidgetsBindingObserver {
-  late final PasswordRecoveryService _recovery;
+  PasswordRecoveryService? _recovery;
   StreamSubscription<User?>? _subscription;
   Timer? _timer;
   bool _checking = false;
@@ -34,26 +34,36 @@ class _PasswordResetSessionObserverState
   @override
   void initState() {
     super.initState();
-    _recovery = PasswordRecoveryService(
-      ref.read(firebaseAuthProvider),
-      beforeSignOut: ref.read(hostedSessionServiceProvider).end,
-    );
+    // Firebase may still be initializing (firebaseInitializationProvider is
+    // resolving). Defer recovery service creation until Firebase is ready so a
+    // fresh install isn't blocked by a timing race.
+    _tryInitRecovery();
     WidgetsBinding.instance.addObserver(this);
-    _subscription = _recovery.auth.authStateChanges().listen((_) {
-      // TokenStorage reads Firebase's current token on every request. Rebuilding
-      // it here restarts the account check and remounts this observer in a loop.
-      ref.invalidate(notificationControllerProvider);
-      ref.invalidate(notificationDestinationProvider);
-      _startChecking();
-    }, onError: (Object error) {});
     _startChecking();
+  }
+
+  void _tryInitRecovery() {
+    try {
+      _recovery = PasswordRecoveryService(
+        ref.read(firebaseAuthProvider),
+        beforeSignOut: ref.read(hostedSessionServiceProvider).end,
+      );
+      _subscription = _recovery!.auth.authStateChanges().listen((_) {
+        ref.invalidate(notificationControllerProvider);
+        ref.invalidate(notificationDestinationProvider);
+        _startChecking();
+      }, onError: (Object error) {});
+    } on Exception {
+      // Firebase isn't initialized yet. Will retry on app resume.
+    }
   }
 
   void _startChecking() {
     _timer?.cancel();
     final state = WidgetsBinding.instance.lifecycleState;
     if (!mounted ||
-        _recovery.auth.currentUser == null ||
+        _recovery == null ||
+        _recovery!.auth.currentUser == null ||
         (state != null && state != AppLifecycleState.resumed)) {
       return;
     }
@@ -65,26 +75,23 @@ class _PasswordResetSessionObserverState
   }
 
   Future<void> _check() async {
-    if (_checking || !mounted) return;
+    if (_checking || !mounted || _recovery == null) return;
     _checking = true;
     try {
-      final ended = await _recovery.signOutIfSessionRevoked();
+      final ended = await _recovery!.signOutIfSessionRevoked();
       if (mounted && !ended) {
         ref.read(authorizationRefreshProvider.notifier).refresh();
       }
-      if (mounted && ended && _recovery.auth.currentUser == null) {
+      if (mounted && ended && _recovery!.auth.currentUser == null) {
         _timer?.cancel();
         final router = ref.read(appRouterProvider);
         final path = router.routeInformationProvider.value.uri.path;
-        // Recovery stays usable while signed out; preserve reset confirmation.
         if (path != AppRoutes.forgotPasswordPath &&
             path != AppRoutes.resetPasswordPath) {
           router.goNamed(AppRoutes.login);
         }
       }
     } catch (_) {
-      // Connection failures do not prove revocation. Retry on resume/next tick;
-      // protected server operations still require revocation-aware verification.
     } finally {
       _checking = false;
     }
@@ -93,6 +100,7 @@ class _PasswordResetSessionObserverState
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      if (_recovery == null) _tryInitRecovery();
       _startChecking();
     } else {
       _timer?.cancel();
