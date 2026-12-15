@@ -5,6 +5,7 @@ import 'package:fitnep/view/nutrition/widgets/diet_plan_nutrition_summary.dart';
 import 'package:fitnep/view/nutrition/widgets/food_catalogue_picker.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -110,7 +111,7 @@ Future<void> _openEditor(
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () => showDialog<void>(
+              onPressed: () => showDialog<bool>(
                 context: context,
                 builder: (_) => DietPlanEditor(plan: plan, onSave: onSave),
               ),
@@ -134,7 +135,14 @@ Future<void> _selectScheduleOption(
   await tester.ensureVisible(dropdown);
   await tester.tap(dropdown);
   await tester.pumpAndSettle();
-  await tester.tap(find.text(option).last);
+  if (field == 'Plan day') {
+    final picker = tester.widget<CupertinoPicker>(find.byType(CupertinoPicker));
+    picker.scrollController!.jumpToItem(int.parse(option.split(' ').last) - 1);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select day'));
+  } else {
+    await tester.tap(find.text(option).last);
+  }
   await tester.pumpAndSettle();
 }
 
@@ -667,7 +675,7 @@ void main() {
         return null;
       },
     );
-    expect(find.text('Day 1'), findsOneWidget);
+    expect(find.text('Plan day · Day 1'), findsOneWidget);
     expect(find.text('Warm water first'), findsOneWidget);
     expect(find.text('180 kcal'), findsOneWidget);
     expect(find.text('270 kcal'), findsOneWidget);
@@ -676,10 +684,25 @@ void main() {
     expect(find.text('90 kcal'), findsOneWidget);
     expect(find.text('270 kcal'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Add day'));
-    await tester.tap(find.text('Add day'));
+    final add = find.byTooltip('Add days');
+    await tester.ensureVisible(add);
+    await tester.tap(add);
     await tester.pumpAndSettle();
-    expect(find.text('Day 2'), findsOneWidget);
+    final count = find.widgetWithText(TextFormField, 'Number of days');
+    final addDays = find.widgetWithText(FilledButton, 'Add days');
+    await tester.enterText(count, '60');
+    await tester.tap(addDays);
+    await tester.pumpAndSettle();
+    expect(find.text('Enter 1 to 59.'), findsOneWidget);
+    await tester.enterText(count, '2');
+    await tester.tap(addDays);
+    await tester.pumpAndSettle();
+    expect(find.text('Plan day · Day 2'), findsOneWidget);
+    await _selectScheduleOption(tester, 'Plan day', 'Day 3');
+    await tester.ensureVisible(find.byTooltip('Remove day 3'));
+    await tester.tap(find.byTooltip('Remove day 3'));
+    await tester.pumpAndSettle();
+    expect(find.text('Plan day · Day 2'), findsOneWidget);
     expect(find.text('270 kcal'), findsNothing);
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Meal name').last,
@@ -1003,9 +1026,9 @@ void main() {
     await tap(find.byTooltip('Next meal'));
     expectMeal('Midday meal');
 
-    await tap(find.byTooltip('Next plan day'));
+    await _selectScheduleOption(tester, 'Plan day', 'Day 2');
     expectMeal('Dinner');
-    await tap(find.byTooltip('Previous plan day'));
+    await _selectScheduleOption(tester, 'Plan day', 'Day 1');
     expectMeal('Breakfast');
 
     await tap(find.text('Add meal'));
@@ -1018,7 +1041,7 @@ void main() {
     await tester.pumpAndSettle();
     expectMeal('Snack');
 
-    await tap(find.byTooltip('Next plan day'));
+    await _selectScheduleOption(tester, 'Plan day', 'Day 2');
     await tap(find.byTooltip('Reorder day 2'));
     await tap(find.text('Move up'));
     await _selectScheduleOption(tester, 'Plan day', 'Day 2');

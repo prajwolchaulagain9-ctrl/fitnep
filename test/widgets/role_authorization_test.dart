@@ -33,6 +33,7 @@ import 'package:fitnep/viewmodel/notifications/notification_destination_controll
 import 'package:fitnep/view/nutrition/widgets/plan_changes_requested.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -99,6 +100,14 @@ Map<String, dynamic> _nutritionPlan(String status) => {
       },
     },
   ],
+};
+
+Map<String, dynamic> _structuredDraft() => {
+  'id': 'plan',
+  'title': 'Existing 15-day draft',
+  'status': 'draft',
+  'version': 1,
+  'days': List.generate(15, (index) => {'day': index + 1, 'meals': []}),
 };
 
 const _submittedAt = '2026-11-30T12:34:00Z';
@@ -825,7 +834,8 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final repository = _Repository(FitNepRole.dietitian)
         ..denyRecords = true
-        ..includeRecordClient = true;
+        ..includeRecordClient = true
+        ..plans = [_structuredDraft()];
       final container = await _open(
         tester,
         repository,
@@ -864,7 +874,7 @@ void main() {
           updatedAt: null,
         ),
       );
-      expect(find.text('Create new plan'), findsOneWidget);
+      expect(find.text('Create New Plan'), findsOneWidget);
       // The consultation panel sits above the record categories.
       await tester.scrollUntilVisible(
         find.text('You do not have permission to access this feature.'),
@@ -877,13 +887,13 @@ void main() {
       container.read(authorizationRefreshProvider.notifier).refresh();
       await tester.pumpAndSettle();
       expect(repository.recordRequests, 1);
-      await tester.ensureVisible(find.text('New 15-day plan'));
+      final editPlan = find.text('Edit plan');
+      await tester.scrollUntilVisible(editPlan, 150);
       await tester.pump();
-      await tester.tap(find.text('New 15-day plan'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue to editor'));
+      await tester.tap(editPlan);
       await tester.pumpAndSettle();
       final title = find.widgetWithText(TextFormField, 'Plan title');
+      await tester.enterText(title, '');
       expect(find.text('Peanuts'), findsOneWidget);
       expect(find.text('Vegetarian'), findsOneWidget);
       expect(find.text('Dal bhat'), findsOneWidget);
@@ -981,7 +991,7 @@ void main() {
         allOf(
           containsPair('title', 'Training nutrition'),
           containsPair('draft', true),
-          contains('request_id'),
+          containsPair('version', 1),
         ),
       );
       final days = request['days'] as List;
@@ -1313,7 +1323,8 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final repository = _Repository(FitNepRole.dietitian)
-        ..includeRecordClient = true;
+        ..includeRecordClient = true
+        ..plans = [_structuredDraft()];
       await _open(
         tester,
         repository,
@@ -1337,9 +1348,9 @@ void main() {
           updatedAt: null,
         ),
       );
-      await tester.tap(find.text('New 15-day plan'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue to editor'));
+      final editPlan = find.text('Edit plan');
+      await tester.scrollUntilVisible(editPlan, 150);
+      await tester.tap(editPlan);
       await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Plan title'),
@@ -1429,7 +1440,7 @@ void main() {
       200,
     );
     expect(find.text('No entries yet for nutrition records.'), findsOneWidget);
-    expect(find.text('Create new plan'), findsNothing);
+    expect(find.text('Create New Plan'), findsNothing);
     expect(find.text('Approve and publish'), findsNothing);
     expect(repository.recordRequests, 1);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -1492,7 +1503,7 @@ void main() {
     await _open(tester, repository, '/care/clients/client/records');
     expect(find.text('New nutrition plan'), findsNothing);
     expect(find.text('New 15-day plan'), findsOneWidget);
-    final create = find.text('Create new plan');
+    final create = find.text('Create New Plan');
     await tester.ensureVisible(create);
     await tester.tap(create);
     await tester.pumpAndSettle();
@@ -1570,7 +1581,10 @@ void main() {
     );
     await tester.tap(find.text('New 15-day plan'));
     await tester.pumpAndSettle();
-    expect(repository.assignedQueries, hasLength(2));
+    expect(repository.assignedQueries.map((query) => query['after']), [
+      null,
+      'asha',
+    ]);
     expect(find.text('Asha Sharma'), findsOneWidget);
     expect(find.text('Asha’s previous schedule'), findsOneWidget);
     expect(
@@ -1586,6 +1600,7 @@ void main() {
     expect(find.text('Asha’s previous schedule'), findsNothing);
     expect(find.text('Asha’s latest schedule'), findsNothing);
     expect(find.text('Hari’s previous schedule'), findsOneWidget);
+    expect(find.text('Shared meal photos'), findsNothing);
     expect(repository.requestedPaths, contains('clients/hari/diet-plans'));
     await tester.tap(find.text('Hari’s previous schedule'));
     await tester.pumpAndSettle();
@@ -1595,31 +1610,61 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue to editor'));
     await tester.pumpAndSettle();
-    expect(find.text('New 15-day diet plan'), findsOneWidget);
+    expect(find.text('Create New Plan'), findsOneWidget);
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Plan title'),
       'Hari’s new plan',
     );
-    await tester.ensureVisible(find.text('Add meal'));
-    await tester.tap(find.text('Add meal'));
-    await tester.pumpAndSettle();
-    // Meal times are not part of a FitNep plan (barsha rule).
-    expect(find.text('Set meal time'), findsNothing);
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'Food name'),
-      'Oats',
+      find.widgetWithText(TextFormField, 'Diet plan'),
+      'Focus on breakfast consistency.',
     );
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'Portion'),
-      '1 cup',
+      find.widgetWithText(TextFormField, 'Meal name'),
+      'Breakfast',
     );
-    await tester.tap(find.text('Save meal'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Save draft'));
+    final addDays = find.byTooltip('Add days');
+    await tester.ensureVisible(addDays);
+    await tester.tap(addDays);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Number of days'),
+      '14',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Add days'));
+    await tester.pumpAndSettle();
+    final dayPicker = find.byKey(const ValueKey('Plan day'));
+    expect(find.text('Plan day · Day 2'), findsOneWidget);
+    await tester.ensureVisible(dayPicker);
+    await tester.tap(dayPicker);
+    await tester.pumpAndSettle();
+    final roller = tester.widget<CupertinoPicker>(find.byType(CupertinoPicker));
+    roller.scrollController!.jumpToItem(0);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select day'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Copy day'));
+    await tester.tap(find.text('Copy day'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select empty days'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy meals'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save plan'));
     await tester.pumpAndSettle();
     expect(repository.planWritePaths, ['clients/hari/diet-plans']);
+    expect(
+      repository.requestedPaths.where((path) => path.contains('meal-photos')),
+      isEmpty,
+    );
     expect(repository.updates.single['title'], 'Hari’s new plan');
-    expect(repository.updates.single['days'], hasLength(15));
+    final days = repository.updates.single['days'] as List;
+    expect(days, hasLength(15));
+    expect(
+      days.map((day) => day['meals'].single['title']),
+      everyElement('Breakfast'),
+    );
     expect(
       container.read(appRouterProvider).routeInformationProvider.value.uri.path,
       '/care/clients/hari/records',
@@ -2149,7 +2194,7 @@ void main() {
           find.text('You do not have permission to access this feature.'),
           findsOneWidget,
         );
-        expect(find.text('Create new plan'), findsNothing);
+        expect(find.text('Create New Plan'), findsNothing);
         expect(repository.recordRequests, 0);
         await tester.pumpWidget(const SizedBox.shrink());
       }
@@ -2163,7 +2208,7 @@ void main() {
       container.read(appRouterProvider).go('/care/clients/asha/records');
       await tester.pumpAndSettle();
       expect(find.text('Records and diet plans'), findsOneWidget);
-      expect(find.text('Create new plan'), findsNothing);
+      expect(find.text('Create New Plan'), findsNothing);
       expect(find.text('Onboarding progress'), findsOneWidget);
       expect(find.text('3 of 6 steps completed.'), findsOneWidget);
       expect(repository.recordRequests, 1);
@@ -2195,7 +2240,7 @@ void main() {
       await tester.tap(find.text('Asha Sharma'));
       await tester.pumpAndSettle();
       expect(find.text('Records and diet plans'), findsOneWidget);
-      expect(find.text('Create new plan'), findsNothing);
+      expect(find.text('Create New Plan'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

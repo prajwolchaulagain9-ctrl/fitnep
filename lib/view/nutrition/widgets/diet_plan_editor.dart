@@ -14,6 +14,8 @@ import 'nutrition_form_dialog.dart';
 import 'plan_changes_requested.dart';
 import 'plan_meal_library_actions.dart';
 
+const createNewPlanTitle = 'Create New Plan';
+
 class DietPlanEditor extends ConsumerStatefulWidget {
   const DietPlanEditor({required this.plan, required this.onSave, super.key});
 
@@ -138,7 +140,7 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
       _saving = false;
       _saveError = error;
     });
-    if (error == null) Navigator.of(context).pop();
+    if (error == null) Navigator.of(context).pop(true);
   }
 
   @override
@@ -162,7 +164,7 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
     return PopScope(
       canPop: !_saving,
       child: NutritionFormDialog(
-        title: widget.plan == null ? 'Create new plan' : 'Edit diet plan',
+        title: widget.plan == null ? createNewPlanTitle : 'Edit diet plan',
         content: Form(
           key: _formKey,
           child: Column(

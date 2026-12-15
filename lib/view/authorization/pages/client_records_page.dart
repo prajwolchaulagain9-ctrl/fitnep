@@ -271,7 +271,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       return;
     }
     final requestId = plan == null ? newPackageRequestId() : null;
-    await showDialog<void>(
+    await showDialog<bool>(
       context: context,
       builder: (_) => DietPlanEditor(
         plan: plan,
@@ -291,7 +291,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     );
   }
 
-  Future<void> _createStructuredPlan() async {
+  Future<void> _openFifteenDayWorkspace() async {
     final viewer = ref.read(routeSessionProvider).value;
     if (viewer == null || viewer.role != FitNepRole.dietitian || saving) {
       return;
@@ -304,7 +304,13 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           initialClientId: widget.clientId,
           viewerId: viewer.uid,
           onSave: (clientId, submission) => _requestPlan(
-            {...submission, 'draft': true, 'request_id': requestId},
+            {
+              ...submission,
+              'draft': true,
+              if (!submission.containsKey('days'))
+                'food_items': submission['food_items'] ?? const [],
+              'request_id': requestId,
+            },
             plan: null,
             clientId: clientId,
           ),
@@ -647,12 +653,14 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                           ),
                           if (mayManage && plansError == null) ...[
                             OutlinedButton(
-                              onPressed: saving ? null : _createStructuredPlan,
+                              onPressed: saving
+                                  ? null
+                                  : _openFifteenDayWorkspace,
                               child: const Text('New 15-day plan'),
                             ),
                             FilledButton(
                               onPressed: saving ? null : _editNutritionPlan,
-                              child: const Text('Create new plan'),
+                              child: const Text(createNewPlanTitle),
                             ),
                           ],
                         ],
