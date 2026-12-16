@@ -11,6 +11,7 @@ import '../../../viewmodel/client/client_dashboard_providers.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 import '../widgets/client_bmi_check_in_card.dart';
+import '../widgets/client_dashboard_cards.dart';
 
 /// BMI, plan-based check-ins and weight history from submitted intake versions.
 class ClientWellnessPage extends ConsumerWidget {
@@ -91,6 +92,8 @@ class ClientWellnessPage extends ConsumerWidget {
                   ),
                   const SizedBox(height: 16),
                   const _HowWeightUpdates(),
+                  const SizedBox(height: 16),
+                  ClientHydrationPreview(clientId: clientId),
                 ],
               ),
             ),

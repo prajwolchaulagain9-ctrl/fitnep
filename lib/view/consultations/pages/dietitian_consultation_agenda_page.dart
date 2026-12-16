@@ -166,12 +166,35 @@ class _AgendaCardState extends ConsumerState<_AgendaCard> {
 
   Future<void> _complete() async {
     final consultation = widget.consultation;
+    var notes = consultation.notes ?? '';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Mark consultation completed?'),
-        content: const Text(
-          'The appointment will be closed as completed and cannot be cancelled afterwards.',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'The appointment will be closed as completed and cannot be cancelled afterwards.',
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Notes and outcomes',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              initialValue: notes,
+              onChanged: (value) => notes = value,
+              decoration: const InputDecoration(
+                hintText: 'Record notes and outcomes from this consultation',
+                border: OutlineInputBorder(),
+              ),
+              maxLines: 3,
+              maxLength: 1000,
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -188,7 +211,7 @@ class _AgendaCardState extends ConsumerState<_AgendaCard> {
     if (confirmed != true || !mounted) return;
     setState(() => _saving = true);
     try {
-      await completeConsultation(ref, consultation.id);
+      await completeConsultation(ref, consultation.id, notes: notes.trim());
       if (!mounted) return;
       widget.onCompleted(consultation);
       ScaffoldMessenger.of(context)

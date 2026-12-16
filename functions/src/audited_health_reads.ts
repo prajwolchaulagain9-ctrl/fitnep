@@ -10,6 +10,7 @@ export const healthSharingChoices = {
   ...recordSharingChoices,
   "diet-plans": "shareNutritionRecords",
   "weight-history": "shareNutritionRecords",
+  "water-intake": "shareNutritionRecords",
   "bmi-check-ins": "shareNutritionRecords",
   messages: "shareNutritionRecords",
   intakes: "shareNutritionRecords",

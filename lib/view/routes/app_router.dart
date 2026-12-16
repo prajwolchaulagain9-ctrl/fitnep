@@ -61,6 +61,7 @@ import '../staff/pages/plan_review_page.dart';
 import '../nutrition/pages/plan_comments_page.dart';
 import '../staff/widgets/staff_bottom_navigation.dart';
 import '../client/pages/client_wellness_page.dart';
+import '../client/pages/client_water_intake_page.dart';
 import '../client/widgets/client_bottom_navigation.dart';
 import '../client/widgets/client_plan_access.dart';
 import '../consultations/pages/client_consultations_page.dart';
@@ -674,6 +675,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           builder: (_) => const ClientTabScaffold(
             current: ClientTab.supportChat,
             child: ClientSupportChatPage(),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientWaterIntake,
+        name: AppRoutes.clientWaterIntakeName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => ClientWaterIntakePage(
+            clientId: ref.read(routeSessionProvider).requireValue!.uid,
           ),
         ),
       ),

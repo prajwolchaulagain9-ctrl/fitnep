@@ -38,6 +38,8 @@ abstract final class FitNepPermissions {
       'collect_own_records',
       'view_own_diet_plans',
       'view_own_consultations',
+      'view_own_water_intake',
+      'log_own_water_intake',
       'view_consultations',
       'use_support_chat',
     },
@@ -151,6 +153,7 @@ String? permissionForRoute(String path) {
   }
   if (path == '/client/wellness') return 'view_own_client_records';
   if (path == '/client/consultations') return 'view_own_consultations';
+  if (path == '/client/water-intake') return 'view_own_water_intake';
   if (path == '/client/intake' || path.startsWith('/client/intake/')) {
     return 'view_own_client_records';
   }

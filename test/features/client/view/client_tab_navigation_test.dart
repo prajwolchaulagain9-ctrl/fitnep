@@ -94,6 +94,39 @@ void main() {
     }
   });
 
+  testWidgets('a client can open water intake from Progress and add entries', (
+    tester,
+  ) async {
+    final container = _container(_ClientApi());
+    addTearDown(container.dispose);
+    final router = container.read(appRouterProvider);
+    router.go(AppRoutes.clientWellness);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final shortcut = find.text('Log water intake');
+    await tester.scrollUntilVisible(shortcut.hitTestable(), 250);
+    await tester.tap(shortcut);
+    await tester.pumpAndSettle();
+    expect(find.text('0 ml of 2000 ml'), findsOneWidget);
+
+    for (final (amount, total) in [('250', 250), ('300', 550)]) {
+      await tester.enterText(find.byType(TextField), amount);
+      final add = find.widgetWithText(FilledButton, 'Add');
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(find.text('$total ml of 2000 ml'), findsOneWidget);
+    }
+    expect(find.text('2 entries today'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the bell and avatar open Notifications and Profile', (
     tester,
   ) async {
@@ -1088,6 +1121,7 @@ class _ClientApi extends Fake implements AuthorizationRepository {
 
   final List<Map<String, dynamic>> consultations;
   final List<Map<String, dynamic>> weights;
+  final _waterEntries = <Map<String, dynamic>>[];
 
   /// False: a registered client who has not paid for a package yet.
   final bool paid;
@@ -1099,6 +1133,7 @@ class _ClientApi extends Fake implements AuthorizationRepository {
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
   }) async => switch (path) {
+    'clients/tab-client/water-intake' => _waterIntake(method, data, query),
     'consultations/me' => {'consultations': consultations},
     'onboarding/me' => {
       'onboarding': {
@@ -1132,6 +1167,32 @@ class _ClientApi extends Fake implements AuthorizationRepository {
     },
     _ => <String, dynamic>{},
   };
+
+  Map<String, dynamic> _waterIntake(
+    String method,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? query,
+  ) {
+    final date = (method == 'POST' ? data!['date'] : query!['date']) as String;
+    if (method == 'POST') {
+      _waterEntries.add({
+        'id': 'entry-${_waterEntries.length}',
+        'client_id': 'tab-client',
+        'date': date,
+        'amount_ml': data!['amount_ml'],
+        'recorded_at': '${date}T00:00:00Z',
+      });
+    }
+    return {
+      'date': date,
+      'entries': [..._waterEntries],
+      'total_ml': _waterEntries.fold(
+        0,
+        (total, entry) => total + (entry['amount_ml'] as int),
+      ),
+      'target_ml': 2000,
+    };
+  }
 
   @override
   Future<List<Map<String, dynamic>>> all(

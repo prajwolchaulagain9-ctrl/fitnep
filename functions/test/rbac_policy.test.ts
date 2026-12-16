@@ -29,6 +29,8 @@ it("each of the four roles has a distinct dashboard and least-privilege permissi
     assert(hasPermission(role, "view_own_profile"));
     assert.equal(hasPermission(role, "manage_user_roles"), role === "admin");
     assert.equal(hasPermission(role, "manage_diet_plans"), role === "dietitian");
+    assert.equal(hasPermission(role, "view_own_water_intake"), role === "client");
+    assert.equal(hasPermission(role, "log_own_water_intake"), role === "client");
     assert.equal(hasPermission(role, "unknown_permission"), false);
   }
   assert.equal(hasPermission("staff", "view_client_records"), true);
@@ -55,6 +57,7 @@ it("existing and new protected endpoints have centralized permissions", () => {
   for (const [method, path] of [["GET", "/admin/users"], ["PATCH", "/admin/users/client"],
     ["GET", "/admin/audit-logs"], ["PUT", "/admin/clients/client/assignment"],
     ["POST", "/clients/client/diet-plans"], ["GET", "/clients/client/records/nutrition-records"],
+    ["GET", "/clients/client/water-intake"], ["POST", "/clients/client/water-intake"],
     ["GET", "/dietitian/assigned-clients/client/intake"],
     ["PATCH", "/dietitian/assigned-clients/client/intake/review"],
     ["PATCH", "/notifications/id/read"], ["GET", "/purchases/current"], ["GET", "/conversations/id"]]) {
