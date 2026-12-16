@@ -14,6 +14,7 @@ import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
 import { isScheduledMealDate, readDailyMeals, readMealReminderPlan, saveDailyMealStatus } from "./client_daily_meals";
 import { readWeightReminderSchedule, saveWeightReminderSchedule } from "./weight_reminders";
+import { logWaterIntake, readWaterIntake } from "./water_intake";
 import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
   updateConsultation } from "./consultation_scheduling";
 import { NotificationWorkflowService } from "./notification_service";
@@ -351,6 +352,22 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   router.put("/clients/:id/daily-meals", wrap(async (request, response) => {
     const data = await saveDailyMealStatus(store().firestore, actor(response), identifier(request.params.id), body(request));
     response.json({ data });
+  }));
+  router.get("/clients/:id/water-intake", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const date = request.query.date;
+    if (date !== undefined && typeof date !== "string") {
+      throw new AccountInputError("Choose a valid date (YYYY-MM-DD).");
+    }
+    const data = await readHealth(response, { clientId, category: "diet-plans", ownerOnly: true }, async transaction => {
+      return { data: await readWaterIntake(store().firestore, actor(response), clientId, date) };
+    });
+    response.json({ data });
+  }));
+  router.post("/clients/:id/water-intake", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const data = await logWaterIntake(store().firestore, actor(response), clientId, body(request));
+    response.status(201).json({ data });
   }));
   router.get("/clients/:id/diet-plans/food-options", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);

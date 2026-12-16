@@ -74,6 +74,8 @@ abstract final class AppRoutes {
   static const clientWellnessEssentials = '$clientExplore/wellness-essentials';
   static const clientWorkoutRoutine = '$clientExplore/workout-routine';
   static const clientConsultations = '/client/consultations';
+  static const clientWaterIntake = '/client/water-intake';
+  static const clientWaterIntakeName = 'client-water-intake';
 
   /// Client Support Chat tab: a UI-only placeholder until Phase C.
   static const clientSupportChat = '/client/support-chat';

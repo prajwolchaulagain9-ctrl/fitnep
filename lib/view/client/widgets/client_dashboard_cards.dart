@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../model/client/client_meals.dart';
 import '../../../repo/authorization/published_diet_plan_cache.dart';
@@ -8,6 +9,7 @@ import '../../../viewmodel/client/offline_published_plan.dart';
 import '../../../widgets/empty_state_widget.dart';
 import '../../../widgets/loading_message.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../routes/app_routes.dart';
 import '../../authorization/widgets/diet_plan_meal_widgets.dart';
 import 'meal_photo_picker_button.dart';
 
@@ -754,7 +756,9 @@ class _ActivityPreview extends StatelessWidget {
 }
 
 class ClientHydrationPreview extends StatelessWidget {
-  const ClientHydrationPreview({super.key});
+  const ClientHydrationPreview({required this.clientId, super.key});
+
+  final String clientId;
 
   @override
   Widget build(BuildContext context) {
@@ -769,27 +773,17 @@ class ClientHydrationPreview extends StatelessWidget {
           children: [
             const ClientDashboardSectionTitle('Water intake'),
             Text(
-              'Daily water logging coming soon.',
+              'Log your daily water intake and track progress toward your target.',
               style: theme.textTheme.bodySmall,
             ),
-            ExcludeSemantics(
-              child: Row(
-                spacing: 6,
-                children: [
-                  Icon(Icons.water_drop_outlined, color: colors.primary),
-                  for (var i = 0; i < 8; i++)
-                    Expanded(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerLow,
-                          border: Border.all(color: colors.outlineVariant),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const SizedBox(height: 24),
-                      ),
-                    ),
-                ],
-              ),
+            const SizedBox(height: 8),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              minTileHeight: 48,
+              leading: Icon(Icons.water_drop_outlined, color: colors.primary),
+              title: const Text('Log water intake'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push(AppRoutes.clientWaterIntake),
             ),
           ],
         ),

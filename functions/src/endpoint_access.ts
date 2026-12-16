@@ -17,6 +17,7 @@ const resources: Partial<Record<Permission, string>> = {
   view_consultation_agenda: "dietitian_consultations", review_plans: "plan_review_queue",
   discuss_diet_plans: "plan_comments", manage_meal_library: "own_meal_library",
   manage_exchange_lists: "own_exchange_lists", use_support_chat: "support_chat",
+  log_own_water_intake: "own_water_intake", view_own_water_intake: "own_water_intake",
 };
 const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/session$/, "view_dashboard"],
@@ -52,6 +53,8 @@ const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/clients\/([^/]+)\/diet-plans$/, "view_own_diet_plans"],
   ["GET", /^\/clients\/([^/]+)\/daily-meals$/, "view_own_diet_plans"],
   ["PUT", /^\/clients\/([^/]+)\/daily-meals$/, "collect_own_records"],
+  ["GET", /^\/clients\/([^/]+)\/water-intake(?:\?|$)/, "view_own_water_intake"],
+  ["POST", /^\/clients\/([^/]+)\/water-intake$/, "log_own_water_intake"],
   ["GET", /^\/food-catalogue$/, "manage_diet_plans"],
   ["POST", /^\/food-catalogue\/custom$/, "manage_diet_plans"],
   ["GET", /^\/meal-library$/, "manage_meal_library"],
