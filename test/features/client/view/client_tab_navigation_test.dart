@@ -516,13 +516,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       final list = find.byType(Scrollable).first;
-      // The bell and avatar fit beside the title.
+      // The three account controls fit beside the title.
       expect(
         find.byKey(ClientHomePage.notificationButtonKey).hitTestable(),
         findsOneWidget,
       );
       expect(
         find.byKey(ClientHomePage.profileButtonKey).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ClientHomePage.signOutButtonKey).hitTestable(),
         findsOneWidget,
       );
       for (final key in [

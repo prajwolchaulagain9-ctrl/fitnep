@@ -10,6 +10,7 @@ import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../model/authorization/account.dart';
 import '../../../model/authorization/profile_age.dart';
+import '../widgets/birth_date_field.dart';
 import '../widgets/profile_guardian_consent.dart';
 import '../../../model/authorization/role_permissions.dart';
 import '../../../repo/notifications/reminder_preferences_repository.dart';
@@ -154,24 +155,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     if (age case final years? when years < 18) {
       unawaited(_confirmGuardian());
     }
-  }
-
-  Future<void> _pickBirthDate() async {
-    final today = DateTime.now();
-    final current = DateTime.tryParse(birthDate.text.trim());
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: current != null && !current.isAfter(today)
-          ? current
-          : DateTime(today.year - 25, today.month, today.day),
-      firstDate: DateTime(1900),
-      lastDate: today,
-      helpText: 'Date of birth',
-    );
-    if (picked == null || !mounted) return;
-    String two(int value) => value.toString().padLeft(2, '0');
-    birthDate.text = '${picked.year}-${two(picked.month)}-${two(picked.day)}';
-    _birthDateChanged();
   }
 
   /// The same checks the server applies, so mistakes show at once.
@@ -345,23 +328,11 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
               ),
               if (isClient) ...[
                 const SizedBox(height: 12),
-                TextField(
+                BirthDateField(
                   key: const Key('profile_date_of_birth'),
                   controller: birthDate,
                   enabled: !saving,
-                  keyboardType: TextInputType.datetime,
-                  maxLength: 10,
-                  decoration: InputDecoration(
-                    labelText: 'Date of birth',
-                    hintText: 'YYYY-MM-DD',
-                    helperText: age == null ? null : 'Age ${age!}',
-                    suffixIcon: IconButton(
-                      key: const Key('profile_pick_birth_date'),
-                      tooltip: 'Choose date of birth',
-                      icon: const Icon(Icons.calendar_month_rounded),
-                      onPressed: saving ? null : _pickBirthDate,
-                    ),
-                  ),
+                  age: age,
                   onChanged: (_) => _birthDateChanged(),
                 ),
                 const SizedBox(height: 12),

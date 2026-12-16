@@ -12,7 +12,10 @@ typedef IntakeDraftCheckpoint = ({
   Map<IntakeField, String> original,
   Map<IntakeField, String> syncing,
   Map<IntakeField, String> edited,
+  IntakeHeightDraft? imperialHeight,
 });
+
+typedef IntakeHeightDraft = ({String centimeters, String feet, String inches});
 
 final intakeDraftCheckpointStoreProvider = Provider<IntakeDraftCheckpointStore>(
   (ref) => IntakeDraftCheckpointStore(),
@@ -45,6 +48,15 @@ class IntakeDraftCheckpointStore {
           original: _decodeAnswers(original),
           syncing: _decodeAnswers(data['syncing'] as Map? ?? {}),
           edited: _decodeAnswers(edited),
+          imperialHeight: switch (data['imperial_height']) {
+            {
+              'centimeters': final String centimeters,
+              'feet': final String feet,
+              'inches': final String inches,
+            } =>
+              (centimeters: centimeters, feet: feet, inches: inches),
+            _ => null,
+          },
         );
       }
     } on Object {
@@ -69,6 +81,12 @@ class IntakeDraftCheckpointStore {
               'original': _encodeAnswers(checkpoint.original),
               'syncing': _encodeAnswers(checkpoint.syncing),
               'edited': _encodeAnswers(checkpoint.edited),
+              if (checkpoint.imperialHeight case final height?)
+                'imperial_height': {
+                  'centimeters': height.centimeters,
+                  'feet': height.feet,
+                  'inches': height.inches,
+                },
             }),
           );
         }

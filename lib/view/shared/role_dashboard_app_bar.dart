@@ -5,14 +5,9 @@ import '../../viewmodel/account/own_profile_controller.dart';
 import '../../viewmodel/notifications/notification_controller.dart';
 import '../../widgets/fitnep_wordmark.dart';
 import '../account/widgets/profile_avatar_button.dart';
+import '../authentication/widgets/dashboard_sign_out_button.dart';
 
-/// The top bar of a staff, dietitian or admin Home: the FitNep wordmark and
-/// the dashboard title, then the notifications bell (with the unread count)
-/// and the initials avatar that opens Profile. It matches the client Home
-/// bar, which keeps its own widget.
-///
-/// There is no side menu or sign-out icon here: Appearance and sign-out (with
-/// its confirmation) are in Profile.
+/// A dashboard header with notifications, profile and sign-out controls.
 class RoleDashboardAppBar extends ConsumerWidget
     implements PreferredSizeWidget {
   const RoleDashboardAppBar({
@@ -26,7 +21,7 @@ class RoleDashboardAppBar extends ConsumerWidget
   /// The dashboard title, for example "Dietitian dashboard".
   final String title;
 
-  /// Prefix of the bell, badge and avatar keys, for example "dietitian_home".
+  /// Prefix of the dashboard action keys, for example "dietitian_home".
   final String keyPrefix;
   final VoidCallback onNotifications;
   final VoidCallback onProfile;
@@ -37,6 +32,8 @@ class RoleDashboardAppBar extends ConsumerWidget
       ValueKey('${prefix}_notifications_badge');
   static ValueKey<String> profileKey(String prefix) =>
       ValueKey('${prefix}_profile');
+  static ValueKey<String> signOutKey(String prefix) =>
+      ValueKey('${prefix}_sign_out');
 
   @override
   Size get preferredSize => const Size.fromHeight(kToolbarHeight);
@@ -83,7 +80,7 @@ class RoleDashboardAppBar extends ConsumerWidget
           name: ownDisplayName(ref),
           onPressed: onProfile,
         ),
-        const SizedBox(width: 8),
+        DashboardSignOutButton(key: signOutKey(keyPrefix)),
       ],
     );
   }

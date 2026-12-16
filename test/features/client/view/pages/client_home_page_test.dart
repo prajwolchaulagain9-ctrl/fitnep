@@ -111,8 +111,6 @@ void main() {
       await tester.tap(submit);
       await tester.pumpAndSettle();
       expect(find.text('Health intake submitted.'), findsOneWidget);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
       expect(find.byType(ClientHomePage), findsOneWidget);
       expect(find.text('Health intake'), findsNothing);
     },
@@ -245,9 +243,7 @@ void main() {
     ]) {
       expect(find.text(label), findsNothing);
     }
-    // The bell and the profile avatar sit together at the top right.
-    // Privacy preferences and sign-out moved to Profile; Home has no
-    // side menu.
+    // The bell, profile avatar and sign-out sit together at the top right.
     final profile = find.byKey(ClientHomePage.profileButtonKey);
     expect(profile.hitTestable(), findsOneWidget);
     expect(find.byTooltip('Profile'), findsOneWidget);
@@ -257,7 +253,13 @@ void main() {
         tester.getCenter(find.byKey(ClientHomePage.notificationButtonKey)).dx,
       ),
     );
-    expect(find.byTooltip('Sign out'), findsNothing);
+    final signOut = find.byKey(ClientHomePage.signOutButtonKey);
+    expect(signOut.hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Sign out'), findsOneWidget);
+    expect(
+      tester.getCenter(signOut).dx,
+      greaterThan(tester.getCenter(profile).dx),
+    );
     expect(find.byTooltip('Privacy preferences'), findsNothing);
     expect(find.byTooltip('Open navigation menu'), findsNothing);
     expect(find.byType(Drawer), findsNothing);

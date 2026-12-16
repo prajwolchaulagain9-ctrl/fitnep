@@ -136,8 +136,9 @@ void main() {
     final bell = find.byKey(RoleDashboardAppBar.notificationsKey(prefix));
     final badge = find.byKey(RoleDashboardAppBar.notificationsBadgeKey(prefix));
     final avatar = find.byKey(RoleDashboardAppBar.profileKey(prefix));
+    final signOut = find.byKey(RoleDashboardAppBar.signOutKey(prefix));
 
-    testWidgets('four tabs, no side menu or sign-out icon on Home', (
+    testWidgets('Home has four tabs and sign-out in the top bar', (
       tester,
     ) async {
       await _pumpRouter(tester, DietitianApi(), AppRoutes.dietitianHome);
@@ -154,15 +155,22 @@ void main() {
       expect(find.byType(Drawer), findsNothing);
       expect(find.byType(RoleNavigationDrawer), findsNothing);
       expect(find.byTooltip('Open navigation menu'), findsNothing);
-      expect(find.byTooltip('Sign out'), findsNothing);
+      expect(find.byTooltip('Sign out'), findsOneWidget);
       expect(find.text('Dietitian dashboard'), findsOneWidget);
       expect(bell.hitTestable(), findsOneWidget);
       expect(avatar.hitTestable(), findsOneWidget);
+      expect(signOut.hitTestable(), findsOneWidget);
       // Initials of the signed-in dietitian.
       expect(
         find.descendant(of: avatar, matching: find.byType(CircleAvatar)),
         findsOneWidget,
       );
+      await tester.tap(signOut);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sign_out_dialog')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sign_out_cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DietitianHomePage), findsOneWidget);
     });
 
     testWidgets('the bell shows the unread count and opens Notifications', (
@@ -387,10 +395,11 @@ void main() {
         await _pumpRouter(tester, api, path, mode: mode, textScale: 2);
         expect(tester.takeException(), isNull, reason: path);
         if (path == AppRoutes.dietitianHome) {
-          // The bell and avatar stay on screen next to the title.
+          // The account actions fit beside the title.
           for (final key in [
             RoleDashboardAppBar.notificationsKey(DietitianHomePage.keyPrefix),
             RoleDashboardAppBar.profileKey(DietitianHomePage.keyPrefix),
+            RoleDashboardAppBar.signOutKey(DietitianHomePage.keyPrefix),
           ]) {
             final rect = tester.getRect(find.byKey(key));
             expect(rect.left, greaterThanOrEqualTo(0));

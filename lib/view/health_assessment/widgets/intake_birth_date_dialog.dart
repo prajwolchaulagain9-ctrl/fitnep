@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../model/authorization/profile_age.dart';
+import '../../authorization/widgets/birth_date_field.dart';
 import '../../authorization/widgets/profile_guardian_consent.dart';
 
 typedef IntakeBirthDateDetails = ({String date, bool guardianConfirmed});
@@ -58,23 +59,15 @@ class _IntakeBirthDateDialogState extends State<IntakeBirthDateDialog> {
         children: [
           const Text('We’ll save this in My profile.'),
           const SizedBox(height: 12),
-          TextFormField(
+          BirthDateField(
             controller: _birthDate,
-            autofocus: true,
             enabled: !_confirming,
-            keyboardType: TextInputType.datetime,
-            textInputAction: TextInputAction.done,
-            maxLength: 10,
-            decoration: const InputDecoration(
-              labelText: 'Date of birth *',
-              hintText: 'YYYY-MM-DD',
-              counterText: '',
-            ),
+            isRequired: true,
             validator: (value) =>
                 ageFromBirthDate(value?.trim() ?? '', DateTime.now()) == null
                 ? 'Enter a valid date of birth.'
                 : null,
-            onFieldSubmitted: (_) => _continue(),
+            onSubmitted: (_) => _continue(),
           ),
         ],
       ),

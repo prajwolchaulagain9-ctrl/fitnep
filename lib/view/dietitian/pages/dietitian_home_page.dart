@@ -27,8 +27,7 @@ import '../../../viewmodel/account/own_profile_controller.dart';
 class DietitianHomePage extends ConsumerStatefulWidget {
   const DietitianHomePage({super.key});
 
-  /// Prefix of the top bar keys: `dietitian_home_notifications`,
-  /// `dietitian_home_notifications_badge` and `dietitian_home_profile`.
+  /// Prefix of the top bar action keys.
   static const keyPrefix = 'dietitian_home';
 
   @override
@@ -89,7 +88,6 @@ class _DietitianHomePageState extends ConsumerState<DietitianHomePage> {
     );
     final name = dietitianFirstName(ownDisplayName(ref));
     return Scaffold(
-      // D1: bell and avatar; Appearance and sign-out are in Profile.
       appBar: RoleDashboardAppBar(
         title: 'Dietitian dashboard',
         keyPrefix: DietitianHomePage.keyPrefix,

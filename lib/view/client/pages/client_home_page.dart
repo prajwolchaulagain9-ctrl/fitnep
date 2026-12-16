@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../routes/app_routes.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../account/widgets/profile_avatar_button.dart';
+import '../../authentication/widgets/dashboard_sign_out_button.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../consultations/widgets/consultation_card.dart';
 import '../../../viewmodel/notifications/notification_controller.dart';
@@ -26,6 +27,7 @@ class ClientHomePage extends ConsumerStatefulWidget {
   static const notificationButtonKey = Key('client_notification_button');
   static const notificationBadgeKey = Key('client_notification_badge');
   static const profileButtonKey = Key('client_profile_button');
+  static const signOutButtonKey = Key('client_sign_out_button');
 
   const ClientHomePage({required this.clientId, super.key});
 
@@ -98,8 +100,6 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
         ) ??
         false;
 
-    // Privacy preferences, appearance and sign-out live in Profile, which
-    // opens from the avatar; the client Home has no side menu.
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
@@ -131,7 +131,7 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
             name: fullName,
             onPressed: () => context.push(AppRoutes.ownProfile),
           ),
-          const SizedBox(width: 8),
+          const DashboardSignOutButton(key: ClientHomePage.signOutButtonKey),
         ],
       ),
       bottomNavigationBar: ClientBottomNavigation(onReselect: _scrollToTop),
