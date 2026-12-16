@@ -105,10 +105,7 @@ class NotificationDestinationPage extends ConsumerWidget {
               icon: const Icon(Icons.history),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => _PlanHistoryPage(
-                    planId: referenceId,
-                    canCompare: !state.requireValue.usesStructuredPlan,
-                  ),
+                  builder: (_) => _PlanHistoryPage(planId: referenceId),
                 ),
               ),
             ),
@@ -373,10 +370,9 @@ class _RestorePlanVersionButtonState
 }
 
 class _PlanHistoryPage extends ConsumerWidget {
-  const _PlanHistoryPage({required this.planId, required this.canCompare});
+  const _PlanHistoryPage({required this.planId});
 
   final String planId;
-  final bool canCompare;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -399,8 +395,11 @@ class _PlanHistoryPage extends ConsumerWidget {
                       child: Text('No submitted or published versions yet.'),
                     )
                   : ListView(
+                      key: ValueKey(
+                        'plan_history_${versions.length}_${versions.first['version']}',
+                      ),
                       children: [
-                        if (canCompare && versions.length >= 2)
+                        if (versions.length >= 2)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                             child: OutlinedButton.icon(
@@ -412,6 +411,7 @@ class _PlanHistoryPage extends ConsumerWidget {
                           ),
                         for (final (index, entry) in versions.indexed)
                           _versionTile(context, entry, isCurrent: index == 0),
+                        _RevisionActivityTimeline(versions: versions),
                       ],
                     ),
             ),
@@ -534,6 +534,17 @@ class _PlanHistoryPage extends ConsumerWidget {
         children: [
           Text('$dateLabel · $attribution'),
           Text('${status.label} · Read only'),
+          if (entry['saved_by_id'] case final String id
+              when id.trim().isNotEmpty)
+            Text('Dietitian ID: ${id.trim()}'),
+          if (entry['submission'] case final Map submission) ...[
+            if (submission['submission_id'] case final String id
+                when id.trim().isNotEmpty)
+              Text('Submission ID: ${id.trim()}'),
+            if (submission['submitted_at'] case final String submittedAt
+                when submittedAt.trim().isNotEmpty)
+              Text('Submitted: ${_auditDateLabel(submittedAt)}'),
+          ],
           if (decision != null) ...[
             Text(
               [
@@ -542,7 +553,12 @@ class _PlanHistoryPage extends ConsumerWidget {
                   DateFormat.yMMMMd().add_jm().format(decisionAt.toLocal()),
               ].join(' · '),
             ),
-            if (review?['reason'] case final String reason) Text(reason),
+            if (review?['decided_by_id'] case final String id
+                when id.trim().isNotEmpty)
+              Text('Reviewer ID: ${id.trim()}'),
+            if ((review?['comments'] ?? review?['reason'])
+                case final String comment when comment.trim().isNotEmpty)
+              Text(comment.trim()),
           ],
           if (entry['revision_reason'] case final String reason
               when reason.trim().isNotEmpty)
@@ -566,6 +582,173 @@ class _PlanHistoryPage extends ConsumerWidget {
             child: Text('View Version $version'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+String _auditDateLabel(Object? value) {
+  final date = value is String ? DateTime.tryParse(value) : null;
+  return date == null
+      ? 'Date not recorded'
+      : DateFormat.yMMMMd().add_jm().format(date.toLocal());
+}
+
+class _RevisionActivityTimeline extends StatelessWidget {
+  const _RevisionActivityTimeline({required this.versions});
+
+  final List<Map<String, dynamic>> versions;
+
+  @override
+  Widget build(BuildContext context) {
+    if (versions.isEmpty) return const SizedBox.shrink();
+    final entries = [...versions]..sort(_compareVersionActivity);
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Divider(height: 24),
+          Text('Revision activity', style: theme.textTheme.titleLarge),
+          const SizedBox(height: 4),
+          Text(
+            'Audit history from oldest to newest.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 12),
+          for (final entry in entries) ...[
+            _RevisionActivityCard(entry: entry),
+            const SizedBox(height: 10),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+int _compareVersionActivity(
+  Map<String, dynamic> first,
+  Map<String, dynamic> second,
+) {
+  final firstDate = dietPlanVersionSavedAt(first);
+  final secondDate = dietPlanVersionSavedAt(second);
+  if (firstDate != null && secondDate != null) {
+    final order = firstDate.compareTo(secondDate);
+    if (order != 0) return order;
+  } else if (firstDate != null) {
+    return -1;
+  } else if (secondDate != null) {
+    return 1;
+  }
+  final firstVersion = first['version'];
+  final secondVersion = second['version'];
+  return (firstVersion is int ? firstVersion : 0).compareTo(
+    secondVersion is int ? secondVersion : 0,
+  );
+}
+
+class _RevisionActivityCard extends StatelessWidget {
+  const _RevisionActivityCard({required this.entry});
+
+  final Map<String, dynamic> entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final version = entry['version'];
+    final previous = entry['previous_version'];
+    final restoredFrom = entry['restored_from_version'];
+    final statusValue = entry['status'];
+    final status = statusValue is String
+        ? AssignedClientPlanStatus.fromApi(statusValue)
+        : null;
+    final savedById = entry['saved_by_id'] ?? entry['dietitian_id'];
+    final savedByName = entry['saved_by_name'] ?? entry['dietitian_name'];
+    final revisionReason = entry['revision_reason'];
+    final submission = entry['submission'];
+    final review = entry['review'];
+    final savedAt = dietPlanVersionSavedAt(entry);
+    final lines = <String>[
+      'Recorded at: ${_auditDateLabel(savedAt?.toIso8601String())}',
+      if (status != null) 'Version status: ${status.label}',
+      if (version is int) 'New version: Version $version',
+      if (previous is int) 'Previous version: Version $previous',
+      if (restoredFrom is int) 'Restored from: Version $restoredFrom',
+      if (savedByName is String && savedByName.trim().isNotEmpty)
+        'Dietitian name: ${savedByName.trim()}',
+      if (savedById is String && savedById.trim().isNotEmpty)
+        'Dietitian ID: ${savedById.trim()}',
+      if (revisionReason is String && revisionReason.trim().isNotEmpty)
+        'Revision reason: ${revisionReason.trim()}',
+    ];
+    if (submission is Map) {
+      final submittedAt = submission['submitted_at'];
+      final submissionId = submission['submission_id'];
+      final previousStatus = submission['previous_status'];
+      final dietitianName = submission['dietitian_name'];
+      final dietitianId = submission['dietitian_id'];
+      if (submittedAt is String && submittedAt.trim().isNotEmpty) {
+        lines.add('Submitted at: ${_auditDateLabel(submittedAt)}');
+      }
+      if (submissionId is String && submissionId.trim().isNotEmpty) {
+        lines.add('Submission ID: ${submissionId.trim()}');
+      }
+      if (previousStatus is String && previousStatus.trim().isNotEmpty) {
+        lines.add(
+          'Submitted from: ${AssignedClientPlanStatus.fromApi(previousStatus).label}',
+        );
+      }
+      if (dietitianName is String && dietitianName.trim().isNotEmpty) {
+        lines.add('Submitted by: ${dietitianName.trim()}');
+      }
+      if (dietitianId is String && dietitianId.trim().isNotEmpty) {
+        lines.add('Submitted by ID: ${dietitianId.trim()}');
+      }
+    }
+    if (review is Map) {
+      final decision = switch (review['status']) {
+        'returned' => 'Returned for changes',
+        'approved' => 'Approved',
+        _ => null,
+      };
+      final reviewerName = review['decided_by_name'];
+      final reviewerId = review['decided_by_id'];
+      final decidedAt = review['decided_at'];
+      final comments = review['comments'] ?? review['reason'];
+      if (decision != null) lines.add('Reviewer decision: $decision');
+      if (reviewerName is String && reviewerName.trim().isNotEmpty) {
+        lines.add('Reviewer name: ${reviewerName.trim()}');
+      }
+      if (reviewerId is String && reviewerId.trim().isNotEmpty) {
+        lines.add('Reviewer ID: ${reviewerId.trim()}');
+      }
+      if (decidedAt is String && decidedAt.trim().isNotEmpty) {
+        lines.add('Reviewer decided at: ${_auditDateLabel(decidedAt)}');
+      }
+      if (comments is String && comments.trim().isNotEmpty) {
+        lines.add('Reviewer comments: ${comments.trim()}');
+      }
+    }
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 4,
+          children: [
+            Text(
+              version is int
+                  ? 'Revision to Version $version'
+                  : 'Revision activity',
+              style: theme.textTheme.titleSmall,
+            ),
+            for (final line in lines)
+              Text(line, style: theme.textTheme.bodySmall),
+          ],
+        ),
       ),
     );
   }

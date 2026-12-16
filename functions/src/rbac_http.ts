@@ -17,7 +17,7 @@ import { getConsultation, listConsultations, listDietitianConsultations, schedul
   updateConsultation } from "./consultation_scheduling";
 import { NotificationWorkflowService } from "./notification_service";
 import type { NotificationRepository } from "./notification_repository";
-import { dietPlanSnapshot, dietPlanSubmission, isSavedPlanVersion, legacyPublishedSnapshot, PlanAlreadySubmittedError, publicDietPlan, readPlanVersionAttribution, readPlanVersionDecisions, writeDietPlan } from "./diet_plan_workflow";
+import { dietPlanSnapshot, dietPlanSubmission, isSavedPlanVersion, legacyPublishedSnapshot, PlanAlreadySubmittedError, planVersionSubmission, publicDietPlan, readPlanVersionAttribution, readPlanVersionDecisions, writeDietPlan } from "./diet_plan_workflow";
 import { addPlanComment, listPlanComments, resolvePlanComment } from "./plan_comments";
 import { assertCurrentReviewer, listPlanReviews } from "./plan_review";
 import { ClientIntakeError } from "./client_intake_service";
@@ -499,10 +499,13 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       const history = entries.map((doc, index) => {
         const { version, status, created_at, revision_reason, previous_version } = dietPlanSnapshot(planId, doc);
         const review = reviews[index];
+        const submission = planVersionSubmission(planId, clientId, doc);
         return { version, status, created_at,
           ...(revision_reason === undefined ? {} : { revision_reason }),
           ...(previous_version === undefined ? {} : { previous_version }),
-          ...attributions[index], ...(review ? { review } : {}) };
+          ...attributions[index],
+          ...submission,
+          ...(review ? { review } : {}) };
       });
       return { data: { versions: history, next_cursor: next === null ? null : String(next) },
         recordIds: history.map(snapshot => String(snapshot.version)) };

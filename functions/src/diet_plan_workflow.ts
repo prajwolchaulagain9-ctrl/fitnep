@@ -82,11 +82,15 @@ export async function readPlanVersionDecisions(transaction: Transaction, plan: D
     const returned = decision.status === "returned";
     const at = returned ? decision.returned_at : decision.reviewed_at;
     const name = returned ? decision.returned_by_name : decision.reviewed_by_name;
+    const id = returned ? decision.returned_by_id : decision.reviewed_by_id;
+    const comment = typeof decision.return_reason === "string" ? decision.return_reason : null;
     return {
       status: decision.status,
       decided_at: at instanceof Timestamp ? at.toDate().toISOString() : null,
+      decided_by_id: typeof id === "string" ? id : null,
       decided_by_name: typeof name === "string" ? name : null,
-      ...(returned && typeof decision.return_reason === "string" ? { reason: decision.return_reason } : {}),
+      comments: comment,
+      ...(returned && comment !== null ? { reason: comment } : {}),
     };
   });
 }
@@ -207,6 +211,26 @@ export function dietPlanSubmission(data: DocumentData | undefined, actor: Authen
   } };
 }
 
+/** Audit metadata for a saved version, independent of its current review status. */
+export function planVersionSubmission(planId: string, clientId: string, data: DocumentData) {
+  if (typeof data.submission_id !== "string" || !data.submission_id) return {};
+  const submittedAt = data.submitted_at instanceof Timestamp ? data.submitted_at
+    : data.created_at instanceof Timestamp ? data.created_at : undefined;
+  return { submission: {
+    submission_id: data.submission_id,
+    plan_id: planId,
+    client_id: clientId,
+    client_name: typeof data.client_name === "string" ? data.client_name : null,
+    dietitian_id: typeof data.saved_by_id === "string" ? data.saved_by_id
+      : typeof data.dietitian_id === "string" ? data.dietitian_id : null,
+    dietitian_name: typeof data.saved_by_name === "string" ? data.saved_by_name
+      : typeof data.dietitian_name === "string" ? data.dietitian_name : null,
+    previous_status: typeof data.previous_status === "string" ? data.previous_status : null,
+    new_status: "submitted",
+    submitted_at: submittedAt?.toDate().toISOString() ?? null,
+  } };
+}
+
 export function legacyPublishedSnapshot(data: DocumentData) {
   if (data.revision !== undefined) return undefined;
   const published = data.published ?? (data.status === undefined || data.status === "published" ? data : undefined);
@@ -224,16 +248,16 @@ export async function readPlanVersionAttribution(
 ) {
   const missing = new Map<number, string>();
   for (const snapshot of snapshots) {
-    if (!snapshot.saved_by_name || !(snapshot.created_at instanceof Timestamp)) {
+    if (!snapshot.saved_by_name || !snapshot.saved_by_id || !(snapshot.created_at instanceof Timestamp)) {
       missing.set(snapshot.version ?? 1, (snapshot.status ?? "published") === "published" ? "plan.published" : "plan.submitted");
     }
   }
-  const audited = new Map<number, { name: string; at: Timestamp }>();
+  const audited = new Map<number, { id: string | null; name: string; at: Timestamp }>();
   const versions = [...missing.keys()];
   for (let offset = 0; offset < versions.length; offset += 30) {
     const events = await transaction.get(plan.firestore.collection("audit_events")
       .where("target_id", "==", plan.id).where("version", "in", versions.slice(offset, offset + 30))
-      .select("version", "client_id", "target_type", "outcome", "action", "actor_role", "actor_name", "occurred_at"));
+      .select("version", "client_id", "target_type", "outcome", "action", "actor_role", "actor_id", "actor_name", "occurred_at"));
     for (const event of events.docs) {
       const data = event.data();
       if (data.client_id !== clientId || data.target_type !== "plan" || data.outcome !== "succeeded" ||
@@ -243,15 +267,29 @@ export async function readPlanVersionAttribution(
           typeof data.actor_name !== "string" || !(data.occurred_at instanceof Timestamp)) continue;
       const prior = audited.get(data.version);
       if (!prior || data.occurred_at.toMillis() > prior.at.toMillis()) {
-        audited.set(data.version, { name: data.actor_name, at: data.occurred_at });
+        audited.set(data.version, {
+          id: typeof data.actor_id === "string" ? data.actor_id : null,
+          name: data.actor_name,
+          at: data.occurred_at,
+        });
       }
     }
   }
   return snapshots.map(snapshot => {
     const event = audited.get(snapshot.version ?? 1);
     const savedAt = event?.at ?? snapshot.created_at;
+    const savedById = typeof snapshot.saved_by_id === "string" ? snapshot.saved_by_id : event?.id ?? null;
+    const savedByName = snapshot.saved_by_name || event?.name || snapshot.dietitian_name || null;
+    // Attribute the version to the person who actually saved/submitted it.
+    // snapshot.dietitian_id is the assigned care scope and can differ between
+    // legacy snapshots and their preserved copies.
+    const dietitianId = savedById;
+    const dietitianName = savedByName;
     return {
-      saved_by_name: snapshot.saved_by_name || event?.name || snapshot.dietitian_name || null,
+      saved_by_id: savedById,
+      saved_by_name: savedByName,
+      dietitian_id: dietitianId,
+      dietitian_name: dietitianName,
       saved_at: savedAt instanceof Timestamp ? savedAt.toDate().toISOString() : null,
       ...(Number.isSafeInteger(snapshot.restored_from_version) ? {
         restored_from_version: snapshot.restored_from_version as number,
@@ -314,6 +352,10 @@ async function writeCatalogueDietPlan(
     // keeps working without the revision-reason prompt used by Revise Plan.
     const revisionReason = restoring ? undefined
       : revisionReasonFor(requestedRevisionReason, previous, priorStatus, transition !== undefined);
+    // Keep the revision reason on the published snapshot as well; the working
+    // head clears it below once readers only need the client-visible plan.
+    const snapshotRevisionReason = revisionReason ?? (typeof previous?.revision_reason === "string" &&
+      previous.revision_reason.trim() ? previous.revision_reason : undefined);
     const previousFoods: PlanFood[] = previous?.foods ?? [];
     const priorDays = restoring || previous?.meal_days === undefined ? undefined : readPlanDays(previous.meal_days);
     const mealDays = requestedDays ?? priorDays;
@@ -436,7 +478,7 @@ async function writeCatalogueDietPlan(
       dietitian_name: transition ? previous!.dietitian_name ?? "" : account.full_name,
       foods: checked.foods,
       ...(savedDays === undefined ? {} : { meal_days: savedDays }),
-      ...(revisionReason === undefined || status === "published" ? {} : { revision_reason: revisionReason }),
+      ...(snapshotRevisionReason === undefined ? {} : { revision_reason: snapshotRevisionReason }),
       status, version,
     };
     const updatedAt = FieldValue.serverTimestamp();
@@ -755,6 +797,8 @@ async function writeStructuredDietPlan(
       if (revisionIssues.length) throw new AccountInputError(revisionIssues.join("\n"));
     }
     const revisionReason = revisionReasonFor(requestedRevisionReason, previous, priorStatus, transition !== undefined);
+    const snapshotRevisionReason = revisionReason ?? (typeof previous?.revision_reason === "string" &&
+      previous.revision_reason.trim() ? previous.revision_reason : undefined);
     // Older editors omit this field. An explicit empty list removes the foods.
     const selectedFoods = selections === undefined ? previousFoods : resolvePlanFoodItems(selections,
       await customFoodsForPlan(db, transaction, actor.uid, selections, previousFoods ?? []), previousFoods);
@@ -832,7 +876,7 @@ async function writeStructuredDietPlan(
       dietitian_name: transition ? previous!.dietitian_name : account.full_name,
       ...(contentDays === undefined ? {} : { days: contentDays }),
       ...(selectedFoods === undefined ? {} : { food_items: selectedFoods }),
-      ...(revisionReason === undefined || status === "published" ? {} : { revision_reason: revisionReason }),
+      ...(snapshotRevisionReason === undefined ? {} : { revision_reason: snapshotRevisionReason }),
       status, version,
     };
     const updatedAt = FieldValue.serverTimestamp();

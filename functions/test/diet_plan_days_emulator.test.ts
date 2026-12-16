@@ -466,6 +466,27 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(returnedVersion.status, "returned");
     assert.equal(returnedVersion.return_reason, returnNote);
     assert.equal(returnedVersion.revision_reason, firstReason);
+    const returnedHistory = (await request(api).get(`${detailPath}/versions`).set(bearer("dietitian"))
+      .expect(200)).body.data.versions;
+    const returnedEntry = returnedHistory.find((entry: { version: number }) => entry.version === 2);
+    assert.equal(returnedEntry.status, "returned");
+    assert.equal(returnedEntry.previous_version, 1);
+    assert.equal(returnedEntry.saved_by_id, "dietitian");
+    assert.equal(returnedEntry.saved_by_name, "dietitian@fitnep.test");
+    assert.equal(typeof returnedEntry.saved_at, "string");
+    assert.equal(returnedEntry.revision_reason, firstReason);
+    assert.equal(returnedEntry.submission.submission_id, submittedVersion.submission_id);
+    assert.equal(typeof returnedEntry.submission.submitted_at, "string");
+    assert.equal(returnedEntry.submission.dietitian_id, "dietitian");
+    assert.equal(returnedEntry.submission.dietitian_name, "dietitian@fitnep.test");
+    assert.equal(returnedEntry.submission.previous_status, "draft");
+    assert.equal(returnedEntry.submission.new_status, "submitted");
+    assert.equal(returnedEntry.review.status, "returned");
+    assert.equal(returnedEntry.review.decided_by_id, "staff");
+    assert.equal(returnedEntry.review.decided_by_name, "staff@fitnep.test");
+    assert.equal(typeof returnedEntry.review.decided_at, "string");
+    assert.equal(returnedEntry.review.comments, returnNote);
+    assert.equal(returnedEntry.review.reason, returnNote);
 
     const returnedWithoutReason = await request(api).patch(planPath(id)).set(bearer("dietitian"))
       .send({ title: "Reviewed plan", description: "Initial guidance.", draft: true, version: 2,
@@ -494,6 +515,24 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(latest.days[2].meals[2].items[0].food_id, "dal-cooked");
     assert.deepEqual((await db.doc(`diet_plans/${id}/versions/1`).get()).data(), publishedVersion);
     assert.equal((await db.doc(`diet_plans/${id}/versions/2`).get()).get("revision_reason"), firstReason);
+    const finalHistory = (await request(api).get(`${detailPath}/versions`).set(bearer("dietitian"))
+      .expect(200)).body.data.versions;
+    const firstEntry = finalHistory.find((entry: { version: number }) => entry.version === 1);
+    const secondEntry = finalHistory.find((entry: { version: number }) => entry.version === 2);
+    const thirdEntry = finalHistory.find((entry: { version: number }) => entry.version === 3);
+    assert.equal(firstEntry.revision_reason, undefined);
+    assert.equal(secondEntry.revision_reason, firstReason);
+    assert.equal(secondEntry.review.comments, returnNote);
+    assert.equal(thirdEntry.status, "published");
+    assert.equal(thirdEntry.previous_version, 2);
+    assert.equal(thirdEntry.revision_reason, secondReason);
+    assert.equal(thirdEntry.saved_by_id, "dietitian");
+    assert.equal(thirdEntry.saved_by_name, "dietitian@fitnep.test");
+    assert.equal(thirdEntry.submission.previous_status, "draft");
+    assert.equal(thirdEntry.review.status, "approved");
+    assert.equal(thirdEntry.review.decided_by_id, "staff");
+    assert.equal(thirdEntry.review.decided_by_name, "staff@fitnep.test");
+    assert.equal(thirdEntry.review.comments, null);
     await act(id, "staff", "publish", 3).expect(400);
     await new HostedWorkflowDelivery(db, () => Date.now() + 3_000).drain();
     await waitForNotice(`plan:${id}:published:v3`);
