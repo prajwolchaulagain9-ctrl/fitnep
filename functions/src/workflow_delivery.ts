@@ -7,7 +7,8 @@ import { NewNotification } from "./domain";
 import { FirestoreNotificationRepository } from "./firestore_notification_repository";
 import { Auth } from "firebase-admin/auth";
 import { reconcileAccountAuth } from "./account_auth_recovery";
-import { buildPlanReturnedNotification, buildPlanReviewNotifications } from "./plan_review_notifications";
+import { buildPlanApprovedNotification, buildPlanReturnedNotification,
+  buildPlanReviewNotifications } from "./plan_review_notifications";
 
 type IntakeWorkflowEventType = Extract<WorkflowEventType, `intake.${string}`>;
 
@@ -167,11 +168,24 @@ export class HostedWorkflowDelivery {
         } else if (event.event_type === "plan.published") {
           const plan = await tx.get(this.db.doc(`diet_plans/${event.target_id}`));
           const version = plan.get("published.version");
-          if (plan.get("client_id") === event.client_id && version === event.version) notifications.push({
-            ...base, recipientId: event.client_id, type: "diet_plan", referenceId: event.target_id,
-            eventKey: `plan:${event.target_id}:published:v${event.version}`,
-            title: "Diet plan ready", message: "Open your diet plan to view the latest published version.",
-          });
+          if (plan.get("client_id") === event.client_id && version === event.version) {
+            const published = plan.get("published");
+            const revised = plan.get("published_revision") === true ||
+              (published !== null && typeof published === "object" &&
+                (published as Record<string, unknown>).published_revision === true);
+            notifications.push({
+              ...base, recipientId: event.client_id, type: "diet_plan", referenceId: event.target_id,
+              eventKey: `plan:${event.target_id}:published:v${event.version}`,
+              title: revised ? "Diet plan updated" : "Diet plan ready",
+              message: revised
+                ? `Your diet plan was updated. Version ${event.version} is now published. Open your diet plan to view it.`
+                : "Open your diet plan to view the latest published version.",
+            });
+            if (revised) notifications.push(...await buildPlanApprovedNotification(this.db, tx, {
+              ...base, planId: event.target_id, clientId: event.client_id,
+              version: event.version, dietitianId: event.dietitian_id,
+            }));
+          }
         } else if (event.event_type === "membership.activated") {
           const membership = await tx.get(this.db.doc(`package_memberships/${event.target_id}`));
           const scheduled = Date.parse(membership.get("start_at")) > this.now();

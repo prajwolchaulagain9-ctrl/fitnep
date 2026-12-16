@@ -1118,6 +1118,109 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual(plans[0].days[14].meals[0].foods[0], visibleFood);
   });
 
+  it("rechecks revised structured meal days against current allergies and diets before submit and publish", async () => {
+    await seedPublicationPrerequisites();
+    const api = request(createNotificationApp({
+      accounts, authVerifier: new FirebaseAuthVerifier(accounts),
+      notificationRepository: new InMemoryNotificationRepository(),
+      privateRecordsStore: new FirestorePrivateRecordsStore(db, new FirestorePrivacyPreferencesRepository(db)),
+    }));
+    const [dietitian, admin, staff, client] = await Promise.all([
+      intakeTestToken(auth, "dietitian"), intakeTestToken(auth, "admin"),
+      intakeTestToken(auth, "staff"), intakeTestToken(auth, "client"),
+    ]);
+    await new FirestorePrivacyAcceptanceStore(db).recordForClient("client", {
+      age: 24, privacy_policy_accepted: true, privacy_policy_version: privacyPolicyVersion,
+    });
+    await new FirestorePrivacyPreferencesRepository(db).updateSharing("client", { shareNutritionRecords: true });
+    await db.doc("client_assignments/client").update({
+      team_member_ids: ["staff", "admin"], team_member_role_revisions: { staff: 0, admin: 0 },
+    });
+    const intake = db.doc("client_intakes/client");
+    await intake.update({ allergies: [], restrictions: { dietary_restrictions: "None" } });
+    const days = (lastFood?: Record<string, unknown>) =>
+      Array.from({ length: 15 }, (_, index) => ({
+        day: index + 1,
+        meals: [{
+          type: "lunch", time: "12:00",
+          foods: [index === 14 && lastFood ? lastFood : { name: "Plain rice", portion: "1 serving" }],
+        }],
+      }));
+    const list = "/clients/client/diet-plans";
+    const draft = { title: "Meal plan", description: "Revision plan", draft: true };
+    const created = await api.post(list).auth(dietitian, { type: "bearer" })
+      .send({ ...draft, request_id: "structured-revision", days: days() }).expect(201);
+    const planId = created.body.data.plan.id as string;
+    const planPath = `${list}/${planId}`;
+    const change = (token = dietitian) => api.patch(planPath).auth(token, { type: "bearer" });
+    await change().send({ action: "submit", version: 1 }).expect(200);
+    await change(staff).send({ action: "publish", version: 1 }).expect(200);
+    const clientView = async () => (await api.get(`/diet-plans/${planId}`)
+      .auth(client, { type: "bearer" }).expect(200)).body.data.diet_plan;
+    const initialClient = await clientView();
+    const initialVersion = (await db.doc(`diet_plans/${planId}/versions/1`).get()).data()!;
+
+    await intake.update({
+      allergies: ["Peanuts"], restrictions: { dietary_restrictions: "Vegan" },
+    });
+    const revisedFood = {
+      name: "Peanut noodles", portion: "1 bowl", allergen_tags: ["peanuts", "milk"],
+      dietary_tag: "non_vegetarian",
+    };
+    const revised = await change().send({
+      ...draft, version: 1, revision_reason: "Add requested peanut dish", days: days(revisedFood),
+    }).expect(200);
+    assert.equal(revised.body.data.plan.version, 2);
+    assert.deepEqual(await clientView(), initialClient);
+    const blocked = await change().send({ action: "submit", version: 2 });
+    assert.equal(blocked.status, 400);
+    assert.match(blocked.body.error, /Day 15 \(Lunch\).*Peanut noodles\. Allergy conflict: peanut\./);
+
+    const allergyReason = "Allergy plan written with the clinic";
+    const veganReason = "Short-term vegan exception approved";
+    await change().send({
+      ...draft, version: 2, days: days({
+        ...revisedFood,
+        acknowledgements: [{ conflict: "allergy:peanut", reason: allergyReason }],
+      }),
+    }).expect(200);
+    const veganBlocked = await change().send({ action: "submit", version: 2 });
+    assert.equal(veganBlocked.status, 400);
+    assert.match(veganBlocked.body.error, /Conflicts with the client's vegan diet/);
+    const acknowledged = (await change().send({
+      ...draft, version: 2, days: days({
+        ...revisedFood,
+        acknowledgements: [
+          { conflict: "allergy:peanut", reason: allergyReason },
+          { conflict: "restriction:vegan", reason: veganReason },
+        ],
+      }),
+    }).expect(200)).body.data.plan;
+    assert.equal(acknowledged.version, 2);
+    assert.deepEqual(acknowledged.days[14].meals[0].foods[0].acknowledgements, [
+      { conflict: "allergy:peanut", reason: allergyReason },
+      { conflict: "restriction:vegan", reason: veganReason },
+    ]);
+    await change().send({ action: "submit", version: 2 }).expect(200);
+    assert.deepEqual(await clientView(), initialClient);
+
+    await intake.update({ allergies: ["Peanuts", "Milk"] });
+    const publishBlocked = await change(staff).send({ action: "publish", version: 2 });
+    assert.equal(publishBlocked.status, 400);
+    assert.match(publishBlocked.body.error, /Day 15 \(Lunch\).*Peanut noodles\. Allergy conflict: milk\./);
+    await intake.update({ allergies: ["Peanuts"] });
+    const published = (await change(staff).send({ action: "publish", version: 2 }).expect(200)).body.data.plan;
+    assert.equal(published.status, "published");
+    assert.equal(published.version, 2);
+    assert.deepEqual((await db.doc(`diet_plans/${planId}/versions/1`).get()).data(), initialVersion);
+
+    const updated = await clientView();
+    assert.equal(updated.version, 2);
+    assert.deepEqual(updated.days[14].meals[0].foods[0], { name: "Peanut noodles", portion: "1 bowl" });
+    assert(!JSON.stringify(updated).includes(allergyReason));
+    assert(!JSON.stringify(updated).includes(veganReason));
+  });
+
   it("keeps custom foods private and checks the current intake before submit and publish", async () => {
     await seedPublicationPrerequisites();
     const api = request(createNotificationApp({ accounts, authVerifier: new FirebaseAuthVerifier(accounts),

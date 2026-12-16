@@ -121,6 +121,7 @@ export type PlanFoodItem = PlanFoodPortion & {
   name: string;
   unit: string;
   allergen_tags?: readonly string[];
+  acknowledgements?: readonly { conflict: string; reason: string }[];
   nutrition?: {
     standard_portion_size: number;
     calories_kcal: number | null;
@@ -232,6 +233,38 @@ function completeNutrition(nutrition: PlanFoodItem["nutrition"]): boolean {
 
 export function planFoodAllergenTags(item: PlanFoodItem): readonly string[] {
   return foodsById.get(item.food_id)?.allergen_tags ?? item.allergen_tags ?? [];
+}
+
+const meatFoodWords = new Set([
+  "meat", "poultry", "fish", "shellfish", "seafood", "crustacean",
+  "chicken", "beef", "pork", "lamb", "mutton", "goat", "gelatin",
+  "prawn", "prawns", "shrimp", "salmon", "tuna", "trout", "rohu", "rahu",
+  "turkey", "masu", "machha", "khasi", "kukhura", "sukuti", "crab", "lobster",
+  "sausage", "ham", "bacon", "keema", "duck",
+]);
+const animalProductWords = new Set([
+  "milk", "egg", "eggs", "honey", "cheese", "yogurt", "yoghurt", "butter",
+  "whey", "curd", "dahi", "paneer", "ghee", "cream", "casein", "dudh", "mohi",
+]);
+
+function foodNameWords(...values: string[]): Set<string> {
+  return new Set(values.flatMap(value => normalizeFoodName(value).split(" ")).filter(Boolean));
+}
+
+/**
+ * Catalogue entries carry allergen tags but not dietary tags. Infer whether a
+ * food is meat-based or otherwise non-vegan so vegetarian and vegan client
+ * restrictions are enforced for every plan layout.
+ */
+export function planFoodDietaryTag(item: PlanFoodItem): "vegetarian" | "non_vegetarian" | undefined {
+  const seed = foodsById.get(item.food_id);
+  const tags = planFoodAllergenTags(item);
+  const words = foodNameWords(seed?.name ?? "", item.name, item.food_id);
+  const tagWords = foodNameWords(...tags);
+  const has = (terms: ReadonlySet<string>) => [...words, ...tagWords].some(word => terms.has(word));
+  if (has(meatFoodWords)) return "non_vegetarian";
+  if (has(animalProductWords)) return "vegetarian";
+  return undefined;
 }
 
 export function searchFoodCatalogue(query: Record<string, unknown>, customFoods: readonly FoodCatalogueEntry[] = []) {

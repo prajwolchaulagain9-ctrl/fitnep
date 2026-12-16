@@ -373,8 +373,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     String? revisionReason,
     ReturnedPlanRevisionContext? revisionContext,
   ]) async {
-    if (saving ||
-        ref.read(routeSessionProvider).value?.role != FitNepRole.dietitian) {
+    final viewer = ref.read(routeSessionProvider).value;
+    if (saving || viewer == null || viewer.role != FitNepRole.dietitian) {
       return;
     }
     final requestId = plan == null ? newPackageRequestId() : null;
@@ -383,6 +383,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       builder: (_) => DietPlanEditor(
         plan: plan,
         revisionContext: revisionContext,
+        clientId: widget.clientId,
+        viewerId: viewer.uid,
         onSave: (submission) => _savePlan(
           {
             ...submission,

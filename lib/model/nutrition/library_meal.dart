@@ -113,6 +113,7 @@ class LibraryMeal {
           amount: food.amount,
           amountText: food.amountText,
           nutrition: source.nutrition,
+          allergenTags: source.allergenTags,
         ),
       );
     }
@@ -206,6 +207,7 @@ class LibraryMealDraft {
           amount: food.amount,
           amountText: food.amountText,
           nutrition: food.nutrition,
+          allergenTags: food.allergenTags,
         ),
     ]),
   );

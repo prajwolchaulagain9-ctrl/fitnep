@@ -98,6 +98,8 @@ class ExchangeAlternative {
       amount: food.amount,
       amountText: food.amountText,
       nutrition: source.nutrition,
+      allergenTags: source.allergenTags,
+      acknowledgements: saved != null ? saved.acknowledgements : const {},
     );
   }
 }

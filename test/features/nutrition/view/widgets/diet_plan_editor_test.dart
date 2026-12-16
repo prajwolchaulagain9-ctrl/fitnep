@@ -1,5 +1,7 @@
+import 'package:fitnep/model/health_assessment/client_intake.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/nutrition/food_catalogue_repository.dart';
+import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
 import 'package:fitnep/view/nutrition/widgets/diet_plan_editor.dart';
 import 'package:fitnep/view/nutrition/widgets/diet_plan_nutrition_summary.dart';
 import 'package:fitnep/view/nutrition/widgets/food_catalogue_picker.dart';
@@ -84,6 +86,9 @@ Future<void> _openEditor(
   required _CatalogueApi api,
   required Future<String?> Function(Map<String, dynamic>) onSave,
   Map<String, dynamic>? plan,
+  String? clientId,
+  String? viewerId,
+  ClientIntake? intake,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -104,6 +109,12 @@ Future<void> _openEditor(
         foodCatalogueRepositoryProvider.overrideWithValue(
           FoodCatalogueRepository(api),
         ),
+        if (intake != null)
+          clientIntakeProvider.overrideWith((ref, access) async {
+            expect(access.clientId, clientId);
+            expect(access.viewerId, viewerId);
+            return intake;
+          }),
       ],
       child: MaterialApp(
         theme: theme,
@@ -112,7 +123,12 @@ Future<void> _openEditor(
             builder: (context) => TextButton(
               onPressed: () => showDialog<void>(
                 context: context,
-                builder: (_) => DietPlanEditor(plan: plan, onSave: onSave),
+                builder: (_) => DietPlanEditor(
+                  plan: plan,
+                  onSave: onSave,
+                  clientId: clientId,
+                  viewerId: viewerId,
+                ),
               ),
               child: const Text('Open editor'),
             ),
@@ -1116,6 +1132,237 @@ void main() {
       await tester.pumpAndSettle();
       expect(submissions.last['food_items'], isEmpty);
       expect(find.byType(DietPlanEditor), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'warns about client conflicts in day-wise plans and saves acknowledged reasons',
+    (tester) async {
+      final submissions = <Map<String, dynamic>>[];
+      const intake = ClientIntake(
+        clientId: 'client',
+        allergies: ['Dairy'],
+        medicalConditions: [],
+        sections: [
+          ClientIntakeSection(
+            title: 'Restrictions',
+            fields: [
+              ClientIntakeField(label: 'Dietary restrictions', value: 'Vegan'),
+            ],
+          ),
+        ],
+        submittedAt: null,
+        updatedAt: null,
+      );
+      const milk = {
+        'food_id': 'dudh-cow',
+        'name': "Dudh (cow's milk)",
+        'unit': 'ml',
+        'amount': 150,
+        'allergen_tags': ['milk'],
+        'nutrition': {
+          'standard_portion_size': 100,
+          'calories_kcal': 67,
+          'protein_g': 3.2,
+          'carbohydrates_g': 4.4,
+          'fat_g': 4.1,
+        },
+      };
+      await _openEditor(
+        tester,
+        theme: AppTheme.light,
+        size: const Size(900, 900),
+        api: _CatalogueApi(),
+        clientId: 'client',
+        viewerId: 'dietitian',
+        intake: intake,
+        plan: {
+          'title': 'Daily plan',
+          'description': 'Milk at lunch.',
+          'days': [
+            {
+              'meals': [
+                {
+                  'title': 'Lunch',
+                  'time': '12:00',
+                  'items': [milk],
+                },
+              ],
+            },
+          ],
+        },
+        onSave: (data) async {
+          submissions.add(data);
+          return null;
+        },
+      );
+
+      expect(
+        find.text("Day 1, Lunch: Dudh (cow's milk) - Allergy conflict: milk"),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          "Day 1, Lunch: Dudh (cow's milk) - Conflicts with the client's vegan diet",
+        ),
+        findsOneWidget,
+      );
+      final acknowledge = find.text('Acknowledge');
+      await tester.ensureVisible(acknowledge);
+      await tester.tap(acknowledge);
+      await tester.pumpAndSettle();
+      final confirm = find.widgetWithText(
+        FilledButton,
+        'Confirm acknowledgement',
+      );
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a written reason.'), findsOneWidget);
+      expect(find.text('Confirm acknowledgement'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(
+          TextFormField,
+          'Reason for keeping this food (required)',
+        ),
+        '  Reviewed the allergy with the clinical team.  ',
+      );
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm acknowledgement'), findsNothing);
+      expect(find.text('Food warning acknowledged.'), findsOneWidget);
+
+      final save = find.text('Save plan');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(submissions.single['food_acknowledgements'], [
+        {
+          'food_id': 'dudh-cow',
+          'conflict': 'allergy:milk',
+          'reason': 'Reviewed the allergy with the clinical team.',
+        },
+        {
+          'food_id': 'dudh-cow',
+          'conflict': 'restriction:vegan',
+          'reason': 'Reviewed the allergy with the clinical team.',
+        },
+      ]);
+      expect(submissions.single['days'], [
+        {
+          'meals': [
+            {
+              'title': 'Lunch',
+              'reminder_id': startsWith('meal-'),
+              'time': '12:00',
+              'items': [
+                {'food_id': 'dudh-cow', 'amount': 150.0},
+              ],
+            },
+          ],
+        },
+      ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'warns about client conflicts in flat plans without leaking metadata into food items',
+    (tester) async {
+      final submissions = <Map<String, dynamic>>[];
+      const intake = ClientIntake(
+        clientId: 'client',
+        allergies: ['Dairy'],
+        medicalConditions: [],
+        sections: [
+          ClientIntakeSection(
+            title: 'Restrictions',
+            fields: [
+              ClientIntakeField(label: 'Dietary restrictions', value: 'Vegan'),
+            ],
+          ),
+        ],
+        submittedAt: null,
+        updatedAt: null,
+      );
+      await _openEditor(
+        tester,
+        theme: AppTheme.light,
+        size: const Size(900, 800),
+        api: _CatalogueApi(),
+        clientId: 'client',
+        viewerId: 'dietitian',
+        intake: intake,
+        plan: {
+          'title': 'Flat plan',
+          'description': 'Milk every day.',
+          'food_items': [
+            {
+              'food_id': 'dudh-cow',
+              'name': "Dudh (cow's milk)",
+              'unit': 'ml',
+              'amount': 150,
+              'allergen_tags': ['milk'],
+              'nutrition': {
+                'standard_portion_size': 100,
+                'calories_kcal': 67,
+                'protein_g': 3.2,
+                'carbohydrates_g': 4.4,
+                'fat_g': 4.1,
+              },
+            },
+          ],
+        },
+        onSave: (data) async {
+          submissions.add(data);
+          return null;
+        },
+      );
+
+      expect(
+        find.text("Dudh (cow's milk) - Allergy conflict: milk"),
+        findsOneWidget,
+      );
+      expect(
+        find.text("Dudh (cow's milk) - Conflicts with the client's vegan diet"),
+        findsOneWidget,
+      );
+      final acknowledge = find.text('Acknowledge');
+      await tester.ensureVisible(acknowledge);
+      await tester.tap(acknowledge);
+      await tester.pumpAndSettle();
+      final confirm = find.widgetWithText(
+        FilledButton,
+        'Confirm acknowledgement',
+      );
+      await tester.enterText(
+        find.widgetWithText(
+          TextFormField,
+          'Reason for keeping this food (required)',
+        ),
+        '  Dairy tolerance verified.  ',
+      );
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(find.text('Food warning acknowledged.'), findsOneWidget);
+
+      await tester.tap(find.text('Save plan'));
+      await tester.pumpAndSettle();
+      expect(submissions.single['food_items'], [
+        {'food_id': 'dudh-cow', 'amount': 150.0},
+      ]);
+      expect(submissions.single['food_acknowledgements'], [
+        {
+          'food_id': 'dudh-cow',
+          'conflict': 'allergy:milk',
+          'reason': 'Dairy tolerance verified.',
+        },
+        {
+          'food_id': 'dudh-cow',
+          'conflict': 'restriction:vegan',
+          'reason': 'Dairy tolerance verified.',
+        },
+      ]);
       expect(tester.takeException(), isNull);
     },
   );

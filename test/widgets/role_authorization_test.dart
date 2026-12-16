@@ -1544,7 +1544,19 @@ void main() {
     tester,
   ) async {
     final repository = _Repository(FitNepRole.dietitian);
-    await _open(tester, repository, '/care/clients/client/records');
+    await _open(
+      tester,
+      repository,
+      '/care/clients/client/records',
+      assignedIntake: const ClientIntake(
+        clientId: 'client',
+        allergies: [],
+        medicalConditions: [],
+        sections: [],
+        submittedAt: null,
+        updatedAt: null,
+      ),
+    );
     expect(find.text('New nutrition plan'), findsNothing);
     expect(find.text('New 15-day plan'), findsOneWidget);
     final create = find.text('Create new plan');

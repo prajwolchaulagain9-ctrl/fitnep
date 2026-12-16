@@ -22,6 +22,8 @@ class DietPlanFood {
     this.slot,
     this.nutrition,
     this.refreshNutrition = false,
+    this.allergenTags = const [],
+    this.acknowledgements = const {},
   }) : assert((amount == null) != (amountText == null));
 
   static const dayCount = 15;
@@ -38,6 +40,8 @@ class DietPlanFood {
   final DietPlanMealSlot? slot;
   final FoodNutritionReference? nutrition;
   final bool refreshNutrition;
+  final List<String> allergenTags;
+  final Map<String, String> acknowledgements;
 
   static List<DietPlanFood> readList(Object? value) {
     if (value == null) return [];
@@ -66,6 +70,8 @@ class DietPlanFood {
           amount: amount.toDouble(),
           slot: _readSlot(item['slot']),
           nutrition: _readNutrition(item['nutrition']),
+          allergenTags: _readAllergenTags(item['allergen_tags']),
+          acknowledgements: _readAcknowledgements(item['acknowledgements']),
         );
       }
       if (amountText is! String) {
@@ -84,11 +90,78 @@ class DietPlanFood {
         amountText: text,
         slot: _readSlot(item['slot']),
         nutrition: _readNutrition(item['nutrition']),
+        allergenTags: _readAllergenTags(item['allergen_tags']),
+        acknowledgements: _readAcknowledgements(item['acknowledgements']),
       );
     }).toList();
   }
 
   String get portionLabel => amountText ?? '${formatFoodNumber(amount!)} $unit';
+
+  DietPlanFood withAcknowledgements(Map<String, String> updated) =>
+      DietPlanFood(
+        foodId: foodId,
+        name: name,
+        unit: unit,
+        amount: amount,
+        amountText: amountText,
+        slot: slot,
+        nutrition: nutrition,
+        refreshNutrition: refreshNutrition,
+        allergenTags: allergenTags,
+        acknowledgements: Map.unmodifiable(updated),
+      );
+
+  DietPlanFood withAllergenTags(List<String> tags) => DietPlanFood(
+    foodId: foodId,
+    name: name,
+    unit: unit,
+    amount: amount,
+    amountText: amountText,
+    slot: slot,
+    nutrition: nutrition,
+    refreshNutrition: refreshNutrition,
+    allergenTags: List.unmodifiable(tags),
+    acknowledgements: acknowledgements,
+  );
+
+  static List<String> _readAllergenTags(Object? value) {
+    if (value == null) return const [];
+    if (value is! List) {
+      throw const FormatException('Invalid plan food allergens.');
+    }
+    return List.unmodifiable(
+      value.map((tag) {
+        if (tag is! String || tag.trim().isEmpty) {
+          throw const FormatException('Invalid plan food allergens.');
+        }
+        return tag.trim();
+      }),
+    );
+  }
+
+  static Map<String, String> _readAcknowledgements(Object? value) {
+    if (value == null) return const {};
+    if (value is! List) {
+      throw const FormatException('Invalid plan food acknowledgements.');
+    }
+    final acknowledgements = <String, String>{};
+    for (final entry in value) {
+      if (entry is! Map) {
+        throw const FormatException('Invalid plan food acknowledgements.');
+      }
+      final conflict = entry['conflict'];
+      final reason = entry['reason'];
+      if (conflict is! String ||
+          conflict.trim().isEmpty ||
+          reason is! String ||
+          reason.trim().isEmpty) {
+        throw const FormatException('Invalid plan food acknowledgements.');
+      }
+      acknowledgements[conflict.trim()] = reason.trim();
+    }
+    return Map.unmodifiable(acknowledgements);
+  }
 
   static FoodNutritionReference? _readNutrition(Object? value) {
     if (value == null) return null;

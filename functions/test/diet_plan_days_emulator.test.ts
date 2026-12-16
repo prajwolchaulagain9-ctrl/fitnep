@@ -703,6 +703,127 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       { food_id: "dudh-cow", amount_text: "1 glass", ...catalogueDetails("dudh-cow") });
   });
 
+  it("validates revised meals against current intake and keeps earlier published versions unchanged", async () => {
+    const safeDays = (): PlanDaySelection[] => Array.from({ length: 15 }, () => ({
+      meals: [
+        { title: "Breakfast", items: [{ food_id: "oatmeal-cooked-water", amount: 50 }] },
+        { title: "Lunch", items: [
+          { food_id: "bhat-cooked", amount: 150 },
+          { food_id: "dal-cooked", amount_text: "1 bowl" },
+        ] },
+        { title: "Dinner", items: [{ food_id: "chiura-taichin", amount_text: "50â€“60 gms" }] },
+      ],
+    }));
+    const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+      .send({ title: "Safe plan", description: "Version one.", draft: true, days: safeDays() }).expect(201);
+    const id = created.body.data.plan.id as string;
+    await act(id, "dietitian", "submit", 1).expect(200);
+    await act(id, "staff", "publish", 1).expect(200);
+    const clientView = async () => (await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200))
+      .body.data.diet_plan;
+    const versionOneClient = await clientView();
+    const versionOneHistory = (await db.doc(`diet_plans/${id}/versions/1`).get()).data()!;
+
+    await db.doc("client_intakes/client").update({
+      allergies: ["Dairy"], restrictions: { dietary_restrictions: "Vegetarian" },
+    });
+    const revisedDays = safeDays();
+    revisedDays[1]!.meals[1]!.items.push(
+      { food_id: "dudh-cow", amount: 150 },
+      { food_id: "rohu-raw", amount: 120 },
+    );
+    const revise = (version: number, days: PlanDaySelection[], extra: object = {}) =>
+      request(api).patch(planPath(id)).set(bearer("dietitian")).send({
+        title: "Safe plan", description: "Revision in progress.", draft: true, version, days, ...extra,
+      });
+    const draftV2 = (await revise(1, revisedDays, {
+      revision_reason: "Client requested dietary changes",
+    }).expect(200)).body.data.plan;
+    assert.equal(draftV2.status, "draft");
+    assert.equal(draftV2.version, 2);
+    assert.deepEqual(await clientView(), versionOneClient);
+
+    const blocked = await act(id, "dietitian", "submit", 2);
+    assert.equal(blocked.status, 400);
+    assert.match(blocked.body.error, /Day 2, Lunch - Dudh \(cow's milk\)\. Allergy conflict: milk\./);
+    assert.match(blocked.body.error,
+      /Day 2, Lunch - Rahu machha \(raw rohu\)\. Conflicts with the client's vegetarian diet\./);
+    assert.equal((await db.doc(`diet_plans/${id}`).get()).get("status"), "draft");
+
+    const acknowledgementReason = "Written reason for this revision";
+    const acknowledgedDraft = (await revise(2, revisedDays, {
+      food_acknowledgements: [
+        { food_id: "dudh-cow", conflict: "allergy:milk", reason: acknowledgementReason },
+        { food_id: "rohu-raw", conflict: "restriction:vegetarian", reason: "Temporary vegetarian exception" },
+      ],
+    }).expect(200)).body.data.plan;
+    assert.equal(acknowledgedDraft.version, 2);
+    const findItem = (plan: { days: { meals: { items: { food_id: string }[] }[] }[] },
+      foodId: string) => plan.days[1]!.meals[1]!.items.find(item => item.food_id === foodId) as
+      { acknowledgements?: { conflict: string; reason: string }[] };
+    assert.deepEqual(findItem(acknowledgedDraft, "dudh-cow").acknowledgements,
+      [{ conflict: "allergy:milk", reason: acknowledgementReason }]);
+    assert.deepEqual(findItem(acknowledgedDraft, "rohu-raw").acknowledgements,
+      [{ conflict: "restriction:vegetarian", reason: "Temporary vegetarian exception" }]);
+
+    const savedLater = (await revise(2, revisedDays, {
+      description: "Still editing later.",
+    }).expect(200)).body.data.plan;
+    assert.equal(savedLater.version, 2);
+    assert.deepEqual(findItem(savedLater, "dudh-cow").acknowledgements,
+      [{ conflict: "allergy:milk", reason: acknowledgementReason }]);
+
+    await db.doc("client_intakes/client").update({ restrictions: { dietary_restrictions: "Vegan" } });
+    const veganBlocked = await act(id, "dietitian", "submit", 2);
+    assert.equal(veganBlocked.status, 400);
+    assert.match(veganBlocked.body.error,
+      /Day 2, Lunch - Dudh \(cow's milk\)\. Conflicts with the client's vegan diet\./);
+    assert.match(veganBlocked.body.error,
+      /Day 2, Lunch - Rahu machha \(raw rohu\)\. Conflicts with the client's vegan diet\./);
+
+    const veganDraft = (await revise(2, revisedDays, {
+      food_acknowledgements: [
+        { food_id: "dudh-cow", conflict: "restriction:vegan", reason: "Vegan exception documented" },
+        { food_id: "rohu-raw", conflict: "restriction:vegan", reason: "Vegan exception documented" },
+      ],
+    }).expect(200)).body.data.plan;
+    assert.equal(veganDraft.version, 2);
+    assert.deepEqual(findItem(veganDraft, "dudh-cow").acknowledgements, [
+      { conflict: "allergy:milk", reason: acknowledgementReason },
+      { conflict: "restriction:vegan", reason: "Vegan exception documented" },
+    ]);
+
+    const submitted = (await act(id, "dietitian", "submit", 2).expect(200)).body.data.plan;
+    assert.equal(submitted.status, "submitted");
+    assert.equal(submitted.version, 2);
+    assert.deepEqual(await clientView(), versionOneClient);
+
+    await db.doc("client_intakes/client").update({ allergies: ["Dairy", "Fish"] });
+    const publishBlocked = await act(id, "staff", "publish", 2);
+    assert.equal(publishBlocked.status, 400);
+    assert.match(publishBlocked.body.error,
+      /Day 2, Lunch - Rahu machha \(raw rohu\)\. Allergy conflict: fish\./);
+    assert.equal((await db.doc(`diet_plans/${id}`).get()).get("status"), "submitted");
+
+    await db.doc("client_intakes/client").update({ allergies: ["Dairy"] });
+    const published = (await act(id, "staff", "publish", 2).expect(200)).body.data.plan;
+    assert.equal(published.status, "published");
+    assert.equal(published.version, 2);
+
+    const stored = (await db.doc(`diet_plans/${id}`).get()).data()!;
+    assert.equal(stored.published.version, 2);
+    assert.equal(stored.published_revision, true);
+    assert(!JSON.stringify(stored.published).includes("acknowledgements"));
+    assert(!JSON.stringify(stored.published).includes(acknowledgementReason));
+    assert.deepEqual((await db.doc(`diet_plans/${id}/versions/1`).get()).data(), versionOneHistory);
+
+    const updated = await clientView();
+    assert.equal(updated.version, 2);
+    assert(!JSON.stringify(updated).includes("acknowledgements"));
+    assert(!JSON.stringify(updated).includes(acknowledgementReason));
+    assert(!JSON.stringify(updated).includes("Vegan exception documented"));
+  });
+
   it("revises an approved day-wise plan but still waits on an approved plan with no content", async () => {
     const days = [{ meals: [{ title: "Breakfast", items: [
       { food_id: "chiura-taichin", amount_text: "50–60 gms" },

@@ -16,7 +16,7 @@ import { createFitnepApi, createFitnepDependencies } from "../src/api_factory";
 import { maxPhotoBytes, PrivateRecordsError } from "../src/private_records";
 import { listAuditEvents } from "../src/audit_reader";
 import { nepalOffsetMinutes } from "../src/nepal_time";
-import { buildPlanReturnedNotification } from "../src/plan_review_notifications";
+import { buildPlanApprovedNotification, buildPlanReturnedNotification } from "../src/plan_review_notifications";
 import { HostedWorkflowDelivery } from "../src/workflow_delivery";
 import { requireClientScheduledMeal } from "../src/client_daily_meals";
 import { PermissionDeniedError } from "../src/authorization_policy";
@@ -1407,13 +1407,18 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       // The assigned admin ("ceo") and unassigned staff ("other") get nothing.
       await expectRecipients({ staff: 1 });
       assert.deepEqual((await inbox("staff")).map((row: { title: string }) => row.title), ["New Diet Plan Submitted"]);
+      assert.deepEqual(await inbox("client"), []);
 
       const returned = (await planAction(layout, submitted, "staff", "return", { reason: note }).expect(200)).body.data.plan;
       await expectRecipients({ staff: 1, dietitian: 1 });
       const [notice] = await inbox("dietitian");
       assert.equal(notice.title, "Diet plan returned for changes");
       assert.equal(notice.type, "diet_plan");
+      assert.match(notice.message, /Client: /);
+      assert.match(notice.message, /Review status: Returned/);
+      assert(notice.message.includes(`Reviewer comments: ${note}`));
       assert.deepEqual(await inbox("staff"), []);
+      assert.deepEqual(await inbox("client"), []);
 
       const revised = await revisePlan(layout, returned, "Feedback plan, first changes");
       assert.equal((revised as SavedPlan & { return_reason: string }).return_reason, note);
@@ -1423,27 +1428,87 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       assert.equal(await planNote("staff"), note);
       await expectRecipients({ staff: 2, dietitian: 1 });
       assert.equal((await inbox("staff")).length, 1);
+      assert.deepEqual(await inbox("client"), []);
 
       const returnedAgain = (await planAction(layout, resubmitted, "staff", "return", { reason: newerNote })
         .expect(200)).body.data.plan;
       await expectRecipients({ staff: 2, dietitian: 2 });
+      const [secondNotice] = await inbox("dietitian");
+      assert(secondNotice.message.includes(`Reviewer comments: ${newerNote}`));
+      assert(!JSON.stringify(await inbox("staff")).includes(newerNote));
+      assert.deepEqual(await inbox("client"), []);
       const final = await revisePlan(layout, returnedAgain, "Feedback plan, final");
       assert.equal(await planNote("dietitian"), newerNote);
       const last = await advancePlan(layout, final, "submit");
       await expectRecipients({ staff: 3, dietitian: 2 });
       await planAction(layout, last, "staff", "publish", { start_date: "2026-12-25" }).expect(400);
       assert.equal(await planNote("dietitian"), newerNote);
-      await advancePlan(layout, last, "publish");
+      const latestPublished = await advancePlan(layout, last, "publish");
       assert.equal(await planNote("dietitian"), null);
-      await expectRecipients({ staff: 3, dietitian: 2, client: 1 });
+      await expectRecipients({ staff: 3, dietitian: 3, client: 1 });
       // Delivering the same events again adds nothing.
-      await expectRecipients({ staff: 3, dietitian: 2, client: 1 });
+      await expectRecipients({ staff: 3, dietitian: 3, client: 1 });
 
       assert.equal((await clientPlanList())[0].return_reason, undefined);
-      for (const name of ["notifications", "workflow_outbox", "audit_events"]) {
+      const clientNotices = await inbox("client");
+      assert.equal(clientNotices.length, 1);
+      assert.equal(clientNotices[0].title, "Diet plan updated");
+      assert.equal(clientNotices[0].reference_id, draft.id);
+      assert.match(clientNotices[0].message, /Your diet plan was updated\. Version \d+ is now published\./);
+      const approvedNotices = await inbox("dietitian");
+      assert.equal(approvedNotices.length, 1);
+      assert.equal(approvedNotices[0].title, "Diet plan approved and published");
+      assert.equal(approvedNotices[0].reference_id, draft.id);
+      assert.match(approvedNotices[0].message, /Client: /);
+      assert.match(approvedNotices[0].message, new RegExp(`Plan version: ${latestPublished.version}`));
+      assert.match(approvedNotices[0].message, /Review status: Approved and published/);
+      assert(!JSON.stringify(clientNotices).includes(newerNote));
+      assert(!JSON.stringify(await inbox("staff")).includes(newerNote));
+      for (const name of ["workflow_outbox", "audit_events"]) {
         const stored = JSON.stringify((await db.collection(name).get()).docs.map(doc => doc.data()));
         for (const text of [note, newerNote]) assert(!stored.includes(text), `${name} contains the correction note`);
       }
+      const rawNotices = (await db.collection("notifications").get()).docs.map(doc => doc.data());
+      for (const text of [note, newerNote]) {
+        const matching = rawNotices.filter(row => JSON.stringify(row).includes(text));
+        assert(matching.length > 0);
+        assert(matching.every(row => row.recipient_id === "dietitian"));
+      }
+      const storedNotices = (await db.collection("notifications").get()).docs.map(doc => doc.data());
+      assert(storedNotices.some(row => row.recipient_id === "client" &&
+        row.reference_id === draft.id && row.event_key === `plan:${draft.id}:published:v${latestPublished.version}`));
+      assert(storedNotices.some(row => row.recipient_id === "dietitian" &&
+        row.reference_id === draft.id &&
+        row.event_key === `plan:${draft.id}:approved:v${latestPublished.version}:dietitian`));
+      assert(storedNotices.some(row => row.recipient_id === "dietitian" &&
+        row.event_key === `plan:${draft.id}:returned:v${returned.version}:dietitian`));
+      assert(storedNotices.some(row => row.recipient_id === "dietitian" &&
+        row.event_key === `plan:${draft.id}:returned:v${returnedAgain.version}:dietitian`));
+    });
+
+    it(`sends the approved notice for a ${layout.name} plan only while it applies`, async () => {
+      await preparePublication();
+      const submitted = await advancePlan(layout, await createPlan(layout, "Approval notice"), "submit");
+      const published = await advancePlan(layout, submitted, "publish");
+      const recipients = () => db.runTransaction(async tx => (await buildPlanApprovedNotification(db, tx, {
+        id: "event", planId: published.id, clientId: "client", version: published.version,
+        dietitianId: "dietitian", createdAt: new Date().toISOString(),
+      })).map(notice => notice.recipientId));
+      assert.deepEqual(await recipients(), ["dietitian"]);
+      await request(api).patch("/privacy/preferences").set(bearer("client"))
+        .send({ share_nutrition_records: false }).expect(200);
+      assert.deepEqual(await recipients(), []);
+      await request(api).patch("/privacy/preferences").set(bearer("client"))
+        .send({ share_nutrition_records: true }).expect(200);
+      await request(api).patch("/admin/users/other").set(bearer("ceo")).send({ role: "dietitian" }).expect(200);
+      await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+        .send({ dietitian_id: "other", staff_ids: ["staff"] }).expect(200);
+      assert.deepEqual(await recipients(), []);
+      await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+        .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
+      assert.deepEqual(await recipients(), ["dietitian"]);
+      await revisePlan(layout, published, "Already revised");
+      assert.deepEqual(await recipients(), []);
     });
 
     it(`sends the return notice for a ${layout.name} plan only while it applies`, async () => {
@@ -1697,8 +1762,13 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(await delivery.drain(event.id), 1);
     assert.equal(await delivery.drain(event.id), 0);
     const notices = (await request(api).get("/notifications").set(dietitian).expect(200)).body.data.notifications;
-    assert(notices.some((notice: { title: string }) => notice.title === "Diet plan returned for changes"));
-    assert(!JSON.stringify(notices).includes(reason));
+    const returnedNotice = notices.find((notice: { title: string }) => notice.title === "Diet plan returned for changes");
+    assert(returnedNotice);
+    assert.match(returnedNotice.message, /Client: /);
+    assert.match(returnedNotice.message, /Plan version: /);
+    assert.match(returnedNotice.message, /Review status: Returned/);
+    assert(returnedNotice.message.includes(`Reviewer comments: ${reason}`));
+    assert(!JSON.stringify((await request(api).get("/notifications").set(reviewer).expect(200)).body.data.notifications).includes(reason));
     assert.equal((await request(api).get("/notifications").set(client).expect(200)).body.data.notifications.length, 0);
     await update(dietitian, { ...reviewDraft, meal_days: mealDays, revision: returned.revision,
       revision_reason: "Address the reviewer's requested lunch option" }).expect(200);

@@ -40,6 +40,7 @@ class DietPlanDaysEditor extends StatefulWidget {
     this.onInsertSavedMeal,
     this.onSaveMealToLibrary,
     this.onSwapFood,
+    this.conflictsFor,
     super.key,
   });
 
@@ -65,6 +66,10 @@ class DietPlanDaysEditor extends StatefulWidget {
     Map<String, DietPlanFood> planFoods,
   )?
   onSwapFood;
+
+  /// Resolves the client's allergy and dietary restriction conflicts for a
+  /// food in this plan. Null disables inline conflict warnings.
+  final Map<String, String> Function(DietPlanFood food)? conflictsFor;
 
   @override
   State<DietPlanDaysEditor> createState() => DietPlanDaysEditorState();
@@ -114,6 +119,49 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
       return 'Enter a name for meal ${mealIndex + 1} on day ${dayIndex + 1}.';
     }
     return null;
+  }
+
+  DietPlanPortionWarning? _warningFor(int index) {
+    final food = _meal.foods[index];
+    final conflicts = widget.conflictsFor?.call(food) ?? const {};
+    if (conflicts.isEmpty) return null;
+    final pending = {
+      for (final entry in conflicts.entries)
+        if ((food.acknowledgements[entry.key] ?? '').trim().isEmpty)
+          entry.key: entry.value,
+    };
+    final title = _meal.title.text.trim();
+    final mealLabel = title.isEmpty ? 'Meal ${_mealIndex + 1}' : title;
+    final scope = 'Day ${_dayIndex + 1}, $mealLabel: ';
+    final shown = pending.isEmpty ? conflicts : pending;
+    return DietPlanPortionWarning(
+      messages: [
+        for (final label in shown.values) '$scope${food.name} - $label',
+      ],
+      acknowledged: pending.isEmpty,
+      onAcknowledge: pending.isEmpty
+          ? null
+          : () => _acknowledgeFood(index, pending),
+    );
+  }
+
+  Future<void> _acknowledgeFood(int index, Map<String, String> pending) async {
+    final meal = _meal;
+    if (index >= meal.foods.length) return;
+    final food = meal.foods[index];
+    final reason = await showDietPlanAcknowledgementDialog(
+      context,
+      foodName: food.name,
+      messages: [for (final label in pending.values) '${food.name} - $label'],
+    );
+    if (reason == null || !mounted) return;
+    setState(() {
+      final updated = {...food.acknowledgements};
+      for (final key in pending.keys) {
+        updated[key] = reason;
+      }
+      meal.foods[index] = food.withAcknowledgements(updated);
+    });
   }
 
   Future<void> _pickMealTime(_MealDraft meal) async {
@@ -173,6 +221,10 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             amountText: portion.amountText,
             nutrition: food.nutrition,
             refreshNutrition: true,
+            allergenTags: food.allergenTags.isNotEmpty
+                ? food.allergenTags
+                : portion.allergenTags,
+            acknowledgements: portion.acknowledgements,
           );
         }
       }
@@ -441,6 +493,7 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             foods: meal.foods,
             enabled: enabled,
             showHeader: false,
+            warningFor: widget.conflictsFor == null ? null : _warningFor,
             onEdit: (index) => _editPortion(meal, index),
             onMove: (index, delta) => setState(
               () =>
