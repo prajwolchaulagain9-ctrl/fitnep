@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/authorization/assigned_client.dart';
-import '../../model/authorization/diet_plan.dart';
 import '../../model/authorization/account.dart';
 import '../../repo/authorization/authorization_repository.dart';
 import 'authorization_refresh.dart';
@@ -27,24 +26,36 @@ final dietPlanClientsProvider = FutureProvider.autoDispose
     });
 
 final fifteenDayPlanHistoryProvider = FutureProvider.autoDispose
-    .family<List<Map<String, dynamic>>, ({String clientId, String viewerId})>((
-      ref,
-      access,
-    ) async {
+    .family<
+      List<Map<String, dynamic>>,
+      ({String clientId, String viewerId, String? recentPlanId})
+    >((ref, access) async {
       ref.watch(authorizationEpochProvider);
-      final plans = await ref
-          .watch(authorizationRepositoryProvider)
-          .all(
-            'clients/${Uri.encodeComponent(access.clientId)}/diet-plans',
-            'plans',
+      final repository = ref.watch(authorizationRepositoryProvider);
+      final previousPlans = [
+        ...await repository.all(
+          'clients/${Uri.encodeComponent(access.clientId)}/diet-plans',
+          'plans',
+        ),
+      ];
+      final recentId = access.recentPlanId;
+      if (recentId != null &&
+          !previousPlans.any((plan) => plan['id'] == recentId)) {
+        try {
+          final result = await repository.request(
+            'diet-plans/${Uri.encodeComponent(recentId)}',
           );
-      final previousPlans = plans.where((plan) {
-        final days = plan['days'] ?? plan['meal_days'];
-        return days is List && days.length == DietPlanDay.count;
-      }).toList();
+          if (result['diet_plan'] case final Map<String, dynamic> plan
+              when plan['id'] == recentId) {
+            previousPlans.add(plan);
+          }
+        } on AuthorizationRequestFailure catch (error) {
+          if (error.statusCode != 403 && error.statusCode != 404) rethrow;
+        }
+      }
       previousPlans.sort((a, b) {
-        final firstPublished = a['status'] == 'published';
-        final secondPublished = b['status'] == 'published';
+        final firstPublished = isVisiblePublishedPlan(a);
+        final secondPublished = isVisiblePublishedPlan(b);
         if (firstPublished != secondPublished) return firstPublished ? -1 : 1;
         return (dietPlanHistoryDate(b)?.millisecondsSinceEpoch ?? 0).compareTo(
           dietPlanHistoryDate(a)?.millisecondsSinceEpoch ?? 0,
@@ -52,6 +63,9 @@ final fifteenDayPlanHistoryProvider = FutureProvider.autoDispose
       });
       return previousPlans;
     });
+
+bool isVisiblePublishedPlan(Map<String, dynamic> plan) =>
+    plan['status'] == 'published' && plan['publication_locked'] != true;
 
 DateTime? dietPlanHistoryDate(Map<String, dynamic> plan) => DateTime.tryParse(
   (plan['published_at'] ?? plan['created_at']) as String? ?? '',

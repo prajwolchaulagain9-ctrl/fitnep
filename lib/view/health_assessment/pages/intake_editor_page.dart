@@ -635,7 +635,14 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
   void _announce(String message, {SnackBarAction? action}) =>
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(message), action: action));
+        ..showSnackBar(
+          SnackBar(
+            content: Text(message),
+            action: action,
+            duration: const Duration(seconds: 5),
+            persist: false,
+          ),
+        );
 
   bool _accessDenied(Object error) =>
       error is ClientIntakeException &&

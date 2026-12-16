@@ -15,17 +15,19 @@ import '../widgets/diet_plan_client_context.dart';
 import '../widgets/fifteen_day_weight_history.dart';
 
 class NewFifteenDayPlanPage extends ConsumerStatefulWidget {
-  static const title = '15 Day Plan';
+  static const title = 'Previous Plans';
 
   const NewFifteenDayPlanPage({
     required this.initialClientId,
     required this.viewerId,
     required this.onSave,
+    this.recentPlanId,
     super.key,
   });
 
   final String initialClientId;
   final String viewerId;
+  final String? recentPlanId;
   final Future<void> Function(String clientId, Map<String, dynamic> plan)
   onSave;
 
@@ -36,6 +38,33 @@ class NewFifteenDayPlanPage extends ConsumerStatefulWidget {
 
 class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
   String? _selectedClientId;
+  late final AppLifecycleListener _lifecycle;
+
+  String get _clientId => _selectedClientId ?? widget.initialClientId;
+  FutureProvider<List<Map<String, dynamic>>> get _history =>
+      fifteenDayPlanHistoryProvider((
+        clientId: _clientId,
+        viewerId: widget.viewerId,
+        recentPlanId: _clientId == widget.initialClientId
+            ? widget.recentPlanId
+            : null,
+      ));
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (ModalRoute.isCurrentOf(context) == true) ref.invalidate(_history);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   Future<void> _openEditor(String clientId) async {
     final saved = await showDialog<bool>(
@@ -91,9 +120,8 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
     if (clients.isEmpty) {
       return const Center(child: Text('You have no assigned clients.'));
     }
-    final candidate = _selectedClientId ?? widget.initialClientId;
     final selected = clients
-        .where((client) => client.id == candidate)
+        .where((client) => client.id == _clientId)
         .firstOrNull;
     final theme = Theme.of(context);
     return Center(
@@ -151,9 +179,7 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
                 label: const Text('Continue to editor'),
               ),
               const SizedBox(height: 24),
-              const SectionHeader(title: 'Previous 15-day plans'),
-              const SizedBox(height: 8),
-              _buildHistory(selected.id),
+              _buildHistory(),
               const SizedBox(height: 16),
               _buildReview(selected.id),
             ],
@@ -200,49 +226,67 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
     );
   }
 
-  Widget _buildHistory(String clientId) {
-    final history = fifteenDayPlanHistoryProvider((
-      clientId: clientId,
-      viewerId: widget.viewerId,
-    ));
-    return ref
-        .watch(history)
-        .when(
+  Widget _buildHistory() {
+    final history = _history;
+    final plansState = ref.watch(history);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        Row(
+          children: [
+            const Expanded(child: SectionHeader(title: 'Plan history')),
+            IconButton(
+              tooltip: 'Refresh plan history',
+              onPressed: plansState.isLoading
+                  ? null
+                  : () => ref.invalidate(history),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
+        ),
+        plansState.when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (_, _) => _retry(
             'Could not load previous plans.',
             () => ref.invalidate(history),
           ),
-          data: (plans) => plans.isEmpty
-              ? const Text('No previous 15-day plans for this client.')
-              : Column(
-                  spacing: 8,
-                  children: [
-                    for (final plan in plans)
-                      Card(
-                        child: ListTile(
-                          leading: const Icon(Icons.calendar_today_outlined),
-                          title: Text(
-                            plan['title'] as String? ?? '15-day plan',
-                          ),
-                          subtitle: Text(_historyCaption(plan)),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => context.pushNamed(
-                            AppRoutes.dietPlanDetailsName,
-                            pathParameters: {'id': plan['id'] as String},
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-        );
+          data: _planTiles,
+        ),
+      ],
+    );
   }
 
-  String _historyCaption(Map<String, dynamic> plan) {
-    final status = AssignedClientPlanStatus.fromApi(plan['status']);
+  Widget _planTiles(List<Map<String, dynamic>> plans) {
+    if (plans.isEmpty) return const Text('No plans for this client yet.');
+    final active = plans.where(isVisiblePublishedPlan).firstOrNull;
+    return Column(
+      spacing: 8,
+      children: [
+        for (final plan in plans)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.calendar_today_outlined),
+              title: Text(plan['title'] as String? ?? 'Diet plan'),
+              subtitle: Text(_historyCaption(plan, active: plan == active)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.pushNamed(
+                AppRoutes.dietPlanDetailsName,
+                pathParameters: {'id': plan['id'] as String},
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  String _historyCaption(Map<String, dynamic> plan, {required bool active}) {
+    final status = plan['publication_locked'] == true
+        ? AssignedClientPlanStatus.locked
+        : AssignedClientPlanStatus.fromApi(plan['status']);
     final date = dietPlanHistoryDate(plan);
     return [
-      status.label,
+      if (active) 'Active plan' else status.label,
       if (date != null) DateFormat.yMMMd().format(nepalWallClock(date)),
     ].join(' · ');
   }

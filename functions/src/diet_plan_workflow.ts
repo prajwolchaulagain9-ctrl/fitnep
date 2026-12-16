@@ -149,8 +149,8 @@ export function publicDietPlan(
   const fields = owner ? published : data;
   if (!fields) return null;
   const snapshot = dietPlanSnapshot(id, fields, owner, data.created_at);
+  const publishedAt = storedTimeMillis(data.published_at);
   if (owner) {
-    const publishedAt = storedTimeMillis(data.published_at);
     const savedAt = storedTimeMillis(fields.created_at ?? data.created_at);
     return { ...snapshot,
       created_at: Number.isFinite(savedAt) ? new Date(savedAt).toISOString() : null,
@@ -158,6 +158,7 @@ export function publicDietPlan(
   }
   return { ...snapshot,
     revision: data.revision ?? data.version ?? 1,
+    ...(Number.isFinite(publishedAt) ? { published_at: new Date(publishedAt).toISOString() } : {}),
     ...(publicationAfter !== undefined && snapshot.status === "published" && !published
       ? { publication_locked: true } : {}),
     ...(data.status !== "draft" ? { submitted_at: planSubmissionTime(data)?.toDate().toISOString() ?? null } : {}) };

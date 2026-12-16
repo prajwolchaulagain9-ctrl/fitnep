@@ -14,6 +14,8 @@ class ClientOnboardingProgressCard extends ConsumerStatefulWidget {
     required this.clientId,
     this.compact = false,
     this.assigned = false,
+    this.hideWhenComplete = false,
+    this.showLoading = true,
     this.onOpenIntake,
     this.onRefresh,
     this.autoRefresh = true,
@@ -22,6 +24,8 @@ class ClientOnboardingProgressCard extends ConsumerStatefulWidget {
 
   final String clientId;
   final bool compact;
+  final bool hideWhenComplete;
+  final bool showLoading;
 
   /// Opens the intake form this tracker reports on. Omitted when the viewer
   /// cannot open it, such as a client without permission or a redacted row.
@@ -86,13 +90,18 @@ class _ClientOnboardingProgressCardState
     final progress = widget.assigned
         ? ref.watch(assignedOnboardingJourneyProvider(widget.clientId))
         : ref.watch(clientOnboardingJourneyProvider(widget.clientId));
+    if (widget.hideWhenComplete && progress.value?.isComplete == true) {
+      return const SizedBox.shrink();
+    }
     return progress.when(
-      loading: () => const Card(
-        child: Padding(
-          padding: EdgeInsets.all(20),
-          child: Center(child: CircularProgressIndicator()),
-        ),
-      ),
+      loading: () => widget.showLoading
+          ? const Card(
+              child: Padding(
+                padding: EdgeInsets.all(20),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            )
+          : const SizedBox.shrink(),
       error: (error, _) => OnboardingProgressError(onRetry: _refresh),
       data: (journey) => OnboardingProgressPanel(
         journey: journey,

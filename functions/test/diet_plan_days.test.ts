@@ -19,6 +19,8 @@ it("gives clients the publication date of the visible plan, not the draft", () =
   assert.equal(plan?.title, "Published plan");
   assert.equal(plan?.created_at, createdAt.toDate().toISOString());
   assert.equal(plan && "published_at" in plan && plan.published_at, publishedAt.toDate().toISOString());
+  const managed = publicDietPlan("plan", { ...document, status: "published" }, false, consultationCompletedAt);
+  assert.equal(managed && "published_at" in managed && managed.published_at, publishedAt.toDate().toISOString());
   assert.equal(publicDietPlan("plan", { ...document, published: undefined }, true, consultationCompletedAt), null);
   assert.equal(publicDietPlan("plan", document, true, null), null);
 });

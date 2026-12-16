@@ -154,6 +154,7 @@ class _Repository extends AuthorizationRepository {
   final auditQueries = <Map<String, dynamic>>[];
   bool denyRecords = false;
   bool failPlanSave = false;
+  bool omitSavedPlanFromListing = false;
   Map<String, dynamic>? savedPlan;
   int recordRequests = 0;
   List<Map<String, dynamic>> foodOptions = [];
@@ -382,7 +383,7 @@ class _Repository extends AuthorizationRepository {
     }
     if (path.endsWith('/diet-plans') && method == 'GET') {
       final listed = [...(plansByClient[path.split('/')[1]] ?? plans)];
-      if (savedPlan case final plan?) {
+      if (savedPlan case final plan? when !omitSavedPlanFromListing) {
         listed.removeWhere((entry) => entry['id'] == plan['id']);
         listed.add(plan);
       }
@@ -1526,10 +1527,27 @@ void main() {
   testWidgets('dietitian can create a nutrition draft from the records page', (
     tester,
   ) async {
-    final repository = _Repository(FitNepRole.dietitian);
-    await _open(tester, repository, '/care/clients/client/records');
+    final repository = _Repository(FitNepRole.dietitian)
+      ..includeRecordClient = true
+      ..omitSavedPlanFromListing = true;
+    repository.planStatusResponse = () async => {
+      'diet_plan': repository.savedPlan,
+    };
+    await _open(
+      tester,
+      repository,
+      '/care/clients/client/records',
+      assignedIntake: const ClientIntake(
+        clientId: 'client',
+        allergies: [],
+        medicalConditions: [],
+        sections: [],
+        submittedAt: null,
+        updatedAt: null,
+      ),
+    );
     expect(find.text('New nutrition plan'), findsNothing);
-    expect(find.text('15 Day Plan'), findsOneWidget);
+    expect(find.text('Previous Plans'), findsOneWidget);
     final create = find.text('Create New Plan');
     await tester.ensureVisible(create);
     await tester.tap(create);
@@ -1564,33 +1582,59 @@ void main() {
         containsPair('reminder_id', matches(r'^meal-[A-Za-z0-9_-]{1,64}$')),
       ),
     );
+    final historyButton = find.text('Previous Plans');
+    await tester.scrollUntilVisible(historyButton.hitTestable(), -150);
+    await tester.tap(historyButton);
+    await tester.pumpAndSettle();
+    final draft = find.widgetWithText(ListTile, 'Nutrition draft');
+    expect(draft, findsOneWidget);
+    expect(
+      find.descendant(of: draft, matching: find.text('Draft')),
+      findsOneWidget,
+    );
+    expect(find.text('No plans for this client yet.'), findsNothing);
+    expect(repository.requestedPaths, contains('diet-plans/plan'));
+
+    repository.savedPlan!['status'] = 'published';
+    await tester.tap(find.byTooltip('Refresh plan history'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: draft, matching: find.text('Active plan')),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('15-day creation lists each assigned client and their plans', (
+  testWidgets('Previous Plans lists each assigned client and their plans', (
     tester,
   ) async {
     Map<String, dynamic> previousPlan(String id, String title) => {
       'id': id,
       'title': title,
-      'description': 'Previous 15-day plan notes',
+      'description': 'Previous plan notes',
       'status': 'published',
       'version': 1,
       'created_at': '2026-11-20T00:00:00Z',
       'days': List.generate(15, (index) => {'day': index + 1, 'meals': []}),
     };
-    final hariPlan = previousPlan('hari-plan', 'Hari’s previous schedule');
+    final hariPlan = {
+      ...previousPlan('hari-plan', 'Hari’s published one-day plan'),
+      'days': [
+        {'day': 1, 'meals': []},
+      ],
+    };
     final repository = _Repository(FitNepRole.dietitian)
       ..includeAssignedClients = true
       ..plansByClient['asha'] = [
         previousPlan('asha-plan', 'Asha’s previous schedule'),
         {
           ...previousPlan('asha-recent', 'Asha’s latest schedule'),
-          'created_at': '2026-11-25T00:00:00Z',
+          'created_at': '2026-11-18T00:00:00Z',
+          'published_at': '2026-11-25T00:00:00Z',
         },
         _nutritionPlan('published'),
       ]
-      ..plansByClient['hari'] = [hariPlan];
+      ..plansByClient['hari'] = [];
     final planDetails = _SubmittedPlanDetails(hariPlan);
     final container = await _open(
       tester,
@@ -1606,9 +1650,10 @@ void main() {
         updatedAt: null,
       ),
     );
-    await tester.tap(find.text('15 Day Plan'));
+    await tester.tap(find.text('Previous Plans'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, '15 Day Plan'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Previous Plans'), findsOneWidget);
+    expect(find.text('Plan history'), findsOneWidget);
     expect(repository.assignedQueries.map((query) => query['after']), [
       null,
       'asha',
@@ -1616,10 +1661,18 @@ void main() {
     expect(find.text('Asha Sharma'), findsOneWidget);
     expect(find.text('Asha’s previous schedule'), findsOneWidget);
     expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Asha’s latest schedule'),
+        matching: find.textContaining('Active plan'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Active plan'), findsOneWidget);
+    expect(
       tester.getTopLeft(find.text('Asha’s latest schedule')).dy,
       lessThan(tester.getTopLeft(find.text('Asha’s previous schedule')).dy),
     );
-    expect(find.text('Lunch plan'), findsNothing);
+    expect(find.text('Lunch plan'), findsOneWidget);
 
     await tester.tap(find.byType(DropdownButton<String>));
     await tester.pumpAndSettle();
@@ -1627,13 +1680,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Asha’s previous schedule'), findsNothing);
     expect(find.text('Asha’s latest schedule'), findsNothing);
-    expect(find.text('Hari’s previous schedule'), findsOneWidget);
+    expect(find.text('Lunch plan'), findsNothing);
+    expect(find.text('No plans for this client yet.'), findsOneWidget);
+    repository.plansByClient['hari'] = [hariPlan];
+    await tester.tap(find.byTooltip('Refresh plan history'));
+    await tester.pumpAndSettle();
+    expect(find.text('No plans for this client yet.'), findsNothing);
+    expect(find.text('Hari’s published one-day plan'), findsOneWidget);
     expect(find.text('Shared meal photos'), findsNothing);
     expect(repository.requestedPaths, contains('clients/hari/diet-plans'));
-    await tester.tap(find.text('Hari’s previous schedule'));
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    repository.plansByClient['hari']!.add(
+      previousPlan('hari-follow-up', 'Hari’s follow-up plan'),
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Hari’s follow-up plan'), findsOneWidget);
+
+    await tester.tap(find.text('Hari’s published one-day plan'));
     await tester.pumpAndSettle();
     expect(planDetails.requestedId, 'hari-plan');
-    expect(find.text('Previous 15-day plan notes'), findsOneWidget);
+    expect(find.text('Previous plan notes'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue to editor'));

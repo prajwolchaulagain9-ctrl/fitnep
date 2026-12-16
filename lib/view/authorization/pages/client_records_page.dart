@@ -91,6 +91,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   late final AppLifecycleListener _lifecycle;
   late final Timer _refreshTimer;
   String? _existingSubmissionPlanId;
+  String? _recentPlanId;
   String get clientPath => 'clients/${Uri.encodeComponent(widget.clientId)}';
   @override
   void initState() {
@@ -303,6 +304,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         builder: (_) => NewFifteenDayPlanPage(
           initialClientId: widget.clientId,
           viewerId: viewer.uid,
+          recentPlanId: _recentPlanId,
           onSave: (clientId, submission) => _requestPlan(
             {
               ...submission,
@@ -412,6 +414,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             data: submission,
           );
       if (!mounted) return null;
+      if (plan == null) _rememberCreatedPlan(response, widget.clientId);
       var refreshList = true;
       if (submission['action'] == 'submit') {
         final saved = response['plan'];
@@ -473,14 +476,26 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final planPath = plan == null
         ? ''
         : '/${Uri.encodeComponent(plan['id'] as String)}';
-    await ref
+    final response = await ref
         .read(authorizationRepositoryProvider)
         .request(
           '$path/diet-plans$planPath',
           method: plan == null ? 'POST' : 'PATCH',
           data: submission,
         );
-    if (mounted) _invalidateOnboarding(targetId);
+    if (!mounted) return;
+    if (plan == null) _rememberCreatedPlan(response, targetId);
+    _invalidateOnboarding(targetId);
+  }
+
+  void _rememberCreatedPlan(Map<String, dynamic> response, String clientId) {
+    if (response['plan'] case {'id': final String id} when id.isNotEmpty) {
+      if (clientId == widget.clientId) _recentPlanId = id;
+      return;
+    }
+    throw const AuthorizationFailure(
+      'Could not confirm the new plan was saved. Check the plan list before retrying.',
+    );
   }
 
   Future<void> _replacePlan(Map<String, dynamic> plan) async {

@@ -81,7 +81,7 @@ an assignment and **Agenda** to manage consultations.
    information when sharing is enabled. Schedule the consultation and mark it
    complete after it takes place.
 2. Select **Open records and diet plans**. **Create New Plan** opens the
-   catalogue editor. **15 Day Plan** lets you review assigned clients,
+   catalogue editor. **Previous Plans** lets you review assigned clients,
    previous plans, intake, and weight history before opening the same editor.
 3. With **Day-wise meals**, use the day roller to switch days, **+** to add
    days in batches, and **Copy day** to reuse meals. Select a meal, choose

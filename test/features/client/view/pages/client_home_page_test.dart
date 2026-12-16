@@ -41,80 +41,119 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
-  testWidgets(
-    'the dashboard hides the intake card after a successful submission',
-    (tester) async {
-      final workspace = _DraftIntake();
-      final container = ProviderContainer(
-        retry: (_, _) => null,
-        overrides: [
-          offlineHostedSessionOverride,
-          clientOnboardingProgressProvider.overrideWith(
-            (ref, uid) async => const ClientOnboardingProgress(
-              status: ClientOnboardingStatus.completed,
-            ),
+  testWidgets('Home hides the intake and onboarding cards as each completes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final workspace = _DraftIntake();
+    var published = false;
+    Completer<void>? pendingJourney;
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        offlineHostedSessionOverride,
+        clientOnboardingProgressProvider.overrideWith(
+          (ref, uid) async => const ClientOnboardingProgress(
+            status: ClientOnboardingStatus.completed,
           ),
-          clientOnboardingJourneyProvider.overrideWith(
-            (ref, uid) async => _journey(submitted: workspace.latest != null),
-          ),
-          registrationAcceptedProvider.overrideWith((ref, uid) async => true),
-          routeSessionProvider.overrideWith(
-            (ref) async => (
-              uid: 'authenticated-client',
-              role: FitNepRole.client,
-              auditRead: false,
-              paymentsVerify: false,
-              plansReview: false,
-            ),
-          ),
-          notificationRepositoryProvider.overrideWithValue(
-            _FakeNotificationRepository([]),
-          ),
-          packagePurchaseRepositoryProvider.overrideWithValue(
-            _EmptyPurchases(),
-          ),
-          intakeWorkspaceRepositoryProvider.overrideWithValue(workspace),
-          ownClientIntakeProvider('authenticated-client')
-              .overrideWith((ref) async {
-                final latest = workspace.latest;
-                if (latest == null) {
-                  throw const ClientIntakeException(
-                    ClientIntakeFailure.notFound,
-                    'Intake unavailable.',
-                  );
-                }
-                return latest;
-              }),
-        ],
-      );
-      addTearDown(container.dispose);
-      final router = container.read(appRouterProvider);
-      router.goNamed(AppRoutes.clientHomeName);
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp.router(routerConfig: router),
         ),
-      );
-      await tester.pumpAndSettle();
-      final intakeCard = find.text('Health intake');
-      await tester.scrollUntilVisible(
-        intakeCard.hitTestable(),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(intakeCard);
-      await tester.pumpAndSettle();
-      final submit = find.text('Submit intake');
-      await tester.ensureVisible(submit);
-      await tester.tap(submit);
-      await tester.pumpAndSettle();
-      expect(find.text('Health intake submitted.'), findsOneWidget);
-      expect(find.byType(ClientHomePage), findsOneWidget);
-      expect(find.text('Health intake'), findsNothing);
-    },
-  );
+        clientOnboardingJourneyProvider.overrideWith((ref, uid) async {
+          await pendingJourney?.future;
+          return _journey(
+            submitted: workspace.latest != null,
+            published: published,
+          );
+        }),
+        registrationAcceptedProvider.overrideWith((ref, uid) async => true),
+        routeSessionProvider.overrideWith(
+          (ref) async => (
+            uid: 'authenticated-client',
+            role: FitNepRole.client,
+            auditRead: false,
+            paymentsVerify: false,
+            plansReview: false,
+          ),
+        ),
+        notificationRepositoryProvider.overrideWithValue(
+          _FakeNotificationRepository([]),
+        ),
+        packagePurchaseRepositoryProvider.overrideWithValue(_EmptyPurchases()),
+        intakeWorkspaceRepositoryProvider.overrideWithValue(workspace),
+        ownClientIntakeProvider('authenticated-client')
+            .overrideWith((ref) async {
+              final latest = workspace.latest;
+              if (latest == null) {
+                throw const ClientIntakeException(
+                  ClientIntakeFailure.notFound,
+                  'Intake unavailable.',
+                );
+              }
+              return latest;
+            }),
+      ],
+    );
+    addTearDown(container.dispose);
+    final router = container.read(appRouterProvider);
+    router.goNamed(AppRoutes.clientHomeName);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final intakeCard = find.text('Health intake');
+    await tester.scrollUntilVisible(
+      intakeCard.hitTestable(),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(intakeCard);
+    await tester.pumpAndSettle();
+    final submit = find.text('Submit intake');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(find.text('Health intake submitted.'), findsOneWidget);
+    expect(find.byType(ClientHomePage), findsOneWidget);
+    expect(find.text('Health intake'), findsNothing);
+    expect(find.text('4 of 6 steps completed.'), findsOneWidget);
+
+    published = true;
+    await container.refresh(
+      clientOnboardingJourneyProvider('authenticated-client').future,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Onboarding progress'), findsNothing);
+    expect(find.text('All 6 steps completed.'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('client_tab_supportChat')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ClientHomePage), findsNothing);
+
+    final reload = Completer<void>();
+    pendingJourney = reload;
+    await tester.tap(find.byKey(const ValueKey('client_tab_home')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(ClientHomePage), findsOneWidget);
+    expect(
+      container
+          .read(clientOnboardingJourneyProvider('authenticated-client'))
+          .isLoading,
+      isTrue,
+    );
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    reload.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Onboarding progress'), findsNothing);
+  });
 
   testWidgets('client home opens notifications and a pending intake request', (
     tester,
@@ -1386,46 +1425,60 @@ class _FakeNotificationRepository implements NotificationRepository {
   }
 }
 
-ClientOnboardingJourney _journey({required bool submitted}) =>
-    ClientOnboardingJourney(
-      steps: [
-        ClientOnboardingStep(
-          key: 'registration',
-          label: 'Registration',
-          state: OnboardingStepState.completed,
-        ),
-        ClientOnboardingStep(
-          key: 'package',
-          label: 'Package Selection',
-          state: OnboardingStepState.completed,
-        ),
-        ClientOnboardingStep(
-          key: 'payment',
-          label: 'Payment',
-          state: OnboardingStepState.completed,
-        ),
-        ClientOnboardingStep(
-          key: 'intake',
-          label: 'Intake Submission',
-          state: submitted
-              ? OnboardingStepState.completed
-              : OnboardingStepState.inProgress,
-        ),
-        ClientOnboardingStep(
-          key: 'consultation',
-          label: 'Consultation',
-          state: OnboardingStepState.notStarted,
-        ),
-        ClientOnboardingStep(
-          key: 'plan',
-          label: 'Diet Plan',
-          state: OnboardingStepState.locked,
-        ),
-      ],
-      currentStepKey: submitted ? 'consultation' : 'intake',
-      completedCount: submitted ? 4 : 3,
-      total: 6,
-    );
+ClientOnboardingJourney _journey({
+  required bool submitted,
+  bool published = false,
+}) => ClientOnboardingJourney(
+  steps: [
+    ClientOnboardingStep(
+      key: 'registration',
+      label: 'Registration',
+      state: OnboardingStepState.completed,
+    ),
+    ClientOnboardingStep(
+      key: 'package',
+      label: 'Package Selection',
+      state: OnboardingStepState.completed,
+    ),
+    ClientOnboardingStep(
+      key: 'payment',
+      label: 'Payment',
+      state: OnboardingStepState.completed,
+    ),
+    ClientOnboardingStep(
+      key: 'intake',
+      label: 'Intake Submission',
+      state: submitted
+          ? OnboardingStepState.completed
+          : OnboardingStepState.inProgress,
+    ),
+    ClientOnboardingStep(
+      key: 'consultation',
+      label: 'Consultation',
+      state: published
+          ? OnboardingStepState.completed
+          : OnboardingStepState.notStarted,
+    ),
+    ClientOnboardingStep(
+      key: 'plan',
+      label: 'Diet Plan',
+      state: published
+          ? OnboardingStepState.completed
+          : OnboardingStepState.locked,
+    ),
+  ],
+  currentStepKey: published
+      ? 'plan'
+      : submitted
+      ? 'consultation'
+      : 'intake',
+  completedCount: published
+      ? 6
+      : submitted
+      ? 4
+      : 3,
+  total: 6,
+);
 
 NotificationEntity _notification(
   String id, {

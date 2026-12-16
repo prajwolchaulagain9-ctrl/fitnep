@@ -598,6 +598,63 @@ void main() {
     expect(find.textContaining('Book'), findsNothing);
   });
 
+  testWidgets('Home shows upcoming consultations and the tab keeps history', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = _ClientApi(
+      consultations: [
+        _consultation('appointment', DateTime.utc(2099, 1, 5, 4), 'scheduled'),
+      ],
+    );
+    final container = _container(api);
+    addTearDown(container.dispose);
+    final router = container.read(appRouterProvider);
+    router.goNamed(AppRoutes.clientHomeName);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final homeConsultationCard = find.byType(ConsultationCard);
+    final consultationDetails = find.descendant(
+      of: homeConsultationCard,
+      matching: find.text('Synthetic Dietitian'),
+    );
+    expect(consultationDetails, findsOneWidget);
+
+    api.consultations[0] = _consultation(
+      'appointment',
+      DateTime.utc(2024, 1, 5, 4),
+      'completed',
+    );
+    await tester
+        .widget<RefreshIndicator>(find.byType(RefreshIndicator).first)
+        .onRefresh();
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: homeConsultationCard,
+        matching: find.text('Consultation'),
+      ),
+      findsNothing,
+    );
+    expect(consultationDetails, findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('client_tab_consultations')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ClientConsultationsPage), findsOneWidget);
+    expect(find.text('Past consultations'), findsOneWidget);
+    expect(find.text('Completed'), findsOneWidget);
+    expect(find.text('Synthetic Dietitian'), findsOneWidget);
+  });
+
   group('Support Chat tab (UI-only placeholder)', () {
     Future<GoRouter> pumpAt(
       WidgetTester tester,

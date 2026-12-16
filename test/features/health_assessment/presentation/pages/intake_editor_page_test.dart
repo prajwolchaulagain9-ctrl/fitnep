@@ -300,6 +300,14 @@ void main() {
       );
       expect(find.text('Health intake submitted.'), findsOneWidget);
       expect(find.text('Client dashboard'), findsOneWidget);
+
+      final reviewSharing = find.text('Review sharing');
+      await tester.pump(const Duration(seconds: 4));
+      expect(reviewSharing, findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Health intake submitted.'), findsNothing);
+      expect(reviewSharing, findsNothing);
     },
   );
 

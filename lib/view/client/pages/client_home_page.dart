@@ -162,13 +162,19 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
               ClientBmiCheckInCard(clientId: clientId, dueOnly: true),
               ClientOnboardingProgressCard(
                 clientId: clientId,
+                hideWhenComplete: true,
+                showLoading: false,
                 onRefresh: _refreshDashboardRecords,
                 onOpenIntake: paymentComplete
                     ? () => context.pushNamed(AppRoutes.intakeEditorName)
                     : null,
               ),
               const SizedBox(height: 16),
-              ConsultationCard(clientId: clientId, compact: true),
+              ConsultationCard(
+                clientId: clientId,
+                compact: true,
+                hideCompleted: true,
+              ),
               const SizedBox(height: 20),
               const SectionHeader(title: 'Quick access'),
               const SizedBox(height: 12),
