@@ -71,30 +71,31 @@ void main() {
     },
   );
 
-  testWidgets('signed-out startup shows the welcome screen before Firebase is ready', (
-    tester,
-  ) async {
-    final ready = Completer<void>();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          offlineHostedSessionOverride,
-          firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
-          firebaseInitializationProvider.overrideWith((ref) => ready.future),
-        ],
-        child: const FitNepApp(),
-      ),
-    );
-    await tester.pump();
-    expect(find.text('Learn about FitNep'), findsOneWidget);
-    expect(find.byType(FitNepWordmark), findsOneWidget);
-    final logo = tester.widget<Image>(find.byType(Image));
-    expect((logo.image as AssetImage).assetName, FitNepWordmark.assetPath);
-    expect(logo.width! / logo.height!, closeTo(641 / 615, 0.001));
-    ready.complete();
-    await tester.pumpAndSettle();
-    expect(find.text('Learn about FitNep'), findsOneWidget);
-  });
+  testWidgets(
+    'signed-out startup shows the welcome screen before Firebase is ready',
+    (tester) async {
+      final ready = Completer<void>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            offlineHostedSessionOverride,
+            firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
+            firebaseInitializationProvider.overrideWith((ref) => ready.future),
+          ],
+          child: const FitNepApp(),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Learn about FitNep'), findsOneWidget);
+      expect(find.byType(FitNepWordmark), findsOneWidget);
+      final logo = tester.widget<Image>(find.byType(Image));
+      expect((logo.image as AssetImage).assetName, FitNepWordmark.assetPath);
+      expect(logo.width! / logo.height!, closeTo(641 / 615, 0.001));
+      ready.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Learn about FitNep'), findsOneWidget);
+    },
+  );
 
   testWidgets('branded startup fits a small screen with large text', (
     tester,

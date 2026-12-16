@@ -65,10 +65,7 @@ class WaterIntakeDay {
 
 /// The result of reading water intake history across multiple days.
 class WaterIntakeHistoryDay {
-  const WaterIntakeHistoryDay({
-    required this.date,
-    required this.totalMl,
-  });
+  const WaterIntakeHistoryDay({required this.date, required this.totalMl});
 
   factory WaterIntakeHistoryDay.fromJson(Map<String, dynamic> json) {
     return WaterIntakeHistoryDay(

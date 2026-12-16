@@ -30,6 +30,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../support/empty_notifications.dart';
 import '../../../support/memory_session_preference_store.dart';
@@ -327,6 +328,7 @@ Future<_Setup> _prepare(
 }) async {
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   FlutterSecureStorage.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues({});
   addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
   if (seedSaved) {
     final cache = PublishedDietPlanCache();

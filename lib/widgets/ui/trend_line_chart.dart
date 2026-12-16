@@ -44,10 +44,7 @@ class TrendLineChart extends StatelessWidget {
         child: SizedBox(
           height: height,
           child: Center(
-            child: Text(
-              'No data yet',
-              style: theme.textTheme.bodySmall,
-            ),
+            child: Text('No data yet', style: theme.textTheme.bodySmall),
           ),
         ),
       );
@@ -60,7 +57,8 @@ class TrendLineChart extends StatelessWidget {
         .toList();
 
     return Semantics(
-      label: '$semanticLabel. ${points.map((p) => '${p.label} ${_format(p.value)}$unit').join(', ')}',
+      label:
+          '$semanticLabel. ${points.map((p) => '${p.label} ${_format(p.value)}$unit').join(', ')}',
       excludeSemantics: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -80,8 +78,12 @@ class TrendLineChart extends StatelessWidget {
                 ),
                 titlesData: FlTitlesData(
                   show: true,
-                  rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                  topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  rightTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
                   bottomTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: true,
@@ -89,7 +91,9 @@ class TrendLineChart extends StatelessWidget {
                       interval: 1,
                       getTitlesWidget: (value, meta) {
                         final index = value.toInt();
-                        if (index < 0 || index >= points.length) return const Text('');
+                        if (index < 0 || index >= points.length) {
+                          return const Text('');
+                        }
                         return Padding(
                           padding: const EdgeInsets.only(top: 6),
                           child: Text(
@@ -100,16 +104,18 @@ class TrendLineChart extends StatelessWidget {
                             textAlign: points.length == 1
                                 ? TextAlign.center
                                 : index == 0
-                                    ? TextAlign.start
-                                    : index == points.length - 1
-                                        ? TextAlign.end
-                                        : TextAlign.center,
+                                ? TextAlign.start
+                                : index == points.length - 1
+                                ? TextAlign.end
+                                : TextAlign.center,
                           ),
                         );
                       },
                     ),
                   ),
-                  leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  leftTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
                 ),
                 borderData: FlBorderData(show: false),
                 lineBarsData: [
@@ -121,12 +127,13 @@ class TrendLineChart extends StatelessWidget {
                     isStrokeCapRound: true,
                     dotData: FlDotData(
                       show: true,
-                      getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
-                        radius: 4,
-                        color: lineColor,
-                        strokeWidth: 0,
-                        strokeColor: lineColor,
-                      ),
+                      getDotPainter: (spot, percent, bar, index) =>
+                          FlDotCirclePainter(
+                            radius: 4,
+                            color: lineColor,
+                            strokeWidth: 0,
+                            strokeColor: lineColor,
+                          ),
                     ),
                     belowBarData: BarAreaData(
                       show: true,

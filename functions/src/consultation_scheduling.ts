@@ -364,6 +364,9 @@ export async function updateConsultation(
   if (completing && actor.role !== "dietitian") {
     throw new PermissionDeniedError("Only the assigned dietitian can complete a consultation.");
   }
+  if (completing && Object.keys(input).some(key => key !== "status" && key !== "notes")) {
+    throw new AccountInputError("Complete the consultation with only status and optional notes.");
+  }
   const completionNotes = completing && Object.hasOwn(input, "notes")
     ? optionalText(input.notes, 1000, "notes", true)
     : undefined;

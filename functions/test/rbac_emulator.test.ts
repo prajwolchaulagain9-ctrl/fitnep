@@ -4146,14 +4146,14 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     denied(await request(api).patch("/consultations/" + id)
       .set({ Authorization: "Bearer " + secondDietitian }).send({ status: "completed" }));
     const mixed = await request(api).patch("/consultations/" + id).set(bearer("dietitian"))
-      .send({ status: "completed", notes: "Changed with completion" });
+      .send({ status: "completed", duration_minutes: 60 });
     assert.equal(mixed.status, 400);
     await request(api).get("/consultations/" + id).set(bearer("client"))
       .expect(res => assert.equal(res.body.data.consultation.status, "scheduled"));
 
     // A future appointment cannot be closed before it happens.
     const early = await request(api).patch("/consultations/" + id).set(bearer("dietitian"))
-      .send({ status: "completed" });
+      .send({ status: "completed", notes: "Too early to record an outcome" });
     assert.equal(early.status, 409);
     assert.equal((await request(api).get("/consultations/" + id).set(bearer("client")))
       .body.data.consultation.status, "scheduled");
@@ -4161,14 +4161,17 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       scheduled_at: Timestamp.fromDate(new Date(Date.now() - 3_600_000)),
     });
 
+    const notes = "Reviewed progress.\nAgreed to update the meal plan.";
     const completed = await request(api).patch("/consultations/" + id).set(bearer("dietitian"))
-      .send({ status: "completed" }).expect(200);
+      .send({ status: "completed", notes }).expect(200);
     assert.equal(completed.body.data.consultation.status, "completed");
     assert.equal(completed.body.data.consultation.completed_by, "dietitian");
+    assert.equal(completed.body.data.consultation.notes, notes);
     assert.equal(typeof completed.body.data.consultation.completed_at, "string");
     const stored = await db.doc("consultations/" + id).get();
     assert(stored.get("completed_at") instanceof Timestamp);
     assert.equal(stored.get("completed_by"), "dietitian");
+    assert.equal(stored.get("notes"), notes);
 
     // Completing finishes the consultation step and keeps it finished.
     const progress = await request(api).get("/onboarding/me").set(bearer("client")).expect(200);

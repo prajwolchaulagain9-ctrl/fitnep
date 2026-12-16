@@ -34,6 +34,7 @@ import {
 } from "../src/client_assignment_service";
 import { ClientIntakeService } from "../src/client_intake_service";
 import { FirestoreClientIntakeRepository } from "../src/firestore_client_intake_repository";
+import { resetFirestoreEmulator } from "./reset_firestore_emulator";
 
 const projectId = "demo-fitnep";
 const privatePhoto = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN84AAAAASUVORK5CYII=", "base64");
@@ -79,7 +80,7 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
   });
 
   beforeEach(async () => {
-    await Promise.all([clearAuth(), clearFirestore()]);
+    await Promise.all([clearAuth(), resetFirestoreEmulator(firestoreEmulatorHost!, projectId)]);
     await Promise.all([
       createAccount(auth, "client-a", "client-a@fitnep.test", "client"),
       createAccount(auth, "client-b", "client-b@fitnep.test", "client"),
@@ -1477,16 +1478,6 @@ async function clearAuth(): Promise<void> {
   );
   if (!response.ok) {
     throw new Error(`Could not clear Auth emulator: ${response.status}`);
-  }
-}
-
-async function clearFirestore(): Promise<void> {
-  const response = await fetch(
-    `http://${firestoreEmulatorHost}/emulator/v1/projects/${projectId}/databases/(default)/documents`,
-    { method: "DELETE" },
-  );
-  if (!response.ok) {
-    throw new Error(`Could not clear Firestore emulator: ${response.status}`);
   }
 }
 

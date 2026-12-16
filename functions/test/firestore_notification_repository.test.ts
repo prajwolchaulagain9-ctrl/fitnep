@@ -6,6 +6,7 @@ import { Firestore, getFirestore } from "firebase-admin/firestore";
 
 import { FirestoreNotificationRepository } from "../src/firestore_notification_repository";
 import { NotificationWorkflowService } from "../src/notification_service";
+import { resetFirestoreEmulator } from "./reset_firestore_emulator";
 
 const projectId = "demo-fitnep";
 const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -30,7 +31,7 @@ emulatorDescribe("Firestore notification repository", () => {
 
   beforeEach(async () => {
     sequence = 0;
-    await clearFirestore();
+    await resetFirestoreEmulator(emulatorHost!, projectId);
   });
 
   after(async () => {
@@ -125,13 +126,3 @@ emulatorDescribe("Firestore notification repository", () => {
     );
   });
 });
-
-async function clearFirestore(): Promise<void> {
-  const response = await fetch(
-    `http://${emulatorHost}/emulator/v1/projects/${projectId}/databases/(default)/documents`,
-    { method: "DELETE" },
-  );
-  if (!response.ok) {
-    throw new Error(`Could not clear Firestore emulator: ${response.status}`);
-  }
-}
