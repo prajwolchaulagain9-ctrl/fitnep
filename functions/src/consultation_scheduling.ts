@@ -357,15 +357,15 @@ export async function updateConsultation(
   }
   const cancelling = input.status === "cancelled";
   const completing = input.status === "completed";
-  if ((cancelling || completing) && Object.keys(input).some(key => key !== "status")) {
-    throw new AccountInputError(cancelling
-      ? "Cancel the consultation without other changes."
-      : "Complete the consultation without other changes.");
+  if (cancelling && Object.keys(input).some(key => key !== "status")) {
+    throw new AccountInputError("Cancel the consultation without other changes.");
   }
   if (completing && actor.role !== "dietitian") {
     throw new PermissionDeniedError("Only the assigned dietitian can complete a consultation.");
   }
-  const parsed = cancelling || completing ? null : parseConsultationInput(input);
+  const parsed = cancelling ? null : completing
+    ? { notes: optionalText(input.notes, 1000, "notes") }
+    : parseConsultationInput(input);
   return db.runTransaction(async transaction => {
     const reference = db.collection("consultations").doc(consultationId);
     const [snapshot, actorSnapshot] = await Promise.all([
@@ -393,11 +393,12 @@ export async function updateConsultation(
         status: "completed",
         completed_at: FieldValue.serverTimestamp(),
         completed_by: actor.uid,
+        notes: parsed!.notes,
         updated_at: FieldValue.serverTimestamp(),
       });
       return {
         ...current, status: "completed", completed_at: recordedAt, completed_by: actor.uid,
-        updated_at: recordedAt,
+        notes: parsed!.notes, updated_at: recordedAt,
       };
     }
     if (cancelling) {

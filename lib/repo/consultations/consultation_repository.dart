@@ -12,7 +12,7 @@ abstract class ConsultationRepository {
     required String clientId,
     required Map<String, dynamic> body,
   });
-  Future<Consultation> completeConsultation(String consultationId);
+  Future<Consultation> completeConsultation(String consultationId, {String? notes});
   Future<Consultation> updateConsultation(
     String consultationId,
     Map<String, dynamic> body,
@@ -68,11 +68,11 @@ class DefaultConsultationRepository implements ConsultationRepository {
   }
 
   @override
-  Future<Consultation> completeConsultation(String consultationId) async {
+  Future<Consultation> completeConsultation(String consultationId, {String? notes}) async {
     final response = await _authorizationRepository.request(
       'consultations/${Uri.encodeComponent(consultationId)}',
       method: 'PATCH',
-      data: {'status': 'completed'},
+      data: {'status': 'completed', if (notes != null && notes.isNotEmpty) 'notes': notes},
     );
     return Consultation.fromJson(response['consultation']);
   }
