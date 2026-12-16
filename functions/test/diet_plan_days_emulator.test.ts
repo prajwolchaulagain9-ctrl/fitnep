@@ -307,6 +307,17 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(revisedVersion.revision_reason, reason);
     assert.deepEqual(revisedVersion.days, revised.body.data.plan.days);
     assert.deepEqual((await db.doc(`diet_plans/${id}/versions/1`).get()).data(), firstVersionBefore);
+
+    // Continuing the same revision later updates the saved draft version and
+    // keeps its original reason without asking for it again.
+    edited[1]!.meals[0]!.note = "Saved from a later editing session";
+    const resumed = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Published plan", description: "Original plan.", draft: true,
+        version: 2, days: edited }).expect(200);
+    assert.equal(resumed.body.data.plan.status, "draft");
+    assert.equal(resumed.body.data.plan.version, 2);
+    assert.equal(resumed.body.data.plan.revision_reason, reason);
+    assert.equal((await db.doc(`diet_plans/${id}/versions/2`).get()).get("revision_reason"), reason);
     assert.deepEqual((await db.collection(`diet_plans/${id}/versions`).get()).docs.map(doc => doc.id).sort(),
       ["1", "2"]);
     await request(api).get(`${detailPath}/versions/2`).set(bearer("client")).expect(403);
@@ -325,7 +336,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const updated = (await request(api).get(detailPath).set(bearer("client")).expect(200)).body.data.diet_plan;
     assert.equal(updated.version, 2);
     assert.equal(updated.revision_reason, undefined);
-    assert.deepEqual(updated.days, revised.body.data.plan.days);
+    assert.deepEqual(updated.days, resumed.body.data.plan.days);
     assert.equal((await db.doc(`diet_plans/${id}`).get()).get("revision_reason"), undefined);
     // Publishing clears the old reason, so a later revision must supply a new one.
     const staleReason = await request(api).patch(planPath(id)).set(bearer("dietitian"))

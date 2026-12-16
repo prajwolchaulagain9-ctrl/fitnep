@@ -778,15 +778,24 @@ async function writeStructuredDietPlan(
       };
       checkedDays = mapStructuredFoods(planDays, validateFood);
     }
-    const version = transition ? priorVersion : previous ? priorVersion + 1 : 1;
+    const status = transition?.to ?? "draft";
+    // A published or approved plan opens as its own draft version. Saving that
+    // draft again updates the same version instead of forking another draft.
+    const versionedDraft = !transition && previous !== undefined &&
+      (priorStatus === "published" || priorStatus === "approved" ||
+        (priorStatus === "draft" && Number.isSafeInteger(previous.previous_version)));
+    const previousVersion = versionedDraft && priorStatus === "draft"
+      ? previous!.previous_version as number : priorVersion;
+    const version = transition ? priorVersion : !previous ? 1
+      : versionedDraft && priorStatus === "draft" ? priorVersion : priorVersion + 1;
     const versionRef = ref.collection("versions").doc(String(version));
-    const versionExists = transition ? (await transaction.get(versionRef)).exists : false;
+    const versionExists = transition || versionedDraft && priorStatus === "draft"
+      ? (await transaction.get(versionRef)).exists : false;
     const scopedActor = { ...actor, displayName: account.full_name || actor.displayName || actor.uid };
     const auditPlan = (event: Parameters<FirestoreAuditWriter["appendInTransaction"]>[1]["action"], status: string) =>
       audit.appendInTransaction(transaction, { actor: scopedActor, action: event, targetType: "plan",
         targetId: ref.id, clientId, dietitianId: assignment.team.dietitianId, version, status,
         outcome: "succeeded", correlationId });
-    const status = transition?.to ?? "draft";
     const contentDays = checkedDays ?? selectedDays;
     const content = {
       title: transition ? previous!.title : title,
@@ -824,6 +833,8 @@ async function writeStructuredDietPlan(
         : scopedActor.displayName,
       updated_at: updatedAt,
       return_reason: keptReturnReason(action, reason, previous),
+      ...(versionedDraft ? { previous_version: previousVersion } : {}),
+      ...(transition && current.exists ? { previous_version: FieldValue.delete() } : {}),
       ...reviewer,
       ...(submittedAt === undefined ? {} : { submitted_at: submittedAt }),
       ...(published ? { published } : {}),
@@ -836,12 +847,17 @@ async function writeStructuredDietPlan(
       ...(requestFingerprint === undefined ? {} : { request_fingerprint: requestFingerprint }) });
     const snapshotScope = { client_id: clientId, plan_id: ref.id, dietitian_id: assignment.team.dietitianId };
     const decisionFields = { return_reason: action === "return" ? reason : null, updated_at: updatedAt };
-    if (transition && versionExists) {
-      transaction.update(versionRef, { status, ...decisionFields, ...submissionFields });
+    if (versionExists) {
+      transaction.update(versionRef, {
+        ...content, ...(transition ? { ...decisionFields, ...submissionFields } : {}),
+        ...(versionedDraft ? { previous_version: previousVersion } : {}),
+        saved_by_id: update.saved_by_id, saved_by_name: update.saved_by_name, updated_at: updatedAt,
+      });
     } else {
       transaction.create(versionRef, { ...content, ...snapshotScope, created_at: submittedAt ?? updatedAt,
         ...(transition ? { ...decisionFields, ...submissionFields } : {}),
-        ...(previous && version > priorVersion ? { previous_version: priorVersion } : {}),
+        ...(previous && (version > priorVersion || versionedDraft)
+          ? { previous_version: previousVersion } : {}),
         saved_by_id: update.saved_by_id, saved_by_name: update.saved_by_name });
     }
     recordPlanReview(transaction, ref, clientId, version, reviewStatus, update.return_reason, reviewer);

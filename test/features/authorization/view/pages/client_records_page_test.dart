@@ -458,7 +458,8 @@ void main() {
       expect(find.text(title), findsOneWidget);
     }
     expect(find.textContaining('Client: Record Client'), findsNWidgets(4));
-    expect(find.textContaining('Last updated:'), findsNWidgets(4));
+    expect(find.textContaining('Last saved:'), findsOneWidget);
+    expect(find.textContaining('Last updated:'), findsNWidgets(3));
 
     Future<void> select(String filter) async {
       await tester.tap(find.byKey(ValueKey('plan_filter_$filter')));
@@ -486,7 +487,8 @@ void main() {
 
     await select('draft');
     expect(find.text('Draft plan'), findsOneWidget);
-    expect(find.text('Edit plan'), findsOneWidget);
+    expect(find.text('Continue editing'), findsOneWidget);
+    expect(find.text('Edit plan'), findsNothing);
     expect(find.text('Submit for review'), findsOneWidget);
 
     await select('all');
@@ -552,6 +554,7 @@ void main() {
         if (role == FitNepRole.staff) {
           for (final action in [
             'Edit plan',
+            'Continue editing',
             'Revise plan',
             'Submit for review',
           ]) {

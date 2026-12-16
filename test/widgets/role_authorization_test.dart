@@ -1011,9 +1011,9 @@ void main() {
       expect(days[1]['meals'][0]['foods'][0]['portion'], '2 cups');
       expect(days[2], {'day': 3, 'meals': []});
       expect(find.text('Draft'), findsOneWidget);
-      await tester.ensureVisible(find.text('Edit plan'));
+      await tester.ensureVisible(find.text('Continue editing'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Edit plan'));
+      await tester.tap(find.text('Continue editing'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Client intake'));
       await tester.pumpAndSettle();
@@ -1152,9 +1152,9 @@ void main() {
           updatedAt: null,
         ),
       );
-      await tester.ensureVisible(find.text('Edit plan'));
+      await tester.ensureVisible(find.text('Continue editing'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Edit plan'));
+      await tester.tap(find.text('Continue editing'));
       await tester.pumpAndSettle();
       expect(find.text('Edit diet plan'), findsOneWidget);
       final panel = find.byKey(const Key('plan_changes_requested'));
@@ -1230,8 +1230,8 @@ void main() {
         ];
       await _open(tester, repository, '/care/clients/client/records');
       expect(find.text('Meal Plan Management'), findsOneWidget);
-      await tester.ensureVisible(find.text('Edit plan'));
-      await tester.tap(find.text('Edit plan'));
+      await tester.ensureVisible(find.text('Continue editing'));
+      await tester.tap(find.text('Continue editing'));
       await tester.pumpAndSettle();
       final picker = find.descendant(
         of: find.byType(AlertDialog),
@@ -1748,7 +1748,10 @@ void main() {
           'title': 'Lunch plan',
           'description': 'Draft notes',
           'status': 'draft',
+          'version': 2,
           'revision': 1,
+          'updated_at': '2026-12-11T10:00:00Z',
+          'revision_reason': 'Client requested smaller portions.',
           'foods': [
             {'id': 'rice', 'name': 'Rice'},
           ],
@@ -1765,7 +1768,8 @@ void main() {
       ];
     await _open(tester, repository, '/care/clients/client/records');
     expect(find.text('Draft'), findsOneWidget);
-    final edit = find.text('Edit plan');
+    expect(find.textContaining('Last saved:'), findsOneWidget);
+    final edit = find.text('Continue editing');
     await tester.drag(find.byType(ListView).last, const Offset(0, -300));
     await tester.pumpAndSettle();
     await tester.ensureVisible(edit);
@@ -1792,6 +1796,10 @@ void main() {
       containsPair('description', 'Edited draft notes'),
     );
     expect(repository.updates.single, containsPair('draft', true));
+    expect(
+      repository.updates.single,
+      containsPair('revision_reason', 'Client requested smaller portions.'),
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -1818,6 +1826,7 @@ void main() {
       await _open(tester, repository, '/care/clients/client/records');
       final submit = find.text('Submit for review');
       await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
       await tester.tap(submit);
       await tester.pumpAndSettle();
       expect(find.text(failure), findsOneWidget);
@@ -1843,11 +1852,14 @@ void main() {
       });
       repository.submitResponse = (_) => reply.future;
       await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
       await tester.tap(submit);
       await tester.pump();
       expect(
         tester
-            .widget<TextButton>(find.widgetWithText(TextButton, 'Edit plan'))
+            .widget<TextButton>(
+              find.widgetWithText(TextButton, 'Continue editing'),
+            )
             .onPressed,
         isNull,
       );
@@ -1944,6 +1956,7 @@ void main() {
       ..submitResponse = (_) => reply.future;
     await _open(tester, repository, '/care/clients/client/records');
     await tester.ensureVisible(submitButton);
+    await tester.pumpAndSettle();
     await tester.tap(submitButton);
     await tester.tap(submitButton);
     await tester.pump();
@@ -2060,6 +2073,7 @@ void main() {
 
         await _open(tester, repository, '/care/clients/client/records');
         await tester.ensureVisible(submitButton);
+        await tester.pumpAndSettle();
         await tester.tap(submitButton);
         await tester.pumpAndSettle();
         expect(find.textContaining(message), findsOneWidget);
@@ -2073,6 +2087,7 @@ void main() {
         expect(find.text(_submissionConfirmation), findsNothing);
 
         await tester.ensureVisible(submitButton);
+        await tester.pumpAndSettle();
         await tester.tap(submitButton);
         await tester.pumpAndSettle();
         expect(repository.updates, [
@@ -2150,6 +2165,7 @@ void main() {
 
         await _open(tester, repository, '/care/clients/client/records');
         await tester.ensureVisible(submitButton);
+        await tester.pumpAndSettle();
         await tester.tap(submitButton);
         await tester.pumpAndSettle();
         if (unavailableChecks > 0) {
@@ -2159,6 +2175,7 @@ void main() {
           );
           expect(tester.widget<TextButton>(submitButton).onPressed, isNotNull);
           await tester.ensureVisible(submitButton);
+          await tester.pumpAndSettle();
           await tester.tap(submitButton);
           await tester.pumpAndSettle();
         }

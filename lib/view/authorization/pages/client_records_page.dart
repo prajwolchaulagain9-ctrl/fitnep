@@ -43,6 +43,12 @@ import '../../client/widgets/client_plan_content.dart';
 import '../../client/widgets/meal_photo_history_section.dart';
 import '../../client/widgets/saved_plan_fallback.dart';
 
+final _compactActionStyle = TextButton.styleFrom(
+  padding: const EdgeInsets.symmetric(horizontal: 10),
+  visualDensity: VisualDensity.compact,
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+);
+
 class ClientRecordsPage extends ConsumerStatefulWidget {
   const ClientRecordsPage({
     required this.clientId,
@@ -252,7 +258,14 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       }
     }
     String? revisionReason;
-    if (status != AssignedClientPlanStatus.draft) {
+    if (status == AssignedClientPlanStatus.draft) {
+      // Reopening a saved revision draft resumes the same revision process, so
+      // its reason travels with the draft instead of being asked for again.
+      final savedReason = revisionPlan['revision_reason'];
+      if (savedReason is String && savedReason.trim().isNotEmpty) {
+        revisionReason = savedReason.trim();
+      }
+    } else {
       revisionReason = await _askOnce<String>(
         const _PlanReasonDialog(
           key: Key('revision_reason_dialog'),
@@ -1066,16 +1079,20 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final planClientName = plan['client_name'];
     final clientName =
         widget.clientName ?? (planClientName is String ? planClientName : null);
+    final savedAt = _recordedAt(plan['updated_at'] ?? plan['created_at']);
     final metadata = [
       if (clientName != null && clientName.trim().isNotEmpty)
         'Client: ${clientName.trim()}',
       if (status == AssignedClientPlanStatus.draft && plan['version'] is int)
         'Version ${plan['version']}',
-      'Last updated: ${_recordedAt(plan['updated_at'] ?? plan['created_at'])}',
+      if (status == AssignedClientPlanStatus.draft)
+        'Last saved: $savedAt'
+      else
+        'Last updated: $savedAt',
     ].join(' • ');
     final actions = switch ((role, status)) {
       (FitNepRole.dietitian, AssignedClientPlanStatus.draft) => const {
-        'edit': 'Edit plan',
+        'edit': 'Continue editing',
         'submit': 'Submit for review',
       },
       (
@@ -1232,6 +1249,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               children: [
                 if (canOpenDetails)
                   TextButton(
+                    style: _compactActionStyle,
                     onPressed: saving
                         ? null
                         : () async {
@@ -1255,6 +1273,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                       child: Text(label),
                     ),
                     _ => TextButton(
+                      key:
+                          action == 'edit' &&
+                              status == AssignedClientPlanStatus.draft
+                          ? ValueKey('continue_editing_${plan['id']}')
+                          : null,
+                      style: _compactActionStyle,
                       onPressed: saving
                           ? null
                           : () => action == 'edit'
