@@ -233,6 +233,12 @@ Assigned staff decide on a submitted plan in one step. Every action uses `PATCH 
 
 New drafts use `meal_days`, an ordered array of day objects. Each day has a `meals` array, and each meal has nonempty catalog `food_ids`. Drafts can have empty or missing days, but the existing `submit` action requires exactly 15 days with at least one meal on each. Submission checks the selected ingredients against the latest intake and rejects conflicts without a current acknowledgement. Existing flat `food_ids` remain readable but do not count as scheduled meals.
 
+Plans using `days` follow the same draft/submission split. A draft can leave days
+unfinished or a meal without foods so the dietitian can continue later. Before
+submission, every saved day must contain at least one meal and every meal must
+contain at least one food; revised plans must also carry their revision reason
+through the ordinary submission and staff review workflow.
+
 Submitting a plan that is already under review returns `409` with `code: "plan-already-submitted"`. The status, revision, version snapshot and submission audit are written together, so simultaneous requests or retries of the same draft cannot create another submission.
 
 If the server cannot save or confirm a submission, the submission endpoint

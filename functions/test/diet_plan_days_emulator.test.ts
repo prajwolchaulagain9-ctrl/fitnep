@@ -401,10 +401,27 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     revisedDays[2]!.meals.push({ title: "Evening snack", time: "17:30", items: [
       { food_id: "bhat-cooked", amount: 80 },
     ] });
-    const revised = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+    // Save an unfinished revision first. The empty day must not be submit-ready,
+    // but the draft has to remain available for the dietitian to continue later.
+    const incompleteDays = fifteenDays();
+    incompleteDays[7]!.meals = [];
+    incompleteDays[6]!.meals[0]!.items = [];
+    const incompleteDraft = await request(api).patch(planPath(id)).set(bearer("dietitian"))
       .send({ title: "Reviewed plan", description: "Initial guidance.", draft: true, version: 1,
-        revision_reason: firstReason, days: revisedDays }).expect(200);
+        revision_reason: firstReason, days: incompleteDays }).expect(200);
+    assert.equal(incompleteDraft.body.data.plan.status, "draft");
+    assert.equal(incompleteDraft.body.data.plan.version, 2);
+    assert.deepEqual(incompleteDraft.body.data.plan.days[7].meals, []);
+    assert.equal(incompleteDraft.body.data.plan.revision_reason, firstReason);
+    const unfinished = await act(id, "dietitian", "submit", 2).expect(400);
+    assert.match(unfinished.body.error, /Add at least one meal to day 8/);
+    assert.match(unfinished.body.error, /Add at least one food to day 7, meal 1/);
+
+    const revised = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Reviewed plan", description: "Initial guidance.", draft: true, version: 2,
+        days: revisedDays }).expect(200);
     assert.equal(revised.body.data.plan.version, 2);
+    assert.equal(revised.body.data.plan.revision_reason, firstReason);
 
     // The reason is part of the submission requirements, not only the editor.
     await planRef.update({ revision_reason: null });
@@ -422,6 +439,12 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(submittedVersion.revision_reason, firstReason);
     assert.equal(typeof submittedVersion.submission_id, "string");
     assert.deepEqual(await clientView(), published);
+    await db.doc("users/staff").update({ "permissions.plans_review": true });
+    const reviewQueue = (await request(api).get("/admin/plan-reviews").set(bearer("staff"))
+      .expect(200)).body.data.reviews;
+    const revisedReview = reviewQueue.find((entry: { plan_id: string }) => entry.plan_id === id);
+    assert.equal(revisedReview.version, 2);
+    assert.equal(revisedReview.title, "Reviewed plan");
     await request(api).patch(planPath(id)).set(bearer("dietitian"))
       .send({ title: "Edited while submitted", description: "Should fail.", draft: true,
         version: 2, revision_reason: firstReason, days: revisedDays }).expect(400);

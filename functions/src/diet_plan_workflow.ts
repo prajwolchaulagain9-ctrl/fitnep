@@ -600,6 +600,31 @@ function submissionDayIssues(days: PlanDay[]) {
   ];
 }
 
+type StructuredSubmissionDay = { meals: { foods?: readonly unknown[]; items?: readonly unknown[] }[] };
+
+/** Day-wise plans may be saved before every meal is ready, but not submitted. */
+function structuredSubmissionIssues(days: readonly StructuredSubmissionDay[] | undefined) {
+  if (!days) return [];
+  const emptyDays: number[] = [];
+  const emptyMeals: string[] = [];
+  for (const [dayIndex, day] of days.entries()) {
+    if (!day.meals.length) {
+      emptyDays.push(dayIndex + 1);
+      continue;
+    }
+    for (const [mealIndex, meal] of day.meals.entries()) {
+      if (meal.foods?.length || meal.items?.length) continue;
+      emptyMeals.push(`day ${dayIndex + 1}, meal ${mealIndex + 1}`);
+    }
+  }
+  return [
+    ...(emptyDays.length
+      ? [`Add at least one meal to ${emptyDays.length === 1 ? "day" : "days"} ${emptyDays.join(", ")}.`]
+      : []),
+    ...(emptyMeals.length ? [`Add at least one food to ${emptyMeals.join("; ")}.`] : []),
+  ];
+}
+
 // ---- Structured 15-day plans (free-text foods with portions) ----
 // Kept alongside the catalogue plan workflow so both editors and stored
 // documents stay supported.
@@ -638,7 +663,7 @@ async function writeStructuredDietPlan(
     throw new AccountInputError("Save the plan as a draft and submit it for review.");
   }
   const selections = input.food_items === undefined ? undefined : parsePlanFoodSelections(input.food_items);
-  const daySelections = namedDays ? parsePlanDays(input.days) : undefined;
+  const daySelections = namedDays ? parsePlanDays(input.days, { allowEmptyDays: true }) : undefined;
   if ((transition || (input.draft && planId) || input.version !== undefined) &&
       (!Number.isSafeInteger(input.version) || Number(input.version) < 1)) {
     throw new AccountInputError("Reload the plan to get the current version.");
@@ -738,6 +763,10 @@ async function writeStructuredDietPlan(
       await customFoodsForPlan(db, transaction, actor.uid, planDaySelections(daySelections), previousNamedFoods),
       previousNamedFoods);
     const allSelectedFoods = selectedFoods ?? (selectedDays === undefined ? undefined : planDayFoodItems(selectedDays));
+    if (action === "submit") {
+      const dayIssues = structuredSubmissionIssues(selectedDays ?? planDays);
+      if (dayIssues.length) throw new AccountInputError(dayIssues.join("\n"));
+    }
     if (allSelectedFoods?.length && transition && action !== "return") {
       const intake = (await transaction.get(db.doc(`client_intakes/${clientId}`))).data();
       if (intake && intake.status !== "draft" && (intake.client_id ?? clientId) === clientId) {

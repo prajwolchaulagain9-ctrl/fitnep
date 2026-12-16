@@ -1027,7 +1027,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
             name: "Test lunch", portion: "1 serving", allergen_tags: ["PEANUTS"],
             dietary_tag: "non_vegetarian", acknowledgements,
           }],
-        }] : [],
+        }] : [{ type: "lunch", time: "12:00", foods: [{ name: "Plain rice", portion: "1 serving" }] }],
       }));
     const list = "/clients/client/diet-plans";
     const draft = { title: "Meal plan", draft: true, days: days([vegan]), request_id: "allergy-test" };
