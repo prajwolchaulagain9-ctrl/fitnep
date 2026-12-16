@@ -25,9 +25,14 @@ import '../widgets/intake_birth_date_dialog.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 
 class IntakeEditorPage extends ConsumerStatefulWidget {
-  const IntakeEditorPage({super.key, required this.clientId});
+  const IntakeEditorPage({
+    super.key,
+    required this.clientId,
+    this.bmiCheckIn = false,
+  });
 
   final String clientId;
+  final bool bmiCheckIn;
 
   @override
   ConsumerState<IntakeEditorPage> createState() => _IntakeEditorPageState();
@@ -128,6 +133,9 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
               (step) => _stepHasErrors(step, complete: true),
               orElse: () => IntakeStep.food,
             );
+          }
+          if (previous == null && widget.bmiCheckIn) {
+            _step = IntakeStep.measurements;
           }
         }
         _checking = false;
@@ -456,6 +464,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
       ref.invalidate(clientOnboardingJourneyProvider(widget.clientId));
       ref.invalidate(ownClientIntakeProvider(widget.clientId));
       ref.invalidate(clientWeightHistoryProvider(widget.clientId));
+      ref.invalidate(clientBmiCheckInProvider(widget.clientId));
       final router = GoRouter.maybeOf(context);
       _announce(
         'Health intake submitted.',
@@ -467,6 +476,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
               )
             : null,
       );
+      if (widget.bmiCheckIn && router != null && router.canPop()) router.pop();
       return true;
     } catch (error) {
       if (!mounted) return false;
@@ -568,7 +578,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Health intake'),
+      title: Text(widget.bmiCheckIn ? 'BMI check-in' : 'Health intake'),
       actions: [
         if (_workspace?.latest != null &&
             !_checking &&
@@ -613,10 +623,21 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
     final pending = latest?.status == ClientIntakeStatus.informationRequested;
     final enabled = !_saving && _newerWorkspace == null;
     final canSave = enabled && !_checking;
+    final checkInDue =
+        widget.bmiCheckIn &&
+        (ref
+                .watch(clientBmiCheckInProvider(widget.clientId))
+                .asData
+                ?.value
+                ?.isDueAt(DateTime.now()) ??
+            false);
     final canSubmit =
         canSave &&
         workspace.paymentVerified &&
-        (latest == null || workspace.draftRevision > 0 || _hasEdits);
+        (latest == null ||
+            workspace.draftRevision > 0 ||
+            _hasEdits ||
+            checkInDue);
     final lastStep = _step == IntakeStep.food;
     return Form(
       autovalidateMode: _showValidation == null
@@ -661,6 +682,14 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
               ),
             ),
             const SizedBox(height: 4),
+            if (widget.bmiCheckIn && _step == IntakeStep.measurements)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'Confirm or update your height and weight, then submit '
+                  'your intake to record this check-in.',
+                ),
+              ),
             if (_loadError case final message?)
               Card(
                 child: ListTile(
@@ -761,7 +790,11 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
               FilledButton(
                 onPressed: canSubmit ? _submit : null,
                 child: Text(
-                  latest == null ? 'Submit intake' : 'Submit updated intake',
+                  widget.bmiCheckIn
+                      ? 'Save check-in'
+                      : latest == null
+                      ? 'Submit intake'
+                      : 'Submit updated intake',
                 ),
               )
             else

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fitnep/model/client/client_bmi_check_in.dart';
 import 'package:fitnep/model/client/client_health_measurements.dart';
 import 'package:fitnep/model/notifications/weight_reminder_schedule.dart';
 import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
@@ -46,6 +47,33 @@ void main() {
     );
     expect(nextPeriod.status, WeightUpdateStatus.due);
     expect(nextPeriod.nextDueAt, nextDue);
+  });
+
+  test('BMI moves to the next cycle at midnight in Nepal', () {
+    final checkIn = ClientBmiCheckIn.fromJson({
+      'schedule': {'every_days': 15, 'first_due_date': '2026-12-15'},
+      'current_check_in': {
+        'cycle_start_date': '2026-12-15',
+        'recorded_at': '2026-12-15T03:00:00Z',
+        'bmi': 22.9,
+      },
+    })!;
+    final start = DateTime.utc(2026, 12, 14, 18, 15);
+    final next = start.add(const Duration(days: 15));
+    expect(
+      checkIn.periodAt(start.subtract(const Duration(seconds: 1))).status,
+      WeightUpdateStatus.upcoming,
+    );
+    expect(
+      checkIn.periodAt(next.subtract(const Duration(seconds: 1))).status,
+      WeightUpdateStatus.completed,
+    );
+    expect(checkIn.periodAt(next).dueAt, next);
+    expect(checkIn.isDueAt(next), isTrue);
+    expect(
+      checkIn.periodAt(next.add(const Duration(days: 1))).status,
+      WeightUpdateStatus.overdue,
+    );
   });
 
   test('age and first name helpers', () {
@@ -145,6 +173,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('BMI not available'), findsOneWidget);
+    expect(find.textContaining('Check-ins start 15 days'), findsOneWidget);
     expect(find.textContaining('No weight history yet'), findsOneWidget);
     expect(find.text('No weight update schedule set.'), findsOneWidget);
     expect(
@@ -152,6 +181,35 @@ void main() {
       findsOneWidget,
     );
     expect(find.byType(FilledButton), findsNothing);
+  });
+
+  testWidgets('the due BMI check-in shows the saved reading after refresh', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final today = nepalWallClock(now).toIso8601String().substring(0, 10);
+    final api = _HistoryApi(const [])
+      ..bmiSchedule = {'every_days': 15, 'first_due_date': today};
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Due today'), findsOneWidget);
+    expect(find.text('Record check-in'), findsOneWidget);
+    api.currentCheckIn = {
+      'cycle_start_date': today,
+      'recorded_at': now.toUtc().toIso8601String(),
+      'bmi': 21.7,
+    };
+    final context = tester.element(find.byType(ClientWellnessPage));
+    final loaded = await ProviderScope.containerOf(context)
+        .refresh(clientBmiCheckInProvider('wellness-client').future);
+    expect(loaded?.periodAt(now).status, WeightUpdateStatus.completed);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Recorded'), findsOneWidget);
+    expect(find.textContaining('21.7 kg/m² recorded'), findsOneWidget);
+    expect(find.textContaining('Next check-in'), findsOneWidget);
+    expect(find.text('Record check-in'), findsNothing);
   });
 
   testWidgets('a saved completion advances the next date with reminders off', (
@@ -254,6 +312,8 @@ class _HistoryApi extends Fake implements AuthorizationRepository {
 
   final List<Map<String, dynamic>> records;
   final paths = <String>[];
+  Map<String, dynamic>? bmiSchedule;
+  Map<String, dynamic>? currentCheckIn;
 
   @override
   Future<Map<String, dynamic>> request(
@@ -263,6 +323,9 @@ class _HistoryApi extends Fake implements AuthorizationRepository {
     Map<String, dynamic>? query,
   }) async {
     expect(method, 'GET');
+    if (path == 'clients/wellness-client/bmi-check-in-schedule') {
+      return {'schedule': bmiSchedule, 'current_check_in': currentCheckIn};
+    }
     expect(path, 'profile/me');
     return {
       'account': {

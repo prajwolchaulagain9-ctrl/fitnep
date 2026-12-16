@@ -9,8 +9,8 @@ appearance setting on startup.
 
 ## Current app flow
 
-Sprint 5 is in progress. The published nutrition totals portion of US44 is
-available in My Plan.
+Sprint 5 is in progress. US44 adds published nutrition totals to **My Plan**
+and plan-based BMI check-ins to **Progress**.
 
 ### Client journey
 
@@ -42,8 +42,16 @@ available in My Plan.
    plans. Record today's meals as **Logged** or **Skipped**. Meals awaiting a
    status show **Pending**.
 
-**Home** shows BMI and weight from the client's saved measurements. **Quick
-access → Progress** opens BMI and weight history. **Explore** opens the client
+**Home** shows BMI and weight from the latest submitted measurements, with
+initial setup as a fallback. **Quick access → Progress** opens BMI, check-ins,
+and weight history. The first BMI check-in is due 15 days after the first
+verified meal plan publication. A new check-in opens every 15 days on the
+Nepal calendar. When it is due, select **Record check-in** on **Home** or
+**Progress**, confirm or update height and weight, and submit the saved intake.
+An unchanged measurement can count. **Progress** shows the saved check-in and
+the next due date. The optional weight reminder has its own schedule.
+
+**Explore** opens the client
 stories page, **Wellness Essentials** shows a coming-soon screen, and **Workout
 Routine** is locked. Sleep and step cards show **Not connected**. **Support
 Chat** is in the bottom navigation and currently shows a coming-soon screen.
@@ -72,12 +80,13 @@ an assignment and **Agenda** to manage consultations.
 1. Open the assigned client and use **Open full intake form** to review submitted
    information when sharing is enabled. Schedule the consultation and mark it
    complete after it takes place.
-2. Select **Open records and diet plans**. Choose **Create new plan** for the
-   food catalogue, or **New 15-day plan** for the assigned-client and
-   previous-plan view with free-text meals.
-3. With **Day-wise meals**, choose the day and meal in the editor, select **Add
-   food**, enter the **Assigned amount**, and tap **Use amount**. With **Flat food
-   list**, choose the day and meal in the amount dialog.
+2. Select **Open records and diet plans**. **Create New Plan** opens the
+   catalogue editor. **15 Day Plan** lets you review assigned clients,
+   previous plans, intake, and weight history before opening the same editor.
+3. With **Day-wise meals**, use the day roller to switch days, **+** to add
+   days in batches, and **Copy day** to reuse meals. Select a meal, choose
+   **Add food**, enter the **Assigned amount**, and tap **Use amount**. With
+   **Flat food list**, choose the day and meal in the amount dialog.
 4. Review the calories, protein, carbs, and fat by meal and day. The editor
    identifies portions with missing nutrition and excludes them from the
    totals. **Replace food** refreshes a catalogue item's nutrition in the draft.
@@ -121,9 +130,9 @@ previews under **Uploaded meal photos**.
 While sharing is enabled, assigned staff can open the client's **Records and diet
 plans** and select **Meal photos** under **Record category**.
 
-### Check published nutrition totals
+### Check published nutrition totals and BMI
 
-1. In **Create new plan**, add **50 g of Chiura** to breakfast and **100 g of
+1. In **Create New Plan**, add **50 g of Chiura** to breakfast and **100 g of
    Bhat** to lunch on Day 1. The meal totals should be **180 kcal** and **129
    kcal**. The daily total should be **309 kcal, 6.34 g protein, 68.35 g carbs,
    and 1.14 g fat**.
@@ -132,6 +141,12 @@ plans** and select **Meal photos** under **Record category**.
    select **Day 1**. Compare the daily and meal totals with the saved plan.
 3. If the plan contains another day, switch to it with **Plan day** and check
    that the meals and totals match that day.
+4. Open **Progress**. Check that the BMI uses the latest submitted height
+   and weight. With a first publication at least 15 days ago and a check-in
+   due, select **Record check-in**, update or confirm the measurements, advance
+   through the saved intake, and select **Save check-in**. Verify **Recorded**
+   and the next check-in date. Another intake submission in the same cycle
+   replaces that cycle's reading.
 
 ## Run the app
 

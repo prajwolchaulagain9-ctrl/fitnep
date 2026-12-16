@@ -24,6 +24,7 @@ import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
 import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
 import 'package:fitnep/model/health_assessment/client_intake.dart';
 import 'package:fitnep/model/health_assessment/client_intake_form.dart';
+import 'package:fitnep/model/shared/nepal_time.dart';
 import 'package:fitnep/model/notifications/notification_destination_record_model.dart';
 import 'package:fitnep/model/notifications/notification_entity.dart';
 import 'package:fitnep/repo/notifications/notification_destination_repository.dart';
@@ -149,6 +150,7 @@ class _Repository extends AuthorizationRepository {
   bool includeAssignedClients = false;
   bool includeRecordClient = false;
   bool includeClientMeasurements = false;
+  String? bmiFirstDueDate;
   final auditQueries = <Map<String, dynamic>>[];
   bool denyRecords = false;
   bool failPlanSave = false;
@@ -365,6 +367,14 @@ class _Repository extends AuthorizationRepository {
           },
         ],
         'next_cursor': null,
+      };
+    }
+    if (path == 'clients/account/bmi-check-in-schedule') {
+      return {
+        'schedule': bmiFirstDueDate == null
+            ? null
+            : {'every_days': 15, 'first_due_date': bmiFirstDueDate},
+        'current_check_in': null,
       };
     }
     if (path.endsWith('/diet-plans/food-options') && method == 'GET') {
@@ -1449,7 +1459,10 @@ void main() {
     'client opens their profile and reaches weight history from Home',
     (tester) async {
       final repository = _Repository(FitNepRole.client)
-        ..includeClientMeasurements = true;
+        ..includeClientMeasurements = true
+        ..bmiFirstDueDate = nepalWallClock(DateTime.now())
+            .toIso8601String()
+            .substring(0, 10);
       final container = await _open(tester, repository, AppRoutes.clientHome);
       // Profile opens from the avatar beside the bell; it is not a tab.
       expect(find.byKey(const ValueKey('client_tab_profile')), findsNothing);
@@ -1469,7 +1482,21 @@ void main() {
         repository.requestedPaths,
         contains('clients/account/weight-history'),
       );
-      expect(find.text('Weight history'), findsOneWidget);
+      final checkIn = find.text('Record check-in');
+      await tester.scrollUntilVisible(
+        checkIn.hitTestable(),
+        140,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(checkIn);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, 'BMI check-in'), findsOneWidget);
+      expect(
+        find.textContaining('Confirm or update your height'),
+        findsOneWidget,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
 
       final entry = find.widgetWithText(ListTile, '68.4 kg');
       await tester.scrollUntilVisible(entry, 200);
@@ -1502,7 +1529,7 @@ void main() {
     final repository = _Repository(FitNepRole.dietitian);
     await _open(tester, repository, '/care/clients/client/records');
     expect(find.text('New nutrition plan'), findsNothing);
-    expect(find.text('New 15-day plan'), findsOneWidget);
+    expect(find.text('15 Day Plan'), findsOneWidget);
     final create = find.text('Create New Plan');
     await tester.ensureVisible(create);
     await tester.tap(create);
@@ -1579,8 +1606,9 @@ void main() {
         updatedAt: null,
       ),
     );
-    await tester.tap(find.text('New 15-day plan'));
+    await tester.tap(find.text('15 Day Plan'));
     await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '15 Day Plan'), findsOneWidget);
     expect(repository.assignedQueries.map((query) => query['after']), [
       null,
       'asha',

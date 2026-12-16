@@ -16,6 +16,7 @@ import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
 import '../widgets/client_bottom_navigation.dart';
+import '../widgets/client_bmi_check_in_card.dart';
 import '../widgets/client_quick_access.dart';
 import '../../../model/health_assessment/client_intake_form.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
@@ -140,6 +141,7 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
           onRefresh: () async {
             ref.invalidate(clientOnboardingJourneyProvider(clientId));
             ref.invalidate(clientWeightHistoryProvider(clientId));
+            ref.invalidate(clientBmiCheckInProvider(clientId));
             _refreshDashboardRecords();
             await Future.wait<Object?>([
               ref.read(clientOnboardingJourneyProvider(clientId).future),
@@ -157,6 +159,7 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
               _WelcomeCard(clientId: clientId),
               const SizedBox(height: 16),
               _HealthSnapshot(clientId: clientId),
+              ClientBmiCheckInCard(clientId: clientId, dueOnly: true),
               ClientOnboardingProgressCard(
                 clientId: clientId,
                 onRefresh: _refreshDashboardRecords,

@@ -15,6 +15,8 @@ import '../widgets/diet_plan_client_context.dart';
 import '../widgets/fifteen_day_weight_history.dart';
 
 class NewFifteenDayPlanPage extends ConsumerStatefulWidget {
+  static const title = '15 Day Plan';
+
   const NewFifteenDayPlanPage({
     required this.initialClientId,
     required this.viewerId,
@@ -66,7 +68,7 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
     }
     final clients = dietPlanClientsProvider(widget.viewerId);
     return Scaffold(
-      appBar: AppBar(title: const Text('New 15-day plan')),
+      appBar: AppBar(title: const Text(NewFifteenDayPlanPage.title)),
       body: SafeArea(
         top: false,
         child: ref

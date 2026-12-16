@@ -10,9 +10,9 @@ import '../../../repo/notifications/reminder_preferences_repository.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../widgets/client_bmi_check_in_card.dart';
 
-/// BMI and weight history. Read-only: weights come from submitted health
-/// intake versions, so there is deliberately no "update weight" action here.
+/// BMI, plan-based check-ins and weight history from submitted intake versions.
 class ClientWellnessPage extends ConsumerWidget {
   const ClientWellnessPage({required this.clientId, super.key});
 
@@ -26,9 +26,10 @@ class ClientWellnessPage extends ConsumerWidget {
     Future<void> refresh() async {
       ref.invalidate(clientWeightHistoryProvider(clientId));
       ref.invalidate(reminderPreferencesProvider(clientId));
-      await ref
-          .read(clientHealthSnapshotProvider(clientId).future)
-          .then<void>((_) {}, onError: (Object _) {});
+      await Future.wait<Object?>([
+        ref.read(clientHealthSnapshotProvider(clientId).future),
+        ref.read(clientBmiCheckInProvider(clientId).future),
+      ]).then<void>((_) {}, onError: (Object _) {});
     }
 
     final bmi = snapshot.value?.bmi;
@@ -56,6 +57,8 @@ class ClientWellnessPage extends ConsumerWidget {
                     const _NoMeasurements()
                   else
                     _BmiCard(assessment: bmi),
+                  const SizedBox(height: 16),
+                  ClientBmiCheckInCard(clientId: clientId),
                   const SizedBox(height: 16),
                   _WeightUpdateCard(clientId: clientId),
                   const SizedBox(height: 20),

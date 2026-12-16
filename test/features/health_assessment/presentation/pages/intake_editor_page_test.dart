@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:fitnep/model/shared/nepal_time.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
 import 'package:fitnep/view/health_assessment/pages/intake_editor_page.dart';
@@ -103,6 +104,21 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.lastDraft?['answers'], isNot(contains('allergies')));
+  });
+
+  testWidgets('a due BMI check-in can confirm unchanged measurements', (
+    tester,
+  ) async {
+    final api = _IntakeApi()..prepareRequestedRevision();
+    await _open(tester, api, bmiCheckIn: true);
+    expect(find.text('BMI check-in'), findsOneWidget);
+    expect(find.text('Step 1 of 4'), findsOneWidget);
+    await _advanceTo(tester, find.text('Save check-in'));
+    expect(api.lastDraft, isNull);
+    await _tap(tester, 'Save check-in');
+    expect(api.submissions.single['expected_version'], 1);
+    expect(api.submissions.single['answers']['height_cm'], '175');
+    expect(api.submissions.single['answers']['weight_kg'], '70');
   });
 
   testWidgets(
@@ -445,10 +461,11 @@ Future<void> _open(
   WidgetTester tester,
   _IntakeApi api, {
   bool fromDashboard = false,
+  bool bmiCheckIn = false,
   ThemeData? theme,
   double textScale = 1,
 }) async {
-  const intake = IntakeEditorPage(clientId: 'client-1');
+  final intake = IntakeEditorPage(clientId: 'client-1', bmiCheckIn: bmiCheckIn);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -506,6 +523,15 @@ class _ProfileApi extends Fake implements AuthorizationRepository {
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
   }) async {
+    if (path == 'clients/client-1/bmi-check-in-schedule') {
+      final today = nepalWallClock(DateTime.now())
+          .toIso8601String()
+          .substring(0, 10);
+      return {
+        'schedule': {'every_days': 15, 'first_due_date': today},
+        'current_check_in': null,
+      };
+    }
     expect(path, 'profile/me');
     if (method == 'PATCH') {
       api.profileUpdate = data;

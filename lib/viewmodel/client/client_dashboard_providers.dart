@@ -1,5 +1,7 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../model/client/client_bmi_check_in.dart';
 import '../../model/client/client_health_measurements.dart';
 import '../../model/shared/nepal_time.dart';
 import '../../repo/authorization/authorization_repository.dart';
@@ -66,4 +68,16 @@ final clientWeightHistoryProvider = FutureProvider.autoDispose
         for (final row in rows) ?WeightEntry.fromJson(row),
       ]..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
       return entries;
+    }, retry: (_, _) => null);
+
+final clientBmiCheckInProvider = FutureProvider.autoDispose
+    .family<ClientBmiCheckIn?, String>((ref, uid) async {
+      ref.watch(authorizationEpochProvider);
+      final repository = ref.watch(authorizationRepositoryProvider);
+      final lifecycle = AppLifecycleListener(onResume: ref.invalidateSelf);
+      ref.onDispose(lifecycle.dispose);
+      final data = await repository.request(
+        'clients/${Uri.encodeComponent(uid)}/bmi-check-in-schedule',
+      );
+      return ClientBmiCheckIn.fromJson(data);
     }, retry: (_, _) => null);

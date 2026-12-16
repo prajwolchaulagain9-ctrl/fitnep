@@ -656,7 +656,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                               onPressed: saving
                                   ? null
                                   : _openFifteenDayWorkspace,
-                              child: const Text('New 15-day plan'),
+                              child: const Text(NewFifteenDayPlanPage.title),
                             ),
                             FilledButton(
                               onPressed: saving ? null : _editNutritionPlan,
