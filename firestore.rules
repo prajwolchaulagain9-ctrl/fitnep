@@ -106,6 +106,14 @@ service cloud.firestore {
     match /diet_plans/{document=**} {
       allow read, write: if false;
     }
+    // Meal records are owner-only workflow data. The authenticated daily-meals
+    // API checks request.auth.uid against the client ID and verifies the meal
+    // against the client's assigned published plan before reading or writing.
+    // Direct client SDK access is denied for every user and every path, so a
+    // client cannot read or modify another client's records.
+    match /client_meal_logs/{clientId}/days/{date}/plans/{planVersion} {
+      allow read, write: if false;
+    }
     match /client_meal_logs/{document=**} {
       allow read, write: if false;
     }

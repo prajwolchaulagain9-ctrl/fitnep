@@ -228,6 +228,157 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual((await read()).body.data.statuses, {});
   });
 
+  it("saves detailed meal adherence records with server timestamps, null options, edits and uniqueness", async () => {
+    const offset = nepalOffsetMinutes * 60_000;
+    const date = new Date(Date.now() + offset).toISOString().slice(0, 10);
+    const midnight = Date.parse(date) - offset;
+    const completedAt = midnight - 60_000;
+    const publishedAt = Math.min(midnight + 60_000, Date.now());
+    await seedPublicationHistory("client", completedAt);
+    const plan = db.doc("diet_plans/adherence-plan");
+    await plan.set({
+      client_id: "client", status: "published", version: 1, title: "Adherence plan",
+      created_at: Timestamp.fromMillis(completedAt - 1_000),
+      published_at: Timestamp.fromMillis(publishedAt),
+      days: [{ meals: [
+        { title: "Breakfast", time: "07:30", items: [{ food_id: "oats", name: "Oats", unit: "g", amount: 50 }] },
+        { title: "Snack", time: "10:30", items: [{ food_id: "apple", name: "Apple", unit: "g", amount: 100 }] },
+        { title: "Lunch", time: "13:00", items: [{ food_id: "rice", name: "Rice", unit: "g", amount: 150 }] },
+        { title: "Dinner", time: "19:30", items: [{ food_id: "dal", name: "Dal", unit: "g", amount: 100 }] },
+      ] }],
+    });
+
+    const path = "/clients/client/daily-meals";
+    const base = { plan_id: plan.id, plan_version: 1, scheduled_date: date };
+    const write = (fields: Record<string, unknown>, uid = "client") =>
+      request(api).put(path).set(bearer(uid)).send({ ...base, ...fields });
+    const pending = (await request(api).get(path).set(bearer("client")).expect(200)).body.data;
+    assert.equal(pending.day, 1);
+    assert.equal(pending.plan.id, plan.id);
+    assert.deepEqual(pending.statuses, {});
+    assert.equal("records" in pending, false);
+
+    const saves = [
+      { meal_key: "meal-0", status: "logged", adherence_status: "followed", meal_name: "Spoofed name" },
+      { meal_key: "meal-1", status: "logged", adherence_status: "partly_followed",
+        meal_name: "Snack", note: "  Ate half  ", photo_url: "https://example.com/meal.jpg" },
+      { meal_key: "meal-2", status: "logged", adherence_status: "replaced",
+        meal_name: "Lunch", note: "", photo_url: null },
+      { meal_key: "meal-3", status: "skipped", adherence_status: "skipped",
+        meal_name: "Dinner", note: "Out for dinner", photo_url: null },
+    ];
+    const names = ["Breakfast", "Snack", "Lunch", "Dinner"];
+    for (const [index, save] of saves.entries()) {
+      const response = await write({ ...save, tracking_state: "logged" }).expect(200);
+      const data = response.body.data as {
+        status: string; already_recorded: boolean; adherence_status: string;
+        record: Record<string, unknown>;
+      };
+      assert.equal(data.status, save.status);
+      assert.equal(data.already_recorded, false);
+      assert.equal(data.adherence_status, save.adherence_status);
+      assert.equal(data.record.client_id, "client");
+      assert.equal(data.record.plan_id, plan.id);
+      assert.equal(data.record.plan_version, 1);
+      assert.equal(data.record.meal_id, save.meal_key);
+      assert.equal(data.record.meal_name, names[index]);
+      assert.equal(data.record.tracking_state, "logged");
+      assert.equal(data.record.adherence_status, save.adherence_status);
+      assert.equal(data.record.local_date, date);
+      assert.equal(data.record.timezone, "Asia/Kathmandu");
+      assert.equal(typeof data.record.logged_at, "string");
+      assert.equal(typeof data.record.updated_at, "string");
+      assert.equal(data.record.note, save.meal_key === "meal-1" ? "Ate half"
+        : save.meal_key === "meal-3" ? "Out for dinner" : null);
+      assert.equal(data.record.photo_url, save.meal_key === "meal-1" ? save.photo_url : null);
+    }
+
+    const logs = await db.collection(`client_meal_logs/client/days/${date}/plans`).get();
+    assert.equal(logs.size, 1);
+    const log = logs.docs[0]!;
+    assert.equal(log.id, `${plan.id}:1`);
+    const stored = log.get("records") as Record<string, Record<string, unknown>>;
+    assert.deepEqual(Object.keys(stored).sort(), ["meal-0", "meal-1", "meal-2", "meal-3"]);
+    for (const [index, save] of saves.entries()) {
+      const record = stored[save.meal_key]!;
+      assert.equal(record.client_id, "client");
+      assert.equal(record.plan_id, plan.id);
+      assert.equal(record.plan_version, 1);
+      assert.equal(record.meal_id, save.meal_key);
+      assert.equal(record.meal_name, names[index]);
+      assert.equal(record.tracking_state, "logged");
+      assert.equal(record.adherence_status, save.adherence_status);
+      assert.equal(record.local_date, date);
+      assert.equal(record.timezone, "Asia/Kathmandu");
+      assert.equal(record.note, save.meal_key === "meal-1" ? "Ate half"
+        : save.meal_key === "meal-3" ? "Out for dinner" : null);
+      assert.equal(record.photo_url, save.meal_key === "meal-1" ? save.photo_url : null);
+      assert(record.logged_at instanceof Timestamp);
+      assert(record.updated_at instanceof Timestamp);
+    }
+    assert(log.get("updated_at") instanceof Timestamp);
+
+    const beforeDuplicate = (await log.ref.get()).data();
+    const duplicate = await write({
+      meal_key: "meal-0", status: "skipped", adherence_status: "skipped",
+      tracking_state: "logged", meal_name: "Breakfast", note: "duplicate",
+    }).expect(200);
+    assert.equal(duplicate.body.data.status, "logged");
+    assert.equal(duplicate.body.data.already_recorded, true);
+    assert.equal(duplicate.body.data.record.adherence_status, "followed");
+    assert.equal(duplicate.body.data.record.note, null);
+    assert.deepEqual((await log.ref.get()).data(), beforeDuplicate);
+
+    const originalLoggedAt = stored["meal-1"]!.logged_at as Timestamp;
+    const edited = await write({
+      meal_key: "meal-1", status: "logged", adherence_status: "replaced",
+      tracking_state: "logged", edit: true, meal_name: "Snack", note: "  Updated note  ",
+    }).expect(200);
+    assert.equal(edited.body.data.status, "logged");
+    assert.equal(edited.body.data.already_recorded, false);
+    assert.equal(edited.body.data.record.adherence_status, "replaced");
+    assert.equal(edited.body.data.record.note, "Updated note");
+    assert.equal(edited.body.data.record.photo_url, "https://example.com/meal.jpg");
+    assert.equal(edited.body.data.record.logged_at, originalLoggedAt.toDate().toISOString());
+    const editedLog = await log.ref.get();
+    const editedRecords = editedLog.get("records") as Record<string, Record<string, unknown>>;
+    assert.deepEqual(Object.keys(editedRecords).sort(), ["meal-0", "meal-1", "meal-2", "meal-3"]);
+    assert.equal(editedRecords["meal-1"]!.adherence_status, "replaced");
+    assert.equal(editedRecords["meal-1"]!.note, "Updated note");
+    assert.equal(editedRecords["meal-1"]!.photo_url, "https://example.com/meal.jpg");
+    const editedLoggedAt = editedRecords["meal-1"]!.logged_at;
+    assert(editedLoggedAt instanceof Timestamp);
+    assert(editedLoggedAt.isEqual(originalLoggedAt));
+    assert(editedRecords["meal-1"]!.updated_at instanceof Timestamp);
+    assert(editedLog.get("updated_at") instanceof Timestamp);
+
+    const after = (await request(api).get(path).set(bearer("client")).expect(200)).body.data;
+    assert.deepEqual(Object.keys(after.records).sort(), ["meal-0", "meal-1", "meal-2", "meal-3"]);
+    assert.equal(after.records["meal-0"].meal_name, "Breakfast");
+    assert.equal(after.records["meal-0"].note, null);
+    assert.equal(after.records["meal-0"].photo_url, null);
+    assert.equal(after.records["meal-1"].adherence_status, "replaced");
+    assert.equal(after.records["meal-1"].note, "Updated note");
+    assert.equal(after.records["meal-1"].logged_at, originalLoggedAt.toDate().toISOString());
+    assert.equal(typeof after.records["meal-1"].updated_at, "string");
+    assert.equal(after.records["meal-2"].photo_url, null);
+    assert.equal(after.records["meal-3"].adherence_status, "skipped");
+
+    denied(await request(api).get(path).set(bearer("other")));
+    denied(await write({ meal_key: "meal-0", status: "logged", adherence_status: "followed" }, "other"));
+    await write({ meal_key: "meal-0", status: "logged", adherence_status: "followed",
+      client_id: "other" }).expect(400);
+    const directUrl = `http://${dbHost}/v1/projects/${project}` +
+      `/databases/(default)/documents/${log.ref.path}`;
+    for (const uid of ["client", "other"]) {
+      assert.equal((await fetch(directUrl, { headers: bearer(uid) })).status, 403);
+      assert.equal((await fetch(directUrl, {
+        method: "PATCH", headers: { ...bearer(uid), "Content-Type": "application/json" },
+        body: JSON.stringify({ fields: { statuses: { mapValue: { fields: {} } } } }),
+      })).status, 403);
+    }
+  });
+
   it("distinguishes no assigned plan from invalid daily-meals authentication", async () => {
     await db.doc("diet_plans/other-client").set({ client_id: "other", status: "published", version: 1,
       published_at: Timestamp.now(), meal_days: scheduled("rice") });

@@ -957,6 +957,21 @@ void main() {
     });
   }
 
+  testWidgets('saves followed with a blank note and no photo', (tester) async {
+    final repository = _MealPlanRepository();
+    await _openDailyMeals(tester, repository);
+    await tester.pumpAndSettle();
+
+    await _saveMealStatus(tester, 'meal-1', 'followed', note: '   ');
+
+    final write = repository.writes.single;
+    expect(write['adherence_status'], 'followed');
+    expect(write.containsKey('note'), isFalse);
+    expect(write.containsKey('photo_url'), isFalse);
+    expect(find.text('Meal saved as Followed.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('editing a saved meal updates the status and note', (
     tester,
   ) async {

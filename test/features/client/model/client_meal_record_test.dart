@@ -67,6 +67,14 @@ void main() {
 
     final blankNote = build(note: '   ');
     expect(blankNote.note, isNull);
+
+    final fromServer = ClientMealRecord.fromJson({
+      ...plain.toJson(),
+      'note': null,
+      'photo_url': null,
+    });
+    expect(fromServer.note, isNull);
+    expect(fromServer.photoUrl, isNull);
   });
 
   test('skipped is a completed logged report, not pending', () {
