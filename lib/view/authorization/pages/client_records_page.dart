@@ -95,6 +95,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   bool _refreshing = false;
   late final AppLifecycleListener _lifecycle;
   late final Timer _refreshTimer;
+  final _workspaceScroll = ScrollController();
+  bool _recordsOpen = false;
   String? _existingSubmissionPlanId;
   String? _recentPlanId;
   String get clientPath => 'clients/${Uri.encodeComponent(widget.clientId)}';
@@ -121,12 +123,23 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   void dispose() {
     _lifecycle.dispose();
     _refreshTimer.cancel();
+    _workspaceScroll.dispose();
     super.dispose();
   }
 
   void _refreshVisible() {
     if (!saving && (ModalRoute.isCurrentOf(context) ?? true)) {
       unawaited(_refresh());
+    }
+  }
+
+  void _toggleRecords() {
+    setState(() {
+      _recordsOpen = !_recordsOpen;
+      if (_recordsOpen) _load();
+    });
+    if (_recordsOpen && _workspaceScroll.hasClients) {
+      _workspaceScroll.jumpTo(0);
     }
   }
 
@@ -140,6 +153,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final clientId = widget.clientId;
     final plansOnly = widget.plansOnly;
     final selectedCategory = category;
+    final recordsOpen = _recordsOpen;
     final plansPath = '$clientPath/diet-plans';
     final recordsPath = selectedCategory == 'weight-history'
         ? '$clientPath/weight-history'
@@ -148,6 +162,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final isClient = session?.role == FitNepRole.client;
     final (records, managedPlans, publishedPlans) = await (
       plansOnly ||
+              (session?.role == FitNepRole.dietitian && !recordsOpen) ||
               selectedCategory == 'meal-photos' ||
               selectedCategory == 'progress-photos'
           ? Future.value(
@@ -577,6 +592,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         ? null
         : (clientId: widget.clientId, viewerId: viewer.uid);
     final isClient = role == FitNepRole.client;
+    final canToggleRecords = !widget.plansOnly && role == FitNepRole.dietitian;
+    final showRecordsFirst = canToggleRecords && _recordsOpen;
     final mayManage = AuthorizationService(role)
         .hasPermission('manage_diet_plans');
     final mayManageConsultations = AuthorizationService(role)
@@ -593,6 +610,14 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               : 'Records and diet plans',
         ),
         actions: [
+          if (canToggleRecords)
+            IconButton(
+              tooltip: _recordsOpen ? 'Hide records' : 'Show records',
+              isSelected: _recordsOpen,
+              onPressed: _toggleRecords,
+              icon: const Icon(Icons.folder_outlined),
+              selectedIcon: const Icon(Icons.folder_open_outlined),
+            ),
           IconButton(
             tooltip: 'Refresh',
             onPressed: saving ? null : _refresh,
@@ -645,9 +670,103 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                 final hasPlans = isClient
                     ? publishedPlans.isNotEmpty
                     : managedPlans.isNotEmpty;
+                final recordsSection = <Widget>[
+                  if (!widget.plansOnly &&
+                      (!canToggleRecords || showRecordsFirst)) ...[
+                    if (!showRecordsFirst) const SizedBox(height: 24),
+                    Text(
+                      'Records',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: categoryAvailable ? category : null,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Record category',
+                      ),
+                      items: [
+                        for (final entry in availableCategories.entries)
+                          DropdownMenuItem(
+                            value: entry.key,
+                            child: Text(
+                              entry.value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null && value != category) {
+                          setState(() {
+                            category = value;
+                            _load();
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    if (!categoryAvailable)
+                      const Text('This record category is unavailable.')
+                    else if (category == 'meal-photos') ...[
+                      if (photoTarget != null && _showsMealPhotos(role))
+                        MealPhotoHistorySection(
+                          target: photoTarget,
+                          onOpenPhoto: (photoId) =>
+                              _openMealPhoto(photoTarget, photoId),
+                        ),
+                    ] else if (category == 'progress-photos') ...[
+                      if (photoTarget != null && _showsProgress(role))
+                        OutlinedButton.icon(
+                          onPressed: () => ProgressPhotoHistoryPage.open(
+                            context,
+                            photoTarget,
+                          ),
+                          icon: const Icon(Icons.photo_library_outlined),
+                          label: const Text('View photo history'),
+                        ),
+                    ] else if (snapshot.connectionState ==
+                        ConnectionState.waiting)
+                      const FitLoadingState(label: 'Loading records')
+                    else ...[
+                      if (recordsError != null) Text(recordsError),
+                      if (records.isEmpty && recordsError == null)
+                        Text(
+                          'No entries yet for ${categories[category]!.toLowerCase()}.',
+                        ),
+                      for (final record in records)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: FitCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 4,
+                              children: [
+                                Text(
+                                  _recordedAt(record['recorded_at']),
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                for (final entry
+                                    in (record['details'] as Map).entries)
+                                  Text(switch ((category, entry.key)) {
+                                    ('weight-history', 'height_cm') =>
+                                      'Height: ${entry.value} cm',
+                                    ('weight-history', 'weight_kg') =>
+                                      'Weight: ${entry.value} kg',
+                                    _ =>
+                                      '${entry.key.toString().replaceAll('_', ' ')}: ${entry.value}',
+                                  }),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ],
+                ];
                 final workspace = RefreshIndicator(
                   onRefresh: _refresh,
                   child: ListView(
+                    controller: canToggleRecords ? _workspaceScroll : null,
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: isClient
                         ? ClientPlanContent.padding
@@ -658,6 +777,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                             16 + MediaQuery.paddingOf(context).bottom,
                           ),
                     children: [
+                      if (showRecordsFirst) ...[
+                        ...recordsSection,
+                        const SizedBox(height: 24),
+                      ],
                       Wrap(
                         alignment: WrapAlignment.spaceBetween,
                         crossAxisAlignment: WrapCrossAlignment.center,
@@ -812,98 +935,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                             ],
                           ),
                         ),
-                      if (!widget.plansOnly) ...[
-                        const SizedBox(height: 24),
-                        Text(
-                          'Records',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 8),
-                        DropdownButtonFormField<String>(
-                          initialValue: categoryAvailable ? category : null,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Record category',
-                          ),
-                          items: [
-                            for (final entry in availableCategories.entries)
-                              DropdownMenuItem(
-                                value: entry.key,
-                                child: Text(
-                                  entry.value,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: (value) {
-                            if (value != null) {
-                              setState(() {
-                                category = value;
-                                _load();
-                              });
-                            }
-                          },
-                        ),
-                        const SizedBox(height: 16),
-                        if (!categoryAvailable)
-                          const Text('This record category is unavailable.')
-                        else if (category == 'meal-photos') ...[
-                          if (photoTarget != null && _showsMealPhotos(role))
-                            MealPhotoHistorySection(
-                              target: photoTarget,
-                              onOpenPhoto: (photoId) =>
-                                  _openMealPhoto(photoTarget, photoId),
-                            ),
-                        ] else if (category == 'progress-photos') ...[
-                          if (photoTarget != null && _showsProgress(role))
-                            OutlinedButton.icon(
-                              onPressed: () => ProgressPhotoHistoryPage.open(
-                                context,
-                                photoTarget,
-                              ),
-                              icon: const Icon(Icons.photo_library_outlined),
-                              label: const Text('View photo history'),
-                            ),
-                        ] else if (snapshot.connectionState ==
-                            ConnectionState.waiting)
-                          const FitLoadingState(label: 'Loading records')
-                        else ...[
-                          if (recordsError != null) Text(recordsError),
-                          if (records.isEmpty && recordsError == null)
-                            Text(
-                              'No entries yet for ${categories[category]!.toLowerCase()}.',
-                            ),
-                          for (final record in records)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: FitCard(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  spacing: 4,
-                                  children: [
-                                    Text(
-                                      _recordedAt(record['recorded_at']),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleSmall,
-                                    ),
-                                    for (final entry
-                                        in (record['details'] as Map).entries)
-                                      Text(switch ((category, entry.key)) {
-                                        ('weight-history', 'height_cm') =>
-                                          'Height: ${entry.value} cm',
-                                        ('weight-history', 'weight_kg') =>
-                                          'Weight: ${entry.value} kg',
-                                        _ =>
-                                          '${entry.key.toString().replaceAll('_', ' ')}: ${entry.value}',
-                                      }),
-                                  ],
-                                ),
-                              ),
-                            ),
-                        ],
-                      ],
+                      if (!canToggleRecords) ...recordsSection,
                     ],
                   ),
                 );

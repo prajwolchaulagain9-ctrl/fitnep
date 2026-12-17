@@ -113,34 +113,48 @@ void main() {
     expect(repository.previewRequests, isEmpty);
   });
 
-  testWidgets('dietitians are not offered the Meal photos category', (
-    tester,
-  ) async {
-    final repository = _Photos();
-    await _open(
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('dietitians can show and hide all record categories ($mode)', (
       tester,
-      repository,
-      ThemeMode.light,
-      path: _assignedRecords,
-      role: FitNepRole.dietitian,
-      viewerId: 'dietitian-1',
-    );
-    final category = find.byType(DropdownButtonFormField<String>);
-    await tester.scrollUntilVisible(category, 160);
-    await _tap(tester, category);
-    for (final other in [
-      'Nutrition records',
-      'Progress photos',
-      'Device activity',
-      'Measurement history',
-    ]) {
-      expect(find.text(other), findsWidgets);
-    }
-    expect(find.text('Meal photos'), findsNothing);
-    expect(find.byType(MealPhotoHistorySection), findsNothing);
-    expect(repository.listRequests, isEmpty);
-    expect(tester.takeException(), isNull);
-  });
+    ) async {
+      final repository = _Photos();
+      await _open(
+        tester,
+        repository,
+        mode,
+        path: _assignedRecords,
+        role: FitNepRole.dietitian,
+        viewerId: 'dietitian-1',
+      );
+      final toggle = find.byTooltip('Show records');
+      final category = find.byType(DropdownButtonFormField<String>);
+      expect(toggle.hitTestable(), findsOneWidget);
+      expect(category, findsNothing);
+      await _tap(tester, toggle);
+      expect(category.hitTestable(), findsOneWidget);
+      await _tap(tester, category);
+      for (final other in [
+        'Nutrition records',
+        'Progress photos',
+        'Device activity',
+        'Measurement history',
+      ]) {
+        expect(find.text(other), findsWidgets);
+      }
+      expect(find.text('Meal photos'), findsNothing);
+      await _tap(tester, find.text('Progress photos').last);
+      final history = find.text('View photo history');
+      expect(history.hitTestable(), findsOneWidget);
+      await _tap(tester, find.byTooltip('Hide records'));
+      expect(category, findsNothing);
+      expect(history, findsNothing);
+      await _tap(tester, toggle);
+      expect(history.hitTestable(), findsOneWidget);
+      expect(find.byType(MealPhotoHistorySection), findsNothing);
+      expect(repository.listRequests, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('admins viewing client plans are not shown meal photos', (
     tester,

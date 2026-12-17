@@ -486,6 +486,20 @@ Future<ProviderContainer> _open(
   return container;
 }
 
+Future<void> _revealPlanAction(WidgetTester tester, Finder action) async {
+  await tester.scrollUntilVisible(
+    action.hitTestable(),
+    100,
+    scrollable: find
+        .descendant(
+          of: find.byType(ListView).last,
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets('My profile opens saved health information without a package', (
@@ -887,11 +901,9 @@ void main() {
         ),
       );
       expect(find.text('Create New Plan'), findsOneWidget);
-      // The consultation panel sits above the record categories.
-      await tester.scrollUntilVisible(
-        find.text('You do not have permission to access this feature.'),
-        200,
-      );
+      expect(repository.recordRequests, 0);
+      await tester.tap(find.byTooltip('Show records'));
+      await tester.pumpAndSettle();
       expect(
         find.text('You do not have permission to access this feature.'),
         findsOneWidget,
@@ -899,6 +911,8 @@ void main() {
       container.read(authorizationRefreshProvider.notifier).refresh();
       await tester.pumpAndSettle();
       expect(repository.recordRequests, 1);
+      await tester.tap(find.byTooltip('Hide records'));
+      await tester.pumpAndSettle();
       final editPlan = find.text('Edit plan');
       await tester.scrollUntilVisible(editPlan, 150);
       await tester.pump();
@@ -1916,6 +1930,7 @@ void main() {
       repository.submitResponse = (_) async => {
         'plan': repository.plans.single,
       };
+      await _revealPlanAction(tester, submit);
       await tester.tap(submit);
       await tester.pumpAndSettle();
       expect(
@@ -1929,7 +1944,7 @@ void main() {
         if (!reply.isCompleted) reply.complete({});
       });
       repository.submitResponse = (_) => reply.future;
-      await tester.ensureVisible(submit);
+      await _revealPlanAction(tester, submit);
       await tester.tap(submit);
       await tester.pump();
       expect(
@@ -2159,7 +2174,7 @@ void main() {
         expect(tester.widget<TextButton>(submitButton).onPressed, isNotNull);
         expect(find.text(_submissionConfirmation), findsNothing);
 
-        await tester.ensureVisible(submitButton);
+        await _revealPlanAction(tester, submitButton);
         await tester.tap(submitButton);
         await tester.pumpAndSettle();
         expect(repository.updates, [
@@ -2245,7 +2260,7 @@ void main() {
             findsOneWidget,
           );
           expect(tester.widget<TextButton>(submitButton).onPressed, isNotNull);
-          await tester.ensureVisible(submitButton);
+          await _revealPlanAction(tester, submitButton);
           await tester.tap(submitButton);
           await tester.pumpAndSettle();
         }
