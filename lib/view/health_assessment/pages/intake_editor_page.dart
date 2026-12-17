@@ -533,7 +533,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
       setState(() => _applyWorkspace(saved));
       ref.invalidate(clientOnboardingJourneyProvider(widget.clientId));
       ref.invalidate(ownClientIntakeProvider(widget.clientId));
-      ref.invalidate(clientWeightHistoryProvider(widget.clientId));
+      ref.invalidate(clientMeasurementHistoryProvider(widget.clientId));
       ref.invalidate(clientBmiCheckInProvider(widget.clientId));
       final router = GoRouter.maybeOf(context);
       _announce(

@@ -39,7 +39,7 @@ final clientHealthSnapshotProvider = FutureProvider.autoDispose
     .family<ClientHealthSnapshot, String>((ref, uid) async {
       final (history, setup, profile) = await (
         AsyncValue.guard(
-          () => ref.watch(clientWeightHistoryProvider(uid).future),
+          () => ref.watch(clientMeasurementHistoryProvider(uid).future),
         ),
         AsyncValue.guard(
           () => ref.watch(clientOnboardingProgressProvider(uid).future),
@@ -56,18 +56,33 @@ final clientHealthSnapshotProvider = FutureProvider.autoDispose
       );
     }, retry: (_, _) => null);
 
-/// The client's weight history, oldest first. Each submitted intake version
-/// with a weight contributes one entry; nothing here writes data.
-final clientWeightHistoryProvider = FutureProvider.autoDispose
-    .family<List<WeightEntry>, String>((ref, uid) async {
+/// Submitted intake measurements, including BMI check-ins, oldest first.
+final clientMeasurementHistoryProvider = FutureProvider.autoDispose
+    .family<List<MeasurementEntry>, String>((ref, uid) async {
       ref.watch(authorizationEpochProvider);
       final rows = await ref
           .watch(authorizationRepositoryProvider)
           .all('clients/${Uri.encodeComponent(uid)}/weight-history', 'records');
-      final entries = <WeightEntry>[
-        for (final row in rows) ?WeightEntry.fromJson(row),
+      final entries = <MeasurementEntry>[
+        for (final row in rows) ?MeasurementEntry.fromJson(row),
       ]..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
       return entries;
+    }, retry: (_, _) => null);
+
+final clientWeightHistoryProvider = FutureProvider.autoDispose
+    .family<List<WeightEntry>, String>((ref, uid) async {
+      final entries = await ref.watch(
+        clientMeasurementHistoryProvider(uid).future,
+      );
+      return [
+        for (final entry in entries)
+          if (entry.weightKg case final weight?)
+            WeightEntry(
+              weightKg: weight,
+              heightCm: entry.heightCm,
+              recordedAt: entry.recordedAt,
+            ),
+      ];
     }, retry: (_, _) => null);
 
 final clientBmiCheckInProvider = FutureProvider.autoDispose

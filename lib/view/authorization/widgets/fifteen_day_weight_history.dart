@@ -24,7 +24,8 @@ class FifteenDayWeightHistory extends ConsumerWidget {
             children: [
               Text(friendlyErrorMessage(error, action: 'load weight history')),
               TextButton(
-                onPressed: () => ref.invalidate(history),
+                onPressed: () =>
+                    ref.invalidate(clientMeasurementHistoryProvider(clientId)),
                 child: const Text('Try again'),
               ),
             ],

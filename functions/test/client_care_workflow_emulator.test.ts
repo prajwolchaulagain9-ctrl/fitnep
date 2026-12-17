@@ -403,10 +403,21 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(complete.get("weight_reminder_completed_period").toMillis(), expected);
     assert.equal(complete.get("weight_kg"), undefined);
     assert.equal((await otherPreferences.get()).get("weight_reminder_completed_period"), undefined);
+    const legacyDate = Timestamp.fromMillis(submitted.get("submitted_at").toMillis() - 86_400_000);
+    await db.doc("client_intakes/client/versions/legacy-height").set({
+      client_id: "client", submitted_at: legacyDate, health_information: { height_cm: 170 },
+    });
+    await db.doc("client_intakes/client/versions/legacy-weight").set({
+      client_id: "client", submitted_at: legacyDate, health_information: { weight_kg: 68 },
+    });
     const history = await api.get("/clients/client/weight-history").auth(owner, { type: "bearer" }).expect(200);
     assert.deepEqual(history.body.data.records.filter((record: { id: string }) => record.id === "2"), [
       { id: "2", details: { weight_kg: 70, height_cm: 175 }, recorded_at: submitted.get("submitted_at").toDate().toISOString() },
     ]);
+    assert.deepEqual(Object.fromEntries(history.body.data.records
+      .filter((record: { id: string }) => record.id.startsWith("legacy-"))
+      .map((record: { id: string; details: object }) => [record.id, record.details])),
+      { "legacy-height": { height_cm: 170 }, "legacy-weight": { weight_kg: 68 } });
     await api.get("/clients/client/weight-history").auth(other, { type: "bearer" }).expect(403);
 
     await save(next).expect(200);

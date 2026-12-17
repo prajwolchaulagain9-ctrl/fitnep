@@ -25,7 +25,7 @@ class ClientWellnessPage extends ConsumerWidget {
     final history = ref.watch(clientWeightHistoryProvider(clientId));
 
     Future<void> refresh() async {
-      ref.invalidate(clientWeightHistoryProvider(clientId));
+      ref.invalidate(clientMeasurementHistoryProvider(clientId));
       ref.invalidate(reminderPreferencesProvider(clientId));
       await Future.wait<Object?>([
         ref.read(clientHealthSnapshotProvider(clientId).future),
@@ -80,7 +80,7 @@ class ClientWellnessPage extends ConsumerWidget {
                           const SizedBox(height: 12),
                           OutlinedButton.icon(
                             onPressed: () => ref.invalidate(
-                              clientWeightHistoryProvider(clientId),
+                              clientMeasurementHistoryProvider(clientId),
                             ),
                             icon: const Icon(Icons.refresh_rounded),
                             label: const Text('Try again'),

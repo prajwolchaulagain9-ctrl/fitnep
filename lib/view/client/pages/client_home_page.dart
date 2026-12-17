@@ -140,7 +140,7 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
         child: RefreshIndicator(
           onRefresh: () async {
             ref.invalidate(clientOnboardingJourneyProvider(clientId));
-            ref.invalidate(clientWeightHistoryProvider(clientId));
+            ref.invalidate(clientMeasurementHistoryProvider(clientId));
             ref.invalidate(clientBmiCheckInProvider(clientId));
             _refreshDashboardRecords();
             await Future.wait<Object?>([

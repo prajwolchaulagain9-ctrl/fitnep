@@ -92,10 +92,10 @@ void main() {
   });
 
   test('a legacy weight uses the last valid submitted height or setup', () {
-    final legacy = WeightEntry.fromJson(
+    final legacy = MeasurementEntry.fromJson(
       _record('legacy', 60, '2026-03-01T04:00:00Z', height: 0),
     )!;
-    final previous = WeightEntry.fromJson(
+    final previous = MeasurementEntry.fromJson(
       _record('previous', 65, '2026-02-01T04:00:00Z', height: 170),
     )!;
     const setup = ClientOnboardingProgress(
@@ -117,6 +117,50 @@ void main() {
     expect(withSetup.heightCm, 160);
     expect(withSetup.weightKg, 60);
   });
+
+  test(
+    'history keeps partial measurements and sorts submitted records',
+    () async {
+      const clientId = 'wellness-client';
+      final api = _HistoryApi([
+        {
+          'recorded_at': '2026-03-01T09:45:00+05:45',
+          'details': {'height_cm': 172},
+        },
+        _record('older', 65, '2026-02-01T04:00:00Z'),
+        _record('invalid', 0, '2026-04-01T04:00:00Z'),
+      ]);
+      final container = ProviderContainer(
+        overrides: [authorizationRepositoryProvider.overrideWithValue(api)],
+      );
+      addTearDown(container.dispose);
+      final weights = container.listen(
+        clientWeightHistoryProvider(clientId),
+        (_, _) {},
+      );
+      addTearDown(weights.close);
+
+      final history = await container.read(
+        clientMeasurementHistoryProvider(clientId).future,
+      );
+      expect(history.map((entry) => entry.recordedAt), [
+        DateTime.utc(2026, 2, 1, 4),
+        DateTime.utc(2026, 3, 1, 4),
+      ]);
+      expect(history.first.heightCm, isNull);
+      expect(history.last.weightKg, isNull);
+      final snapshot = ClientHealthSnapshot.fromSaved(history: history);
+      expect(snapshot.heightCm, 172);
+      expect(snapshot.weightKg, 65);
+      expect(
+        (await container.read(clientWeightHistoryProvider(clientId).future))
+            .single
+            .weightKg,
+        65,
+      );
+      expect(api.paths, ['clients/wellness-client/weight-history']);
+    },
+  );
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     testWidgets('wellness page shows BMI and history at 320px 2x ($mode)', (

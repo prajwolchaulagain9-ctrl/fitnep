@@ -6,7 +6,7 @@ class ClientHealthSnapshot {
   const ClientHealthSnapshot({this.heightCm, this.weightKg, this.age});
 
   factory ClientHealthSnapshot.fromSaved({
-    required List<WeightEntry> history,
+    required List<MeasurementEntry> history,
     ClientOnboardingProgress? setup,
     int? age,
   }) {
@@ -14,12 +14,15 @@ class ClientHealthSnapshot {
         .where((entry) => entry.heightCm != null)
         .firstOrNull
         ?.heightCm;
+    final latestWeight = history.reversed
+        .where((entry) => entry.weightKg != null)
+        .firstOrNull
+        ?.weightKg;
     return ClientHealthSnapshot(
       heightCm:
           latestHeight ?? _measurement(IntakeField.height, setup?.heightCm),
       weightKg:
-          history.lastOrNull?.weightKg ??
-          _measurement(IntakeField.weight, setup?.weightKg),
+          latestWeight ?? _measurement(IntakeField.weight, setup?.weightKg),
       age: age,
     );
   }
@@ -35,27 +38,41 @@ class ClientHealthSnapshot {
   );
 }
 
-/// One weight and its optional height, recorded in a submitted intake version.
+/// Measurements recorded together in one submitted intake version.
+class MeasurementEntry {
+  const MeasurementEntry({
+    required this.recordedAt,
+    this.weightKg,
+    this.heightCm,
+  });
+
+  static MeasurementEntry? fromJson(Map<String, dynamic> json) {
+    final details = json['details'];
+    final date = json['recorded_at'];
+    if (details is! Map || date is! String) return null;
+    final weight = _measurement(IntakeField.weight, details['weight_kg']);
+    final height = _measurement(IntakeField.height, details['height_cm']);
+    final recordedAt = DateTime.tryParse(date);
+    if ((weight == null && height == null) || recordedAt == null) return null;
+    return MeasurementEntry(
+      weightKg: weight,
+      heightCm: height,
+      recordedAt: recordedAt.toUtc(),
+    );
+  }
+
+  final double? weightKg;
+  final double? heightCm;
+  final DateTime recordedAt;
+}
+
+/// A submitted measurement that can be plotted in the existing weight chart.
 class WeightEntry {
   const WeightEntry({
     required this.weightKg,
     required this.recordedAt,
     this.heightCm,
   });
-
-  static WeightEntry? fromJson(Map<String, dynamic> json) {
-    final details = json['details'];
-    final date = json['recorded_at'];
-    if (details is! Map || date is! String) return null;
-    final weight = _measurement(IntakeField.weight, details['weight_kg']);
-    final recordedAt = DateTime.tryParse(date);
-    if (weight == null || recordedAt == null) return null;
-    return WeightEntry(
-      weightKg: weight,
-      heightCm: _measurement(IntakeField.height, details['height_cm']),
-      recordedAt: recordedAt.toUtc(),
-    );
-  }
 
   final double weightKg;
   final double? heightCm;

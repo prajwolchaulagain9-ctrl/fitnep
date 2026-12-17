@@ -404,15 +404,18 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       const records = rows.docs.flatMap(doc => {
         const weight = doc.get("health_information.weight_kg");
         const recordedAt = doc.get("submitted_at");
-        if (doc.get("client_id") !== clientId || !Number.isFinite(weight) || weight < 1 || weight > 500 ||
-            !(recordedAt instanceof Timestamp)) return [];
+        if (doc.get("client_id") !== clientId || !(recordedAt instanceof Timestamp)) return [];
         const height = isOwner ? doc.get("health_information.height_cm") : undefined;
-        const { minValue, maxValue } = intakeFields.height_cm;
+        const validWeight = Number.isFinite(weight) &&
+          weight >= intakeFields.weight_kg.minValue && weight <= intakeFields.weight_kg.maxValue;
+        const validHeight = Number.isFinite(height) &&
+          height >= intakeFields.height_cm.minValue && height <= intakeFields.height_cm.maxValue;
+        if (!validWeight && !validHeight) return [];
         return [{
           id: doc.id,
           details: {
-            weight_kg: weight,
-            ...(Number.isFinite(height) && height >= minValue && height <= maxValue ? { height_cm: height } : {}),
+            ...(validWeight ? { weight_kg: weight } : {}),
+            ...(validHeight ? { height_cm: height } : {}),
           },
           recorded_at: recordedAt.toDate().toISOString(),
         }];
