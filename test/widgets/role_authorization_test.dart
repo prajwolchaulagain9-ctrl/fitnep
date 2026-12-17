@@ -19,6 +19,7 @@ import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/model/authorization/account.dart';
 import 'package:fitnep/view/authorization/pages/role_home_page.dart';
+import 'package:fitnep/view/client/pages/client_wellness_page.dart';
 import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
 import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
 import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
@@ -1478,7 +1479,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(weight);
       await tester.pumpAndSettle();
-      expect(find.text('BMI and weight'), findsOneWidget);
+      expect(find.byType(ClientWellnessPage), findsOneWidget);
       expect(
         repository.requestedPaths,
         contains('clients/account/weight-history'),

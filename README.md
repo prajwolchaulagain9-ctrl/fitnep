@@ -174,6 +174,15 @@ flutter run -d <device-id> --dart-define=AUTO_LOCAL_BACKEND=false
 See the [local and Render backend setup](docs/backend-selection.md) for the local
 API start command, Android USB forwarding, and troubleshooting.
 
+### Run Flutter checks before pushing
+
+Run the same dependency, formatting, analysis, and test checks as GitHub Actions
+from the repository root. On Windows, use Git Bash.
+
+```bash
+bash scripts/check-flutter.sh
+```
+
 ### Local demo with seeded accounts
 
 Use Node.js **22**, Java **21** or newer, and the Firebase CLI. In one terminal,
