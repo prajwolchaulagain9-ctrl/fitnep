@@ -698,11 +698,15 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(refreshed.plan.days[0].meals[1].reminder_id, "meal-breakfast");
     assert.deepEqual(refreshed.statuses, { "meal-1": "logged" });
     const refreshedDay = (await request(api).get(mealsPath).set(bearer("client")).expect(200)).body.data;
-    assert.deepEqual(refreshedDay.statuses, refreshed.statuses);
+    // A saved record stays on its original version and is not copied to the new version.
+    assert.deepEqual(refreshedDay.statuses, {});
+    assert.equal(refreshedDay.records, undefined);
+    const previousVersionLog = await db.doc(`client_meal_logs/client/days/${refreshedDay.scheduled_date}/plans/${id}:2`).get();
+    assert.equal(previousVersionLog.get("statuses")["meal-0"], "logged");
     await request(api).put(mealsPath).set(bearer("client")).send({
       plan_id: id, plan_version: 3, scheduled_date: refreshedDay.scheduled_date, meal_key: "meal-1", status: "logged",
-    }).expect(200, { data: { status: "logged", already_recorded: true } });
-    assert.equal(await revision("client"), 3);
+    }).expect(200, { data: { status: "logged", already_recorded: false } });
+    assert.equal(await revision("client"), 4);
     const unrelated = await request(api).get("/clients/other-client/diet-plans").set(bearer("other-client")).expect(200);
     assert.deepEqual(unrelated.body.data.plans, []);
     await request(api).get(detailPath).set(bearer("other-client")).expect(403);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../model/authorization/account.dart';
 import '../../../model/client/client_meal_record.dart';
 import '../../../model/client/client_meals.dart';
 import '../../../repo/authorization/published_diet_plan_cache.dart';
@@ -296,12 +297,23 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
                 isToday &&
                 saved == null &&
                 savedPlan == null;
+            final editWindowMessage = !widget.isPreview && !isToday
+                ? (date != null &&
+                          schedule.today != null &&
+                          date.compareTo(schedule.today!) < 0
+                      ? 'The edit window has closed for this day. Meals can be edited only on the scheduled day in Nepal time.'
+                      : 'Meals can be recorded or edited only on the scheduled day in Nepal time.')
+                : null;
             return _DailyMealContent(
               key: ValueKey((clientId, day.planId, day.version, day.date)),
               clientId: clientId,
               day: day,
               isPreview: widget.isPreview,
               showStatus: savedPlan == null,
+              editWindowMessage: editWindowMessage,
+              readOnlyMessage: widget.isPreview
+                  ? 'Meal tracking is view-only in preview.'
+                  : editWindowMessage,
               onSave: canMark
                   ? (mealKey, adherence, note, edit) =>
                         ref.read(saveClientMealStatusProvider)(
@@ -330,6 +342,8 @@ class _DailyMealContent extends StatefulWidget {
     required this.day,
     required this.isPreview,
     required this.showStatus,
+    required this.editWindowMessage,
+    required this.readOnlyMessage,
     required this.onSave,
     super.key,
   });
@@ -338,6 +352,8 @@ class _DailyMealContent extends StatefulWidget {
   final ClientMealDay day;
   final bool isPreview;
   final bool showStatus;
+  final String? editWindowMessage;
+  final String? readOnlyMessage;
   final Future<ClientMealSaveResult> Function(
     String mealKey,
     MealAdherenceStatus adherence,
@@ -468,6 +484,14 @@ class _DailyMealContentState extends State<_DailyMealContent> {
               ),
             ],
           ),
+        if (widget.editWindowMessage case final message?)
+          Text(
+            message,
+            key: const Key('meal_edit_window_notice'),
+            style: textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         if (canExpand)
           TextButton(
             onPressed: () => setState(() => _showAllMeals = !_showAllMeals),
@@ -482,6 +506,7 @@ class _DailyMealContentState extends State<_DailyMealContent> {
             showStatus: widget.showStatus,
             adherence: _adherenceFor(meal.key),
             note: _recordFor(meal.key)?.note,
+            readOnlyMessage: widget.readOnlyMessage,
             photoPicker: widget.isPreview
                 ? null
                 : MealPhotoPickerButton(
@@ -512,6 +537,7 @@ class _MealDetails extends StatelessWidget {
     required this.showStatus,
     required this.adherence,
     required this.note,
+    required this.readOnlyMessage,
     required this.canMark,
     required this.onSave,
     super.key,
@@ -522,6 +548,7 @@ class _MealDetails extends StatelessWidget {
   final bool showStatus;
   final MealAdherenceStatus? adherence;
   final String? note;
+  final String? readOnlyMessage;
   final bool canMark;
   final Future<ClientMealSaveResult> Function(
     MealAdherenceStatus adherence,
@@ -543,6 +570,7 @@ class _MealDetails extends StatelessWidget {
         note: note,
         canEdit: canMark,
         startEditing: editing && canMark,
+        readOnlyMessage: readOnlyMessage,
         onSave: save,
       ),
     );
@@ -700,6 +728,7 @@ class _MealTrackingSheet extends StatefulWidget {
     required this.note,
     required this.canEdit,
     required this.startEditing,
+    required this.readOnlyMessage,
     required this.onSave,
   });
 
@@ -708,6 +737,7 @@ class _MealTrackingSheet extends StatefulWidget {
   final String? note;
   final bool canEdit;
   final bool startEditing;
+  final String? readOnlyMessage;
   final Future<ClientMealSaveResult> Function(
     MealAdherenceStatus adherence,
     String? note,
@@ -759,6 +789,12 @@ class _MealTrackingSheetState extends State<_MealTrackingSheet> {
       if (ModalRoute.of(context)?.isCurrent == true) {
         Navigator.of(context).pop((status: applied, edited: edit));
       }
+    } on AuthorizationFailure catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = failure.message;
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -872,9 +908,11 @@ class _MealTrackingSheetState extends State<_MealTrackingSheet> {
           icon: const Icon(Icons.edit_outlined),
           label: const Text('Edit'),
         ),
-      if (!widget.canEdit && current == null)
+      if (!widget.canEdit)
         Text(
-          'You can mark meals only for today.',
+          widget.readOnlyMessage ??
+              'You can mark or edit meals only on the scheduled day in Nepal time.',
+          key: const Key('meal_sheet_read_only_notice'),
           style: theme.textTheme.bodySmall?.copyWith(
             color: colors.onSurfaceVariant,
           ),

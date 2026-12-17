@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
+import 'package:fitnep/model/authorization/account.dart';
 import 'package:fitnep/model/authorization/diet_plan.dart';
 import 'package:fitnep/model/client/client_meals.dart';
 import 'package:fitnep/model/onboarding/onboarding_journey.dart';
@@ -1106,6 +1107,62 @@ void main() {
     expect(find.text('Pending'), findsNWidgets(2));
   });
 
+  testWidgets('shows a clear notice after the edit window closes and keeps saved records', (
+    tester,
+  ) async {
+    final repository = _MealPlanRepository();
+    repository.statusesByDate[_mealYesterday] = {'meal-0': 'logged'};
+    await _openDailyMeals(tester, repository);
+    await tester.pumpAndSettle();
+
+    final previous = _mealDateControl('Previous day');
+    await tester.ensureVisible(previous);
+    await tester.tap(previous);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('meal_edit_window_notice')),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('edit window has closed'),
+      findsOneWidget,
+    );
+    expect(find.text('Followed'), findsOneWidget);
+    expect(find.byKey(const ValueKey('edit_meal_meal-0')), findsNothing);
+    expect(find.byKey(const ValueKey('mark_meal_meal-1')), findsNothing);
+
+    final card = find.byKey(const ValueKey('meal_card_meal-0'));
+    await tester.ensureVisible(card);
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('meal_sheet_read_only_notice')), findsOneWidget);
+    expect(find.byKey(const Key('edit_meal_status_button')), findsNothing);
+    expect(find.byKey(const Key('mark_meal_status_button')), findsNothing);
+  });
+
+  testWidgets('shows the server edit-window message when a save is rejected', (
+    tester,
+  ) async {
+    final repository = _MealPlanRepository()
+      ..writeError = const AuthorizationFailure(
+        'The edit window for this meal has closed. Meals can be edited only on the scheduled day in Nepal time.',
+      );
+    await _openDailyMeals(tester, repository);
+    await tester.pumpAndSettle();
+
+    await _saveMealStatus(tester, 'meal-1', 'skipped');
+
+    expect(
+      find.text(
+        'The edit window for this meal has closed. Meals can be edited only on the scheduled day in Nepal time.',
+      ),
+      findsOneWidget,
+    );
+    expect(repository.statuses, isEmpty);
+    expect(find.byKey(const Key('save_meal_status_button')), findsOneWidget);
+  });
+
   testWidgets('bottom navigation adapts to light and dark appearance', (
     tester,
   ) async {
@@ -1338,6 +1395,7 @@ class _MealPlanRepository extends Fake implements AuthorizationRepository {
   Map<String, Map<String, dynamic>> get records => recordsByDate[_mealToday]!;
   int get loads => dates.length;
   Completer<void>? writeGate;
+  Object? writeError;
 
   void finishLoad() =>
       requests.last.complete(_response(dates.last ?? _mealToday));
@@ -1369,6 +1427,7 @@ class _MealPlanRepository extends Fake implements AuthorizationRepository {
       final write = Map<String, dynamic>.of(data!);
       expect(write['scheduled_date'], _mealToday);
       writes.add(write);
+      if (writeError case final error?) throw error;
       if (writeGate case final gate?) await gate.future;
       final mealKey = write['meal_key'] as String;
       final existing = statuses.containsKey(mealKey);
