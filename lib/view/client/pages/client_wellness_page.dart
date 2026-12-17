@@ -13,6 +13,7 @@ import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 import '../widgets/client_bmi_check_in_card.dart';
 import '../widgets/client_dashboard_cards.dart';
+import '../widgets/progress_photo_card.dart';
 
 /// BMI, plan-based check-ins and measurements from submitted intake versions.
 class ClientWellnessPage extends ConsumerWidget {
@@ -105,6 +106,8 @@ class ClientWellnessPage extends ConsumerWidget {
                     ),
                     data: (items) => _MeasurementHistory(entries: items),
                   ),
+                  const SizedBox(height: 16),
+                  ProgressPhotoCard(clientId: clientId),
                   const SizedBox(height: 16),
                   ClientHydrationPreview(clientId: clientId),
                 ],
