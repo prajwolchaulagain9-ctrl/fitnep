@@ -516,7 +516,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual(teamHistory.body.data.records.map((row: { details: unknown }) => row.details),
       [{ weight_kg: 71, height_cm: 175 }, { weight_kg: 70, height_cm: 175 }]);
     await sharing.updateSharing("client", { shareNutritionRecords: false });
-    await weightHistory(dietitian).expect(403);
+    const withheldHistory = await weightHistory(dietitian).expect(403);
+    assert.equal(withheldHistory.body.code, "nutrition-sharing-required");
     await sharing.updateSharing("client", { shareNutritionRecords: true });
     assert.deepEqual((await preserved.get()).data(), original);
     assert.deepEqual((await v2.get()).data(), frozen);

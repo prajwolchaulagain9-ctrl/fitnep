@@ -12,6 +12,7 @@ import '../../../model/authorization/diet_plan_meals.dart';
 import '../../../model/client/published_diet_plan.dart';
 import '../../../model/nutrition/diet_plan_day.dart' as named;
 import '../../../model/nutrition/diet_plan_food.dart' as nutrition;
+import '../../shared/progress_timestamp.dart';
 import '../../routes/app_routes.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../consultations/widgets/consultation_card.dart';
@@ -864,7 +865,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                               icon: const Icon(Icons.photo_library_outlined),
                               label: const Text('View photo history'),
                             ),
-                        ] else ...[
+                        ] else if (snapshot.connectionState ==
+                            ConnectionState.waiting)
+                          const FitLoadingState(label: 'Loading records')
+                        else ...[
                           if (recordsError != null) Text(recordsError),
                           if (records.isEmpty && recordsError == null)
                             Text(
@@ -926,7 +930,9 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final text = value is String ? value : '';
     final date = DateTime.tryParse(text);
     if (date == null) return text.isEmpty ? 'Date not recorded' : text;
-    return DateFormat.yMMMd().add_jm().format(date.toLocal());
+    return category == 'weight-history'
+        ? formatProgressTimestamp(context, date)
+        : DateFormat.yMMMd().add_jm().format(date.toLocal());
   }
 
   Widget _planCard(Map<String, dynamic> plan, FitNepRole? role) {

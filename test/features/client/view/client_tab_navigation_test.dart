@@ -359,7 +359,7 @@ void main() {
     // Progress: the existing BMI and weight page.
     await open(ClientQuickAccess.progress);
     expect(find.byType(ClientWellnessPage), findsOneWidget);
-    expect(find.text('BMI and weight'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Progress'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

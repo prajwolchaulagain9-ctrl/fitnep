@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../../model/client/progress_photo.dart';
 import '../../../repo/client/progress_photo_repository.dart';
@@ -11,8 +10,9 @@ import '../../../viewmodel/client/progress_photo_history_controller.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/route_access_gate.dart';
+import '../../shared/progress_timestamp.dart';
 
-class ProgressPhotoHistoryPage extends ConsumerWidget {
+class ProgressPhotoHistoryPage extends ConsumerStatefulWidget {
   const ProgressPhotoHistoryPage({required this.viewer, super.key});
 
   final ProgressPhotoViewer viewer;
@@ -25,16 +25,60 @@ class ProgressPhotoHistoryPage extends ConsumerWidget {
       );
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProgressPhotoHistoryPage> createState() =>
+      _ProgressPhotoHistoryPageState();
+}
+
+class _ProgressPhotoHistoryPageState
+    extends ConsumerState<ProgressPhotoHistoryPage> {
+  AppLifecycleListener? _lifecycle;
+  bool get _sharedView => widget.viewer.clientId != widget.viewer.viewerId;
+  FutureProvider<List<ProgressPhoto>> get _provider =>
+      progressPhotoHistoryProvider(widget.viewer);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_sharedView) {
+      _lifecycle = AppLifecycleListener(
+        onResume: () {
+          if (ModalRoute.isCurrentOf(context) == true) {
+            ref.invalidate(_provider);
+          }
+        },
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openPhoto(ProgressPhoto photo) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _ProgressPhotoPreviewPage(
+          target: (viewer: widget.viewer, photoId: photo.id),
+          photo: photo,
+        ),
+      ),
+    );
+    if (mounted && _sharedView) ref.invalidate(_provider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final session = ref.watch(routeSessionProvider);
-    final provider = progressPhotoHistoryProvider(viewer);
+    final provider = _provider;
     return AppPage(
       title: 'Progress photo history',
       alignment: Alignment.topCenter,
       padding: const EdgeInsets.all(16),
       child: session.isLoading
           ? const FitLoadingState(label: 'Checking photo access')
-          : !_canView(viewer, session.asData?.value)
+          : !_canView(widget.viewer, session.asData?.value)
           ? const Text('Progress photos are unavailable for this account.')
           : ref
                 .watch(provider)
@@ -66,16 +110,14 @@ class ProgressPhotoHistoryPage extends ConsumerWidget {
                           clipBehavior: Clip.antiAlias,
                           child: ListTile(
                             leading: const Icon(Icons.photo_outlined),
-                            title: Text(_photoDate(context, photo)),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => Navigator.of(context).push<void>(
-                              MaterialPageRoute(
-                                builder: (_) => _ProgressPhotoPreviewPage(
-                                  target: (viewer: viewer, photoId: photo.id),
-                                  photo: photo,
-                                ),
+                            title: Text(
+                              formatProgressTimestamp(
+                                context,
+                                photo.recordedAt,
                               ),
                             ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => _openPhoto(photo),
                           ),
                         ),
                     ],
@@ -95,11 +137,6 @@ String _readError(Object error) => switch (error) {
   ProgressPhotoReadFailure(:final message) => message,
   _ => 'Please try again to load your progress photos.',
 };
-
-String _photoDate(BuildContext context, ProgressPhoto photo) =>
-    DateFormat.yMMMd(Localizations.localeOf(context).toLanguageTag())
-        .add_jm()
-        .format(photo.recordedAt.toLocal());
 
 class _ProgressPhotoPreviewPage extends ConsumerStatefulWidget {
   const _ProgressPhotoPreviewPage({required this.target, required this.photo});
@@ -180,7 +217,12 @@ class _ProgressPhotoPreviewPageState
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: 12,
                     children: [
-                      Text(_photoDate(context, widget.photo)),
+                      Text(
+                        formatProgressTimestamp(
+                          context,
+                          widget.photo.recordedAt,
+                        ),
+                      ),
                       _ProgressPhotoImage(key: ObjectKey(bytes), bytes: bytes),
                     ],
                   ),

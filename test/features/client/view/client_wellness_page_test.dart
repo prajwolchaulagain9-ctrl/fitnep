@@ -195,49 +195,68 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Latest recorded weight'), findsOneWidget);
       expect(find.text('62.5 kg'), findsOneWidget);
-      final localizations = MaterialLocalizations.of(
-        tester.element(find.byType(ClientWellnessPage)),
-      );
-      Finder row(int month) => find.widgetWithText(
-        ListTile,
-        localizations.formatMediumDate(DateTime.utc(2026, month, 1)),
+      Finder row(String date) => find.ancestor(
+        of: find.textContaining('$date 1, 2026'),
+        matching: find.byType(ListTile),
       );
       expect(
-        find.descendant(of: row(3), matching: find.text('Height · 175 cm')),
+        find.descendant(of: row('Mar'), matching: find.text('Height · 175 cm')),
         findsOneWidget,
       );
       expect(
-        find.descendant(of: row(3), matching: find.text('Weight · 62.5 kg')),
+        find.descendant(
+          of: row('Mar'),
+          matching: find.text('Weight · 62.5 kg'),
+        ),
         findsOneWidget,
       );
       expect(
-        find.descendant(of: row(2), matching: find.text('Height · 170.18 cm')),
+        find.descendant(
+          of: row('Feb'),
+          matching: find.text('Height · 170.18 cm'),
+        ),
         findsOneWidget,
       );
       expect(
-        find.descendant(of: row(2), matching: find.textContaining('Weight')),
+        find.descendant(
+          of: row('Feb'),
+          matching: find.textContaining('Weight'),
+        ),
         findsNothing,
       );
       expect(
-        find.descendant(of: row(1), matching: find.text('Weight · 65 kg')),
+        find.descendant(of: row('Jan'), matching: find.text('Weight · 65 kg')),
         findsOneWidget,
       );
       expect(
-        find.descendant(of: row(1), matching: find.textContaining('Height')),
+        find.descendant(
+          of: row('Jan'),
+          matching: find.textContaining('Height'),
+        ),
         findsNothing,
       );
       expect(
-        tester.getTopLeft(row(3)).dy,
-        lessThan(tester.getTopLeft(row(2)).dy),
+        tester.getTopLeft(row('Mar')).dy,
+        lessThan(tester.getTopLeft(row('Feb')).dy),
       );
       expect(
-        tester.getTopLeft(row(2)).dy,
-        lessThan(tester.getTopLeft(row(1)).dy),
+        tester.getTopLeft(row('Feb')).dy,
+        lessThan(tester.getTopLeft(row('Jan')).dy),
       );
       expect(find.textContaining('since first record'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(
+        find.text('Update measurements'),
+        -150,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Update measurements'), findsOneWidget);
-      expect(find.byType(FilledButton), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('View photo history'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Add progress photo'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   }
 

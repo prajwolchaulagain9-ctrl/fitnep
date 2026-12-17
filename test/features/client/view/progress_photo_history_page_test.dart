@@ -47,12 +47,12 @@ void main() {
                               if (options.queryParameters['after'] == null)
                                 {
                                   'id': 'older',
-                                  'recorded_at': '2026-12-17T12:00:00',
+                                  'recorded_at': '2026-12-16T20:00:00Z',
                                 }
                               else
                                 {
                                   'id': 'recent',
-                                  'recorded_at': '2026-12-18T12:00:00',
+                                  'recorded_at': '2026-12-17T20:00:00Z',
                                 },
                             ],
                             'next_cursor':
@@ -128,6 +128,10 @@ void main() {
       );
       expect(find.byType(Image), findsNothing);
       expect(find.text('Could not open this photo'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Could not load progress photos'), findsOneWidget);
+      expect(recent, findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

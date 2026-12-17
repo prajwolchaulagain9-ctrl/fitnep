@@ -7,6 +7,7 @@ import '../../../model/client/client_health_measurements.dart';
 import '../../../model/health_assessment/client_intake_form.dart';
 import '../../../model/notifications/weight_reminder_schedule.dart';
 import '../../../model/shared/nepal_time.dart';
+import '../../shared/progress_timestamp.dart';
 import '../../../repo/notifications/reminder_preferences_repository.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -29,6 +30,7 @@ class ClientWellnessPage extends ConsumerWidget {
     Future<void> refresh() async {
       ref.invalidate(clientMeasurementHistoryProvider(clientId));
       ref.invalidate(reminderPreferencesProvider(clientId));
+      ref.invalidate(clientBmiCheckInProvider(clientId));
       await Future.wait<Object?>([
         ref.read(clientHealthSnapshotProvider(clientId).future),
         ref.read(clientBmiCheckInProvider(clientId).future),
@@ -38,7 +40,7 @@ class ClientWellnessPage extends ConsumerWidget {
     final bmi = snapshot.value?.bmi;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('BMI and weight')),
+      appBar: AppBar(title: const Text('Progress')),
       body: SafeArea(
         top: false,
         child: RefreshIndicator(
@@ -257,7 +259,7 @@ class _MeasurementHistory extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final localizations = MaterialLocalizations.of(context);
-    final heightFormat = NumberFormat(
+    final measurementFormat = NumberFormat(
       '0.##',
       Localizations.localeOf(context).toString(),
     );
@@ -294,7 +296,7 @@ class _MeasurementHistory extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  '${_format(weights.last.value)} kg',
+                  '${measurementFormat.format(weights.last.value)} kg',
                   style: theme.textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -304,7 +306,7 @@ class _MeasurementHistory extends StatelessWidget {
                     label: change == 0
                         ? 'No change'
                         : '${change < 0 ? '↓' : '↑'} '
-                              '${_format(change.abs())} kg since first record',
+                              '${measurementFormat.format(change.abs())} kg since first record',
                     tone: FitTone.info,
                   ),
               ],
@@ -323,18 +325,14 @@ class _MeasurementHistory extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
               dense: true,
               leading: const Icon(Icons.straighten_outlined),
-              title: Text(
-                localizations.formatMediumDate(
-                  nepalWallClock(entry.recordedAt),
-                ),
-              ),
+              title: Text(formatProgressTimestamp(context, entry.recordedAt)),
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (entry.heightCm case final height?)
-                    Text('Height · ${heightFormat.format(height)} cm'),
+                    Text('Height · ${measurementFormat.format(height)} cm'),
                   if (entry.weightKg case final weight?)
-                    Text('Weight · ${_format(weight)} kg'),
+                    Text('Weight · ${measurementFormat.format(weight)} kg'),
                 ],
               ),
             ),
@@ -418,7 +416,3 @@ class _WeightUpdateCard extends ConsumerWidget {
     );
   }
 }
-
-String _format(double value) => value == value.roundToDouble()
-    ? value.toStringAsFixed(0)
-    : value.toStringAsFixed(1);

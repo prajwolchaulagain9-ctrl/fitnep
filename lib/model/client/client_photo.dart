@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 const maxClientPhotoBytes = 512 * 1024;
@@ -45,3 +46,11 @@ enum ClientPhotoFormat {
 }
 
 typedef ClientPhoto = ({Uint8List bytes, ClientPhotoFormat format});
+
+String newClientPhotoUploadId() {
+  final random = Random.secure();
+  return List.generate(
+    16,
+    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+}

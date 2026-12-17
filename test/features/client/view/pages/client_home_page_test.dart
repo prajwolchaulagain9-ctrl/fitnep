@@ -185,7 +185,7 @@ void main() {
     await tester.ensureVisible(save);
     await tester.tap(save);
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'BMI and weight'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Progress'), findsOneWidget);
     expect(find.text('Weight · 72 kg'), findsOneWidget);
   });
 

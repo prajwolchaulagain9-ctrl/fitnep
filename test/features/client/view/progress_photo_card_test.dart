@@ -40,6 +40,15 @@ void main() {
           InterceptorsWrapper(
             onRequest: (options, handler) {
               requests.add(options);
+              if (mode == ThemeMode.dark && requests.length == 1) {
+                handler.reject(
+                  DioException(
+                    requestOptions: options,
+                    type: DioExceptionType.receiveTimeout,
+                  ),
+                );
+                return;
+              }
               handler.resolve(
                 Response<Object?>(
                   requestOptions: options,
@@ -89,7 +98,20 @@ void main() {
       await tester.tap(upload);
       await tester.pumpAndSettle();
 
-      final request = requests.single;
+      if (mode == ThemeMode.dark) {
+        expect(find.byType(Image), findsOneWidget);
+        expect(find.textContaining('took too long'), findsOneWidget);
+        await tester.ensureVisible(upload);
+        await tester.tap(upload);
+        await tester.pumpAndSettle();
+        expect(requests, hasLength(2));
+        expect(
+          requests.last.headers['X-FitNep-Upload-Id'],
+          requests.first.headers['X-FitNep-Upload-Id'],
+        );
+      }
+      final request = requests.last;
+      expect(request.headers['X-FitNep-Upload-Id'], matches(r'^[a-f0-9]{32}$'));
       expect(request.method, 'POST');
       expect(request.path, 'clients/client-1/records/progress-photos');
       expect(request.contentType, 'image/png');

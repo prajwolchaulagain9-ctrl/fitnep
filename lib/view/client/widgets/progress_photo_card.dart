@@ -77,7 +77,7 @@ class _ProgressPhotoSheet extends ConsumerStatefulWidget {
 }
 
 class _ProgressPhotoSheetState extends ConsumerState<_ProgressPhotoSheet> {
-  ClientPhoto? _photo;
+  ({ClientPhoto photo, String uploadId})? _selection;
   bool _picking = false;
   bool _uploading = false;
   String? _error;
@@ -91,7 +91,9 @@ class _ProgressPhotoSheetState extends ConsumerState<_ProgressPhotoSheet> {
   }
 
   void _evictPreview() {
-    if (_photo case final photo?) MemoryImage(photo.bytes).evict();
+    if (_selection case final selection?) {
+      MemoryImage(selection.photo.bytes).evict();
+    }
   }
 
   Future<void> _pick(ImageSource source) async {
@@ -104,7 +106,9 @@ class _ProgressPhotoSheetState extends ConsumerState<_ProgressPhotoSheet> {
       final photo = await ref.read(clientPhotoPickerProvider).pick(source);
       if (mounted && photo != null) {
         _evictPreview();
-        setState(() => _photo = photo);
+        setState(() {
+          _selection = (photo: photo, uploadId: newClientPhotoUploadId());
+        });
       }
     } catch (error) {
       if (mounted) setState(() => _error = clientPhotoPickerError(error));
@@ -114,9 +118,9 @@ class _ProgressPhotoSheetState extends ConsumerState<_ProgressPhotoSheet> {
   }
 
   Future<void> _upload() async {
-    final photo = _photo;
+    final selection = _selection;
     final preferences = ref.read(privacyPreferencesControllerProvider);
-    if (photo == null ||
+    if (selection == null ||
         _busy ||
         preferences.asData?.value.shareProgressPhotos != true) {
       return;
@@ -128,7 +132,11 @@ class _ProgressPhotoSheetState extends ConsumerState<_ProgressPhotoSheet> {
     try {
       await ref
           .read(progressPhotoRepositoryProvider)
-          .upload(widget.clientId, photo);
+          .upload(
+            widget.clientId,
+            selection.photo,
+            uploadId: selection.uploadId,
+          );
       if (mounted) Navigator.pop(context, true);
     } on ProgressPhotoUploadFailure catch (error) {
       if (!mounted) return;
@@ -147,7 +155,7 @@ class _ProgressPhotoSheetState extends ConsumerState<_ProgressPhotoSheet> {
     final colors = theme.colorScheme;
     final preferences = ref.watch(privacyPreferencesControllerProvider);
     final canUpload = preferences.asData?.value.shareProgressPhotos == true;
-    final photo = _photo;
+    final photo = _selection?.photo;
     final error = _error;
 
     return PopScope(

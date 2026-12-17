@@ -548,6 +548,49 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal((await records.get()).size, 1);
   });
 
+  it("retries progress photo uploads without duplicating records or hosted photos", async () => {
+    const path = "/clients/client/records/progress-photos";
+    const png = Buffer.from("89504e470d0a1a0a", "hex");
+    const assets = new Map<string, Buffer>();
+    let writes = 0;
+    let storageUnavailable = true;
+    const hosted = createFitnepDependencies(auth, db, {
+      async write(id, bytes) {
+        writes++;
+        assets.set(id, bytes);
+        if (storageUnavailable) throw new Error("Lost upload response.");
+      },
+      async read(id) {
+        if (storageUnavailable) throw new Error("Photo storage offline.");
+        const bytes = assets.get(id);
+        if (!bytes) throw new PrivateRecordsError(404, "Photo not found.");
+        return bytes;
+      },
+    });
+    await hosted.privacyPreferencesRepository.updateSharing(
+      "client", { shareProgressPhotos: true }, clientConsent);
+    for (const [mode, dependencies] of [
+      ["hosted", hosted],
+      ["inline", createFitnepDependencies(auth, db)],
+    ] as const) {
+      const media = request(createNotificationApp(dependencies));
+      const upload = (bytes = png) => media.post(path).set(bearer("client"))
+        .set("X-FitNep-Upload-Id", `progress-retry-${mode}`).type("png").send(bytes);
+      if (mode === "hosted") {
+        await upload().expect(503);
+        storageUnavailable = false;
+      }
+      const first = await upload().expect(201);
+      const retry = await upload().expect(201);
+      assert.deepEqual(retry.body.data.record, first.body.data.record);
+      await upload(Buffer.concat([png, Buffer.from([1])])).expect(409);
+    }
+
+    assert.equal(writes, 1);
+    assert.equal((await db.collection("client_records/client/progress-photos").get()).size, 2);
+    assert.equal((await db.collection("private_photo_uploads").get()).size, 0);
+  });
+
   async function seedMealPhotoPlan() {
     const today = new Date(Date.now() + nepalOffsetMinutes * 60_000).toISOString().slice(0, 10);
     const publishedAt = Date.parse(today) - nepalOffsetMinutes * 60_000;

@@ -13,7 +13,8 @@ export type RecordCategory = keyof typeof recordSharingChoices;
 export type RecordDetails = Record<string, string | number>;
 export type PrivateRecord = { id: string; recorded_at: string; details: RecordDetails };
 export type PrivatePhoto = { bytes: Buffer; contentType: string };
-export type ScheduledMealPhotoUpload = { uploadId: string; meal: Record<string, unknown>; contentType: string };
+export type PhotoUpload = { uploadId: string; contentType: string };
+export type ScheduledMealPhotoUpload = PhotoUpload & { meal: Record<string, unknown> };
 
 export class PrivateRecordsError extends Error {
   constructor(readonly status: 400 | 404 | 409 | 503, message: string) {
@@ -26,7 +27,8 @@ export interface PrivateRecordsStore {
     load: (transaction: Transaction) => Promise<{ data: T; recordIds?: readonly string[] }>, correlationId?: string): Promise<T>;
   list(actor: AuthenticatedUser, clientId: string, category: RecordCategory, after?: string, correlationId?: string): Promise<PrivateRecord[]>;
   read(actor: AuthenticatedUser, clientId: string, category: RecordCategory, id: string, correlationId?: string): Promise<PrivateRecord>;
-  collect(actor: AuthenticatedUser, clientId: string, category: RecordCategory, body: unknown): Promise<PrivateRecord>;
+  collect(actor: AuthenticatedUser, clientId: string, category: RecordCategory, body: unknown,
+    progressUpload?: PhotoUpload): Promise<PrivateRecord>;
   collectScheduledMealPhoto(actor: AuthenticatedUser, clientId: string,
     body: unknown, upload: ScheduledMealPhotoUpload): Promise<PrivateRecord>;
   readPhoto(actor: AuthenticatedUser, clientId: string, category: RecordCategory, id: string, correlationId?: string): Promise<PrivatePhoto>;

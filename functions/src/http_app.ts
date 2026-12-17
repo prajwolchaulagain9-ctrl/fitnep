@@ -593,11 +593,22 @@ export function createNotificationApp(
   }));
   app.post(recordPath, express.raw(photoUploadOptions), asyncRoute(async (request, response) => {
     const target = recordTarget(request, response);
+    const uploadId = target.category === "progress-photos" ? request.get("X-FitNep-Upload-Id") : undefined;
+    let upload;
+    if (uploadId !== undefined) {
+      if (!/^[A-Za-z0-9_-]{16,128}$/.test(uploadId)) {
+        throw new PrivateRecordsError(400, "Supply a valid progress photo upload ID.");
+      }
+      const contentType = request.is(photoUploadOptions.type);
+      if (!contentType) throw new PrivateRecordsError(400, photoUploadMessage);
+      upload = { uploadId, contentType };
+    }
     const record = await privateRecords().collect(
       currentUser(response),
       target.clientId,
       target.category,
       request.body,
+      upload,
     );
     response.status(201).json({ data: { record } });
   }));
@@ -842,7 +853,8 @@ export function createNotificationApp(
           ? response.locals.healthAuditTarget
           : { targetType: "api" as const, targetId: access?.resource ?? "protected_endpoint" };
         const nutritionSharingRequired = user?.role === "dietitian" &&
-          (access?.permission === "view_own_diet_plans" || access?.permission === "manage_diet_plans") &&
+          (access?.permission === "view_own_diet_plans" || access?.permission === "manage_diet_plans" ||
+            request.route?.path === "/clients/:id/weight-history") &&
           error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareNutritionRecords";
         const mealPhotoSharingRequired = request.route?.path === scheduledMealPhotoPath &&
           error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareMealPhotos";

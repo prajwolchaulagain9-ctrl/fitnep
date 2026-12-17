@@ -126,7 +126,11 @@ class ProgressPhotoRepository {
     }
   }
 
-  Future<void> upload(String clientId, ClientPhoto photo) async {
+  Future<void> upload(
+    String clientId,
+    ClientPhoto photo, {
+    required String uploadId,
+  }) async {
     if (ClientPhotoFormat.fromBytes(photo.bytes) != photo.format) {
       throw const ProgressPhotoUploadFailure(clientPhotoFileMessage);
     }
@@ -136,6 +140,7 @@ class ProgressPhotoRepository {
         data: photo.bytes,
         options: Options(
           contentType: photo.format.contentType,
+          headers: {'X-FitNep-Upload-Id': uploadId},
           extra: {ApiClient.expectedAccountUid: clientId},
         ),
       );
@@ -161,6 +166,11 @@ class ProgressPhotoRepository {
       }
       if (status == 400 || status == 413) {
         throw const ProgressPhotoUploadFailure(clientPhotoFileMessage);
+      }
+      if (status == 409) {
+        throw const ProgressPhotoUploadFailure(
+          'Choose the photo again to start a new upload.',
+        );
       }
       throw ProgressPhotoUploadFailure(
         connectionFailureMessage(error, action: 'upload your progress photo'),

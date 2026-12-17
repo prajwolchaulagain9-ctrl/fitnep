@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'client_meals.dart';
@@ -31,7 +30,7 @@ class MealPhotoUpload {
       );
     }
     return MealPhotoUpload._(
-      id ?? _newId(),
+      id ?? newClientPhotoUploadId(),
       meal,
       format,
       Uint8List.fromList(bytes).asUnmodifiableView(),
@@ -42,14 +41,6 @@ class MealPhotoUpload {
   final ScheduledMealIdentity meal;
   final MealPhotoFormat format;
   final Uint8List bytes;
-
-  static String _newId() {
-    final random = Random.secure();
-    return List.generate(
-      16,
-      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
-  }
 }
 
 class MealPhoto {
