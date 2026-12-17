@@ -132,7 +132,7 @@ void main() {
       'Nutrition records',
       'Progress photos',
       'Device activity',
-      'Weight history',
+      'Measurement history',
     ]) {
       expect(find.text(other), findsWidgets);
     }
@@ -179,6 +179,8 @@ void main() {
       final category = find.byType(DropdownButtonFormField<String>);
       await tester.scrollUntilVisible(category, 160);
       await _tap(tester, category);
+      expect(find.text('Progress photos'), findsNothing);
+      expect(find.text('Measurement history'), findsNothing);
       await _tap(tester, find.text('Meal photos').last);
       final history = find.byType(MealPhotoHistorySection);
       final sharingMessage = find.textContaining('Share meal photos enabled');

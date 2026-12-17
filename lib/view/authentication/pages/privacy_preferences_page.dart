@@ -169,9 +169,11 @@ class _PrivacyPreferencesPageState
                       _PrivacyOption(
                         icon: icon,
                         title: title,
-                        description: value.isShared(category)
-                            ? PrivacyPolicyText.sharedVisibility
-                            : PrivacyPolicyText.privateVisibility,
+                        description: !value.isShared(category)
+                            ? PrivacyPolicyText.privateVisibility
+                            : category == PrivacySharingCategory.progressPhotos
+                            ? 'Visible to you and your assigned dietitian.'
+                            : PrivacyPolicyText.sharedVisibility,
                         value: value.isShared(category),
                         onChanged: _isSaving
                             ? null

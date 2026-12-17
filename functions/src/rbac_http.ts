@@ -387,8 +387,6 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }));
   router.get("/clients/:id/weight-history", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
-    const user = actor(response);
-    const isOwner = user.role === "client" && user.uid === clientId;
     const after = cursor(request);
     const data = await readHealth(response, { clientId, category: "weight-history" }, async transaction => {
       const versions = store().firestore.collection(`client_intakes/${clientId}/versions`);
@@ -405,7 +403,7 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
         const weight = doc.get("health_information.weight_kg");
         const recordedAt = doc.get("submitted_at");
         if (doc.get("client_id") !== clientId || !(recordedAt instanceof Timestamp)) return [];
-        const height = isOwner ? doc.get("health_information.height_cm") : undefined;
+        const height = doc.get("health_information.height_cm");
         const validWeight = Number.isFinite(weight) &&
           weight >= intakeFields.weight_kg.minValue && weight <= intakeFields.weight_kg.maxValue;
         const validHeight = Number.isFinite(height) &&

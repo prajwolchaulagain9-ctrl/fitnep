@@ -9,6 +9,7 @@ import '../../../repo/client/progress_photo_repository.dart';
 import '../../../viewmodel/authentication/privacy_preferences_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../pages/progress_photo_history_page.dart';
 
 class ProgressPhotoCard extends StatelessWidget {
   const ProgressPhotoCard({required this.clientId, super.key});
@@ -23,10 +24,24 @@ class ProgressPhotoCard extends StatelessWidget {
         spacing: 8,
         children: [
           const SectionHeader(title: 'Progress photos'),
-          OutlinedButton.icon(
-            onPressed: () => _openPicker(context),
-            icon: const Icon(Icons.add_a_photo_outlined),
-            label: const Text('Add progress photo'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => _openPicker(context),
+                icon: const Icon(Icons.add_a_photo_outlined),
+                label: const Text('Add progress photo'),
+              ),
+              TextButton.icon(
+                onPressed: () => ProgressPhotoHistoryPage.open(context, (
+                  clientId: clientId,
+                  viewerId: clientId,
+                )),
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text('View photo history'),
+              ),
+            ],
           ),
         ],
       ),

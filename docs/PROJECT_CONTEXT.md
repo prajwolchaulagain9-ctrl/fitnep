@@ -126,8 +126,9 @@ Revised plan (owner-approved structure, 2026-12-11, after phone testing):
   consent, authorisation, timestamp and duplicate rules. Routine meal
   photos are for assigned staff only: no dietitian access or photo
   notifications, no default admin access (any exception is an explicit,
-  audited permission). Progress photos stay with the care team, including
-  the dietitian, under their own consent. The records page must not bypass
+  audited permission). Progress photos are visible to the owner and current assigned dietitian
+  under their own consent. Dated height and weight history is also limited to
+  the owner and assigned dietitian, with nutrition sharing required for the latter. The records page must not bypass
   this (today it shows meal photos to dietitians and admins on the team).
 - Staff inbox separates unread messages, new meal photos and clients with
   missing meals: a meal scheduled in that day's published plan with no

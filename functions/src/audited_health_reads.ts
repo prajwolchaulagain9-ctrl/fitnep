@@ -2,7 +2,7 @@ import { Transaction } from "firebase-admin/firestore";
 
 import { AuditEventInput, AuditWriter } from "./audit";
 import { AuthenticatedUser } from "./domain";
-import { PrivateRecordAccessService } from "./nutrition_record_access_service";
+import { PrivateRecordAccessService, PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
 import { recordSharingChoices } from "./private_records";
 
 /** Later producers use the same policy without exposing unfinished workflows. */
@@ -56,6 +56,9 @@ export class AuditedHealthReadService {
     correlationId: string,
     load: () => Promise<{ data: T; recordIds?: readonly string[] }>,
   ): Promise<T> {
+    if (target.category === "weight-history" && actor.role !== "client" && actor.role !== "dietitian") {
+      throw new PrivateRecordAuthorizationError();
+    }
     const team = await this.access.assertCanRead(actor, target.clientId,
       healthSharingChoices[target.category], target.ownerOnly, staffOnlyHealthCategories.has(target.category));
     const { data, recordIds } = await load();

@@ -514,7 +514,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await weightHistory(unrelated).expect(403);
     const teamHistory = await weightHistory(dietitian).expect(200);
     assert.deepEqual(teamHistory.body.data.records.map((row: { details: unknown }) => row.details),
-      [{ weight_kg: 71 }, { weight_kg: 70 }]);
+      [{ weight_kg: 71, height_cm: 175 }, { weight_kg: 70, height_cm: 175 }]);
     await sharing.updateSharing("client", { shareNutritionRecords: false });
     await weightHistory(dietitian).expect(403);
     await sharing.updateSharing("client", { shareNutritionRecords: true });

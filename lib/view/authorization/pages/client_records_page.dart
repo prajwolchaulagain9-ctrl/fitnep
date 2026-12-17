@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:typed_data';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -38,6 +36,7 @@ import 'diet_plan_editor_page.dart';
 import 'new_fifteen_day_plan_page.dart';
 import '../../shared/status_badges.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../client/pages/progress_photo_history_page.dart';
 import '../../client/widgets/client_bottom_navigation.dart';
 import '../../client/widgets/client_plan_content.dart';
 import '../../client/widgets/meal_photo_history_section.dart';
@@ -68,7 +67,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     'meal-photos': 'Meal photos',
     'progress-photos': 'Progress photos',
     'activity-data': 'Device activity',
-    'weight-history': 'Weight history',
+    'weight-history': 'Measurement history',
   };
 
   /// Routine meal photos are for the client and assigned staff only; the
@@ -76,12 +75,14 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   static bool _showsMealPhotos(FitNepRole? role) =>
       role == FitNepRole.client || role == FitNepRole.staff;
 
+  static bool _showsProgress(FitNepRole? role) =>
+      role == FitNepRole.client || role == FitNepRole.dietitian;
+
   static Map<String, String> _categoriesFor(FitNepRole? role) => {
     for (final entry in categories.entries)
       if ((entry.key != 'meal-photos' || _showsMealPhotos(role)) &&
-          (entry.key != 'progress-photos' ||
-              role == FitNepRole.client ||
-              role == FitNepRole.dietitian))
+          ((entry.key != 'progress-photos' && entry.key != 'weight-history') ||
+              _showsProgress(role)))
         entry.key: entry.value,
   };
 
@@ -145,7 +146,9 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final session = await ref.read(routeSessionProvider.future);
     final isClient = session?.role == FitNepRole.client;
     final (records, managedPlans, publishedPlans) = await (
-      plansOnly || selectedCategory == 'meal-photos'
+      plansOnly ||
+              selectedCategory == 'meal-photos' ||
+              selectedCategory == 'progress-photos'
           ? Future.value(
               const _WorkspaceSection<Map<String, dynamic>>([], null),
             )
@@ -567,6 +570,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final theme = Theme.of(context);
     final viewer = ref.watch(routeSessionProvider).value;
     final role = viewer?.role;
+    final availableCategories = _categoriesFor(role);
+    final categoryAvailable = availableCategories.containsKey(category);
     final photoTarget = viewer == null
         ? null
         : (clientId: widget.clientId, viewerId: viewer.uid);
@@ -814,13 +819,13 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                         ),
                         const SizedBox(height: 8),
                         DropdownButtonFormField<String>(
-                          initialValue: category,
+                          initialValue: categoryAvailable ? category : null,
                           isExpanded: true,
                           decoration: const InputDecoration(
                             labelText: 'Record category',
                           ),
                           items: [
-                            for (final entry in _categoriesFor(role).entries)
+                            for (final entry in availableCategories.entries)
                               DropdownMenuItem(
                                 value: entry.key,
                                 child: Text(
@@ -840,12 +845,24 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                           },
                         ),
                         const SizedBox(height: 16),
-                        if (category == 'meal-photos') ...[
+                        if (!categoryAvailable)
+                          const Text('This record category is unavailable.')
+                        else if (category == 'meal-photos') ...[
                           if (photoTarget != null && _showsMealPhotos(role))
                             MealPhotoHistorySection(
                               target: photoTarget,
                               onOpenPhoto: (photoId) =>
                                   _openMealPhoto(photoTarget, photoId),
+                            ),
+                        ] else if (category == 'progress-photos') ...[
+                          if (photoTarget != null && _showsProgress(role))
+                            OutlinedButton.icon(
+                              onPressed: () => ProgressPhotoHistoryPage.open(
+                                context,
+                                photoTarget,
+                              ),
+                              icon: const Icon(Icons.photo_library_outlined),
+                              label: const Text('View photo history'),
                             ),
                         ] else ...[
                           if (recordsError != null) Text(recordsError),
@@ -869,14 +886,14 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                                     ),
                                     for (final entry
                                         in (record['details'] as Map).entries)
-                                      Text(
-                                        '${entry.key.toString().replaceAll('_', ' ')}: ${entry.value}',
-                                      ),
-                                    if (category == 'progress-photos')
-                                      _ProtectedPhoto(
-                                        path:
-                                            '$clientPath/records/$category/${Uri.encodeComponent(record['id'] as String)}/photo',
-                                      ),
+                                      Text(switch ((category, entry.key)) {
+                                        ('weight-history', 'height_cm') =>
+                                          'Height: ${entry.value} cm',
+                                        ('weight-history', 'weight_kg') =>
+                                          'Weight: ${entry.value} kg',
+                                        _ =>
+                                          '${entry.key.toString().replaceAll('_', ' ')}: ${entry.value}',
+                                      }),
                                   ],
                                 ),
                               ),
@@ -1208,51 +1225,6 @@ class _PlanReasonDialogState extends State<_PlanReasonDialog> {
         child: Text(widget.actionLabel),
       ),
     ],
-  );
-}
-
-class _ProtectedPhoto extends ConsumerStatefulWidget {
-  const _ProtectedPhoto({required this.path});
-  final String path;
-  @override
-  ConsumerState<_ProtectedPhoto> createState() => _ProtectedPhotoState();
-}
-
-class _ProtectedPhotoState extends ConsumerState<_ProtectedPhoto> {
-  late Future<Response<List<int>>> photo;
-  @override
-  void initState() {
-    super.initState();
-    photo = ref
-        .read(authorizationRepositoryProvider)
-        .dio
-        .get<List<int>>(
-          widget.path,
-          options: Options(responseType: ResponseType.bytes),
-        );
-  }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder(
-    future: photo,
-    builder: (context, snapshot) {
-      if (snapshot.hasError) {
-        return const Text(
-          'This photo could not be loaded. Check your permission and connection.',
-        );
-      }
-      if (!snapshot.hasData) {
-        return const Padding(
-          padding: EdgeInsets.all(12),
-          child: CircularProgressIndicator(),
-        );
-      }
-      return Image.memory(
-        Uint8List.fromList(snapshot.data!.data!),
-        height: 220,
-        fit: BoxFit.contain,
-      );
-    },
   );
 }
 

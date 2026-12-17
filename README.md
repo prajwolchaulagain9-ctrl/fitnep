@@ -215,6 +215,32 @@ with a verified demo membership and is assigned to the dietitian in the same row
 - For a physical Android phone or the Windows startup script, see the
   [local demo guide](docs/free-demo.md).
 
+## Test measurements and progress photos (US42)
+
+The client opens **Home → Progress → Update measurements**, edits height and
+weight in the existing intake form, then submits it. Submitted versions appear
+in dated measurement history. Height and weight remain the supported measurements.
+
+For photos, turn on **Profile → Privacy preferences → Share progress photos**.
+Open **Progress → Add progress photo**, select the camera or gallery, review
+the preview, then tap **Upload photo**. **View photo history** lists saved photos
+with the newest first. Tap a date to open a protected, zoomable preview.
+
+The assigned dietitian opens **Clients → client → Records and diet plans**.
+Select **Measurement history** to see dated height and weight, or **Progress
+photos → View photo history**. Measurement reads require **Share nutrition
+records**. Photo reads require **Share progress photos**. Other clients,
+unassigned dietitians, staff and admins cannot read this progress history.
+
+Turn progress photo sharing off as the client. Further uploads are blocked.
+The client retains access to saved photos. The dietitian loses access, including
+an open preview after the next access check (on app resume or within 30 seconds
+while the app is active). These photos use a separate consent from routine meal photos.
+
+For live testing, deploy the updated API to Render and rebuild or fully restart
+Flutter with this checkout. The local demo uses the API in the local checkout.
+No Firebase document migration is required.
+
 ## Test customer reminder settings
 
 Run the app with the seeded local demo above. Sign in as a client, open **Profile**
