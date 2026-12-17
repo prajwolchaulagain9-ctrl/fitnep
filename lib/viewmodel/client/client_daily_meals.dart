@@ -68,9 +68,32 @@ final clientDailyMealsProvider = FutureProvider.autoDispose
               clientDailyMealsPath(clientId),
               query: date == null ? null : {'date': date},
             );
-        final schedule = clientMealScheduleFromJson(response);
+        var schedule = clientMealScheduleFromJson(response);
         if (date != null && schedule.date != date) {
           throw const FormatException('Unexpected meal date.');
+        }
+        if (schedule.day case final day?) {
+          final records = clientMealRecordsFromJson(
+            response,
+            clientId: clientId,
+            day: day,
+          );
+          schedule = (
+            date: schedule.date,
+            today: schedule.today,
+            period: schedule.period,
+            planDay: schedule.planDay,
+            startUnavailable: schedule.startUnavailable,
+            planNotStarted: schedule.planNotStarted,
+            day: (
+              planId: day.planId,
+              version: day.version,
+              date: day.date,
+              meals: day.meals,
+              statuses: day.statuses,
+              records: records,
+            ),
+          );
         }
         if (response['plan'] case final Map<String, dynamic> plan
             when ref.mounted) {
@@ -151,19 +174,22 @@ final saveClientMealStatusProvider = Provider((ref) {
     MealAdherenceStatus? adherenceStatus,
     String? note,
     String? photoUrl,
+    bool edit = false,
   }) {
     final occurrence = (clientId, day.planId, day.version, day.date, mealKey);
-    final extended = adherenceStatus != null ||
-        note != null ||
-        photoUrl != null;
-    final adherence = adherenceStatus ?? switch (status) {
-      ClientMealStatus.pending => throw const FormatException(
-        'A pending meal cannot be saved.',
-      ),
-      ClientMealStatus.logged => MealAdherenceStatus.followed,
-      ClientMealStatus.skipped => MealAdherenceStatus.skipped,
-    };
-    if (extended && status == ClientMealStatus.skipped &&
+    final extended =
+        adherenceStatus != null || note != null || photoUrl != null;
+    final adherence =
+        adherenceStatus ??
+        switch (status) {
+          ClientMealStatus.pending => throw const FormatException(
+            'A pending meal cannot be saved.',
+          ),
+          ClientMealStatus.logged => MealAdherenceStatus.followed,
+          ClientMealStatus.skipped => MealAdherenceStatus.skipped,
+        };
+    if (extended &&
+        status == ClientMealStatus.skipped &&
         adherence != MealAdherenceStatus.skipped) {
       throw const FormatException('A skipped meal must use skipped adherence.');
     }
@@ -185,6 +211,7 @@ final saveClientMealStatusProvider = Provider((ref) {
               'scheduled_date': day.date,
               'meal_key': mealKey,
               'status': status.name,
+              if (edit) 'edit': true,
               if (extended) ...{
                 'tracking_state': MealTrackingState.logged.apiValue,
                 'adherence_status': adherence.apiValue,

@@ -34,6 +34,7 @@ typedef ClientMealDay = ({
   String date,
   List<ClientMeal> meals,
   Map<String, ClientMealStatus> statuses,
+  Map<String, ClientMealRecord> records,
 });
 
 typedef ScheduledMealIdentity = ({
@@ -241,6 +242,7 @@ String _readMealDate(Object? value) {
 ClientMealDay? clientMealDayFromJson(Map<String, dynamic> json) {
   final plan = json['plan'] as Map<String, dynamic>?;
   if (plan == null) return null;
+  final rawRecords = json['records'] as Map<String, dynamic>?;
   return (
     planId: plan['id'] as String,
     version: plan['version'] as int,
@@ -249,6 +251,11 @@ ClientMealDay? clientMealDayFromJson(Map<String, dynamic> json) {
     statuses: {
       for (final entry in (json['statuses'] as Map<String, dynamic>).entries)
         entry.key: ClientMealStatus.readSaved(entry.value),
+    },
+    records: {
+      if (rawRecords != null)
+        for (final entry in rawRecords.entries)
+          entry.key: ClientMealRecord.fromJson(entry.value),
     },
   );
 }

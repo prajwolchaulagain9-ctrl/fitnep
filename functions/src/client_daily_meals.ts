@@ -223,7 +223,7 @@ export async function readDailyMeals(db: Firestore, transaction: Transaction, cl
 }
 
 const allowedMealFields = ["scheduled_date", "plan_id", "plan_version", "meal_key", "status",
-  "tracking_state", "adherence_status", "meal_name", "note", "photo_url", "local_date", "timezone"];
+  "tracking_state", "adherence_status", "meal_name", "note", "photo_url", "local_date", "timezone", "edit"];
 
 function readAdherenceStatus(value: unknown): MealAdherenceStatus {
   if (typeof value === "string" && (adherenceStatuses as readonly string[]).includes(value)) {
@@ -302,6 +302,10 @@ export async function saveDailyMealStatus(db: Firestore, actor: AuthenticatedUse
   if (input.timezone !== undefined && input.timezone !== nepalTimezone) {
     throw new AccountInputError("Meal timezone must be Asia/Kathmandu.");
   }
+  if (input.edit !== undefined && typeof input.edit !== "boolean") {
+    throw new AccountInputError("Invalid meal edit request.");
+  }
+  const edit = input.edit === true;
   const mealName = readMealName(input.meal_name, meal_key);
   const note = readOptionalNote(input.note);
   const photoUrl = readOptionalPhotoUrl(input.photo_url);
@@ -316,26 +320,29 @@ export async function saveDailyMealStatus(db: Firestore, actor: AuthenticatedUse
     }
     const { ref, saved, statuses, records } = await mealLogForDay(db, transaction, clientId, daily);
     const existing = statuses[meal_key];
-    if (existing === "logged" || existing === "skipped") {
+    const timestamp = new Date(now).toISOString();
+    if ((existing === "logged" || existing === "skipped") && !edit) {
       const stored = records[meal_key] ?? {
         client_id: clientId, plan_id, plan_version, meal_id: meal_key, meal_name: mealName,
         tracking_state: "logged" as const,
         adherence_status: (existing === "skipped" ? "skipped" : "followed") as MealAdherenceStatus,
         local_date: scheduled_date, timezone: nepalTimezone,
-        logged_at: new Date(now).toISOString(), updated_at: new Date(now).toISOString(),
+        logged_at: timestamp, updated_at: timestamp,
       };
       return { status: existing, already_recorded: true,
         ...(extended ? { tracking_state: "logged", adherence_status: stored.adherence_status,
           record: stored } : {}) };
     }
-    const timestamp = new Date(now).toISOString();
+    const previous = records[meal_key];
     const record: MealRecord = {
       client_id: clientId, plan_id, plan_version, meal_id: meal_key, meal_name: mealName,
       tracking_state: "logged", adherence_status: adherence,
       ...(note === undefined ? {} : { note }),
-      ...(photoUrl === undefined ? {} : { photo_url: photoUrl }),
+      ...(photoUrl === undefined
+        ? (previous?.photo_url ? { photo_url: previous.photo_url } : {})
+        : { photo_url: photoUrl }),
       local_date: scheduled_date, timezone: nepalTimezone,
-      logged_at: timestamp, updated_at: timestamp,
+      logged_at: previous?.logged_at ?? timestamp, updated_at: timestamp,
     };
     transaction.set(ref, { client_id: clientId, scheduled_date, plan_id, plan_version,
       statuses: { ...saved, [meal_key]: legacyStatus },

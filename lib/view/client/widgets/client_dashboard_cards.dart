@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../model/client/client_meal_record.dart';
 import '../../../model/client/client_meals.dart';
 import '../../../repo/authorization/published_diet_plan_cache.dart';
 import '../../../viewmodel/client/client_daily_meals.dart';
@@ -290,19 +291,30 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
               );
             }
             final isToday = schedule.date == schedule.today;
+            final canMark =
+                !widget.isPreview &&
+                isToday &&
+                saved == null &&
+                savedPlan == null;
             return _DailyMealContent(
               key: ValueKey((clientId, day.planId, day.version, day.date)),
               clientId: clientId,
               day: day,
               isPreview: widget.isPreview,
               showStatus: savedPlan == null,
-              onSave: isToday && saved == null && savedPlan == null
-                  ? (mealKey, status) => ref.read(saveClientMealStatusProvider)(
-                      clientId,
-                      day,
-                      mealKey,
-                      status,
-                    )
+              onSave: canMark
+                  ? (mealKey, adherence, note, edit) =>
+                        ref.read(saveClientMealStatusProvider)(
+                          clientId,
+                          day,
+                          mealKey,
+                          adherence == MealAdherenceStatus.skipped
+                              ? ClientMealStatus.skipped
+                              : ClientMealStatus.logged,
+                          adherenceStatus: adherence,
+                          note: note,
+                          edit: edit,
+                        )
                   : null,
             );
           },
@@ -326,7 +338,13 @@ class _DailyMealContent extends StatefulWidget {
   final ClientMealDay day;
   final bool isPreview;
   final bool showStatus;
-  final Future<ClientMealSaveResult> Function(String, ClientMealStatus)? onSave;
+  final Future<ClientMealSaveResult> Function(
+    String mealKey,
+    MealAdherenceStatus adherence,
+    String? note,
+    bool edit,
+  )?
+  onSave;
 
   @override
   State<_DailyMealContent> createState() => _DailyMealContentState();
@@ -335,13 +353,56 @@ class _DailyMealContent extends StatefulWidget {
 class _DailyMealContentState extends State<_DailyMealContent> {
   static const _previewMealCount = 4;
 
-  final _confirmedStatuses = <String, ClientMealStatus>{};
+  final _confirmedRecords = <String, ClientMealRecord>{};
   bool _showAllMeals = false;
 
-  ClientMealStatus _statusFor(String mealKey) =>
-      widget.day.statuses[mealKey] ??
-      _confirmedStatuses[mealKey] ??
-      ClientMealStatus.pending;
+  ClientMealRecord? _recordFor(String mealKey) =>
+      _confirmedRecords[mealKey] ?? widget.day.records[mealKey];
+
+  MealAdherenceStatus? _adherenceFor(String mealKey) {
+    final record = _recordFor(mealKey);
+    if (record != null) return record.adherenceStatus;
+    return switch (widget.day.statuses[mealKey]) {
+      ClientMealStatus.logged => MealAdherenceStatus.followed,
+      ClientMealStatus.skipped => MealAdherenceStatus.skipped,
+      _ => null,
+    };
+  }
+
+  Future<ClientMealSaveResult> _save(
+    String mealKey,
+    MealAdherenceStatus adherence,
+    String? note,
+    bool edit,
+  ) async {
+    final save = widget.onSave;
+    if (save == null) {
+      throw StateError('Meal tracking is not available.');
+    }
+    final saved = await save(mealKey, adherence, note, edit);
+    if (mounted) {
+      final meal = widget.day.meals.firstWhere((meal) => meal.key == mealKey);
+      final now = DateTime.now().toUtc();
+      final record =
+          saved.record ??
+          ClientMealRecord(
+            clientId: widget.clientId,
+            planId: widget.day.planId,
+            planVersion: widget.day.version,
+            mealId: mealKey,
+            mealName: meal.name,
+            trackingState: MealTrackingState.logged,
+            adherenceStatus: adherence,
+            note: note,
+            localDate: widget.day.date,
+            timezone: nepalTimezone,
+            loggedAt: now,
+            updatedAt: now,
+          );
+      setState(() => _confirmedRecords[mealKey] = record);
+    }
+    return saved;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -350,9 +411,16 @@ class _DailyMealContentState extends State<_DailyMealContent> {
     var logged = 0;
     var skipped = 0;
     for (final meal in meals) {
-      final status = _statusFor(meal.key);
-      if (status == ClientMealStatus.logged) logged++;
-      if (status == ClientMealStatus.skipped) skipped++;
+      switch (_adherenceFor(meal.key)) {
+        case null:
+          break;
+        case MealAdherenceStatus.skipped:
+          skipped++;
+        case MealAdherenceStatus.followed ||
+            MealAdherenceStatus.partlyFollowed ||
+            MealAdherenceStatus.replaced:
+          logged++;
+      }
     }
     final total = meals.length;
     final canExpand = widget.isPreview && total > _previewMealCount;
@@ -412,6 +480,8 @@ class _DailyMealContentState extends State<_DailyMealContent> {
             key: ValueKey(meal.key),
             meal: meal,
             showStatus: widget.showStatus,
+            adherence: _adherenceFor(meal.key),
+            note: _recordFor(meal.key)?.note,
             photoPicker: widget.isPreview
                 ? null
                 : MealPhotoPickerButton(
@@ -424,30 +494,25 @@ class _DailyMealContentState extends State<_DailyMealContent> {
                       mealKey: meal.key,
                     ),
                   ),
-            readStatus: () => _statusFor(meal.key),
+            canMark: save != null,
             onSave: save == null
                 ? null
-                : (status) async {
-                    final saved = await save(meal.key, status);
-                    if (mounted) {
-                      setState(
-                        () => _confirmedStatuses[meal.key] = saved.status,
-                      );
-                    }
-                    return saved;
-                  },
+                : (adherence, note, edit) =>
+                      _save(meal.key, adherence, note, edit),
           ),
       ],
     );
   }
 }
 
-class _MealDetails extends StatefulWidget {
+class _MealDetails extends StatelessWidget {
   const _MealDetails({
     required this.meal,
     required this.photoPicker,
     required this.showStatus,
-    required this.readStatus,
+    required this.adherence,
+    required this.note,
+    required this.canMark,
     required this.onSave,
     super.key,
   });
@@ -455,168 +520,419 @@ class _MealDetails extends StatefulWidget {
   final ClientMeal meal;
   final MealPhotoPickerButton? photoPicker;
   final bool showStatus;
-  final ClientMealStatus Function() readStatus;
-  final Future<ClientMealSaveResult> Function(ClientMealStatus)? onSave;
+  final MealAdherenceStatus? adherence;
+  final String? note;
+  final bool canMark;
+  final Future<ClientMealSaveResult> Function(
+    MealAdherenceStatus adherence,
+    String? note,
+    bool edit,
+  )?
+  onSave;
 
-  @override
-  State<_MealDetails> createState() => _MealDetailsState();
-}
-
-class _MealDetailsState extends State<_MealDetails> {
-  bool _confirmingSkip = false;
-  bool _saving = false;
-  bool _saveFailed = false;
-  bool _alreadyRecorded = false;
-
-  ClientMealStatus get _status => widget.readStatus();
-
-  Future<void> _confirmSkip() async {
-    if (_confirmingSkip || _saving || _status != ClientMealStatus.pending) {
-      return;
-    }
-    _confirmingSkip = true;
-    final mealName = widget.meal.name;
-    final confirmed = await showDialog<bool>(
+  Future<void> _openSheet(BuildContext context, {required bool editing}) async {
+    final save = onSave;
+    final result = await showModalBottomSheet<_MealSheetResult>(
       context: context,
-      builder: (dialogContext) {
-        void close(bool confirmed) {
-          if (ModalRoute.of(dialogContext)?.isCurrent == true) {
-            Navigator.pop(dialogContext, confirmed);
-          }
-        }
-
-        return AlertDialog(
-          title: const Text('Skip this meal?'),
-          content: Text('Are you sure you want to skip $mealName?'),
-          actions: [
-            TextButton(
-              onPressed: () => close(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => close(true),
-              child: const Text('Confirm Skip'),
-            ),
-          ],
-        );
-      },
+      isScrollControlled: true,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: 480),
+      builder: (_) => _MealTrackingSheet(
+        meal: meal,
+        adherence: adherence,
+        note: note,
+        canEdit: canMark,
+        startEditing: editing && canMark,
+        onSave: save,
+      ),
     );
-    _confirmingSkip = false;
-    if (confirmed != true || !mounted) return;
-    await _save(ClientMealStatus.skipped);
+    if (result == null || !context.mounted) return;
+    final label = result.status.label;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            result.edited ? 'Meal updated to $label.' : 'Meal saved as $label.',
+          ),
+        ),
+      );
   }
 
-  Future<void> _save(ClientMealStatus status) async {
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 4,
+      children: [
+        InkWell(
+          key: ValueKey('meal_card_${meal.key}'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _openSheet(context, editing: false),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 2,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(meal.name, style: theme.textTheme.titleSmall),
+                    ),
+                    if (showStatus)
+                      Semantics(
+                        liveRegion: true,
+                        child: _AdherenceChip(adherence: adherence),
+                      ),
+                  ],
+                ),
+                Text(switch (meal.time) {
+                  final time? =>
+                    dietMealTime(time)?.format(context) ?? 'Time not scheduled',
+                  null => 'Time not scheduled',
+                }),
+                for (final food in meal.foods)
+                  Text(
+                    '${food.name} · ${food.portion ?? 'portion not specified'}',
+                  ),
+                if (note case final value? when value.isNotEmpty)
+                  Text('Note: $value', style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ),
+        if (canMark)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: adherence == null
+                ? FilledButton.tonalIcon(
+                    key: ValueKey('mark_meal_${meal.key}'),
+                    onPressed: () => _openSheet(context, editing: true),
+                    icon: const Icon(Icons.edit_note_rounded),
+                    label: const Text('Mark Meal Status'),
+                  )
+                : TextButton.icon(
+                    key: ValueKey('edit_meal_${meal.key}'),
+                    onPressed: () => _openSheet(context, editing: true),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit'),
+                  ),
+          ),
+        ?photoPicker,
+      ],
+    );
+  }
+}
+
+typedef _MealSheetResult = ({MealAdherenceStatus status, bool edited});
+
+String _adherenceHelp(MealAdherenceStatus status) => switch (status) {
+  MealAdherenceStatus.followed => 'You ate the meal as planned.',
+  MealAdherenceStatus.partlyFollowed =>
+    'You ate some of it or changed the portions.',
+  MealAdherenceStatus.replaced => 'You ate a different food or meal instead.',
+  MealAdherenceStatus.skipped => 'You did not eat this meal.',
+};
+
+(IconData, Color, Color) _adherenceStyle(
+  BuildContext context,
+  MealAdherenceStatus? adherence,
+) {
+  final colors = Theme.of(context).colorScheme;
+  return switch (adherence) {
+    null => (
+      Icons.schedule_outlined,
+      colors.surfaceContainerHighest,
+      colors.onSurfaceVariant,
+    ),
+    MealAdherenceStatus.followed => (
+      Icons.check_circle_outline,
+      colors.primaryContainer,
+      colors.onPrimaryContainer,
+    ),
+    MealAdherenceStatus.partlyFollowed => (
+      Icons.pie_chart_outline,
+      colors.secondaryContainer,
+      colors.onSecondaryContainer,
+    ),
+    MealAdherenceStatus.replaced => (
+      Icons.swap_horiz_rounded,
+      colors.tertiaryContainer,
+      colors.onTertiaryContainer,
+    ),
+    MealAdherenceStatus.skipped => (
+      Icons.skip_next_outlined,
+      colors.surfaceContainerHighest,
+      colors.onSurfaceVariant,
+    ),
+  };
+}
+
+class _AdherenceChip extends StatelessWidget {
+  const _AdherenceChip({required this.adherence});
+
+  final MealAdherenceStatus? adherence;
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, background, foreground) = _adherenceStyle(context, adherence);
+    return Chip(
+      avatar: Icon(icon, size: 16, color: foreground),
+      label: Text(adherence?.label ?? 'Pending'),
+      backgroundColor: background,
+      labelStyle: TextStyle(color: foreground),
+      side: BorderSide.none,
+      visualDensity: VisualDensity.compact,
+    );
+  }
+}
+
+class _MealTrackingSheet extends StatefulWidget {
+  const _MealTrackingSheet({
+    required this.meal,
+    required this.adherence,
+    required this.note,
+    required this.canEdit,
+    required this.startEditing,
+    required this.onSave,
+  });
+
+  final ClientMeal meal;
+  final MealAdherenceStatus? adherence;
+  final String? note;
+  final bool canEdit;
+  final bool startEditing;
+  final Future<ClientMealSaveResult> Function(
+    MealAdherenceStatus adherence,
+    String? note,
+    bool edit,
+  )?
+  onSave;
+
+  @override
+  State<_MealTrackingSheet> createState() => _MealTrackingSheetState();
+}
+
+class _MealTrackingSheetState extends State<_MealTrackingSheet> {
+  late bool _editing = widget.startEditing;
+  late MealAdherenceStatus? _selected = widget.adherence;
+  late final TextEditingController _note = TextEditingController(
+    text: widget.note ?? '',
+  );
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final selected = _selected;
     final save = widget.onSave;
-    if (save == null || _status != ClientMealStatus.pending || _saving) return;
+    if (selected == null || save == null || _saving) return;
+    final edit = widget.adherence != null;
     setState(() {
       _saving = true;
-      _saveFailed = false;
+      _error = null;
     });
     try {
-      final saved = await save(status);
+      final saved = await save(selected, _note.text, edit);
       if (!mounted) return;
-      setState(() {
-        _alreadyRecorded = saved.alreadyRecorded || saved.status != status;
-        _saving = false;
-      });
+      final applied = saved.record?.adherenceStatus ?? selected;
+      if (edit &&
+          saved.record != null &&
+          saved.record!.adherenceStatus != selected) {
+        setState(() {
+          _saving = false;
+          _error = 'This meal is already saved. Refresh and try again.';
+        });
+        return;
+      }
+      if (ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.of(context).pop((status: applied, edited: edit));
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _saveFailed = true;
+        _error =
+            'Could not save this meal. Check your connection and try again.';
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final meal = widget.meal;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final status = _status;
-    final (icon, background, foreground) = switch (status) {
-      ClientMealStatus.pending => (
-        Icons.schedule_outlined,
-        colors.surfaceContainerHighest,
-        colors.onSurfaceVariant,
-      ),
-      ClientMealStatus.logged => (
-        Icons.check_circle_outline,
-        colors.primaryContainer,
-        colors.onPrimaryContainer,
-      ),
-      ClientMealStatus.skipped => (
-        Icons.skip_next_outlined,
-        colors.tertiaryContainer,
-        colors.onTertiaryContainer,
-      ),
+    final meal = widget.meal;
+    final time = switch (meal.time) {
+      final value? => dietMealTime(value)?.format(context) ?? 'Not scheduled',
+      null => 'Not scheduled',
     };
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 2,
-      children: [
-        Wrap(
-          spacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(meal.name, style: theme.textTheme.titleSmall),
-            ),
-            if (widget.showStatus)
-              Semantics(
-                liveRegion: true,
-                child: Chip(
-                  avatar: Icon(icon, size: 16, color: foreground),
-                  label: Text(status.label),
-                  backgroundColor: background,
-                  labelStyle: TextStyle(color: foreground),
-                  side: BorderSide.none,
-                  visualDensity: VisualDensity.compact,
+    final current = widget.adherence;
+    return PopScope(
+      canPop: !_saving,
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.only(bottom: 16),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Meal details',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close meal details',
+                    onPressed: _saving ? null : () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              Text(
+                meal.name,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-          ],
-        ),
-        Text(switch (meal.time) {
-          final time? =>
-            dietMealTime(time)?.format(context) ?? 'Time not scheduled',
-          null => 'Time not scheduled',
-        }),
-        for (final food in meal.foods)
-          Text('${food.name} · ${food.portion ?? 'portion not specified'}'),
-        if (_saving) const Text('Saving…'),
-        if (_alreadyRecorded)
-          Semantics(
-            liveRegion: true,
-            child: Text('This meal was already ${status.name}.'),
-          ),
-        if (status == ClientMealStatus.pending &&
-            widget.onSave != null &&
-            !_saving) ...[
-          if (_saveFailed)
-            Text(
-              'Could not save this meal. Refresh and try again.',
-              style: TextStyle(color: colors.error),
-            ),
-          Wrap(
-            spacing: 8,
-            children: [
-              FilledButton.tonal(
-                onPressed: () => _save(ClientMealStatus.logged),
-                child: const Text('Log Meal'),
+              Text('Scheduled time: $time', style: theme.textTheme.bodyMedium),
+              Text('Recommended foods', style: theme.textTheme.titleSmall),
+              if (meal.foods.isEmpty)
+                Text(
+                  'No foods listed.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                )
+              else
+                for (final food in meal.foods)
+                  Text(
+                    '${food.name} · ${food.portion ?? 'Portion not specified'}',
+                  ),
+              const Divider(height: 1),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Current status',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
+                  Semantics(
+                    liveRegion: true,
+                    child: _AdherenceChip(adherence: current),
+                  ),
+                ],
               ),
-              OutlinedButton(
-                onPressed: _confirmSkip,
-                child: const Text('Skip Meal'),
-              ),
+              if (!_editing) ...buildSummary(theme, colors, current),
+              if (_editing) ...buildEditor(theme, colors),
             ],
           ),
-        ],
-        ?widget.photoPicker,
-      ],
+        ),
+      ),
     );
   }
+
+  List<Widget> buildSummary(
+    ThemeData theme,
+    ColorScheme colors,
+    MealAdherenceStatus? current,
+  ) {
+    return [
+      if (widget.note case final value? when value.isNotEmpty)
+        Text('Note: $value', style: theme.textTheme.bodyMedium),
+      if (widget.canEdit && current == null)
+        FilledButton.icon(
+          key: const Key('mark_meal_status_button'),
+          onPressed: () => setState(() => _editing = true),
+          icon: const Icon(Icons.edit_note_rounded),
+          label: const Text('Mark Meal Status'),
+        ),
+      if (widget.canEdit && current != null)
+        OutlinedButton.icon(
+          key: const Key('edit_meal_status_button'),
+          onPressed: () => setState(() => _editing = true),
+          icon: const Icon(Icons.edit_outlined),
+          label: const Text('Edit'),
+        ),
+      if (!widget.canEdit && current == null)
+        Text(
+          'You can mark meals only for today.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+    ];
+  }
+
+  List<Widget> buildEditor(ThemeData theme, ColorScheme colors) => [
+    Text('Select meal status', style: theme.textTheme.titleSmall),
+    RadioGroup<MealAdherenceStatus>(
+      groupValue: _selected,
+      onChanged: _saving
+          ? (_) {}
+          : (value) => setState(() {
+              _selected = value;
+              _error = null;
+            }),
+      child: Column(
+        children: [
+          for (final status in MealAdherenceStatus.values)
+            RadioListTile<MealAdherenceStatus>(
+              key: ValueKey('meal_status_${status.apiValue}'),
+              value: status,
+              contentPadding: EdgeInsets.zero,
+              title: Text(status.label),
+              subtitle: Text(_adherenceHelp(status)),
+            ),
+        ],
+      ),
+    ),
+    TextField(
+      key: const Key('meal_note_field'),
+      controller: _note,
+      enabled: !_saving,
+      maxLength: maxMealNoteLength,
+      minLines: 2,
+      maxLines: 4,
+      decoration: const InputDecoration(
+        labelText: 'Note (optional)',
+        hintText: 'Add a short note about this meal',
+        counterText: '',
+      ),
+    ),
+    if (_error case final message?)
+      Semantics(
+        liveRegion: true,
+        child: Text(message, style: TextStyle(color: colors.error)),
+      ),
+    FilledButton(
+      key: const Key('save_meal_status_button'),
+      onPressed: _selected == null || _saving ? null : _save,
+      child: Text(_saving ? 'Saving…' : 'Save Meal Status'),
+    ),
+    TextButton(
+      onPressed: _saving ? null : () => Navigator.pop(context),
+      child: const Text('Cancel'),
+    ),
+  ];
 }
 
 class _ActivityTile extends StatelessWidget {

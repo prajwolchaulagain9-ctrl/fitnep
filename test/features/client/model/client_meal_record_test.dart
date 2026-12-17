@@ -224,6 +224,7 @@ void main() {
         'meal-0': ClientMealStatus.logged,
         'meal-1': ClientMealStatus.skipped,
       },
+      records: const <String, ClientMealRecord>{},
     );
     final detailed = build(adherenceStatus: MealAdherenceStatus.partlyFollowed);
     final records = clientMealRecordsFromJson(

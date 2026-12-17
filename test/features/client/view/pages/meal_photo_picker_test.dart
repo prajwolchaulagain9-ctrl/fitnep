@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:fitnep/model/authentication/privacy_preferences.dart';
+import 'package:fitnep/model/client/client_meal_record.dart';
 import 'package:fitnep/model/client/client_meals.dart';
 import 'package:fitnep/model/client/meal_photo.dart';
 import 'package:fitnep/repo/authentication/privacy_preferences_repository.dart';
@@ -40,6 +41,7 @@ const _day = (
     'meal-0': ClientMealStatus.logged,
     'meal-1': ClientMealStatus.skipped,
   },
+  records: <String, ClientMealRecord>{},
 );
 
 final _png = base64Decode(
@@ -82,7 +84,7 @@ void main() {
       await _tap(tester, find.byTooltip('Close meal photo'));
       expect(find.text('Review meal photo'), findsNothing);
       expect(find.text('Add meal photo'), findsNWidgets(2));
-      expect(find.text('Logged'), findsOneWidget);
+      expect(find.text('Followed'), findsOneWidget);
       expect(find.text('Skipped'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
