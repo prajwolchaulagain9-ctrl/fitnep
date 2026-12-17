@@ -1,4 +1,5 @@
 import 'client_intake.dart';
+
 import 'package:validators/validators.dart';
 
 enum IntakeField {
@@ -241,6 +242,25 @@ String? heightInCentimeters(String feet, String inches) {
   }
   return ((wholeFeet * inchesPerFoot + remainingInches) * centimetersPerInch)
       .toStringAsFixed(2);
+}
+
+String? validateHeightInFeetAndInches(
+  String centimeters,
+  String feet,
+  String inches, {
+  required bool complete,
+}) {
+  if (centimeters.isEmpty) {
+    if (feet.isNotEmpty || inches.isNotEmpty) {
+      return 'Use whole feet and inches under 12.';
+    }
+    return complete ? 'Height is required.' : null;
+  }
+  if (IntakeField.height.measurement(centimeters) == null) {
+    final (min, max) = IntakeField.height.range!;
+    return 'Height must be $min–$max cm.';
+  }
+  return null;
 }
 
 double? intakeBmi(String height, String weight) {

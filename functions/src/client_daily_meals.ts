@@ -22,6 +22,17 @@ export type ScheduledMealIdentity = {
 
 const dayMillis = 86_400_000;
 const legacyDayLimit = 15;
+const nepalTimezone = "Asia/Kathmandu";
+const maxMealNoteLength = 500;
+const maxMealPhotoUrlLength = 2000;
+const adherenceStatuses = ["followed", "partly_followed", "replaced", "skipped"] as const;
+type MealAdherenceStatus = typeof adherenceStatuses[number];
+type MealRecord = {
+  client_id: string; plan_id: string; plan_version: number; meal_id: string;
+  meal_name: string; tracking_state: "logged"; adherence_status: MealAdherenceStatus;
+  note?: string; photo_url?: string; local_date: string; timezone: string;
+  logged_at: string; updated_at: string;
+};
 
 const nepalDate = (instant: number) =>
   new Date(instant + nepalOffsetMinutes * 60_000).toISOString().slice(0, 10);
@@ -123,17 +134,21 @@ function logRef(db: Firestore, clientId: string, plan: VisiblePlan, scheduledDat
 async function mealLogForDay(db: Firestore, transaction: Transaction, clientId: string, daily: DailyPlan) {
   const { plan, day, scheduled_date } = daily;
   const ref = logRef(db, clientId, plan, scheduled_date);
-  const saved: Record<string, string> = (await transaction.get(ref)).get("statuses") ?? {};
+  const document = await transaction.get(ref);
+  const saved: Record<string, string> = document.get("statuses") ?? {};
+  const rawRecords: unknown = document.get("records");
+  const savedRecords: Record<string, MealRecord> = rawRecords && typeof rawRecords === "object" &&
+    !Array.isArray(rawRecords) ? { ...(rawRecords as Record<string, MealRecord>) } : {};
   const currentMeals = isCataloguePlanDays(plan.days) ? plan.days[day - 1]?.meals ?? [] : [];
   const keys = new Map(currentMeals.flatMap((meal, index) =>
     meal.reminder_id ? [[meal.reminder_id, `meal-${index}`] as const] : []));
-  if (keys.size === 0 || plan.version <= 1) return { ref, saved, statuses: saved };
+  if (keys.size === 0 || plan.version <= 1) return { ref, saved, statuses: saved, records: savedRecords };
 
   const logs = await transaction.get(ref.parent.where("plan_id", "==", plan.id));
   const earlier = logs.docs.filter(log => log.get("client_id") === clientId &&
     Number.isSafeInteger(log.get("plan_version")) && log.get("plan_version") < plan.version)
     .sort((left, right) => right.get("plan_version") - left.get("plan_version"));
-  if (!earlier.length) return { ref, saved, statuses: saved };
+  if (!earlier.length) return { ref, saved, statuses: saved, records: savedRecords };
 
   const versions = db.collection(`diet_plans/${plan.id}/versions`);
   const snapshots = await transaction.getAll(...earlier.map(log => versions.doc(String(log.get("plan_version")))));
@@ -151,7 +166,7 @@ async function mealLogForDay(db: Firestore, transaction: Transaction, clientId: 
       if (key && statuses[key] === undefined && (status === "logged" || status === "skipped")) statuses[key] = status;
     });
   });
-  return { ref, saved, statuses };
+  return { ref, saved, statuses, records: savedRecords };
 }
 
 function matchesScheduledMeal(daily: DailyPlan, identity: ScheduledMealIdentity): boolean {
@@ -202,20 +217,96 @@ export async function readDailyMeals(db: Firestore, transaction: Transaction, cl
   const { daily, ...period } = await planForDate(db, transaction, clientId, scheduled_date);
   const dates = { scheduled_date, today, ...period, ...(daily ? { day: daily.day } : {}) };
   if (!daily || mealKeys(daily).length === 0) return { ...dates, plan: null };
-  const { statuses } = await mealLogForDay(db, transaction, clientId, daily);
-  return { ...dates, plan: daily.plan, statuses };
+  const { statuses, records } = await mealLogForDay(db, transaction, clientId, daily);
+  return { ...dates, plan: daily.plan, statuses,
+    ...(Object.keys(records).length ? { records } : {}) };
+}
+
+const allowedMealFields = ["scheduled_date", "plan_id", "plan_version", "meal_key", "status",
+  "tracking_state", "adherence_status", "meal_name", "note", "photo_url", "local_date", "timezone"];
+
+function readAdherenceStatus(value: unknown): MealAdherenceStatus {
+  if (typeof value === "string" && (adherenceStatuses as readonly string[]).includes(value)) {
+    return value as MealAdherenceStatus;
+  }
+  throw new AccountInputError("Invalid meal adherence status.");
+}
+
+function readMealName(value: unknown, mealKey: string): string {
+  if (value === undefined) return mealKey;
+  if (typeof value !== "string" || !value.trim() || value.trim().length > 120) {
+    throw new AccountInputError("Invalid meal name.");
+  }
+  return value.trim();
+}
+
+function readOptionalNote(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string") throw new AccountInputError("Invalid meal note.");
+  const note = value.trim();
+  if (!note) return undefined;
+  if (note.length > maxMealNoteLength) throw new AccountInputError("Meal note is too long.");
+  return note;
+}
+
+function readOptionalPhotoUrl(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string") throw new AccountInputError("Invalid meal photo URL.");
+  const url = value.trim();
+  if (!url) return undefined;
+  if (url.length > maxMealPhotoUrlLength) throw new AccountInputError("Meal photo URL is too long.");
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { throw new AccountInputError("Invalid meal photo URL."); }
+  if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || !parsed.hostname) {
+    throw new AccountInputError("Invalid meal photo URL.");
+  }
+  return url;
 }
 
 export async function saveDailyMealStatus(db: Firestore, actor: AuthenticatedUser, clientId: string,
   input: Record<string, unknown>) {
   if (actor.role !== "client" || actor.uid !== clientId) throw new PermissionDeniedError();
-  const { status } = input;
-  if (Object.keys(input).some(key => !["scheduled_date", "plan_id", "plan_version", "meal_key", "status"].includes(key)) ||
-      (status !== "logged" && status !== "skipped")) {
+  if (Object.keys(input).some(key => !allowedMealFields.includes(key))) {
     throw new AccountInputError("Invalid meal status request.");
+  }
+  let adherence: MealAdherenceStatus;
+  let legacyStatus: "logged" | "skipped";
+  if (input.status !== undefined) {
+    const status = input.status;
+    if (status !== "logged" && status !== "skipped") {
+      throw new AccountInputError("Invalid meal status request.");
+    }
+    const requested = input.adherence_status === undefined
+      ? (status === "skipped" ? "skipped" : "followed")
+      : readAdherenceStatus(input.adherence_status);
+    if ((status === "skipped") !== (requested === "skipped")) {
+      throw new AccountInputError("Invalid meal adherence status.");
+    }
+    adherence = requested;
+    legacyStatus = status;
+  } else {
+    if (input.tracking_state !== "logged") {
+      throw new AccountInputError("Invalid meal status request.");
+    }
+    adherence = readAdherenceStatus(input.adherence_status);
+    legacyStatus = adherence === "skipped" ? "skipped" : "logged";
+  }
+  if (input.tracking_state !== undefined && input.tracking_state !== "logged") {
+    throw new AccountInputError("Invalid meal tracking state.");
   }
   const identity = parseScheduledMealIdentity(input);
   const { scheduled_date, plan_id, plan_version, meal_key } = identity;
+  if (input.local_date !== undefined && input.local_date !== scheduled_date) {
+    throw new AccountInputError("Meal local date must match the scheduled date.");
+  }
+  if (input.timezone !== undefined && input.timezone !== nepalTimezone) {
+    throw new AccountInputError("Meal timezone must be Asia/Kathmandu.");
+  }
+  const mealName = readMealName(input.meal_name, meal_key);
+  const note = readOptionalNote(input.note);
+  const photoUrl = readOptionalPhotoUrl(input.photo_url);
+  const extended = input.tracking_state !== undefined || input.adherence_status !== undefined ||
+    input.note !== undefined || input.photo_url !== undefined || input.meal_name !== undefined;
   const now = Date.now();
   return db.runTransaction(async transaction => {
     await assertCurrentMealClient(db, transaction, actor, clientId);
@@ -223,14 +314,35 @@ export async function saveDailyMealStatus(db: Firestore, actor: AuthenticatedUse
     if (!daily || !matchesScheduledMeal(daily, identity)) {
       throw new AccountInputError("Your meal schedule has changed. Refresh and try again.");
     }
-    const { ref, saved, statuses } = await mealLogForDay(db, transaction, clientId, daily);
+    const { ref, saved, statuses, records } = await mealLogForDay(db, transaction, clientId, daily);
     const existing = statuses[meal_key];
     if (existing === "logged" || existing === "skipped") {
-      return { status: existing, already_recorded: true };
+      const stored = records[meal_key] ?? {
+        client_id: clientId, plan_id, plan_version, meal_id: meal_key, meal_name: mealName,
+        tracking_state: "logged" as const,
+        adherence_status: (existing === "skipped" ? "skipped" : "followed") as MealAdherenceStatus,
+        local_date: scheduled_date, timezone: nepalTimezone,
+        logged_at: new Date(now).toISOString(), updated_at: new Date(now).toISOString(),
+      };
+      return { status: existing, already_recorded: true,
+        ...(extended ? { tracking_state: "logged", adherence_status: stored.adherence_status,
+          record: stored } : {}) };
     }
+    const timestamp = new Date(now).toISOString();
+    const record: MealRecord = {
+      client_id: clientId, plan_id, plan_version, meal_id: meal_key, meal_name: mealName,
+      tracking_state: "logged", adherence_status: adherence,
+      ...(note === undefined ? {} : { note }),
+      ...(photoUrl === undefined ? {} : { photo_url: photoUrl }),
+      local_date: scheduled_date, timezone: nepalTimezone,
+      logged_at: timestamp, updated_at: timestamp,
+    };
     transaction.set(ref, { client_id: clientId, scheduled_date, plan_id, plan_version,
-      statuses: { ...saved, [meal_key]: status }, updated_at: FieldValue.serverTimestamp() });
-    if (status === "logged") advanceMealReminderRevision(db, transaction, clientId);
-    return { status, already_recorded: false };
+      statuses: { ...saved, [meal_key]: legacyStatus },
+      records: { ...records, [meal_key]: record },
+      updated_at: FieldValue.serverTimestamp() });
+    if (legacyStatus === "logged") advanceMealReminderRevision(db, transaction, clientId);
+    return { status: legacyStatus, already_recorded: false,
+      ...(extended ? { tracking_state: "logged", adherence_status: adherence, record } : {}) };
   });
 }

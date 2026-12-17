@@ -35,14 +35,28 @@ class _PasswordResetSessionObserverState
   void initState() {
     super.initState();
     // Firebase may still be initializing (firebaseInitializationProvider is
-    // resolving). Defer recovery service creation until Firebase is ready so a
-    // fresh install isn't blocked by a timing race.
-    _tryInitRecovery();
+    // resolving). Wait for it before reading Firebase providers, or the
+    // cached provider error would break every later Firebase read.
     WidgetsBinding.instance.addObserver(this);
-    _startChecking();
+    _waitForFirebase();
+  }
+
+  void _waitForFirebase() {
+    unawaited(
+      ref
+          .read(firebaseInitializationProvider.future)
+          .then((_) {
+            if (!mounted) return;
+            _tryInitRecovery();
+            _startChecking();
+          })
+          .catchError((Object _) {}),
+    );
   }
 
   void _tryInitRecovery() {
+    if (_recovery != null) return;
+    if (!ref.read(firebaseInitializationProvider).hasValue) return;
     try {
       _recovery = PasswordRecoveryService(
         ref.read(firebaseAuthProvider),
@@ -54,7 +68,7 @@ class _PasswordResetSessionObserverState
         _startChecking();
       }, onError: (Object error) {});
     } on Exception {
-      // Firebase isn't initialized yet. Will retry on app resume.
+      // Firebase isn't initialized yet. Retry on app resume.
     }
   }
 
@@ -100,7 +114,13 @@ class _PasswordResetSessionObserverState
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      if (_recovery == null) _tryInitRecovery();
+      if (_recovery == null) {
+        if (ref.read(firebaseInitializationProvider).hasValue) {
+          _tryInitRecovery();
+        } else {
+          _waitForFirebase();
+        }
+      }
       _startChecking();
     } else {
       _timer?.cancel();

@@ -43,24 +43,16 @@ import '../../client/widgets/client_plan_content.dart';
 import '../../client/widgets/meal_photo_history_section.dart';
 import '../../client/widgets/saved_plan_fallback.dart';
 
-final _compactActionStyle = TextButton.styleFrom(
-  padding: const EdgeInsets.symmetric(horizontal: 10),
-  visualDensity: VisualDensity.compact,
-  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-);
-
 class ClientRecordsPage extends ConsumerStatefulWidget {
   const ClientRecordsPage({
     required this.clientId,
     this.initialCategory,
-    this.clientName,
     bool plansOnly = false,
     this.reviewPlanId,
-    super.key,
+    super.key, String? clientName,
   }) : plansOnly = plansOnly || reviewPlanId != null;
   final String clientId;
   final String? initialCategory;
-  final String? clientName;
   final bool plansOnly;
 
   /// Shows only this plan, for a reviewer who opened it from a notification.
@@ -86,7 +78,6 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   late final AppLifecycleListener _lifecycle;
   late final Timer _refreshTimer;
   String? _existingSubmissionPlanId;
-  _PlanFilter _planFilter = _PlanFilter.all;
   String get clientPath => 'clients/${Uri.encodeComponent(widget.clientId)}';
   @override
   void initState() {
@@ -190,16 +181,6 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     }
   }
 
-  /// Applies the dashboard status filter to the current client's plans. A
-  /// notification review always shows its single requested plan.
-  List<Map<String, dynamic>> _filteredPlans(List<Map<String, dynamic>> plans) {
-    if (widget.reviewPlanId != null) return plans;
-    return [
-      for (final plan in plans)
-        if (_planFilter.matches(plan)) plan,
-    ];
-  }
-
   Future<void> _openMealPhoto(
     MealPhotoHistoryTarget target,
     String photoId,
@@ -218,84 +199,21 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   Future<void> _editPlan(Map<String, dynamic> plan) async {
     final viewer = ref.read(routeSessionProvider).value;
     if (viewer == null || viewer.role != FitNepRole.dietitian) return;
-    final initialStatus = AssignedClientPlanStatus.fromApi(
-      plan['status'] ?? AssignedClientPlanStatus.published.apiValue,
-    );
-    if (initialStatus == AssignedClientPlanStatus.submitted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'This plan is under staff review and cannot be edited.',
-          ),
-        ),
-      );
-      return;
-    }
-    var revisionPlan = plan;
-    ReturnedPlanRevisionContext? returnedContext;
-    var status = initialStatus;
-    if (status == AssignedClientPlanStatus.returned) {
-      final loaded = await _loadReturnedPlanRevision(plan);
-      if (!mounted) return;
-      revisionPlan = loaded.plan;
-      returnedContext = loaded.context;
-      status = AssignedClientPlanStatus.fromApi(
-        revisionPlan['status'] ?? AssignedClientPlanStatus.returned.apiValue,
-      );
-      // Someone may have published or resubmitted this plan while the list was
-      // open. Do not reopen an older record as a draft in that case.
-      if (status != AssignedClientPlanStatus.returned) {
-        setState(_load);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'This plan is no longer returned. Its latest status is shown '
-              'below.',
-            ),
-          ),
-        );
-        return;
-      }
-    }
-    String? revisionReason;
-    if (status == AssignedClientPlanStatus.draft) {
-      // Reopening a saved revision draft resumes the same revision process, so
-      // its reason travels with the draft instead of being asked for again.
-      final savedReason = revisionPlan['revision_reason'];
-      if (savedReason is String && savedReason.trim().isNotEmpty) {
-        revisionReason = savedReason.trim();
-      }
-    } else {
-      revisionReason = await _askOnce<String>(
-        const _PlanReasonDialog(
-          key: Key('revision_reason_dialog'),
-          title: 'Revise diet plan',
-          label: 'Reason for Revision',
-          hintText: 'Explain why you are updating this diet plan.',
-          validationMessage: 'Enter a reason for revision.',
-          validateOnSubmit: true,
-          actionLabel: 'Continue',
-        ),
-      );
-      if (revisionReason == null || !mounted) return;
-    }
     // Stored 15-day structured plans keep their dedicated editor.
-    if (revisionPlan['days'] != null &&
-        !named.DietPlanDay.isCatalogueDays(revisionPlan['days'])) {
+    if (plan['days'] != null &&
+        !named.DietPlanDay.isCatalogueDays(plan['days'])) {
       final saved = await Navigator.of(context).push<bool>(
         MaterialPageRoute(
           fullscreenDialog: true,
           builder: (_) => DietPlanEditorPage(
             clientId: widget.clientId,
             viewerId: viewer.uid,
-            plan: revisionPlan,
-            revisionContext: returnedContext,
+            plan: plan,
             onSave: (submission) => _requestPlan({
               ...submission,
               'draft': true,
-              'version': revisionPlan['version'] ?? 1,
-              'revision_reason': ?revisionReason,
-            }, plan: revisionPlan),
+              'version': plan['version'] ?? 1,
+            }, plan: plan),
           ),
         ),
       );
@@ -311,70 +229,29 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     }
     // Plans saved with food portions but no catalog schedule keep the
     // portion editor; the 15-day editor preserves those portions as well.
-    if (revisionPlan['food_items'] != null ||
-        named.DietPlanDay.isCatalogueDays(revisionPlan['days'])) {
-      await _editNutritionPlan(revisionPlan, revisionReason, returnedContext);
+    if (plan['food_items'] != null ||
+        named.DietPlanDay.isCatalogueDays(plan['days'])) {
+      await _editNutritionPlan(plan);
       return;
     }
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (context) => _DietPlanEditor(
-        plan: revisionPlan,
-        revisionContext: returnedContext,
+        plan: plan,
         foodsPath: '$clientPath/diet-plans/food-options',
         onSave: (submission) => _savePlan({
           ...submission,
           'draft': true,
-          'revision': revisionPlan['revision'],
-          'revision_reason': ?revisionReason,
-        }, plan: revisionPlan),
+          'revision': plan['revision'],
+        }, plan: plan),
       ),
     );
   }
 
-  /// Reads the latest reviewer note and client identity before the returned
-  /// plan is edited. The list copy is a safe fallback when either read fails.
-  Future<({Map<String, dynamic> plan, ReturnedPlanRevisionContext context})>
-  _loadReturnedPlanRevision(Map<String, dynamic> fallback) async {
-    final repository = ref.read(authorizationRepositoryProvider);
-    var plan = fallback;
-    String? clientName;
-    final planId = fallback['id'];
-    if (planId is String) {
-      try {
-        final detail = await repository.request(
-          'diet-plans/${Uri.encodeComponent(planId)}',
-        );
-        final loaded = detail['diet_plan'];
-        if (loaded is Map) plan = Map<String, dynamic>.from(loaded);
-      } catch (_) {
-        // The plan list already carries return_reason.
-      }
-    }
-    try {
-      final profile = await repository.request('$clientPath/profile');
-      final client = profile['client'];
-      if (client is Map) clientName = client['full_name'] as String?;
-    } catch (_) {
-      // Client identity is supplementary; keep the reviewer note available.
-    }
-    return (
-      plan: plan,
-      context: ReturnedPlanRevisionContext(
-        clientId: widget.clientId,
-        clientName: clientName,
-      ),
-    );
-  }
-
-  Future<void> _editNutritionPlan([
-    Map<String, dynamic>? plan,
-    String? revisionReason,
-    ReturnedPlanRevisionContext? revisionContext,
-  ]) async {
-    final viewer = ref.read(routeSessionProvider).value;
-    if (saving || viewer == null || viewer.role != FitNepRole.dietitian) {
+  Future<void> _editNutritionPlan([Map<String, dynamic>? plan]) async {
+    if (saving ||
+        ref.read(routeSessionProvider).value?.role != FitNepRole.dietitian) {
       return;
     }
     final requestId = plan == null ? newPackageRequestId() : null;
@@ -382,9 +259,6 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       context: context,
       builder: (_) => DietPlanEditor(
         plan: plan,
-        revisionContext: revisionContext,
-        clientId: widget.clientId,
-        viewerId: viewer.uid,
         onSave: (submission) => _savePlan(
           {
             ...submission,
@@ -392,7 +266,6 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             if (!submission.containsKey('days'))
               'food_items': submission['food_items'] ?? const [],
             if (plan != null) 'version': plan['version'] ?? 1,
-            'revision_reason': ?revisionReason,
             'request_id': ?requestId,
           },
           plan: plan,
@@ -719,7 +592,6 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                     if (reviewPlanId == null || plan['id'] == reviewPlanId)
                       plan,
                 ];
-                final visiblePlans = _filteredPlans(managedPlans);
                 final publishedPlans = sections.publishedPlans.items;
                 final plansError = isClient
                     ? sections.publishedPlans.error
@@ -769,27 +641,6 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                           ],
                         ],
                       ),
-                      if (role == FitNepRole.dietitian &&
-                          reviewPlanId == null &&
-                          plansError == null &&
-                          managedPlans.length > 1) ...[
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final filter in _PlanFilter.values)
-                              ChoiceChip(
-                                key: ValueKey('plan_filter_${filter.name}'),
-                                label: Text(filter.label),
-                                selected: _planFilter == filter,
-                                showCheckmark: false,
-                                onSelected: (_) =>
-                                    setState(() => _planFilter = filter),
-                              ),
-                          ],
-                        ),
-                      ],
                       if (plansError != null)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 16),
@@ -898,48 +749,9 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                                     plan: plan,
                                   ),
                               ] else
-                                for (final plan in visiblePlans)
+                                for (final plan in managedPlans)
                                   _planCard(plan, role),
                             ],
-                          ),
-                        ),
-                      if (hasPlans &&
-                          visiblePlans.isEmpty &&
-                          reviewPlanId == null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: FitCard(
-                            key: const Key('plan_filter_empty'),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const IconBadge(
-                                  icon: Icons.filter_alt_off_outlined,
-                                  tone: FitTone.neutral,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'No ${_planFilter.label.toLowerCase()} '
-                                        'for this client.',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleMedium,
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        'Choose another status to see the '
-                                        "client's other plans.",
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
                           ),
                         ),
                       if (!widget.plansOnly) ...[
@@ -1078,23 +890,9 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             status == AssignedClientPlanStatus.submitted ||
             status == AssignedClientPlanStatus.returned ||
             status == AssignedClientPlanStatus.approved);
-    final planClientName = plan['client_name'];
-    final clientName =
-        widget.clientName ?? (planClientName is String ? planClientName : null);
-    final savedAt = _recordedAt(plan['updated_at'] ?? plan['created_at']);
-    final metadata = [
-      if (clientName != null && clientName.trim().isNotEmpty)
-        'Client: ${clientName.trim()}',
-      if (status == AssignedClientPlanStatus.draft && plan['version'] is int)
-        'Version ${plan['version']}',
-      if (status == AssignedClientPlanStatus.draft)
-        'Last saved: $savedAt'
-      else
-        'Last updated: $savedAt',
-    ].join(' • ');
     final actions = switch ((role, status)) {
       (FitNepRole.dietitian, AssignedClientPlanStatus.draft) => const {
-        'edit': 'Continue editing',
+        'edit': 'Edit plan',
         'submit': 'Submit for review',
       },
       (
@@ -1146,31 +944,16 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           ),
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                StatusChip(
-                  label:
-                      status == AssignedClientPlanStatus.draft ||
-                          status == AssignedClientPlanStatus.unavailable
-                      ? statusLabel
-                      : 'Version ${plan['version'] ?? 1} • $statusLabel',
-                  tone: planStatusTone(
-                    status,
-                    publicationLocked: plan['publication_locked'] == true,
-                  ),
-                ),
-                if (role == FitNepRole.dietitian)
-                  Text(
-                    metadata,
-                    key: ValueKey('plan_metadata_${plan['id']}'),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-              ],
+            child: StatusChip(
+              label:
+                  status == AssignedClientPlanStatus.draft ||
+                      status == AssignedClientPlanStatus.unavailable
+                  ? statusLabel
+                  : 'Version ${plan['version'] ?? 1} • $statusLabel',
+              tone: planStatusTone(
+                status,
+                publicationLocked: plan['publication_locked'] == true,
+              ),
             ),
           ),
           if (submitted) ...[
@@ -1234,14 +1017,6 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             const SizedBox(height: 8),
             Text('Changes requested: $reason'),
           ],
-          if (plan['revision_reason'] case final String reason
-              when reason.trim().isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Reason for revision: $reason',
-              key: const Key('plan_revision_reason'),
-            ),
-          ],
           if (widget.reviewPlanId != null && actions.isEmpty)
             const Text('This plan is not waiting for review.'),
           if (canOpenDetails || actions.isNotEmpty)
@@ -1251,7 +1026,6 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               children: [
                 if (canOpenDetails)
                   TextButton(
-                    style: _compactActionStyle,
                     onPressed: saving
                         ? null
                         : () async {
@@ -1275,12 +1049,6 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                       child: Text(label),
                     ),
                     _ => TextButton(
-                      key:
-                          action == 'edit' &&
-                              status == AssignedClientPlanStatus.draft
-                          ? ValueKey('continue_editing_${plan['id']}')
-                          : null,
-                      style: _compactActionStyle,
                       onPressed: saving
                           ? null
                           : () => action == 'edit'
@@ -1352,20 +1120,13 @@ class _PublishPlanDialog extends StatelessWidget {
 
 class _PlanReasonDialog extends StatefulWidget {
   const _PlanReasonDialog({
-    super.key,
     required this.title,
     required this.label,
     required this.actionLabel,
-    this.hintText,
-    this.validationMessage,
-    this.validateOnSubmit = false,
   });
   final String title;
   final String label;
   final String actionLabel;
-  final String? hintText;
-  final String? validationMessage;
-  final bool validateOnSubmit;
 
   @override
   State<_PlanReasonDialog> createState() => _PlanReasonDialogState();
@@ -1373,17 +1134,6 @@ class _PlanReasonDialog extends StatefulWidget {
 
 class _PlanReasonDialogState extends State<_PlanReasonDialog> {
   String reason = '';
-  String? error;
-
-  void _submit() {
-    if (reason.isEmpty) {
-      if (widget.validateOnSubmit) {
-        setState(() => error = widget.validationMessage ?? 'Enter a reason.');
-      }
-      return;
-    }
-    _closeDialog(context, reason);
-  }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -1392,18 +1142,9 @@ class _PlanReasonDialogState extends State<_PlanReasonDialog> {
     content: TextField(
       autofocus: true,
       maxLength: 500,
-      minLines: 3,
-      maxLines: 5,
-      keyboardType: TextInputType.multiline,
-      decoration: InputDecoration(
-        labelText: widget.label,
-        helperText: widget.hintText,
-        errorText: error,
-      ),
-      onChanged: (value) => setState(() {
-        reason = value.trim();
-        if (reason.isNotEmpty) error = null;
-      }),
+      maxLines: 3,
+      decoration: InputDecoration(labelText: widget.label),
+      onChanged: (value) => setState(() => reason = value.trim()),
     ),
     actions: [
       TextButton(
@@ -1411,9 +1152,7 @@ class _PlanReasonDialogState extends State<_PlanReasonDialog> {
         child: const Text('Cancel'),
       ),
       FilledButton(
-        onPressed: widget.validateOnSubmit || reason.isNotEmpty
-            ? _submit
-            : null,
+        onPressed: reason.isEmpty ? null : () => _closeDialog(context, reason),
         child: Text(widget.actionLabel),
       ),
     ],
@@ -1468,12 +1207,10 @@ class _ProtectedPhotoState extends ConsumerState<_ProtectedPhoto> {
 class _DietPlanEditor extends ConsumerStatefulWidget {
   const _DietPlanEditor({
     this.plan,
-    this.revisionContext,
     required this.foodsPath,
     required this.onSave,
   });
   final Map<String, dynamic>? plan;
-  final ReturnedPlanRevisionContext? revisionContext;
   final String foodsPath;
   final Future<void> Function(Map<String, dynamic>) onSave;
   @override
@@ -1847,10 +1584,7 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (PlanChangesRequested.isNeeded(widget.plan)) ...[
-                  PlanChangesRequested(
-                    plan: widget.plan,
-                    revisionContext: widget.revisionContext,
-                  ),
+                  PlanChangesRequested(plan: widget.plan),
                   const SizedBox(height: 12),
                 ],
                 if (isRevision)
@@ -1923,31 +1657,6 @@ typedef _WorkspaceContents = ({
   _WorkspaceSection<Map<String, dynamic>> managedPlans,
   _WorkspaceSection<PublishedDietPlan> publishedPlans,
 });
-
-enum _PlanFilter {
-  all('All plans'),
-  draft('Draft plans'),
-  submitted('Submitted plans'),
-  returned('Returned plans'),
-  published('Published plans');
-
-  const _PlanFilter(this.label);
-
-  final String label;
-
-  bool matches(Map<String, dynamic> plan) {
-    final status = AssignedClientPlanStatus.fromApi(
-      plan['status'] ?? AssignedClientPlanStatus.published.apiValue,
-    );
-    return switch (this) {
-      _PlanFilter.all => true,
-      _PlanFilter.draft => status == AssignedClientPlanStatus.draft,
-      _PlanFilter.submitted => status == AssignedClientPlanStatus.submitted,
-      _PlanFilter.returned => status == AssignedClientPlanStatus.returned,
-      _PlanFilter.published => status == AssignedClientPlanStatus.published,
-    };
-  }
-}
 
 class _WorkspaceSection<T> {
   const _WorkspaceSection(this.items, this.error, [this.failure]);

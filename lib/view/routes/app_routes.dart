@@ -70,7 +70,15 @@ abstract final class AppRoutes {
   static String clientMealPhotoPreview(String photoId) =>
       '$clientMealPhotos/${Uri.encodeComponent(photoId)}';
   static const clientNotifications = '/client/notifications';
+  static const clientExplore = '/client/explore';
+  static const clientWellnessEssentials = '$clientExplore/wellness-essentials';
+  static const clientWorkoutRoutine = '$clientExplore/workout-routine';
   static const clientConsultations = '/client/consultations';
+  static const clientWaterIntake = '/client/water-intake';
+  static const clientWaterIntakeName = 'client-water-intake';
+
+  /// Client Support Chat tab: a UI-only placeholder until Phase C.
+  static const clientSupportChat = '/client/support-chat';
   static const clientConsultationsName = 'client-consultations';
   static const clientWellness = '/client/wellness';
   static const clientWellnessName = 'client-wellness';
@@ -89,6 +97,7 @@ abstract final class AppRoutes {
   static const clientIntakeName = 'client-intake';
   static const intakeEditor = '/client/intake/edit';
   static const intakeEditorName = 'intake-editor';
+  static const bmiCheckInQuery = 'bmiCheckIn';
   static const ownIntakeHistory = '/client/intake/history';
   static const ownIntakeHistoryName = 'own-intake-history';
   static const ownIntakeVersionName = 'own-intake-version';

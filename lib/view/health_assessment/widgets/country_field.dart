@@ -29,7 +29,8 @@ class IntakeCountryField extends StatelessWidget {
           prefixIcon: Icon(Icons.search),
         ),
         isSearchable: true,
-        onValuePicked: (Country country) => Navigator.of(dialogContext).pop(country),
+        onValuePicked: (Country country) =>
+            Navigator.of(dialogContext).pop(country),
       ),
     );
 

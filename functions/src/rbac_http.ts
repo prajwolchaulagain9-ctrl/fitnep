@@ -8,11 +8,15 @@ import { Account, AccountInputError, FirestoreAccountService, FirestoreAuditStor
 import { canReadWorkflowRecord, permissions, PermissionDeniedError, requirePermission } from "./authorization_policy";
 import { endpointAccess } from "./endpoint_access";
 import { listAssignedDietitianClients } from "./assigned_clients";
+import { dietitianDashboardSummary } from "./dietitian_dashboard_summary";
 import { listAuditEvents } from "./audit_reader";
+import { intakeFields } from "./client_intake_answers";
 import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
 import { isScheduledMealDate, readDailyMeals, readMealReminderPlan, saveDailyMealStatus } from "./client_daily_meals";
+import { readBmiCheckInSchedule, readCurrentBmiCheckIn } from "./client_bmi_check_ins";
 import { readWeightReminderSchedule, saveWeightReminderSchedule } from "./weight_reminders";
+import { logWaterIntake, readWaterIntake } from "./water_intake";
 import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
   updateConsultation } from "./consultation_scheduling";
 import { NotificationWorkflowService } from "./notification_service";
@@ -30,6 +34,9 @@ import { createLibraryMeal, listLibraryMeals, parseMealId, setLibraryMealStatus,
 import { createExchangeList, listExchangeLists, parseExchangeListId, setExchangeListStatus,
   updateExchangeList } from "./exchange_lists";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
+import { isSupportChatRecord } from "./support_chat";
+import { publicSupportChatMessage, SupportChatMessageService } from "./support_chat_messages";
+import { FirestoreAuditWriter } from "./audit";
 import type { CheckoutPayments } from "./checkout_payments";
 
 export class BackendUnavailableError extends Error {}
@@ -105,6 +112,11 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     response.json({ data: {
       consultations: await listDietitianConsultations(store().firestore, actor(response)),
     } });
+  }));
+  // Dietitian Home figures: counts only (D2b). The service refuses every other role.
+  router.get("/dietitian/dashboard-summary", wrap(async (_request, response) => {
+    const data = await dietitianDashboardSummary(store().firestore, actor(response), response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data });
   }));
   router.get("/consultations/:id", wrap(async (request, response) => {
     const consultation = await getConsultation(store().firestore, actor(response),
@@ -238,6 +250,23 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     const food = await createCustomFood(store().firestore, actor(response), body(request));
     response.status(201).json({ data: { food } });
   }));
+  // Support Chat (Phase B4): the client and assigned staff; the service checks every request.
+  const supportChat = () => { const db = store().firestore; return new SupportChatMessageService(db, new FirestoreAuditWriter(db)); };
+  router.get("/support-chat/:clientId", wrap(async (request, response) => {
+    const state = await supportChat().state(actor(response), identifier(request.params.clientId),
+      response.locals.correlationId);
+    response.json({ data: { support_chat: state } });
+  }));
+  router.get("/support-chat/:clientId/messages", wrap(async (request, response) => {
+    const page = await supportChat().history(actor(response), identifier(request.params.clientId), request.query,
+      response.locals.correlationId);
+    response.json({ data: page });
+  }));
+  router.post("/support-chat/:clientId/messages", wrap(async (request, response) => {
+    const { message, created } = await supportChat()
+      .send(actor(response), identifier(request.params.clientId), request.body, response.locals.correlationId);
+    response.status(created ? 201 : 200).json({ data: { message: publicSupportChatMessage(message) } });
+  }));
   // A dietitian's own reusable meals. Every path is scoped to the caller.
   router.get("/meal-library", wrap(async (request, response) => {
     const data = await listLibraryMeals(store().firestore, actor(response), request.query);
@@ -326,6 +355,22 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     const data = await saveDailyMealStatus(store().firestore, actor(response), identifier(request.params.id), body(request));
     response.json({ data });
   }));
+  router.get("/clients/:id/water-intake", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const date = request.query.date;
+    if (date !== undefined && typeof date !== "string") {
+      throw new AccountInputError("Choose a valid date (YYYY-MM-DD).");
+    }
+    const data = await readHealth(response, { clientId, category: "water-intake", ownerOnly: true }, async transaction => {
+      return { data: await readWaterIntake(store().firestore, transaction, actor(response), clientId, date) };
+    });
+    response.json({ data });
+  }));
+  router.post("/clients/:id/water-intake", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const data = await logWaterIntake(store().firestore, actor(response), clientId, body(request));
+    response.status(201).json({ data });
+  }));
   router.get("/clients/:id/diet-plans/food-options", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
     const after = cursor(request);
@@ -342,6 +387,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }));
   router.get("/clients/:id/weight-history", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
+    const user = actor(response);
+    const isOwner = user.role === "client" && user.uid === clientId;
     const after = cursor(request);
     const data = await readHealth(response, { clientId, category: "weight-history" }, async transaction => {
       const versions = store().firestore.collection(`client_intakes/${clientId}/versions`);
@@ -357,9 +404,18 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       const records = rows.docs.flatMap(doc => {
         const weight = doc.get("health_information.weight_kg");
         const recordedAt = doc.get("submitted_at");
-        return doc.get("client_id") === clientId && Number.isFinite(weight) && weight >= 1 && weight <= 500 &&
-          recordedAt instanceof Timestamp
-          ? [{ id: doc.id, details: { weight_kg: weight }, recorded_at: recordedAt.toDate().toISOString() }] : [];
+        if (doc.get("client_id") !== clientId || !Number.isFinite(weight) || weight < 1 || weight > 500 ||
+            !(recordedAt instanceof Timestamp)) return [];
+        const height = isOwner ? doc.get("health_information.height_cm") : undefined;
+        const { minValue, maxValue } = intakeFields.height_cm;
+        return [{
+          id: doc.id,
+          details: {
+            weight_kg: weight,
+            ...(Number.isFinite(height) && height >= minValue && height <= maxValue ? { height_cm: height } : {}),
+          },
+          recorded_at: recordedAt.toDate().toISOString(),
+        }];
       });
       return { data: { records, next_cursor: rows.size === 50 ? rows.docs.at(-1)!.id : null },
         recordIds: records.map(record => record.id) };
@@ -372,6 +428,16 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     const data = await readHealth(response, { clientId, category: "weight-history", ownerOnly: true }, async transaction => {
       await saveWeightReminderSchedule(store().firestore, transaction, clientId, schedule);
       return { data: { saved: true } };
+    });
+    response.json({ data });
+  }));
+  router.get("/clients/:id/bmi-check-in-schedule", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const db = store().firestore;
+    const data = await readHealth(response, { clientId, category: "bmi-check-ins", ownerOnly: true }, async transaction => {
+      const schedule = await readBmiCheckInSchedule(db, clientId, transaction);
+      const checkIn = schedule ? await readCurrentBmiCheckIn(db, transaction, clientId, schedule) : null;
+      return { data: { schedule, current_check_in: checkIn }, recordIds: schedule ? [schedule.plan_id] : [] };
     });
     response.json({ data });
   }));
@@ -572,7 +638,9 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       const user = actor(response);
       const doc = await store().firestore.collection(collection!).doc(identifier(request.params.id)).get();
       const data = doc.data();
-      if (!data || !canReadWorkflowRecord(user, path as "payments" | "tasks" | "messages" | "conversations", data)) {
+      // Support Chat documents are served only by the Support Chat service, never by these routes.
+      if (!data || isSupportChatRecord(data) ||
+        !canReadWorkflowRecord(user, path as "payments" | "tasks" | "messages" | "conversations", data)) {
         throw new PermissionDeniedError("The record is outside this account.");
       }
       const project = (record: Record<string, unknown>) => {
@@ -589,7 +657,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
         const clientId = await messageClient(data);
         safe = await readHealth(response, { clientId, category: "messages", recordId: doc.id }, async transaction => {
           const current = (await transaction.get(doc.ref)).data();
-          if (!current || !canReadWorkflowRecord(user, path as "messages" | "conversations", current) ||
+          if (!current || isSupportChatRecord(current) ||
+            !canReadWorkflowRecord(user, path as "messages" | "conversations", current) ||
             await messageClient(current, transaction) !== clientId) throw new PermissionDeniedError();
           return { data: project(current) };
         });

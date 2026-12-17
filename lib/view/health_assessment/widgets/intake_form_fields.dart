@@ -489,47 +489,57 @@ class IntakeHeightInput extends StatelessWidget {
       ),
       const SizedBox(height: 12),
       if (useFeetAndInches)
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: TextFormField(
-                key: const ValueKey('height_feet'),
-                controller: feet,
-                enabled: enabled,
-                keyboardType: TextInputType.number,
-                textInputAction: TextInputAction.next,
-                maxLength: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Height (ft) *',
-                  hintText: 'e.g. 5',
-                  counterText: '',
-                  errorMaxLines: 3,
-                ),
-                onChanged: (_) => onFeetAndInchesChanged(),
-                validator: (_) => validator(),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final feetField = TextFormField(
+              key: const ValueKey('height_feet'),
+              controller: feet,
+              enabled: enabled,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.next,
+              maxLength: 2,
+              decoration: const InputDecoration(
+                labelText: 'Height (ft) *',
+                hintText: 'e.g. 5',
+                counterText: '',
+                errorMaxLines: 3,
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextFormField(
-                key: const ValueKey('height_inches'),
-                controller: inches,
-                enabled: enabled,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                textInputAction: TextInputAction.next,
-                maxLength: 5,
-                decoration: const InputDecoration(
-                  labelText: 'Inches',
-                  hintText: 'e.g. 7',
-                  counterText: '',
-                ),
-                onChanged: (_) => onFeetAndInchesChanged(),
+              onChanged: (_) => onFeetAndInchesChanged(),
+              validator: (_) => validator(),
+            );
+            final inchesField = TextFormField(
+              key: const ValueKey('height_inches'),
+              controller: inches,
+              enabled: enabled,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
               ),
-            ),
-          ],
+              textInputAction: TextInputAction.next,
+              maxLength: 5,
+              decoration: const InputDecoration(
+                labelText: 'Inches',
+                hintText: 'e.g. 7',
+                counterText: '',
+              ),
+              onChanged: (_) => onFeetAndInchesChanged(),
+            );
+            if (constraints.maxWidth <
+                MediaQuery.textScalerOf(context).scale(240)) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [feetField, inchesField],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: feetField),
+                const SizedBox(width: 12),
+                Expanded(child: inchesField),
+              ],
+            );
+          },
         )
       else
         _IntakeInput(

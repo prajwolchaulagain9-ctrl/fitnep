@@ -42,6 +42,10 @@ import '../admin/pages/package_history_page.dart';
 import '../../model/admin/package_entity.dart';
 import '../consultations/pages/consultation_details_page.dart';
 import '../consultations/pages/dietitian_consultation_agenda_page.dart';
+import '../client/pages/client_explore_page.dart';
+import '../client/pages/client_support_chat_page.dart';
+import '../client/pages/client_wellness_essentials_page.dart';
+import '../client/pages/client_workout_routine_page.dart';
 import '../client/pages/client_home_page.dart';
 import '../client/pages/client_meals_page.dart';
 import '../client/pages/client_meal_photos_page.dart';
@@ -57,6 +61,7 @@ import '../staff/pages/plan_review_page.dart';
 import '../nutrition/pages/plan_comments_page.dart';
 import '../staff/widgets/staff_bottom_navigation.dart';
 import '../client/pages/client_wellness_page.dart';
+import '../client/pages/client_water_intake_page.dart';
 import '../client/widgets/client_bottom_navigation.dart';
 import '../client/widgets/client_plan_access.dart';
 import '../consultations/pages/client_consultations_page.dart';
@@ -235,6 +240,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           requiredPermission: 'view_own_client_records',
           builder: (_) => IntakeEditorPage(
             clientId: ref.read(routeSessionProvider).requireValue!.uid,
+            bmiCheckIn:
+                state.uri.queryParameters[AppRoutes.bmiCheckInQuery] == 'true',
           ),
         ),
       ),
@@ -349,10 +356,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => RouteAccessGate(
           requiredPermission: 'view_own_profile',
           builder: (_) => switch (ref.read(routeSessionProvider).value?.role) {
-            FitNepRole.client => const ClientTabScaffold(
-              current: ClientTab.profile,
-              child: ProfilePage(),
-            ),
+            // Profile opens from the Home avatar; it is not a client tab.
+            FitNepRole.client => const ClientTabScaffold(child: ProfilePage()),
             FitNepRole.dietitian => const DietitianTabScaffold(
               current: DietitianTab.profile,
               child: ProfilePage(),
@@ -662,11 +667,56 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: AppRoutes.clientNotificationsName,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
+          // Notifications open from the Home bell; they are not a client tab.
           builder: (_) => const ClientTabScaffold(
-            current: ClientTab.notifications,
             child: NotificationsPage(isCustomer: true),
           ),
         ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientSupportChat,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const ClientTabScaffold(
+            current: ClientTab.supportChat,
+            child: ClientSupportChatPage(),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientWaterIntake,
+        name: AppRoutes.clientWaterIntakeName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => ClientWaterIntakePage(
+            clientId: ref.read(routeSessionProvider).requireValue!.uid,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientExplore,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          // Not a tab: opened from its Home Quick Access card, with the bar
+          // and no tab highlighted.
+          builder: (_) => const ClientTabScaffold(child: ClientExplorePage()),
+        ),
+        routes: [
+          GoRoute(
+            path: 'wellness-essentials',
+            builder: (context, state) => RouteAccessGate(
+              requiredPermission: permissionForRoute(state.uri.path)!,
+              builder: (_) => const ClientWellnessEssentialsPage(),
+            ),
+          ),
+          GoRoute(
+            path: 'workout-routine',
+            builder: (context, state) => RouteAccessGate(
+              requiredPermission: permissionForRoute(state.uri.path)!,
+              builder: (_) => const ClientWorkoutRoutinePage(),
+            ),
+          ),
+        ],
       ),
       // Customer-facing: active packages only
       GoRoute(
@@ -713,8 +763,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
           builder: (_) => switch (ref.read(routeSessionProvider).value?.role) {
+            // Not a dietitian tab since D1: opened from the Home bell.
             FitNepRole.dietitian => const DietitianTabScaffold(
-              current: DietitianTab.notifications,
               child: NotificationsPage(),
             ),
             FitNepRole.admin => const AdminTabScaffold(

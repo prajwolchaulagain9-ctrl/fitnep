@@ -22,7 +22,6 @@ import 'package:fitnep/view/client/pages/client_home_page.dart';
 import 'package:fitnep/view/client/pages/client_meals_page.dart';
 import 'package:fitnep/view/client/widgets/client_bottom_navigation.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
-import 'package:fitnep/widgets/ui/fitnep_ui.dart' show fitTabBadgeKey;
 import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
 import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
 import 'package:fitnep/model/health_assessment/client_intake.dart';
@@ -42,82 +41,119 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
-  testWidgets(
-    'the dashboard hides the intake card after a successful submission',
-    (tester) async {
-      final workspace = _DraftIntake();
-      final container = ProviderContainer(
-        retry: (_, _) => null,
-        overrides: [
-          offlineHostedSessionOverride,
-          clientOnboardingProgressProvider.overrideWith(
-            (ref, uid) async => const ClientOnboardingProgress(
-              status: ClientOnboardingStatus.completed,
-            ),
+  testWidgets('Home hides the intake and onboarding cards as each completes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final workspace = _DraftIntake();
+    var published = false;
+    Completer<void>? pendingJourney;
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        offlineHostedSessionOverride,
+        clientOnboardingProgressProvider.overrideWith(
+          (ref, uid) async => const ClientOnboardingProgress(
+            status: ClientOnboardingStatus.completed,
           ),
-          clientOnboardingJourneyProvider.overrideWith(
-            (ref, uid) async => _journey(submitted: workspace.latest != null),
-          ),
-          registrationAcceptedProvider.overrideWith((ref, uid) async => true),
-          routeSessionProvider.overrideWith(
-            (ref) async => (
-              uid: 'authenticated-client',
-              role: FitNepRole.client,
-              auditRead: false,
-              paymentsVerify: false,
-              plansReview: false,
-            ),
-          ),
-          notificationRepositoryProvider.overrideWithValue(
-            _FakeNotificationRepository([]),
-          ),
-          packagePurchaseRepositoryProvider.overrideWithValue(
-            _EmptyPurchases(),
-          ),
-          intakeWorkspaceRepositoryProvider.overrideWithValue(workspace),
-          ownClientIntakeProvider('authenticated-client')
-              .overrideWith((ref) async {
-                final latest = workspace.latest;
-                if (latest == null) {
-                  throw const ClientIntakeException(
-                    ClientIntakeFailure.notFound,
-                    'Intake unavailable.',
-                  );
-                }
-                return latest;
-              }),
-        ],
-      );
-      addTearDown(container.dispose);
-      final router = container.read(appRouterProvider);
-      router.goNamed(AppRoutes.clientHomeName);
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp.router(routerConfig: router),
         ),
-      );
-      await tester.pumpAndSettle();
-      final intakeCard = find.text('Health intake');
-      await tester.scrollUntilVisible(
-        intakeCard.hitTestable(),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(intakeCard);
-      await tester.pumpAndSettle();
-      final submit = find.text('Submit intake');
-      await tester.ensureVisible(submit);
-      await tester.tap(submit);
-      await tester.pumpAndSettle();
-      expect(find.text('Health intake submitted.'), findsOneWidget);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      expect(find.byType(ClientHomePage), findsOneWidget);
-      expect(find.text('Health intake'), findsNothing);
-    },
-  );
+        clientOnboardingJourneyProvider.overrideWith((ref, uid) async {
+          await pendingJourney?.future;
+          return _journey(
+            submitted: workspace.latest != null,
+            published: published,
+          );
+        }),
+        registrationAcceptedProvider.overrideWith((ref, uid) async => true),
+        routeSessionProvider.overrideWith(
+          (ref) async => (
+            uid: 'authenticated-client',
+            role: FitNepRole.client,
+            auditRead: false,
+            paymentsVerify: false,
+            plansReview: false,
+          ),
+        ),
+        notificationRepositoryProvider.overrideWithValue(
+          _FakeNotificationRepository([]),
+        ),
+        packagePurchaseRepositoryProvider.overrideWithValue(_EmptyPurchases()),
+        intakeWorkspaceRepositoryProvider.overrideWithValue(workspace),
+        ownClientIntakeProvider('authenticated-client')
+            .overrideWith((ref) async {
+              final latest = workspace.latest;
+              if (latest == null) {
+                throw const ClientIntakeException(
+                  ClientIntakeFailure.notFound,
+                  'Intake unavailable.',
+                );
+              }
+              return latest;
+            }),
+      ],
+    );
+    addTearDown(container.dispose);
+    final router = container.read(appRouterProvider);
+    router.goNamed(AppRoutes.clientHomeName);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final intakeCard = find.text('Health intake');
+    await tester.scrollUntilVisible(
+      intakeCard.hitTestable(),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(intakeCard);
+    await tester.pumpAndSettle();
+    final submit = find.text('Submit intake');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(find.text('Health intake submitted.'), findsOneWidget);
+    expect(find.byType(ClientHomePage), findsOneWidget);
+    expect(find.text('Health intake'), findsNothing);
+    expect(find.text('4 of 6 steps completed.'), findsOneWidget);
+
+    published = true;
+    await container.refresh(
+      clientOnboardingJourneyProvider('authenticated-client').future,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Onboarding progress'), findsNothing);
+    expect(find.text('All 6 steps completed.'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('client_tab_supportChat')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ClientHomePage), findsNothing);
+
+    final reload = Completer<void>();
+    pendingJourney = reload;
+    await tester.tap(find.byKey(const ValueKey('client_tab_home')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(ClientHomePage), findsOneWidget);
+    expect(
+      container
+          .read(clientOnboardingJourneyProvider('authenticated-client'))
+          .isLoading,
+      isTrue,
+    );
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    reload.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Onboarding progress'), findsNothing);
+  });
 
   testWidgets('client home opens notifications and a pending intake request', (
     tester,
@@ -230,10 +266,10 @@ void main() {
     );
     // The bell's tooltip carries the unread count.
     expect(find.byTooltip('Notifications, 2 unread'), findsOneWidget);
-    // The Notifications tab shows the same unread count.
+    // Notifications are no longer a tab, so the bell is the only badge.
     expect(
-      find.byKey(fitTabBadgeKey(const ValueKey('client_tab_notifications'))),
-      findsOneWidget,
+      find.byKey(const ValueKey('client_tab_notifications')),
+      findsNothing,
     );
     expect(tester.takeException(), isNull);
 
@@ -246,15 +282,26 @@ void main() {
     ]) {
       expect(find.text(label), findsNothing);
     }
-    final signOut = find.byTooltip('Sign out');
-    expect(signOut.hitTestable(), findsOneWidget);
+    // The bell, profile avatar and sign-out sit together at the top right.
+    final profile = find.byKey(ClientHomePage.profileButtonKey);
+    expect(profile.hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Profile'), findsOneWidget);
     expect(
-      tester.getCenter(signOut).dx,
+      tester.getCenter(profile).dx,
       greaterThan(
         tester.getCenter(find.byKey(ClientHomePage.notificationButtonKey)).dx,
       ),
     );
-    expect(find.byTooltip('My profile'), findsNothing);
+    final signOut = find.byKey(ClientHomePage.signOutButtonKey);
+    expect(signOut.hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Sign out'), findsOneWidget);
+    expect(
+      tester.getCenter(signOut).dx,
+      greaterThan(tester.getCenter(profile).dx),
+    );
+    expect(find.byTooltip('Privacy preferences'), findsNothing);
+    expect(find.byTooltip('Open navigation menu'), findsNothing);
+    expect(find.byType(Drawer), findsNothing);
     expect(
       tester.widget<ListView>(find.byType(ListView).first).physics,
       isA<AlwaysScrollableScrollPhysics>(),
@@ -323,14 +370,10 @@ void main() {
       Brightness.dark,
     );
 
-    final mealsHeader = find.widgetWithText(ListTile, 'Meals');
-    await tester.scrollUntilVisible(
-      mealsHeader.hitTestable(),
-      160,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(mealsHeader);
+    // Meals is no longer on Home; it opens from My Plan (covered in
+    // client_tab_navigation_test). Open its route directly here.
+    expect(find.widgetWithText(ListTile, 'Meals'), findsNothing);
+    unawaited(router.push(AppRoutes.clientMeals));
     await tester.pumpAndSettle();
     expect(find.byType(ClientMealsPage), findsOneWidget);
     expect(find.text('No meals scheduled'), findsOneWidget);
@@ -580,20 +623,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final mealsHeader = find.widgetWithText(ListTile, 'Meals');
-    await tester.scrollUntilVisible(
-      mealsHeader.hitTestable(),
-      160,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-
+    // Meals is no longer on Home; it opens from My Plan (covered in
+    // client_tab_navigation_test). Home itself loads no meals.
+    expect(find.widgetWithText(ListTile, 'Meals'), findsNothing);
     expect(find.text('Meal 1'), findsNothing);
     expect(find.text('Daily Meal Progress'), findsNothing);
     expect(_mealDateControl('Next day'), findsNothing);
     expect(repository.loads, 0);
 
-    await tester.tap(mealsHeader);
+    unawaited(router.push(AppRoutes.clientMeals));
     await tester.pumpAndSettle();
 
     expect(find.byType(ClientMealsPage), findsOneWidget);
@@ -621,7 +659,7 @@ void main() {
     expect(find.text('Daily Meal Progress'), findsNothing);
     expect(repository.loads, 2);
 
-    await tester.tap(mealsHeader);
+    unawaited(router.push(AppRoutes.clientMeals));
     await tester.pumpAndSettle();
 
     expect(find.text('Logged'), findsNWidgets(2));
@@ -1082,9 +1120,11 @@ void main() {
       final style = tester.widget<TextButton>(home).style!;
       expect(style.foregroundColor!.resolve({}), colors.primary);
       expect(style.backgroundColor!.resolve({}), colors.primaryContainer);
-      for (final label in ['Pro', 'Explore', 'Store', 'Tools']) {
+      for (final label in ['Pro', 'Store', 'Tools', 'Notifications']) {
         expect(find.text(label), findsNothing);
       }
+      expect(find.widgetWithText(TextButton, 'Support Chat'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Explore'), findsNothing);
       for (final tab in ClientTab.values.skip(1)) {
         final finder = find.widgetWithText(TextButton, tab.label);
         final button = tester.widget<TextButton>(finder);
@@ -1385,46 +1425,60 @@ class _FakeNotificationRepository implements NotificationRepository {
   }
 }
 
-ClientOnboardingJourney _journey({required bool submitted}) =>
-    ClientOnboardingJourney(
-      steps: [
-        ClientOnboardingStep(
-          key: 'registration',
-          label: 'Registration',
-          state: OnboardingStepState.completed,
-        ),
-        ClientOnboardingStep(
-          key: 'package',
-          label: 'Package Selection',
-          state: OnboardingStepState.completed,
-        ),
-        ClientOnboardingStep(
-          key: 'payment',
-          label: 'Payment',
-          state: OnboardingStepState.completed,
-        ),
-        ClientOnboardingStep(
-          key: 'intake',
-          label: 'Intake Submission',
-          state: submitted
-              ? OnboardingStepState.completed
-              : OnboardingStepState.inProgress,
-        ),
-        ClientOnboardingStep(
-          key: 'consultation',
-          label: 'Consultation',
-          state: OnboardingStepState.notStarted,
-        ),
-        ClientOnboardingStep(
-          key: 'plan',
-          label: 'Diet Plan',
-          state: OnboardingStepState.locked,
-        ),
-      ],
-      currentStepKey: submitted ? 'consultation' : 'intake',
-      completedCount: submitted ? 4 : 3,
-      total: 6,
-    );
+ClientOnboardingJourney _journey({
+  required bool submitted,
+  bool published = false,
+}) => ClientOnboardingJourney(
+  steps: [
+    ClientOnboardingStep(
+      key: 'registration',
+      label: 'Registration',
+      state: OnboardingStepState.completed,
+    ),
+    ClientOnboardingStep(
+      key: 'package',
+      label: 'Package Selection',
+      state: OnboardingStepState.completed,
+    ),
+    ClientOnboardingStep(
+      key: 'payment',
+      label: 'Payment',
+      state: OnboardingStepState.completed,
+    ),
+    ClientOnboardingStep(
+      key: 'intake',
+      label: 'Intake Submission',
+      state: submitted
+          ? OnboardingStepState.completed
+          : OnboardingStepState.inProgress,
+    ),
+    ClientOnboardingStep(
+      key: 'consultation',
+      label: 'Consultation',
+      state: published
+          ? OnboardingStepState.completed
+          : OnboardingStepState.notStarted,
+    ),
+    ClientOnboardingStep(
+      key: 'plan',
+      label: 'Diet Plan',
+      state: published
+          ? OnboardingStepState.completed
+          : OnboardingStepState.locked,
+    ),
+  ],
+  currentStepKey: published
+      ? 'plan'
+      : submitted
+      ? 'consultation'
+      : 'intake',
+  completedCount: published
+      ? 6
+      : submitted
+      ? 4
+      : 3,
+  total: 6,
+);
 
 NotificationEntity _notification(
   String id, {

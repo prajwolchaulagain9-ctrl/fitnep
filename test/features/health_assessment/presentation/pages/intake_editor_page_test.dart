@@ -1,16 +1,21 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:fitnep/model/shared/nepal_time.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
 import 'package:fitnep/view/health_assessment/pages/intake_editor_page.dart';
+import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:flutter/cupertino.dart'
+    show CupertinoDatePicker, CupertinoPicker;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:go_router/go_router.dart';
 
 void main() {
   setUpAll(() async {
@@ -20,10 +25,10 @@ void main() {
   });
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets(
-    'direct entry opens the form and verifies age on the first save',
+    'the intake birthday rolls in both calendars and verifies guardian consent',
     (tester) async {
       final api = _IntakeApi()..profileReady = false;
-      await _open(tester, api);
+      await _open(tester, api, theme: AppTheme.dark);
       expect(find.text('Step 1 of 4'), findsOneWidget);
       await tester.enterText(
         find.byKey(const ValueKey('contact_phone')),
@@ -54,11 +59,39 @@ void main() {
       await _tap(tester, 'Cancel');
       expect(find.text('22.9 kg/m²'), findsOneWidget);
       await _tap(tester, 'Next');
-      final year = DateTime.now().toUtc().year - 17;
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Date of birth *'),
-        '$year-01-01',
+      final initialBirthDate = DateTime.utc(
+        DateTime.now().toUtc().year - 16,
+        7,
+        10,
       );
+      final dateField = find.widgetWithText(TextFormField, 'Date of birth *');
+      await tester.enterText(
+        dateField,
+        initialBirthDate.toIso8601String().substring(0, 10),
+      );
+      await tester.tap(find.byTooltip('Choose date from calendar'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CupertinoDatePicker), findsOneWidget);
+      await _tap(tester, 'Nepali (B.S.)');
+      final dayWheel = tester.widget<CupertinoPicker>(
+        find.byKey(const ValueKey('Nepali day')),
+      );
+      final controller = dayWheel.scrollController!;
+      final direction = controller.selectedItem == 0 ? 1 : -1;
+      controller.jumpToItem(controller.selectedItem + direction);
+      await tester.pumpAndSettle();
+      final selectedDate = initialBirthDate
+          .add(Duration(days: direction))
+          .toIso8601String()
+          .substring(0, 10);
+      await _tap(tester, 'English (A.D.)');
+      expect(find.textContaining('$selectedDate A.D.'), findsOneWidget);
+      await _tap(tester, 'Use date');
+      expect(
+        tester.widget<TextFormField>(dateField).controller!.text,
+        selectedDate,
+      );
+      expect(api.profileUpdate, isNull);
       await _tap(tester, 'Save and continue');
       expect(find.text('Parent or guardian consent'), findsOneWidget);
       expect(api.lastDraft, isNull);
@@ -66,7 +99,7 @@ void main() {
       expect(find.text('Step 2 of 4'), findsOneWidget);
       expect(api.profileUpdate, {
         'expected_client_id': 'client-1',
-        'date_of_birth': '$year-01-01',
+        'date_of_birth': selectedDate,
         'guardian_consent_confirmed': true,
       });
       expect(api.lastDraft?['answers'], {
@@ -103,6 +136,64 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.lastDraft?['answers'], isNot(contains('allergies')));
+  });
+
+  testWidgets('a due BMI check-in can confirm unchanged measurements', (
+    tester,
+  ) async {
+    final api = _IntakeApi()..prepareRequestedRevision();
+    await _open(tester, api, bmiCheckIn: true);
+    expect(find.text('BMI check-in'), findsOneWidget);
+    expect(find.text('Step 1 of 4'), findsOneWidget);
+    await _advanceTo(tester, find.text('Save check-in'));
+    expect(api.lastDraft, isNull);
+    await _tap(tester, 'Save check-in');
+    expect(api.submissions.single['expected_version'], 1);
+    expect(api.submissions.single['answers']['height_cm'], '175');
+    expect(api.submissions.single['answers']['weight_kg'], '70');
+  });
+
+  testWidgets('feet and inches survive an intake draft and submit as cm', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api = _IntakeApi()..prepareRequestedRevision();
+    await _open(tester, api, theme: AppTheme.dark, textScale: 1.6);
+    await _tap(tester, 'ft and in');
+    final feet = find.byKey(const ValueKey('height_feet'));
+    final inches = find.byKey(const ValueKey('height_inches'));
+    await tester.ensureVisible(feet);
+    expect(tester.widget<TextFormField>(feet).controller!.text, '5');
+    expect(
+      tester.getTopLeft(inches).dy,
+      greaterThan(tester.getTopLeft(feet).dy),
+    );
+    await tester.ensureVisible(inches);
+    await tester.enterText(inches, '12');
+    await _tap(tester, 'Next');
+    expect(find.text('Use whole feet and inches under 12.'), findsOneWidget);
+    expect(api.lastDraft, isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _open(tester, api, theme: AppTheme.dark, textScale: 1.6);
+    expect(tester.widget<TextFormField>(inches).controller!.text, '12');
+    await tester.ensureVisible(inches);
+    await tester.enterText(inches, '7');
+    await tester.pumpAndSettle();
+    expect(find.text('24.2 kg/m²'), findsOneWidget);
+    await _tap(tester, 'cm');
+    expect(find.text('170.18'), findsOneWidget);
+    await _tap(tester, 'ft and in');
+    expect(tester.widget<TextFormField>(inches).controller!.text, '7');
+
+    await _advanceTo(tester, find.text('Submit updated intake'));
+    await _tap(tester, 'Submit updated intake');
+    expect(api.submissions.single['answers']['height_cm'], '170.18');
+    expect(api.submissions.single['answers'], isNot(contains('height_feet')));
+    expect(api.submissions.single['answers'], isNot(contains('height_inches')));
   });
 
   testWidgets(
@@ -197,6 +288,7 @@ void main() {
 
       await _advanceTo(tester, find.text('Submit updated intake'));
       await _tap(tester, 'Submit updated intake');
+      expect(find.text('Health intake'), findsOneWidget);
       await _tap(tester, 'Submit updated intake');
       expect(api.submissions, hasLength(2));
       expect(api.submissions.first, api.submissions.last);
@@ -207,6 +299,15 @@ void main() {
         matches(RegExp(r'^[a-f0-9]{32}$')),
       );
       expect(find.text('Health intake submitted.'), findsOneWidget);
+      expect(find.text('Client dashboard'), findsOneWidget);
+
+      final reviewSharing = find.text('Review sharing');
+      await tester.pump(const Duration(seconds: 4));
+      expect(reviewSharing, findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Health intake submitted.'), findsNothing);
+      expect(reviewSharing, findsNothing);
     },
   );
 
@@ -338,6 +439,8 @@ void main() {
       'allergies': 'None',
       'dietary_restrictions': 'None',
     });
+    await _tap(tester, 'Submit intake');
+    expect(find.text('Client dashboard'), findsOneWidget);
   });
 
   for (final theme in [AppTheme.light, AppTheme.dark]) {
@@ -445,34 +548,44 @@ Future<void> _open(
   WidgetTester tester,
   _IntakeApi api, {
   bool fromDashboard = false,
+  bool bmiCheckIn = false,
   ThemeData? theme,
   double textScale = 1,
 }) async {
-  const intake = IntakeEditorPage(clientId: 'client-1');
+  final intake = IntakeEditorPage(clientId: 'client-1', bmiCheckIn: bmiCheckIn);
+  final router = GoRouter(
+    initialLocation: fromDashboard
+        ? AppRoutes.clientHome
+        : AppRoutes.intakeEditor,
+    routes: [
+      GoRoute(
+        path: AppRoutes.clientHome,
+        builder: (context, _) => Scaffold(
+          appBar: AppBar(title: const Text('Client dashboard')),
+          body: TextButton(
+            onPressed: () => context.push(AppRoutes.intakeEditor),
+            child: const Text('Open intake'),
+          ),
+        ),
+      ),
+      GoRoute(path: AppRoutes.intakeEditor, builder: (_, _) => intake),
+    ],
+  );
+  addTearDown(router.dispose);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         intakeWorkspaceRepositoryProvider.overrideWithValue(api.repository),
         authorizationRepositoryProvider.overrideWithValue(_ProfileApi(api)),
       ],
-      child: MaterialApp(
+      child: MaterialApp.router(
         theme: theme,
+        routerConfig: router,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context)
               .copyWith(textScaler: TextScaler.linear(textScale)),
           child: child!,
         ),
-        home: fromDashboard
-            ? Builder(
-                builder: (context) => Scaffold(
-                  body: TextButton(
-                    onPressed: () => Navigator.of(context)
-                        .push(MaterialPageRoute<void>(builder: (_) => intake)),
-                    child: const Text('Open intake'),
-                  ),
-                ),
-              )
-            : intake,
       ),
     ),
   );
@@ -506,6 +619,15 @@ class _ProfileApi extends Fake implements AuthorizationRepository {
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
   }) async {
+    if (path == 'clients/client-1/bmi-check-in-schedule') {
+      final today = nepalWallClock(DateTime.now())
+          .toIso8601String()
+          .substring(0, 10);
+      return {
+        'schedule': {'every_days': 15, 'first_due_date': today},
+        'current_check_in': null,
+      };
+    }
     expect(path, 'profile/me');
     if (method == 'PATCH') {
       api.profileUpdate = data;

@@ -297,6 +297,76 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     return { api, draft, owner, submit };
   }
 
+  async function seedBmiPlan(daysAgo: number) {
+    const offset = (5 * 60 + 45) * 60_000;
+    const day = 86_400_000;
+    const nepalToday = Math.floor((now + offset) / day) * day;
+    const planDay = nepalToday - daysAgo * day;
+    const publishedAt = Timestamp.fromMillis(planDay - offset);
+    await db.doc("customer_purchases/client/purchases/intake-membership").update({
+      purchased_at: Timestamp.fromMillis(publishedAt.toMillis() - 4 * day),
+    });
+    await db.doc("client_intakes/client").update({ submitted_at: Timestamp.fromMillis(publishedAt.toMillis() - 3 * day) });
+    await db.doc("consultations/bmi-consultation").set({
+      client_id: "client", status: "completed", completed_by: "dietitian",
+      scheduled_at: Timestamp.fromMillis(publishedAt.toMillis() - 2 * day),
+      completed_at: Timestamp.fromMillis(publishedAt.toMillis() - day),
+    });
+    await db.doc("diet_plans/bmi-plan").set({
+      client_id: "client", status: "published",
+      first_published_at: publishedAt, published_at: publishedAt, created_at: publishedAt,
+    });
+    return planDay;
+  }
+
+  it("records one BMI check-in per Nepal cycle and safely replaces it on a later submission", async () => {
+    const { api, draft, owner, submit } = await submissionFixture();
+    const planDay = await seedBmiPlan(31);
+    const cycleDate = (days: number) => new Date(planDay + days * 86_400_000).toISOString().slice(0, 10);
+    const checkIns = db.collection("client_intakes/client/bmi_check_ins");
+    const firstCycle = checkIns.doc(cycleDate(15));
+    const earlierReading = {
+      client_id: "client", plan_id: "bmi-plan", cycle_start_date: firstCycle.id, intake_version: 1,
+      recorded_at: Timestamp.fromDate(new Date(firstCycle.id + "T07:00:00+05:45")), height_cm: 175, weight_kg: 69, bmi: 22.5,
+    };
+    await firstCycle.set(earlierReading);
+    const schedule = (token = owner) => api.get("/clients/client/bmi-check-in-schedule").auth(token, { type: "bearer" });
+    const input = { ...draft, expected_version: 1 };
+    await api.put("/intakes/me/draft").auth(owner, { type: "bearer" }).send(input).expect(200);
+    assert.equal((await checkIns.get()).size, 1);
+    assert.equal((await schedule().expect(200)).body.data.current_check_in, null);
+
+    const first = { ...input, expected_draft_revision: 1, request_id: "first-bmi-cycle-submission" };
+    await Promise.all([submit(first).expect(200), submit(first).expect(200)]);
+    const current = checkIns.doc(cycleDate(30));
+    assert.equal((await current.get()).get("weight_kg"), 70);
+    assert.equal((await current.get()).get("intake_version"), 2);
+
+    await submit({
+      ...input, expected_version: 2, request_id: "updated-bmi-cycle-submission",
+      answers: { ...input.answers, weight_kg: "72" },
+    }).expect(200);
+    await submit(first).expect(200);
+    const stored = (await current.get()).data()!;
+    assert.deepEqual((await schedule().expect(200)).body.data.current_check_in, {
+      cycle_start_date: current.id, recorded_at: stored.recorded_at.toDate().toISOString(), intake_version: 3,
+      height_cm: 175, weight_kg: 72, bmi: 23.5,
+    });
+    assert.equal((await checkIns.get()).size, 2);
+    assert.deepEqual((await firstCycle.get()).data(), earlierReading);
+    await schedule(await intakeTestToken(auth, "other-client")).expect(403);
+  });
+
+  it("saves an intake before the first BMI due date without creating a check-in", async () => {
+    const { api, draft, owner, submit } = await submissionFixture();
+    await seedBmiPlan(2);
+    await submit({ ...draft, expected_version: 1, request_id: "before-first-bmi-check-in" }).expect(200);
+    const { data } = (await api.get("/clients/client/bmi-check-in-schedule").auth(owner, { type: "bearer" }).expect(200)).body;
+    assert(data.schedule);
+    assert.equal(data.current_check_in, null);
+    assert.equal((await db.collection("client_intakes/client/bmi_check_ins").get()).size, 0);
+  });
+
   it("keeps the weight reminder schedule owner-only and completes only the submitted period", async () => {
     const { api, draft, owner, submit } = await submissionFixture();
     const other = await intakeTestToken(auth, "other-client");
@@ -335,7 +405,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal((await otherPreferences.get()).get("weight_reminder_completed_period"), undefined);
     const history = await api.get("/clients/client/weight-history").auth(owner, { type: "bearer" }).expect(200);
     assert.deepEqual(history.body.data.records.filter((record: { id: string }) => record.id === "2"), [
-      { id: "2", details: { weight_kg: 70 }, recorded_at: submitted.get("submitted_at").toDate().toISOString() },
+      { id: "2", details: { weight_kg: 70, height_cm: 175 }, recorded_at: submitted.get("submitted_at").toDate().toISOString() },
     ]);
     await api.get("/clients/client/weight-history").auth(other, { type: "bearer" }).expect(403);
 
@@ -431,7 +501,9 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const history = await weightHistory(owner).expect(200);
     assert.deepEqual(history.body.data.records.map((row: { details: { weight_kg: number } }) => row.details.weight_kg), [71, 70]);
     await weightHistory(unrelated).expect(403);
-    await weightHistory(dietitian).expect(200);
+    const teamHistory = await weightHistory(dietitian).expect(200);
+    assert.deepEqual(teamHistory.body.data.records.map((row: { details: unknown }) => row.details),
+      [{ weight_kg: 71 }, { weight_kg: 70 }]);
     await sharing.updateSharing("client", { shareNutritionRecords: false });
     await weightHistory(dietitian).expect(403);
     await sharing.updateSharing("client", { shareNutritionRecords: true });
@@ -772,8 +844,16 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await api.get(`/diet-plans/${planId}`).auth(clientToken, { type: "bearer" }).expect(403);
     await act(admin, "publish", initialSubmission.revision).expect(403);
     await act(staff, "publish", initialSubmission.revision).expect(400);
+    // A refused publication does not unlock Support Chat.
+    assert.equal((await db.doc("conversations/other-client").get()).exists, false);
     await seedPublicationPrerequisites("other-client");
     const initialPublished = (await act(staff, "publish", initialSubmission.revision).expect(200)).body.data.plan;
+    // Catalogue-layout publication records the Support Chat unlock in the same commit.
+    const chatUnlock = (await db.doc("conversations/other-client").get()).data()!;
+    const publishedPlan = (await db.doc(`diet_plans/${planId}`).get()).data()!;
+    assert.equal(chatUnlock.kind, "support_chat");
+    assert.equal(chatUnlock.unlocked_plan_id, planId);
+    assert.equal(chatUnlock.unlocked_at.toMillis(), publishedPlan.published_at.toMillis());
     await assignment.update({ team_member_ids: [], team_member_role_revisions: {} });
     const expectPlanNotice = async (version: number) => {
       await new HostedWorkflowDelivery(db, () => Date.now() + 1000).drain();

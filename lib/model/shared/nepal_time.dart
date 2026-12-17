@@ -1,15 +1,20 @@
-import 'package:timezone/data/latest.dart' as tz_data;
+import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 /// Nepal Standard Time is UTC+05:45 and has no daylight-saving changes, so the
 /// app can show FitNEP appointments in Nepal time regardless of device zone.
 const nepalTimeOffset = Duration(hours: 5, minutes: 45);
 
-final tz.Location _nepalLocation = _loadNepalLocation();
+tz.Location? _nepalLocationCache;
+bool _nepalTimeInitialized = false;
 
-tz.Location _loadNepalLocation() {
-  tz_data.initializeTimeZones();
-  return tz.getLocation('Asia/Kathmandu');
+tz.Location get _nepalLocation {
+  if (_nepalLocationCache case final location?) return location;
+  if (!_nepalTimeInitialized) {
+    tzdata.initializeTimeZones();
+    _nepalTimeInitialized = true;
+  }
+  return _nepalLocationCache = tz.getLocation('Asia/Kathmandu');
 }
 
 /// The Nepal wall-clock fields for an instant. The result is flagged UTC so it

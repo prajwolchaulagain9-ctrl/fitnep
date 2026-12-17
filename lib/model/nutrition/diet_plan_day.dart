@@ -1,5 +1,6 @@
 import '../authorization/diet_plan.dart' show isMealTime;
 import 'diet_plan_food.dart' show DietPlanFood;
+import 'diet_plan_nutrition.dart';
 
 class DietPlanMeal {
   const DietPlanMeal({
@@ -66,6 +67,14 @@ class DietPlanDay {
   const DietPlanDay({required this.meals});
 
   final List<DietPlanMeal> meals;
+
+  DietPlanDayNutrition get nutrition => (
+    total: NutritionTotal.fromFoods(meals.expand((meal) => meal.foods)),
+    meals: List.unmodifiable([
+      for (final meal in meals)
+        (title: meal.title, total: NutritionTotal.fromFoods(meal.foods)),
+    ]),
+  );
 
   static bool isCatalogueDays(Object? value) =>
       value is List &&

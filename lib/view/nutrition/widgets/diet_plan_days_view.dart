@@ -37,6 +37,7 @@ class DietPlanDayView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final nutrition = day.nutrition;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -61,22 +62,27 @@ class DietPlanDayView extends StatelessWidget {
           if (day.meals.any((meal) => meal.foods.isNotEmpty))
             DietPlanNutritionSummary(
               title: 'Daily nutrition',
-              total: NutritionTotal.fromFoods(
-                day.meals.expand((meal) => meal.foods),
-              ),
+              total: nutrition.total,
               isDaily: true,
             ),
-          for (final meal in day.meals) _MealSection(meal: meal),
+          for (final (index, meal) in day.meals.indexed)
+            DietPlanMealView(
+              meal: meal,
+              nutrition: meal.foods.isEmpty
+                  ? null
+                  : nutrition.meals[index].total,
+            ),
         ],
       ),
     );
   }
 }
 
-class _MealSection extends StatelessWidget {
-  const _MealSection({required this.meal});
+class DietPlanMealView extends StatelessWidget {
+  const DietPlanMealView({required this.meal, this.nutrition, super.key});
 
   final DietPlanMeal meal;
+  final NutritionTotal? nutrition;
 
   @override
   Widget build(BuildContext context) {
@@ -102,13 +108,10 @@ class _MealSection extends StatelessWidget {
               height: 1.4,
             ),
           ),
-        if (meal.foods.isNotEmpty) ...[
-          DietPlanNutritionSummary(
-            title: 'Meal nutrition',
-            total: NutritionTotal.fromFoods(meal.foods),
-          ),
+        if (nutrition case final total?)
+          DietPlanNutritionSummary(title: 'Meal nutrition', total: total),
+        if (meal.foods.isNotEmpty)
           DietPlanPortions(foods: meal.foods, showHeader: false),
-        ],
       ],
     );
   }

@@ -39,9 +39,11 @@ export class PrivateRecordAccessService {
     clientId: string,
     choice: SharingChoice,
     ownerOnly = false,
+    staffOnly = false,
   ): Promise<CurrentAssignedTeam | null> {
     if (user.role === "client" && user.uid === clientId) return null;
-    if (user.role === "client" || ownerOnly) {
+    // Staff-only categories (routine meal photos): never the dietitian or admins, even on the team.
+    if (user.role === "client" || ownerOnly || (staffOnly && user.role !== "staff")) {
       throw new PrivateRecordAuthorizationError();
     }
 

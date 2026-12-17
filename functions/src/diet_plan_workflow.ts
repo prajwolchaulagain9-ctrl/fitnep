@@ -18,6 +18,7 @@ import { isCataloguePlanDays, parsePlanDays, planDayFoodItems, planDaySelections
 import { customFoodsForPlan } from "./custom_foods";
 import { checkedPlanFoods, PlanFood, planFoodAcknowledgements, planFoodIds } from "./meal_plan_foods";
 import { advanceMealReminderRevision } from "./meal_reminder_revision";
+import { prepareSupportChatUnlock } from "./support_chat_unlock";
 import { hasStaffReviewer } from "./plan_review_notifications";
 import { PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
 import { hasVerifiedPackage } from "./package_membership_service";
@@ -154,8 +155,8 @@ export function publicDietPlan(
   const fields = owner ? published : data;
   if (!fields) return null;
   const snapshot = dietPlanSnapshot(id, fields, owner, data.created_at);
+  const publishedAt = storedTimeMillis(data.published_at);
   if (owner) {
-    const publishedAt = storedTimeMillis(data.published_at);
     const savedAt = storedTimeMillis(fields.created_at ?? data.created_at);
     return { ...snapshot,
       created_at: Number.isFinite(savedAt) ? new Date(savedAt).toISOString() : null,
@@ -163,6 +164,7 @@ export function publicDietPlan(
   }
   return { ...snapshot,
     revision: data.revision ?? data.version ?? 1,
+    ...(Number.isFinite(publishedAt) ? { published_at: new Date(publishedAt).toISOString() } : {}),
     ...(publicationAfter !== undefined && snapshot.status === "published" && !published
       ? { publication_locked: true } : {}),
     ...(data.status !== "draft" ? { submitted_at: planSubmissionTime(data)?.toDate().toISOString() ?? null } : {}) };
@@ -402,6 +404,8 @@ async function writeCatalogueDietPlan(
       const blocker = await planPublishBlocker(db, transaction, clientId);
       if (blocker) throw new AccountInputError(blocker);
     }
+    // Read before any write; records the first Support Chat unlock with the publication.
+    const recordChatUnlock = action === "publish" ? await prepareSupportChatUnlock(db, transaction, clientId) : undefined;
     if (action === "submit" && !completePlan(previous?.title, previous?.description)) {
       throw new AccountInputError("Add a valid title and description before submitting this plan.");
     }
@@ -510,6 +514,7 @@ async function writeCatalogueDietPlan(
       // the previous draft's link after a submission or publication.
       ...(current.exists && snapshot ? { previous_version: FieldValue.delete() } : {}),
       ...(status === "published" ? { published_at: updatedAt, restored_from_version: FieldValue.delete() } : {}),
+      ...(status === "published" && neverPublished(previous) ? { first_published_at: updatedAt } : {}),
       ...(status === "submitted" ? { latest_submission_version: version } : {}),
     };
     if (current.exists) transaction.update(ref,
@@ -563,7 +568,10 @@ async function writeCatalogueDietPlan(
         outcome: "succeeded", correlationId, foodAcknowledgement });
     }
     if (snapshot) {
-      if (status === "published") advanceMealReminderRevision(db, transaction, clientId);
+      if (status === "published") {
+        advanceMealReminderRevision(db, transaction, clientId);
+        recordChatUnlock?.({ planId: ref.id, publishedAt: updatedAt, actor: scopedActor, correlationId, audit });
+      }
       const event = status === "submitted" ? "plan.submitted" : "plan.published";
       const eventId = audit.appendWithEvent(transaction, {
         actor: scopedActor, action: event, targetType: "plan", targetId: ref.id, clientId,
@@ -583,6 +591,18 @@ async function writeCatalogueDietPlan(
   });
   if (restoredVersion !== undefined) return { version: restoredVersion };
   return publicDietPlan(ref.id, (await ref.get()).data()!, false);
+}
+
+/**
+ * True only for a plan with no sign of an earlier publication, so
+ * `first_published_at` is set once and never given a later or invented time.
+ * Plans published before this field existed (including legacy plans with no
+ * status) never get it; their history comes from the version records.
+ */
+function neverPublished(previous: DocumentData | undefined): boolean {
+  return !previous || (previous.status !== undefined && previous.status !== "published" &&
+    previous.first_published_at === undefined && previous.published_at === undefined &&
+    previous.published === undefined);
 }
 
 /** Staff feedback stays on the working plan until it is published or replaced. */
@@ -805,6 +825,8 @@ async function writeStructuredDietPlan(
       const blocker = await planPublishBlocker(db, transaction, clientId);
       if (blocker) throw new AccountInputError(blocker);
     }
+    // Read before any write; records the first Support Chat unlock with the publication.
+    const recordChatUnlock = action === "publish" ? await prepareSupportChatUnlock(db, transaction, clientId) : undefined;
     if (previous && !transition &&
         (priorStatus === "submitted" || (priorStatus === "approved" && !previousFoods?.length && !previousNamedDays?.length))) {
       throw new AccountInputError("Wait for the current plan decision before editing.");
@@ -995,6 +1017,7 @@ async function writeStructuredDietPlan(
       ...(status === "submitted" ? { latest_submission_version: version } : {}),
       ...(current.exists ? { published_revision: status === "published" && revisedPublication
         ? true : FieldValue.delete() } : {}),
+      ...(status === "published" && neverPublished(previous) ? { first_published_at: updatedAt } : {}),
     };
     if (current.exists) transaction.update(ref,
       status === "published" ? { ...update, revision_reason: FieldValue.delete() } : update);
@@ -1021,7 +1044,15 @@ async function writeStructuredDietPlan(
     else if (publishingSubmission) auditPlan("plan.approved", "approved");
     // The immutable plan version keeps reasons inside the clinical access boundary.
     if (acknowledged) auditPlan("plan.conflict_acknowledged", status);
-    if (status === "published") advanceMealReminderRevision(db, transaction, clientId);
+    if (status === "published") {
+      advanceMealReminderRevision(db, transaction, clientId);
+      recordChatUnlock?.({ planId: ref.id, publishedAt: updatedAt, actor: scopedActor, correlationId, audit });
+    }
+    if (transition) audit.appendWithEvent(transaction, {
+      actor: scopedActor, action: transition.event, targetType: "plan", targetId: ref.id, clientId,
+      dietitianId: assignment.team.dietitianId, version, status, outcome: "succeeded", correlationId,
+      operationId: `${status}-v${version}`,
+    }, transition.event);
   });
   return publicDietPlan(ref.id, (await ref.get()).data()!, false);
 }

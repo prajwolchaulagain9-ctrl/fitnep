@@ -82,7 +82,7 @@ Future<ProviderContainer> _open(
 }
 
 void main() {
-  testWidgets('cold recovery link opens after Firebase becomes ready', (
+  testWidgets('cold recovery link opens without waiting for Firebase', (
     tester,
   ) async {
     tester.binding.platformDispatcher.defaultRouteNameTestValue =
@@ -103,7 +103,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('Send reset link'), findsNothing);
+    expect(find.text('Send reset link'), findsOneWidget);
     ready.complete();
     await tester.pumpAndSettle();
     expect(find.text('Send reset link'), findsOneWidget);
@@ -135,31 +135,32 @@ void main() {
       expect(find.text('Back to login'), findsOneWidget);
     },
   );
-  testWidgets('recovery routes remain gated on Firebase initialization', (
-    tester,
-  ) async {
-    final ready = Completer<void>();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          offlineHostedSessionOverride,
-          registrationAcceptedProvider.overrideWith((ref, uid) async => true),
-          firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
-          firebaseInitializationProvider.overrideWith((ref) => ready.future),
-        ],
-        child: const FitNepApp(),
-      ),
-    );
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(FitNepApp)),
-    );
-    container.read(appRouterProvider).go(AppRoutes.forgotPasswordPath);
-    await tester.pump();
-    expect(find.text('Send reset link'), findsNothing);
-    ready.complete();
-    await tester.pumpAndSettle();
-    expect(find.text('Send reset link'), findsOneWidget);
-  });
+  testWidgets(
+    'recovery routes open for signed-out visitors before Firebase is ready',
+    (tester) async {
+      final ready = Completer<void>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            offlineHostedSessionOverride,
+            registrationAcceptedProvider.overrideWith((ref, uid) async => true),
+            firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
+            firebaseInitializationProvider.overrideWith((ref) => ready.future),
+          ],
+          child: const FitNepApp(),
+        ),
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FitNepApp)),
+      );
+      container.read(appRouterProvider).go(AppRoutes.forgotPasswordPath);
+      await tester.pump();
+      expect(find.text('Send reset link'), findsOneWidget);
+      ready.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Send reset link'), findsOneWidget);
+    },
+  );
 
   testWidgets('invalid email blocks submission and repeated taps send once', (
     tester,

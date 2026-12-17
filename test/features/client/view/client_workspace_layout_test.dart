@@ -46,6 +46,15 @@ void main() {
       expect(find.text('Plan day'), findsOneWidget);
       expect(find.text('Breakfast'), findsOneWidget);
       expect(find.text('150 g'), findsOneWidget);
+      expect(find.text('Daily nutrition'), findsOneWidget);
+      expect(find.text('Meal nutrition'), findsNWidgets(2));
+      expect(find.text('240 kcal'), findsOneWidget);
+      expect(find.text('8 g protein'), findsOneWidget);
+      expect(find.text('36 g carbs'), findsOneWidget);
+      expect(find.text('4 g fat'), findsOneWidget);
+      expect(find.text('180 kcal'), findsOneWidget);
+      expect(find.text('60 kcal'), findsOneWidget);
+      expect(find.text('1 portion excluded'), findsNWidgets(2));
       expect(find.text('Light dinners.'), findsNothing);
 
       final daySelector = find.byKey(const Key('client_plan_day_selector'));
@@ -56,6 +65,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Dinner'), findsOneWidget);
       expect(find.text('Breakfast'), findsNothing);
+      expect(find.text('Nutrition totals unavailable'), findsNWidgets(2));
+      expect(find.text('240 kcal'), findsNothing);
+      expect(find.text('180 kcal'), findsNothing);
       expect(tester.takeException(), isNull);
 
       final tips = find.widgetWithText(ChoiceChip, 'Tips');
@@ -88,13 +100,13 @@ void main() {
       expect(find.text('No consultations yet'), findsOneWidget);
     });
 
-    testWidgets('bottom navigation fits five tabs at 320px ($mode)', (
+    testWidgets('bottom navigation fits four tabs at 320px ($mode)', (
       tester,
     ) async {
       _narrow(tester);
       await tester.pumpWidget(
         ProviderScope(
-          // A large unread count must still fit beside the other tabs.
+          // Unread notifications show on the Home bell, never on the bar.
           overrides: [unreadNotificationCountProvider.overrideWithValue(120)],
           child: _app(
             mode,
@@ -114,9 +126,88 @@ void main() {
         expect(rect.width, greaterThan(48), reason: tab.label);
         expect(rect.right, lessThanOrEqualTo(320));
       }
-      expect(find.text('99+'), findsOneWidget);
+      expect(ClientTab.values.map((tab) => tab.label), [
+        'Home',
+        'My Plan',
+        'Support Chat',
+        'Consultation',
+      ]);
+      expect(
+        find.byKey(const ValueKey('client_tab_notifications')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('client_tab_profile')), findsNothing);
+      expect(find.text('99+'), findsNothing);
     });
   }
+
+  testWidgets('My Plan separates scheduled and unscheduled legacy portions', (
+    tester,
+  ) async {
+    final plan = PublishedDietPlan.fromJson({
+      'id': 'older-plan',
+      'food_items': [
+        {
+          ..._rice,
+          'amount': 100,
+          'slot': {'day': 1, 'meal': 'breakfast'},
+        },
+        {
+          ..._rice,
+          'amount': 50,
+          'slot': {'day': 1, 'meal': 'lunch'},
+        },
+        {..._rice, 'name': 'Extra rice', 'amount': 100},
+      ],
+    })!;
+    await tester.pumpWidget(
+      _app(
+        ThemeMode.light,
+        SingleChildScrollView(child: ClientPlanCard(plan: plan)),
+      ),
+    );
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Meals'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Daily nutrition'), findsOneWidget);
+    expect(find.text('180 kcal'), findsOneWidget);
+    expect(find.text('120 kcal'), findsOneWidget);
+    expect(find.text('60 kcal'), findsOneWidget);
+    expect(find.text('Extra rice'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'My Plan keeps older text-only meals and marks totals unavailable',
+    (tester) async {
+      final plan = PublishedDietPlan.fromJson({
+        'id': 'text-plan',
+        'days': [
+          {
+            'day': 1,
+            'meals': [
+              {
+                'type': 'lunch',
+                'foods': [
+                  {'name': 'Dal', 'portion': '1 bowl'},
+                ],
+              },
+            ],
+          },
+        ],
+      })!;
+      await tester.pumpWidget(_app(ThemeMode.dark, ClientPlanCard(plan: plan)));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Meals'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Daily nutrition'), findsOneWidget);
+      expect(find.text('Lunch'), findsOneWidget);
+      expect(find.text('Dal · 1 bowl'), findsOneWidget);
+      expect(find.text('Nutrition totals unavailable'), findsNWidgets(2));
+      expect(find.text('0 kcal'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 void _narrow(WidgetTester tester) {
@@ -151,12 +242,14 @@ const _plan = <String, dynamic>{
         {
           'title': 'Breakfast',
           'items': [
-            {
-              'food_id': 'bhat-cooked',
-              'name': 'Bhat',
-              'unit': 'g',
-              'amount': 150,
-            },
+            {..._rice, 'amount': 150},
+            {'food_id': 'pickle', 'name': 'Pickle', 'unit': 'g', 'amount': 20},
+          ],
+        },
+        {
+          'title': 'Lunch',
+          'items': [
+            {..._rice, 'amount': 50},
           ],
         },
       ],
@@ -167,6 +260,19 @@ const _plan = <String, dynamic>{
       ],
     },
   ],
+};
+
+const _rice = {
+  'food_id': 'bhat-cooked',
+  'name': 'Bhat',
+  'unit': 'g',
+  'nutrition': {
+    'standard_portion_size': 100,
+    'calories_kcal': 120,
+    'protein_g': 4,
+    'carbohydrates_g': 18,
+    'fat_g': 2,
+  },
 };
 
 class _Api extends Fake implements AuthorizationRepository {

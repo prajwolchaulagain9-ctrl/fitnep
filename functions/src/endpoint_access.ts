@@ -16,7 +16,8 @@ const resources: Partial<Record<Permission, string>> = {
   manage_consultations: "client_consultations", view_consultations: "consultation_details",
   view_consultation_agenda: "dietitian_consultations", review_plans: "plan_review_queue",
   discuss_diet_plans: "plan_comments", manage_meal_library: "own_meal_library",
-  manage_exchange_lists: "own_exchange_lists",
+  manage_exchange_lists: "own_exchange_lists", use_support_chat: "support_chat",
+  log_own_water_intake: "own_water_intake", view_own_water_intake: "own_water_intake",
 };
 const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/session$/, "view_dashboard"],
@@ -33,6 +34,7 @@ const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/clients\/([^/]+)\/onboarding$/, "view_assigned_clients"],
   ["GET", /^\/consultations\/me$/, "view_own_consultations"],
   ["GET", /^\/dietitian\/consultations$/, "view_consultation_agenda"],
+  ["GET", /^\/dietitian\/dashboard-summary$/, "view_dietitian_dashboard"],
   ["GET", /^\/consultations\/([^/]+)$/, "view_consultations"],
   ["GET", /^\/clients\/([^/]+)\/consultations$/, "manage_consultations"],
   ["POST", /^\/clients\/([^/]+)\/consultations$/, "manage_consultations"],
@@ -51,6 +53,8 @@ const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/clients\/([^/]+)\/diet-plans$/, "view_own_diet_plans"],
   ["GET", /^\/clients\/([^/]+)\/daily-meals$/, "view_own_diet_plans"],
   ["PUT", /^\/clients\/([^/]+)\/daily-meals$/, "collect_own_records"],
+  ["GET", /^\/clients\/([^/]+)\/water-intake$/, "view_own_water_intake"],
+  ["POST", /^\/clients\/([^/]+)\/water-intake$/, "log_own_water_intake"],
   ["GET", /^\/food-catalogue$/, "manage_diet_plans"],
   ["POST", /^\/food-catalogue\/custom$/, "manage_diet_plans"],
   ["GET", /^\/meal-library$/, "manage_meal_library"],
@@ -70,6 +74,7 @@ const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/diet-plans\/([^/]+)\/versions(?:\/[^/]+)?$/, "manage_diet_plans"],
   ["POST", /^\/diet-plans\/([^/]+)\/versions\/[^/]+\/restore$/, "manage_diet_plans"],
   ["GET", /^\/clients\/([^/]+)\/weight-history$/, "view_client_records"],
+  ["GET", /^\/clients\/([^/]+)\/bmi-check-in-schedule$/, "view_own_client_records"],
   ["PUT", /^\/clients\/([^/]+)\/weight-reminder-schedule$/, "collect_own_records"],
   ["POST", /^\/clients\/([^/]+)\/diet-plans$/, "manage_diet_plans"],
   ["PATCH", /^\/clients\/([^/]+)\/diet-plans\/([^/]+)$/, "view_own_diet_plans"],
@@ -105,6 +110,10 @@ const endpoints: [string, RegExp, Permission][] = [
   ["POST", /^\/admin\/payments\/([^/]+)\/(?:verify|reject)$/, "verify_payments"],
   ["POST", /^\/admin\/payments\/([^/]+)\/(?:adjustments|complete-goal)$/, "manage_business_settings"],
   ["GET", /^\/(diet-plans|conversations|messages|tasks|payments)\/([^/]+)$/, "view_own_workflow"],
+  // Support Chat (Phase B4): the client and assigned staff only; the service checks the care team and consent.
+  ["GET", /^\/support-chat\/([^/]+)$/, "use_support_chat"],
+  ["GET", /^\/support-chat\/([^/]+)\/messages$/, "use_support_chat"],
+  ["POST", /^\/support-chat\/([^/]+)\/messages$/, "use_support_chat"],
 ];
 // Express routes are case-insensitive, accept one trailing slash, and use GET
 // handlers for HEAD. Match those semantics without changing record-ID casing.

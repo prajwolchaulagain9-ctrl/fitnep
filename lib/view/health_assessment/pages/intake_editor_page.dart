@@ -25,9 +25,14 @@ import '../widgets/intake_birth_date_dialog.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 
 class IntakeEditorPage extends ConsumerStatefulWidget {
-  const IntakeEditorPage({super.key, required this.clientId});
+  const IntakeEditorPage({
+    super.key,
+    required this.clientId,
+    this.bmiCheckIn = false,
+  });
 
   final String clientId;
+  final bool bmiCheckIn;
 
   @override
   ConsumerState<IntakeEditorPage> createState() => _IntakeEditorPageState();
@@ -37,6 +42,9 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
   final _controllers = {
     for (final field in IntakeField.values) field: TextEditingController(),
   };
+  final _heightFeet = TextEditingController();
+  final _heightInches = TextEditingController();
+  bool _useFeetAndInches = false;
   late final AppLifecycleListener _lifecycle;
   late final IntakeDraftCheckpointStore _checkpoints;
   Timer? _draftTimer;
@@ -62,8 +70,22 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
       if (entry.value.text.trim().isNotEmpty)
         entry.key: entry.value.text.trim(),
   };
+  TextEditingController get _height => _controllers[IntakeField.height]!;
+  IntakeHeightDraft? get _imperialHeight => _useFeetAndInches
+      ? (
+          centimeters: _height.text.trim(),
+          feet: _heightFeet.text,
+          inches: _heightInches.text,
+        )
+      : null;
+  bool get _hasIncompleteHeight =>
+      _useFeetAndInches &&
+      _height.text.trim().isEmpty &&
+      (_heightFeet.text.trim().isNotEmpty ||
+          _heightInches.text.trim().isNotEmpty);
   bool get _hasEdits =>
-      _workspace != null && !mapEquals(_workspace!.answers, _answers);
+      _workspace != null &&
+      (_hasIncompleteHeight || !mapEquals(_workspace!.answers, _answers));
   @override
   void initState() {
     super.initState();
@@ -81,6 +103,8 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
   void dispose() {
     _draftTimer?.cancel();
     _lifecycle.dispose();
+    _heightFeet.dispose();
+    _heightInches.dispose();
     for (final controller in _controllers.values) {
       controller.dispose();
     }
@@ -117,6 +141,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
             _newerWorkspace = null;
           }
         } else {
+          final imperialHeight = _imperialHeight;
           _applyWorkspace(fresh);
           if (defaults.isNotEmpty) {
             _writeAnswers({...defaults, ...fresh.answers});
@@ -128,6 +153,10 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
               (step) => _stepHasErrors(step, complete: true),
               orElse: () => IntakeStep.food,
             );
+          }
+          _restoreImperialHeight(imperialHeight);
+          if (previous == null && widget.bmiCheckIn) {
+            _step = IntakeStep.measurements;
           }
         }
         _checking = false;
@@ -204,6 +233,45 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
       final value = answers[entry.key] ?? '';
       if (entry.value.text != value) entry.value.text = value;
     }
+    if (_useFeetAndInches) _showHeightInFeetAndInches();
+  }
+
+  void _showHeightInFeetAndInches() {
+    final parts = heightInFeetAndInches(_height.text.trim());
+    _heightFeet.text = parts.feet;
+    _heightInches.text = parts.inches.replaceFirst(RegExp(r'\.0$'), '');
+  }
+
+  void _restoreImperialHeight(IntakeHeightDraft? draft) {
+    if (draft == null) return;
+    _useFeetAndInches = true;
+    if (draft.centimeters == _height.text.trim()) {
+      _heightFeet.text = draft.feet;
+      _heightInches.text = draft.inches;
+    } else {
+      _showHeightInFeetAndInches();
+    }
+  }
+
+  void _chooseHeightUnits(bool useFeetAndInches) {
+    if (_useFeetAndInches == useFeetAndInches) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _useFeetAndInches = useFeetAndInches;
+      if (useFeetAndInches) _showHeightInFeetAndInches();
+      _writeError = null;
+    });
+    _rememberDraft();
+  }
+
+  void _changeHeightParts() {
+    _height.text =
+        heightInCentimeters(
+          _heightFeet.text.trim(),
+          _heightInches.text.trim(),
+        ) ??
+        '';
+    _answerChanged(IntakeField.height);
   }
 
   void _restoreCheckpoint(
@@ -235,6 +303,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
       );
     }
     _writeAnswers({..._workspace!.answers, ...checkpoint.edited});
+    _restoreImperialHeight(checkpoint.imperialHeight);
   }
 
   void _rememberDraft() {
@@ -242,7 +311,8 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
     if (base == null) return;
     final edited = <IntakeField, String>{
       for (final entry in _controllers.entries)
-        if (entry.value.text != (base.answers[entry.key] ?? '') ||
+        if ((entry.key == IntakeField.height && _hasIncompleteHeight) ||
+            entry.value.text != (base.answers[entry.key] ?? '') ||
             _syncingAnswers != null &&
                 entry.value.text.trim() != (_syncingAnswers![entry.key] ?? ''))
           entry.key: entry.value.text,
@@ -262,6 +332,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
                   field: _syncingAnswers![field] ?? '',
             },
             edited: edited,
+            imperialHeight: _imperialHeight,
           ))
           .then((saved) {
             if (!mounted || write != _checkpointWrite) return;
@@ -340,16 +411,20 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
     final latest = _newerWorkspace!;
     final original = _workspace!.answers;
     final edited = _answers;
+    final imperialHeight = _imperialHeight;
+    final hasIncompleteHeight = _hasIncompleteHeight;
     setState(() {
       _applyWorkspace(latest);
       if (keepEdits) {
         _writeAnswers({
           for (final field in IntakeField.values)
-            if (edited[field] != original[field])
+            if (edited[field] != original[field] ||
+                (field == IntakeField.height && hasIncompleteHeight))
               field: edited[field] ?? ''
             else if (latest.answers.containsKey(field))
               field: latest.answers[field]!,
         });
+        _restoreImperialHeight(imperialHeight);
       }
     });
     _rememberDraft();
@@ -365,18 +440,21 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
     _scheduleDraftSync();
   }
 
-  bool _stepHasErrors(IntakeStep step, {required bool complete}) {
-    final answers = _answers;
-    return step.fields.any(
-      (field) =>
-          validateIntakeField(
-            field,
-            answers[field] ?? '',
-            complete: complete,
-          ) !=
-          null,
-    );
+  String? _fieldError(IntakeField field, {required bool complete}) {
+    final value = _controllers[field]!.text.trim();
+    if (field == IntakeField.height && _useFeetAndInches) {
+      return validateHeightInFeetAndInches(
+        value,
+        _heightFeet.text.trim(),
+        _heightInches.text.trim(),
+        complete: complete,
+      );
+    }
+    return validateIntakeField(field, value, complete: complete);
   }
+
+  bool _stepHasErrors(IntakeStep step, {required bool complete}) => step.fields
+      .any((field) => _fieldError(field, complete: complete) != null);
 
   void _showErrors(IntakeStep step, {required bool complete}) {
     setState(() {
@@ -456,6 +534,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
       ref.invalidate(clientOnboardingJourneyProvider(widget.clientId));
       ref.invalidate(ownClientIntakeProvider(widget.clientId));
       ref.invalidate(clientWeightHistoryProvider(widget.clientId));
+      ref.invalidate(clientBmiCheckInProvider(widget.clientId));
       final router = GoRouter.maybeOf(context);
       _announce(
         'Health intake submitted.',
@@ -467,6 +546,13 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
               )
             : null,
       );
+      if (router != null) {
+        if (widget.bmiCheckIn && router.canPop()) {
+          router.pop();
+        } else {
+          router.go(AppRoutes.clientHome);
+        }
+      }
       return true;
     } catch (error) {
       if (!mounted) return false;
@@ -549,7 +635,14 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
   void _announce(String message, {SnackBarAction? action}) =>
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(message), action: action));
+        ..showSnackBar(
+          SnackBar(
+            content: Text(message),
+            action: action,
+            duration: const Duration(seconds: 5),
+            persist: false,
+          ),
+        );
 
   bool _accessDenied(Object error) =>
       error is ClientIntakeException &&
@@ -568,7 +661,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Health intake'),
+      title: Text(widget.bmiCheckIn ? 'BMI check-in' : 'Health intake'),
       actions: [
         if (_workspace?.latest != null &&
             !_checking &&
@@ -613,10 +706,21 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
     final pending = latest?.status == ClientIntakeStatus.informationRequested;
     final enabled = !_saving && _newerWorkspace == null;
     final canSave = enabled && !_checking;
+    final checkInDue =
+        widget.bmiCheckIn &&
+        (ref
+                .watch(clientBmiCheckInProvider(widget.clientId))
+                .asData
+                ?.value
+                ?.isDueAt(DateTime.now()) ??
+            false);
     final canSubmit =
         canSave &&
         workspace.paymentVerified &&
-        (latest == null || workspace.draftRevision > 0 || _hasEdits);
+        (latest == null ||
+            workspace.draftRevision > 0 ||
+            _hasEdits ||
+            checkInDue);
     final lastStep = _step == IntakeStep.food;
     return Form(
       autovalidateMode: _showValidation == null
@@ -661,6 +765,14 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
               ),
             ),
             const SizedBox(height: 4),
+            if (widget.bmiCheckIn && _step == IntakeStep.measurements)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'Confirm or update your height and weight, then submit '
+                  'your intake to record this check-in.',
+                ),
+              ),
             if (_loadError case final message?)
               Card(
                 child: ListTile(
@@ -728,10 +840,21 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
               age: workspace.clientAge,
               packageName: _packageName,
               onChanged: _answerChanged,
-              validator: (field) => validateIntakeField(
-                field,
-                _controllers[field]!.text.trim(),
-                complete: _showValidation == true,
+              validator: (field) =>
+                  _fieldError(field, complete: _showValidation == true),
+              heightInput: IntakeHeightInput(
+                centimeters: _height,
+                feet: _heightFeet,
+                inches: _heightInches,
+                useFeetAndInches: _useFeetAndInches,
+                enabled: enabled && !_checking,
+                onUnitsChanged: _chooseHeightUnits,
+                onCentimetersChanged: () => _answerChanged(IntakeField.height),
+                onFeetAndInchesChanged: _changeHeightParts,
+                validator: () => _fieldError(
+                  IntakeField.height,
+                  complete: _showValidation == true,
+                ),
               ),
             ),
             if (_writeError case final error?)
@@ -761,7 +884,11 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
               FilledButton(
                 onPressed: canSubmit ? _submit : null,
                 child: Text(
-                  latest == null ? 'Submit intake' : 'Submit updated intake',
+                  widget.bmiCheckIn
+                      ? 'Save check-in'
+                      : latest == null
+                      ? 'Submit intake'
+                      : 'Submit updated intake',
                 ),
               )
             else

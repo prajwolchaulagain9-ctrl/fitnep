@@ -2,6 +2,353 @@
 
 Newest entries first.
 
+## 2026-12-13 — D2a: dietitian Home redesign (`c776d92`)
+
+Details in `docs/PROJECT_CONTEXT.md` (Dietitian D2).
+
+- One compact statistics card with Today's consultations and This week,
+  from the existing agenda; Clients and Agenda quick actions; Today's
+  agenda kept; Tools section with Meal library and Exchange lists. The
+  Assigned clients, Consultation agenda and Notifications shortcut rows
+  were removed (tabs, quick actions and the bell still reach them).
+- Agenda loading and error states use `FitLoadingState` and
+  `FitErrorState` with Try again. No new requests; Home still never loads
+  `clients/assigned`. No Plans, Chat or invented counts.
+- Tests: new D2a group (real figures only, section order, every action's
+  destination, agenda error and retry, loading state, no consultations
+  today with the next one, 320 px at 1x and 2x text in light and dark);
+  two D1 tests updated for the removed rows. `flutter test` 720/720,
+  `flutter analyze` no issues, `dart format` clean, `git diff --check`
+  clean. The owner tested and approved the screen on a phone.
+
+## 2026-12-13 — D2b backend: dietitian dashboard summary endpoint (`1b6d741`)
+
+Details in `docs/PROJECT_CONTEXT.md` (Dietitian D2).
+
+- `GET /dietitian/dashboard-summary` returns only `assigned_clients` and
+  `plans_awaiting_review`. Assigned clients follow `getCurrentAssignment`
+  (no stale or inactive assignments, no inactive accounts); awaiting
+  review counts clients who share nutrition records and whose latest plan
+  is `submitted` (legacy `approved` excluded).
+- Dietitian only (route permission and a role check in the service),
+  active-account check, one aggregate `dashboard.summary_viewed` audit
+  event per request, `Cache-Control: no-store`, no client personal or
+  health information in the response or the audit event.
+- Approved frontend design (next task): one horizontally scrollable row of
+  Assigned clients, Awaiting review (both open Clients) and Today's
+  consultations (opens Agenda, from the existing agenda data). New
+  messages is deferred: dietitians have no authorised message-count
+  source.
+- Tests: backend unit tests 294/294; dashboard summary emulator tests 5/5;
+  full emulator suite 334 passed, 0 failed, 2 skipped by design; RBAC
+  suite 108/108. No tests were weakened. A pre-existing meal-photo
+  contention issue (500 instead of 503) was found and left for owner
+  approval.
+
+## 2026-12-13 — Phase C Step 1: Support Chat consent (`7af4744`)
+
+Client consent in Privacy preferences; details in `docs/PROJECT_CONTEXT.md`
+(Phase C Step 1 summary). Six files: the model, repository, page, the
+approved wording (`lib/model/shared/support_chat_text.dart`) and two test
+files.
+
+- `share_support_chat`, off by default, saved on its own (only that field
+  is sent; other preferences unchanged). Turning it on is direct; turning it
+  off needs confirmation, and Keep on (or dismissing the dialog) changes
+  nothing. The wording says assigned support staff can read and reply when
+  it is on, that the dietitian and admins do not read the chat, that meal
+  photos need Share meal photos too, and that withdrawal stops new messages
+  and removes staff access while the history stays readable.
+- The work was paused for the dashboard redesign with five failing page
+  tests; all five were test problems (rows of the lazily built list not
+  scrolled into view; a dismissed dialog counted as open), fixed in the
+  test file only, without weakening assertions.
+- Not included: chat screens, sending, meal-photo upload in chat, the
+  persistent emergency notice (wording approved for the chat screen).
+- Tests: repository tests (default off, saving only this field, equality);
+  page tests 8/8 (enable, withdrawal confirmation, Keep on, dismissal,
+  retention wording, light and dark, 320 px at 2x text). Working tree
+  before the dashboard tasks: `flutter analyze` no issues, `flutter test`
+  695/695, `dart format` 0 of 416 changed, `git diff --check` clean. The
+  owner reports the staged diff check passed before the commit.
+
+## 2026-12-13 — Client Home health overview; Meals moves to My Plan (`abf3aa0`)
+
+- Home shows four cards in a two-column grid (one column with large text):
+  BMI and Weight from the existing setup measurements (unchanged source;
+  "—" and "Not recorded yet" without them), Sleep Tracking and Steps
+  Counter showing only "—" and "Not connected". For every registered
+  client, paid or not. No device integration, permissions, Health
+  Connect/HealthKit or backend changes; no invented readings.
+- Removed from Home: "Your plan today" (Nutrition card) and the Meals card.
+  My Plan gained a Meals link (`client_plan_meals_link`) to the existing
+  Meals screen and route. Plan access, payment restrictions and
+  published-plan visibility unchanged.
+- Tests: new client tests (four cards with real values, no digits in
+  Sleep/Steps, unpaid client without measurements, Home sections kept,
+  My Plan Meals link, 320 px at 1x and 2x text in light and dark); two
+  Meals-page tests now open the Meals route directly; the role test
+  reaches My Plan through its tab. Working tree: `flutter analyze` no
+  issues, `flutter test` 711/711, `dart format` 0 of 418 changed,
+  `git diff --check` clean. The owner tested and approved the client
+  dashboard on a phone.
+
+## 2026-12-13 — Client Support Chat tab placeholder (`74675ac`, `fc3fe7c`)
+
+- Client tabs: Home, My Plan, Support Chat, Consultation. Support Chat
+  opens a UI-only placeholder ("Support Chat is coming soon. You will be
+  able to message your FitNep care team here. Messaging is not available
+  yet."): no messages, typing box, sending, photo upload or API calls.
+  Explore is no longer a tab; its Home Quick Access card opens it.
+- `fc3fe7c`: follow-up update of the client workspace layout test's
+  expected tab labels (Explore → Support Chat), committed separately.
+- Tests: tab list, placeholder with no chat controls, other tabs from the
+  placeholder, Explore from Quick Access with no tab selected, 320 px at
+  2x text in light and dark. Working tree: `flutter test` 704/704,
+  `flutter analyze` no issues. The owner confirmed on a phone that Support
+  Chat appears in the client navigation.
+
+## 2026-12-13 — Dietitian D1: top bar and navigation (`9c48ab7`)
+
+First task of the dashboard redesign (owner-approved order D1, D2, S1, A1;
+D3 backend items deferred).
+
+- New shared `RoleDashboardAppBar`: wordmark and "Dietitian dashboard",
+  notifications bell with unread count, initials avatar opening Profile.
+- Dietitian tabs: Home, Clients, Agenda, Profile; Notifications opens from
+  the bell (route unchanged, no tab selected). Side menu and sign-out icon
+  removed from the dietitian Home after checking that every former menu
+  destination stays reachable; Appearance and confirmed sign-out are in
+  Profile.
+- Tests: five new D1 tests (tabs, no side menu or sign-out icon, bell badge
+  and route, avatar to Profile with Appearance and sign-out confirmation,
+  destination check), the 320 px / 2x text check now covering the bell and
+  avatar in light and dark; the shared bar test expects four dietitian
+  tabs. Working tree: `flutter analyze` no issues, `flutter test`
+  700/700, `dart format` 0 of 417 changed, `git diff --check` clean. Not
+  yet recorded as tested on a phone.
+
+## 2026-12-12 — Phase B5: meal photos in Support Chat
+
+Four steps, each reviewed and approved by the owner. Backend only; details in
+`docs/PROJECT_CONTEXT.md` (B5 summary).
+
+- Step 1, photo message model (`functions/src/support_chat_messages.ts`):
+  `type: "meal_photo"` messages with the photo record ID, content type,
+  meal identity (or null) and photo time; no text, fingerprint or image
+  bytes; deterministic ID per photo record; `type` added to every API
+  message; `toSupportChatTimelineMessage` reads both types.
+- Step 2, writing: `SupportChatPhotoMessageWriter`, called from
+  `collectRecord` and `finishPhotoUpload` (also used by upload recovery) in
+  `firestore_private_records_store.ts`, so the photo record and its message
+  commit together. Locked conversations get no message and no backfill; the
+  B3 fallback creates the conversation when a valid publication exists.
+  Conversation counters and last-client time updated, one
+  `chat.message_sent` event; the text rate limit does not apply.
+- Step 3, history: text and photo messages in order; the client sees all;
+  staff see photo messages only with Share meal photos on, otherwise none
+  and no metadata. Pages are filled by scanning older messages in batches of
+  50, so hidden or damaged messages never end or empty a page.
+- Step 3 privacy fix (owner-approved): staff with Share meal photos off get
+  state values computed without photo messages (a server-side count of
+  photo messages subtracted from `message_count`; last-message times from
+  the newest non-photo messages). Public messages (history and send) no
+  longer include `sequence`; `before`/`next_before` are now the ID of the
+  oldest returned message, looked up in that client's conversation (a
+  changed, damaged or foreign cursor is 400). API contract change for
+  Phase C: no numeric cursor, no `sequence`, keep the server's order.
+- Step 4, review, documentation and full regression. The review found one
+  inconsistency: a valid text message stored without `type` counted as
+  visible in the staff state but was left out of history.
+- Legacy-message fix (2026-12-13, owner decision): `toSupportChatMessage`
+  accepts a document with no `type` field as `type: "text"` only with the
+  full text structure, a 64-hex fingerprint and no meal-photo fields;
+  `type: null`, other values and malformed documents stay invalid. The
+  staff state's last-message times now use the same converter as history,
+  so invalid documents no longer set them. Photo filtering, the count
+  query, cursors and paging rules are unchanged. New unit test (legacy and
+  malformed cases) and emulator test (history, paging, cursors and staff
+  state with legacy and malformed documents).
+- No notifications, inbox, unread counts, read receipts, missing-meal
+  detection, `meal_type` choice, Firestore rule changes, backfill or app
+  screens. CLAUDE.md's Support Chat section now covers B1–B5.
+- Tests (2026-12-13, after the legacy-message fix; test emulator ports
+  9098/18090/5001, never the demo emulator): backend unit 290/290; `build`
+  and `typecheck` clean; `test:emulator` 325 passed, 0 failed, 2 skipped
+  (the two trigger-dependent role-access tests, which passed in the
+  role-access run); `test:rbac:emulator` 108/108; `test:packages:emulator`
+  13/13;
+  `dart format` 0 of 415 files changed; `flutter analyze` no issues;
+  `flutter test` 686/686; `git diff --check` clean.
+
+## 2026-12-12 — Phase B4: Support Chat conversation and text-message API
+
+Six steps, each reviewed and approved by the owner. Backend only; details in
+`docs/PROJECT_CONTEXT.md` (B4 summary).
+
+- Step 1, permission and errors: role permission `use_support_chat` for
+  client and staff (Flutter mirror in `role_permissions.dart`); endpoint
+  policies for the three routes; `SupportChatError` with stable codes
+  (`support-chat-locked`, `request-conflict`, `rate-limited`,
+  `support-chat-busy`, `unavailable`) and `Retry-After`; 403
+  `support-chat-sharing-required` for a client sending without consent;
+  `runSupportChatTransaction` (5 attempts, contention → 503, never 429).
+- Step 2, validation and model (`functions/src/support_chat_messages.ts`):
+  exact body keys, 1–2,000 code points after CRLF→LF and trimming, no
+  C0/C1 controls except newline and tab, no bidi overrides or isolates, no
+  lone surrogates; `request_id` `[A-Za-z0-9_-]{16,128}`; deterministic
+  message ID and text fingerprint; `toSupportChatMessage`.
+- Step 3, sending: `POST /support-chat/:clientId/messages`, one transaction
+  (B3 `authorize`, message, conversation; all reads before writes),
+  `transaction.create` only, sender details from the signed-in account,
+  201 new / 200 identical retry / 409 conflict; conversation
+  `message_count` and last-message times; one `chat.message_sent` event
+  with no content. B3 `conversation()` split into `prepareConversation`
+  (reads) and `createConversation` (writes) without behaviour change.
+- Step 4, rate limit: 30 new messages per sender per 61 s, timed by the
+  Firestore read time of `support_chat_rate_limits/{senderUid}` (verified
+  on the SDK and test emulator first), atomic with the send; identical
+  retries use no slot; 429 with `Retry-After`.
+- Step 5, reads: `GET /support-chat/:clientId` (locked or unlocked state
+  with `message_count`) and `GET /support-chat/:clientId/messages`
+  (`before`/`limit` ≤ 50 by `sequence`, oldest first, `next_before`), each
+  successful read audited as `chat.read` in the same transaction; malformed
+  records left out.
+- Step 6, documentation and full regression. During it I found that my
+  emulator runs in Steps 1–5 built their file list from the
+  `test:emulator` script and missed `test/auth-emulator.test.cjs`; the
+  Step 6 run used the project scripts unchanged and includes it.
+- No app screens, notifications, unread counts, read receipts, staff inbox
+  or Firestore rule changes. CLAUDE.md gained a Support Chat backend
+  section.
+- Tests (2026-12-12, test emulator ports 9098/18090/5001, never the demo
+  emulator): backend unit 284/284; `test:emulator` 313 passed, 0 failed,
+  2 skipped (the two trigger-dependent role-access tests, which passed in
+  the role-access run); `test:rbac:emulator` 96/96;
+  `test:packages:emulator` 13/13; `dart format` 0 of 415 files changed;
+  `flutter analyze` no issues; `flutter test` 686/686.
+
+## 2026-12-11 — Phase B3: Support Chat foundation
+
+- New `SupportChatService` (`functions/src/support_chat.ts`): locked state
+  without writes until the first valid published plan, then one
+  `conversations/{clientId}` document (`kind: "support_chat"`) with
+  `unlocked_at` and `unlocked_plan_id`, created once with a
+  `chat.conversation_created` audit event, and never locked again.
+- Owner corrections: the unlock is recorded by plan publication itself
+  (`prepareSupportChatUnlock` in both publish paths of `writeDietPlan`,
+  same transaction, after the unchanged publication gate) and resolved by
+  one shared `firstValidPublication` (also used by the request-time
+  fallback): the earliest publication that current rules accept or that
+  history proves valid (immutable publication records from 2026-11-25,
+  consultation, intake history, package proof including owner-approved
+  `payment.verified` audit events), with its exact stored Timestamp. New
+  plan field `first_published_at`, set once. Never overwritten; concurrent
+  publications keep one unlock and one audit event.
+- Final corrections after review: retained legacy `customer_purchases`
+  count as package evidence (assignmentStatus terms, `purchased_at`);
+  exact Timestamp comparisons in history (ISO strings only before T's
+  millisecond); parallel per-plan and per-membership reads, history read
+  only when it could change the result.
+- Field projections on the plan, version and intake history reads (only
+  the fields the resolver uses; no plan content or intake answers), with a
+  test of the projected fields. Filters, rules and results unchanged.
+- Access on every request: client (own conversation; reads without
+  Support Chat consent, sends only with it) and active staff on the current
+  care team with consent on; dietitians and admins refused.
+- Legacy conversation and message routes refuse Support Chat documents.
+- Audit actions `chat.*` and target types `support_chat`,
+  `support_chat_inbox` registered.
+- No HTTP route, messages, notifications, inbox or app change (B4–B7, C).
+- Tests (after the correction): backend unit 258/258; emulator suite
+  287 passed, 0 failed, 2 skipped (test ports 9098/18090/5001, never the
+  demo emulator); role-access emulator 79/79. No app files changed.
+
+## 2026-12-11 — Phase B2: meal photos for assigned staff only
+
+- Routine meal photos (list, record and preview) are now readable only by
+  the client and active staff on the current care team; the dietitian and
+  admins (even on the team) get 403. Other record categories unchanged.
+- Rule: `staffOnlyHealthCategories` → `assertCanRead(..., staffOnly)`, used
+  by all record reads and the post-download recheck. Uploads unchanged and
+  still independent of Support Chat consent.
+- App: Meal photos hidden from the records page category list for
+  dietitians and admins.
+- Tests: unit (staff/client allowed, dietitian/admin refused for list and
+  record, removal and inactive assignment, other categories unchanged),
+  emulator (dietitian and an admin on the team refused for list, record and
+  preview; removed staff refused; Day 2 access test updated), Flutter
+  (category hidden for dietitian and admin, staff flow kept).
+  Results: backend unit 257/257; emulator suite 281 passed, 0 failed,
+  2 skipped (test ports 9098/18090/5001, never the demo emulator);
+  role-access emulator 76/76; Flutter 686/686, analyze and format clean.
+
+## 2026-12-11 — Phase B1: Support Chat consent and consent audit
+
+- Owner approved the Phase B plan (B1–B8, one task and one owner commit at a
+  time) and its decisions (`docs/PROJECT_CONTEXT.md`, "Phase B").
+- New `share_support_chat` privacy choice, off by default, independent of
+  Share meal photos and Share nutrition records.
+- Privacy changes are now audited (`privacy.updated`, one event per changed
+  choice, same transaction, no extra data); unchanged submissions write
+  nothing.
+- `support-chat` health-read category added for later tasks.
+- Tests: defaults for new and existing clients, independence of the three
+  choices, audit only on real changes, atomic save and audit, and meal-photo
+  uploads with Support Chat consent off. Emulator runs used separate ports
+  (Auth 9098, Firestore 18090), never the demo emulator.
+
+## 2026-12-11 — UI/UX Phase A: Explore card and stories page
+
+- After phone testing, the owner approved a revised A–F plan (Support Chat,
+  success stories, Home metrics; `docs/PROJECT_CONTEXT.md`, "Revised
+  plan"). Phase A only; no backend change, bottom bar unchanged.
+- The Nutrition Quick Access card became Explore ("Client stories and
+  results"), which switches to the Explore tab. Wellness Essentials,
+  Workout Routine and Progress are unchanged.
+- The carousel is now on Home only, and the Home "Quick access" header lost
+  its Explore link.
+- `ClientExplorePage` is the success-stories page with an empty state:
+  "No success stories yet. Success stories from FitNep clients will appear
+  here once clients choose to share them." No sample content.
+- Owner clarifications (plan only, nothing built): the final tabs are
+  Home, My Plan, Chat, Consultation, with "Chat" as the label and the
+  change made in Phase C; Phase F's four Home metric cards (BMI, Current
+  weight, Sleep, Steps) show for every client regardless of payment,
+  membership, consultation, plan or onboarding, with empty, Connect or
+  unavailable states instead of hidden cards or invented values.
+- Tests: Home shows the four cards with Explore where Nutrition was; the
+  Explore card opens the empty state; Explore has no carousel; Explore at
+  320 px with 2x text in light and dark.
+
+## 2026-12-11 — UI/UX Phase 1: client dashboard and navigation
+
+- Owner reviewed an audit of the UI/UX overview document and set 13
+  decisions and an eight-phase order (`docs/PROJECT_CONTEXT.md`, "UI/UX
+  overview"). Phase 1 only; no backend change.
+- Client tabs are Home, My Plan, Explore, Consultation. Notifications and
+  Profile open from the bell and a new initials avatar at the top right of
+  Home and keep the bar with no tab selected. The client side menu and the
+  Home privacy and sign-out icons were removed; Profile keeps them.
+- New Explore page (`/client/explore`) and a Home "Quick access" section;
+  only working categories show (Progress today).
+- Found while testing: Profile showed no sign-out when it could not load, so
+  it now shows the existing sign-out icon until the profile loads.
+- Not built: plan-length and weight-change tiles (they would add two
+  requests to every Home load).
+- Tests updated for the new tabs, top bar and sign-out path; new tests for
+  the bell, avatar, Explore, hidden categories and 320 px / 2x text in light
+  and dark. Not yet tested on a phone.
+- Owner-requested corrections: Profile keeps the App group (Appearance and
+  information pages) when the profile cannot load; the Training image card
+  left Home; the updates card now lists Diet plans, Consultations, Intake
+  requests and Payments instead of Messages and Tasks.
+- Second correction: all four Quick Access cards always show, in one
+  horizontal carousel shared by Home and Explore. Wellness Essentials opens
+  a "coming soon" page, Workout Routine a locked page (no approval workflow
+  exists; documented as future backend work), Nutrition the existing
+  records page and Progress the existing BMI and weight page.
+
 ## 2026-12-10 — Staff-led approve-and-publish workflow (Phases 1–4)
 
 - Owner decision: assigned staff decide on a submitted plan in one step,

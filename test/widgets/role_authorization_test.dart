@@ -373,15 +373,6 @@ class _Repository extends AuthorizationRepository {
       if (planStatusResponse case final respond?) return respond();
       return {'diet_plan': plans.single};
     }
-    if (path == 'clients/client/profile' && method == 'GET') {
-      return {
-        'client': {
-          'id': 'client',
-          'full_name': 'Record Client',
-          'email': 'client@fitnep.test',
-        },
-      };
-    }
     if ((path.endsWith('/diet-plans') && method == 'POST') ||
         (path == 'clients/client/diet-plans/plan' && method == 'PATCH')) {
       planWritePaths.add(path);
@@ -1011,9 +1002,9 @@ void main() {
       expect(days[1]['meals'][0]['foods'][0]['portion'], '2 cups');
       expect(days[2], {'day': 3, 'meals': []});
       expect(find.text('Draft'), findsOneWidget);
-      await tester.ensureVisible(find.text('Continue editing'));
+      await tester.ensureVisible(find.text('Edit plan'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue editing'));
+      await tester.tap(find.text('Edit plan'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Client intake'));
       await tester.pumpAndSettle();
@@ -1040,37 +1031,6 @@ void main() {
     await tester.ensureVisible(find.text('Revise plan'));
     await tester.tap(find.text('Revise plan'));
     await tester.pumpAndSettle();
-    expect(find.text('Reason for Revision'), findsOneWidget);
-    expect(
-      find.text('Explain why you are updating this diet plan.'),
-      findsOneWidget,
-    );
-    final reasonDialog = find.byKey(const Key('revision_reason_dialog'));
-    final reasonField = find.descendant(
-      of: reasonDialog,
-      matching: find.byType(TextField),
-    );
-    final continueButton = find.widgetWithText(FilledButton, 'Continue');
-    expect(tester.widget<FilledButton>(continueButton).onPressed, isNotNull);
-    await tester.tap(continueButton);
-    await tester.pump();
-    expect(find.text('Enter a reason for revision.'), findsOneWidget);
-    await tester.enterText(reasonField, '   ');
-    await tester.pump();
-    await tester.tap(continueButton);
-    await tester.pump();
-    expect(find.text('Enter a reason for revision.'), findsOneWidget);
-    await tester.enterText(
-      reasonField,
-      'Client requested a revised breakfast.',
-    );
-    await tester.pump();
-    expect(find.text('Enter a reason for revision.'), findsNothing);
-    expect(tester.widget<FilledButton>(continueButton).onPressed, isNotNull);
-    await tester.ensureVisible(continueButton);
-    await tester.tap(continueButton);
-    await tester.pumpAndSettle();
-    expect(find.text('Reason for Revision'), findsNothing);
     expect(find.text('Revise diet plan'), findsOneWidget);
     expect(
       find.textContaining('Saved versions stay unchanged.'),
@@ -1089,7 +1049,6 @@ void main() {
       'food_ids': [],
       'meal_days': List.generate(15, (_) => {'meals': []}),
       'draft': true,
-      'revision_reason': 'Client requested a revised breakfast.',
       'revision': 7,
     });
     await tester.pumpWidget(const SizedBox.shrink());
@@ -1152,9 +1111,9 @@ void main() {
           updatedAt: null,
         ),
       );
-      await tester.ensureVisible(find.text('Continue editing'));
+      await tester.ensureVisible(find.text('Edit plan'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue editing'));
+      await tester.tap(find.text('Edit plan'));
       await tester.pumpAndSettle();
       expect(find.text('Edit diet plan'), findsOneWidget);
       final panel = find.byKey(const Key('plan_changes_requested'));
@@ -1184,17 +1143,7 @@ void main() {
             child: Scaffold(
               body: SingleChildScrollView(
                 child: PlanChangesRequested(
-                  plan: {
-                    'title': 'Weekly plan',
-                    'version': 2,
-                    'return_reason': 'Change this meal. ' * 27,
-                    'returned_by_name': 'Admin Reviewer',
-                    'returned_at': '2026-12-10T10:00:00Z',
-                  },
-                  revisionContext: const ReturnedPlanRevisionContext(
-                    clientId: 'client',
-                    clientName: 'Record Client',
-                  ),
+                  plan: {'return_reason': 'Change this meal. ' * 27},
                 ),
               ),
             ),
@@ -1230,8 +1179,8 @@ void main() {
         ];
       await _open(tester, repository, '/care/clients/client/records');
       expect(find.text('Meal Plan Management'), findsOneWidget);
-      await tester.ensureVisible(find.text('Continue editing'));
-      await tester.tap(find.text('Continue editing'));
+      await tester.ensureVisible(find.text('Edit plan'));
+      await tester.tap(find.text('Edit plan'));
       await tester.pumpAndSettle();
       final picker = find.descendant(
         of: find.byType(AlertDialog),
@@ -1544,19 +1493,7 @@ void main() {
     tester,
   ) async {
     final repository = _Repository(FitNepRole.dietitian);
-    await _open(
-      tester,
-      repository,
-      '/care/clients/client/records',
-      assignedIntake: const ClientIntake(
-        clientId: 'client',
-        allergies: [],
-        medicalConditions: [],
-        sections: [],
-        submittedAt: null,
-        updatedAt: null,
-      ),
-    );
+    await _open(tester, repository, '/care/clients/client/records');
     expect(find.text('New nutrition plan'), findsNothing);
     expect(find.text('New 15-day plan'), findsOneWidget);
     final create = find.text('Create new plan');
@@ -1760,10 +1697,7 @@ void main() {
           'title': 'Lunch plan',
           'description': 'Draft notes',
           'status': 'draft',
-          'version': 2,
           'revision': 1,
-          'updated_at': '2026-12-11T10:00:00Z',
-          'revision_reason': 'Client requested smaller portions.',
           'foods': [
             {'id': 'rice', 'name': 'Rice'},
           ],
@@ -1780,8 +1714,7 @@ void main() {
       ];
     await _open(tester, repository, '/care/clients/client/records');
     expect(find.text('Draft'), findsOneWidget);
-    expect(find.textContaining('Last saved:'), findsOneWidget);
-    final edit = find.text('Continue editing');
+    final edit = find.text('Edit plan');
     await tester.drag(find.byType(ListView).last, const Offset(0, -300));
     await tester.pumpAndSettle();
     await tester.ensureVisible(edit);
@@ -1808,10 +1741,6 @@ void main() {
       containsPair('description', 'Edited draft notes'),
     );
     expect(repository.updates.single, containsPair('draft', true));
-    expect(
-      repository.updates.single,
-      containsPair('revision_reason', 'Client requested smaller portions.'),
-    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -1838,7 +1767,6 @@ void main() {
       await _open(tester, repository, '/care/clients/client/records');
       final submit = find.text('Submit for review');
       await tester.ensureVisible(submit);
-      await tester.pumpAndSettle();
       await tester.tap(submit);
       await tester.pumpAndSettle();
       expect(find.text(failure), findsOneWidget);
@@ -1864,14 +1792,11 @@ void main() {
       });
       repository.submitResponse = (_) => reply.future;
       await tester.ensureVisible(submit);
-      await tester.pumpAndSettle();
       await tester.tap(submit);
       await tester.pump();
       expect(
         tester
-            .widget<TextButton>(
-              find.widgetWithText(TextButton, 'Continue editing'),
-            )
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Edit plan'))
             .onPressed,
         isNull,
       );
@@ -1968,7 +1893,6 @@ void main() {
       ..submitResponse = (_) => reply.future;
     await _open(tester, repository, '/care/clients/client/records');
     await tester.ensureVisible(submitButton);
-    await tester.pumpAndSettle();
     await tester.tap(submitButton);
     await tester.tap(submitButton);
     await tester.pump();
@@ -2085,7 +2009,6 @@ void main() {
 
         await _open(tester, repository, '/care/clients/client/records');
         await tester.ensureVisible(submitButton);
-        await tester.pumpAndSettle();
         await tester.tap(submitButton);
         await tester.pumpAndSettle();
         expect(find.textContaining(message), findsOneWidget);
@@ -2099,7 +2022,6 @@ void main() {
         expect(find.text(_submissionConfirmation), findsNothing);
 
         await tester.ensureVisible(submitButton);
-        await tester.pumpAndSettle();
         await tester.tap(submitButton);
         await tester.pumpAndSettle();
         expect(repository.updates, [
@@ -2177,7 +2099,6 @@ void main() {
 
         await _open(tester, repository, '/care/clients/client/records');
         await tester.ensureVisible(submitButton);
-        await tester.pumpAndSettle();
         await tester.tap(submitButton);
         await tester.pumpAndSettle();
         if (unavailableChecks > 0) {
@@ -2187,7 +2108,6 @@ void main() {
           );
           expect(tester.widget<TextButton>(submitButton).onPressed, isNotNull);
           await tester.ensureVisible(submitButton);
-          await tester.pumpAndSettle();
           await tester.tap(submitButton);
           await tester.pumpAndSettle();
         }

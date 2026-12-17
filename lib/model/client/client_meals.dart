@@ -1,4 +1,5 @@
 import '../authorization/diet_plan.dart' as timed;
+import 'client_meal_record.dart';
 import '../authorization/diet_plan_meals.dart';
 import '../nutrition/diet_plan_day.dart' as named;
 import '../nutrition/diet_plan_food.dart' as catalogue;
@@ -13,7 +14,7 @@ enum ClientMealStatus {
   final String label;
 
   static ClientMealStatus readSaved(Object? value) => switch (value) {
-    'logged' => logged,
+    'logged' || 'followed' || 'partly_followed' || 'replaced' => logged,
     'skipped' => skipped,
     _ => throw const FormatException('Invalid saved meal status.'),
   };
@@ -250,6 +251,42 @@ ClientMealDay? clientMealDayFromJson(Map<String, dynamic> json) {
         entry.key: ClientMealStatus.readSaved(entry.value),
     },
   );
+}
+
+/// Reads detailed meal records from a daily meal response. Older responses
+/// only contain `statuses`, so they are converted to legacy records.
+Map<String, ClientMealRecord> clientMealRecordsFromJson(
+  Map<String, dynamic> json, {
+  required String clientId,
+  required ClientMealDay day,
+}) {
+  final rawRecords = json['records'] as Map<String, dynamic>? ?? const {};
+  final statuses = json['statuses'] as Map<String, dynamic>? ?? const {};
+  final records = <String, ClientMealRecord>{};
+  for (final meal in day.meals) {
+    if (rawRecords[meal.key] case final raw?) {
+      final record = ClientMealRecord.fromJson(raw);
+      if (record.clientId != clientId ||
+          record.planId != day.planId ||
+          record.planVersion != day.version ||
+          record.mealId != meal.key ||
+          record.localDate != day.date) {
+        throw const FormatException('Meal record does not match the schedule.');
+      }
+      records[meal.key] = record;
+    } else if (statuses[meal.key] case final status?) {
+      records[meal.key] = ClientMealRecord.fromLegacyStatus(
+        clientId: clientId,
+        planId: day.planId,
+        planVersion: day.version,
+        mealId: meal.key,
+        mealName: meal.name,
+        status: status as String,
+        localDate: day.date,
+      );
+    }
+  }
+  return records;
 }
 
 List<ClientMeal> _mealsForDay(Map<String, dynamic> plan, int dayNumber) {

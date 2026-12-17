@@ -4,21 +4,30 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../model/authorization/assigned_client.dart';
+import '../../../model/shared/nepal_time.dart';
+import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/authorization/diet_plan_creation.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../nutrition/widgets/diet_plan_editor.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
-import 'diet_plan_editor_page.dart';
+import '../widgets/diet_plan_client_context.dart';
+import '../widgets/fifteen_day_weight_history.dart';
 
 class NewFifteenDayPlanPage extends ConsumerStatefulWidget {
+  static const title = 'Previous Plans';
+
   const NewFifteenDayPlanPage({
     required this.initialClientId,
     required this.viewerId,
     required this.onSave,
+    this.recentPlanId,
     super.key,
   });
 
   final String initialClientId;
   final String viewerId;
+  final String? recentPlanId;
   final Future<void> Function(String clientId, Map<String, dynamic> plan)
   onSave;
 
@@ -29,16 +38,47 @@ class NewFifteenDayPlanPage extends ConsumerStatefulWidget {
 
 class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
   String? _selectedClientId;
+  late final AppLifecycleListener _lifecycle;
+
+  String get _clientId => _selectedClientId ?? widget.initialClientId;
+  FutureProvider<List<Map<String, dynamic>>> get _history =>
+      fifteenDayPlanHistoryProvider((
+        clientId: _clientId,
+        viewerId: widget.viewerId,
+        recentPlanId: _clientId == widget.initialClientId
+            ? widget.recentPlanId
+            : null,
+      ));
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (ModalRoute.isCurrentOf(context) == true) ref.invalidate(_history);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   Future<void> _openEditor(String clientId) async {
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: (_) => DietPlanEditorPage(
-          clientId: clientId,
-          viewerId: widget.viewerId,
-          onSave: (plan) => widget.onSave(clientId, plan),
-        ),
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => DietPlanEditor(
+        plan: null,
+        onSave: (plan) async {
+          try {
+            await widget.onSave(clientId, plan);
+            return null;
+          } catch (error) {
+            return friendlyErrorMessage(error, action: 'save the diet plan');
+          }
+        },
       ),
     );
     if (mounted && saved == true) Navigator.of(context).pop(clientId);
@@ -57,7 +97,7 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
     }
     final clients = dietPlanClientsProvider(widget.viewerId);
     return Scaffold(
-      appBar: AppBar(title: const Text('New 15-day plan')),
+      appBar: AppBar(title: const Text(NewFifteenDayPlanPage.title)),
       body: SafeArea(
         top: false,
         child: ref
@@ -80,9 +120,8 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
     if (clients.isEmpty) {
       return const Center(child: Text('You have no assigned clients.'));
     }
-    final candidate = _selectedClientId ?? widget.initialClientId;
     final selected = clients
-        .where((client) => client.id == candidate)
+        .where((client) => client.id == _clientId)
         .firstOrNull;
     final theme = Theme.of(context);
     return Center(
@@ -92,6 +131,7 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
           padding: const EdgeInsets.all(16),
           children: [
             DropdownButtonFormField<String>(
+              key: ValueKey(selected?.id),
               initialValue: selected?.id,
               isExpanded: true,
               itemHeight: null,
@@ -139,9 +179,9 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
                 label: const Text('Continue to editor'),
               ),
               const SizedBox(height: 24),
-              Text('Previous 15-day plans', style: theme.textTheme.titleLarge),
-              const SizedBox(height: 8),
-              _buildHistory(selected.id),
+              _buildHistory(),
+              const SizedBox(height: 16),
+              _buildReview(selected.id),
             ],
           ],
         ),
@@ -149,50 +189,105 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
     );
   }
 
-  Widget _buildHistory(String clientId) {
-    final history = fifteenDayPlanHistoryProvider((
-      clientId: clientId,
-      viewerId: widget.viewerId,
-    ));
-    return ref
-        .watch(history)
-        .when(
+  Widget _buildReview(String clientId) {
+    return Column(
+      key: ValueKey('review-$clientId'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        const SectionHeader(title: 'Client review'),
+        DietPlanClientContext(
+          clientId: clientId,
+          viewerId: widget.viewerId,
+          collapsible: true,
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            onPressed: () => context.pushNamed(
+              AppRoutes.dietitianIntakeHistoryName,
+              pathParameters: {'id': clientId},
+            ),
+            icon: const Icon(Icons.history),
+            label: const Text('View intake history'),
+          ),
+        ),
+        Card.filled(
+          margin: EdgeInsets.zero,
+          child: ExpansionTile(
+            title: const Text('Weight history'),
+            leading: const Icon(Icons.monitor_weight_outlined),
+            shape: const Border(),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            children: [FifteenDayWeightHistory(clientId: clientId)],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHistory() {
+    final history = _history;
+    final plansState = ref.watch(history);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        Row(
+          children: [
+            const Expanded(child: SectionHeader(title: 'Plan history')),
+            IconButton(
+              tooltip: 'Refresh plan history',
+              onPressed: plansState.isLoading
+                  ? null
+                  : () => ref.invalidate(history),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
+        ),
+        plansState.when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (_, _) => _retry(
             'Could not load previous plans.',
             () => ref.invalidate(history),
           ),
-          data: (plans) => plans.isEmpty
-              ? const Text('No previous 15-day plans for this client.')
-              : Column(
-                  spacing: 8,
-                  children: [
-                    for (final plan in plans)
-                      Card(
-                        child: ListTile(
-                          leading: const Icon(Icons.calendar_today_outlined),
-                          title: Text(
-                            plan['title'] as String? ?? '15-day plan',
-                          ),
-                          subtitle: Text(_historyCaption(plan)),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => context.pushNamed(
-                            AppRoutes.dietPlanDetailsName,
-                            pathParameters: {'id': plan['id'] as String},
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-        );
+          data: _planTiles,
+        ),
+      ],
+    );
   }
 
-  String _historyCaption(Map<String, dynamic> plan) {
-    final status = AssignedClientPlanStatus.fromApi(plan['status']);
-    final date = DateTime.tryParse(plan['created_at'] as String? ?? '');
+  Widget _planTiles(List<Map<String, dynamic>> plans) {
+    if (plans.isEmpty) return const Text('No plans for this client yet.');
+    final active = plans.where(isVisiblePublishedPlan).firstOrNull;
+    return Column(
+      spacing: 8,
+      children: [
+        for (final plan in plans)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.calendar_today_outlined),
+              title: Text(plan['title'] as String? ?? 'Diet plan'),
+              subtitle: Text(_historyCaption(plan, active: plan == active)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.pushNamed(
+                AppRoutes.dietPlanDetailsName,
+                pathParameters: {'id': plan['id'] as String},
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  String _historyCaption(Map<String, dynamic> plan, {required bool active}) {
+    final status = plan['publication_locked'] == true
+        ? AssignedClientPlanStatus.locked
+        : AssignedClientPlanStatus.fromApi(plan['status']);
+    final date = dietPlanHistoryDate(plan);
     return [
-      status.label,
-      if (date != null) DateFormat.yMMMd().format(date.toLocal()),
+      if (active) 'Active plan' else status.label,
+      if (date != null) DateFormat.yMMMd().format(nepalWallClock(date)),
     ].join(' · ');
   }
 

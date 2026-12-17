@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { AuthenticatedUser } from "./domain";
 import { requirePermission } from "./authorization_policy";
 import {
@@ -33,6 +35,7 @@ export class PrivacyPreferencesService {
   updateSharing(
     user: AuthenticatedUser,
     body: unknown,
+    correlationId: string = randomUUID(),
   ): Promise<PrivacyPreferences> {
     requireClient(user);
     if (typeof body !== "object" || body === null || Array.isArray(body)) {
@@ -49,7 +52,7 @@ export class PrivacyPreferencesService {
       }
       changes[choice] = value;
     }
-    return this.repository.updateSharing(user.uid, changes);
+    return this.repository.updateSharing(user.uid, changes, { actor: user, correlationId });
   }
 }
 

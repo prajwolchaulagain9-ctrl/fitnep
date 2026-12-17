@@ -8,8 +8,17 @@ typedef NutritionValues = ({
   double fatGrams,
 });
 
+typedef DietPlanMealNutrition = ({String title, NutritionTotal total});
+
+typedef DietPlanDayNutrition = ({
+  NutritionTotal total,
+  List<DietPlanMealNutrition> meals,
+});
+
 class NutritionTotal {
   const NutritionTotal._(this.values, this.excludedPortions);
+
+  const NutritionTotal.unavailable() : this._(null, 0);
 
   /// Null when the group has no usable total.
   final NutritionValues? values;

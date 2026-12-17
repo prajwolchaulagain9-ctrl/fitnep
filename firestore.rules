@@ -109,6 +109,9 @@ service cloud.firestore {
     match /client_meal_logs/{document=**} {
       allow read, write: if false;
     }
+    match /client_water_intake/{document=**} {
+      allow read, write: if false;
+    }
     match /messages/{document=**} {
       allow read, write: if false;
     }

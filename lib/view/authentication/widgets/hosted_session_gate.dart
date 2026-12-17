@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../repo/authentication/hosted_session_service.dart';
+import '../../../repo/shared/firebase_providers.dart';
 import '../../../viewmodel/authentication/hosted_session_ready.dart';
 import '../../../viewmodel/client/offline_published_plan.dart';
 
@@ -102,9 +103,17 @@ class _HostedSessionObserverState extends ConsumerState<HostedSessionObserver>
   }
 
   void _activity() {
-    final service = ref.read(hostedSessionServiceProvider);
-    // Visible requests/guards report errors. A gesture never exposes data itself.
-    unawaited(service.humanActivity().catchError((Object _) {}));
+    // Activity reporting is optional. Never read Firebase-backed providers
+    // before initialization completes, or their cached error breaks login and
+    // other API flows for the rest of the session.
+    if (!ref.read(firebaseInitializationProvider).hasValue) return;
+    try {
+      final service = ref.read(hostedSessionServiceProvider);
+      // Visible requests/guards report errors. A gesture never exposes data itself.
+      unawaited(service.humanActivity().catchError((Object _) {}));
+    } catch (_) {
+      // A tap before Firebase is ready must not poison or surface an error.
+    }
   }
 
   @override
