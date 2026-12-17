@@ -6,6 +6,11 @@ import { isCataloguePlanDays } from "./diet_plan_days";
 import { publicDietPlan } from "./diet_plan_workflow";
 import type { AuthenticatedUser } from "./domain";
 import { advanceMealReminderRevision } from "./meal_reminder_revision";
+import {
+  adherenceStatuses,
+  calculateDailyAdherence,
+  type MealAdherenceStatus,
+} from "./meal_adherence";
 import { nepalCalendarDate, nepalTimeZone, storedTimeMillis } from "./nepal_time";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
 
@@ -24,8 +29,6 @@ const dayMillis = 86_400_000;
 const legacyDayLimit = 15;
 const maxMealNoteLength = 500;
 const maxMealPhotoUrlLength = 2000;
-const adherenceStatuses = ["followed", "partly_followed", "replaced", "skipped"] as const;
-type MealAdherenceStatus = typeof adherenceStatuses[number];
 type MealRecord = {
   client_id: string; plan_id: string; plan_version: number; meal_id: string;
   meal_name: string; tracking_state: "logged"; adherence_status: MealAdherenceStatus;
@@ -368,8 +371,17 @@ export async function readDailyMeals(db: Firestore, transaction: Transaction, cl
       publicRecords[mealKey] = record;
     }
   }
+  const adherence = calculateDailyAdherence({
+    clientId,
+    planId: daily.plan.id,
+    planVersion: daily.plan.version,
+    localDate: scheduled_date,
+    scheduledMealIds: scheduledMeals.map(meal => meal.key),
+    records: Object.values(publicRecords),
+    legacyStatuses: statuses,
+  });
   return { ...dates, plan: daily.plan, statuses,
-    ...(Object.keys(publicRecords).length ? { records: publicRecords } : {}) };
+    ...(Object.keys(publicRecords).length ? { records: publicRecords } : {}), adherence };
 }
 
 const allowedMealFields = ["scheduled_date", "plan_id", "plan_version", "meal_key", "status",

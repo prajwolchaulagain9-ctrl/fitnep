@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../model/authorization/account.dart';
+import '../../../model/client/meal_adherence.dart';
 import '../../../model/client/client_meal_record.dart';
 import '../../../model/client/client_meals.dart';
 import '../../../repo/authorization/published_diet_plan_cache.dart';
@@ -368,12 +369,18 @@ class _DailyMealContent extends StatefulWidget {
 
 class _DailyMealContentState extends State<_DailyMealContent> {
   static const _previewMealCount = 4;
+  static const _adherenceService = MealAdherenceService();
 
   final _confirmedRecords = <String, ClientMealRecord>{};
   bool _showAllMeals = false;
 
-  ClientMealRecord? _recordFor(String mealKey) =>
-      _confirmedRecords[mealKey] ?? widget.day.records[mealKey];
+  ClientMealRecord? _recordFor(String mealKey) {
+    final confirmed = _confirmedRecords[mealKey];
+    final saved = widget.day.records[mealKey];
+    if (confirmed == null) return saved;
+    if (saved == null) return confirmed;
+    return confirmed.updatedAt.isBefore(saved.updatedAt) ? saved : confirmed;
+  }
 
   MealAdherenceStatus? _adherenceFor(String mealKey) {
     final record = _recordFor(mealKey);
@@ -424,26 +431,16 @@ class _DailyMealContentState extends State<_DailyMealContent> {
   Widget build(BuildContext context) {
     final meals = widget.day.meals;
     final save = widget.onSave;
-    var logged = 0;
-    var skipped = 0;
-    for (final meal in meals) {
-      switch (_adherenceFor(meal.key)) {
-        case null:
-          break;
-        case MealAdherenceStatus.skipped:
-          skipped++;
-        case MealAdherenceStatus.followed ||
-            MealAdherenceStatus.partlyFollowed ||
-            MealAdherenceStatus.replaced:
-          logged++;
-      }
-    }
-    final total = meals.length;
+    final adherence = _adherenceService.calculateForDay(
+      clientId: widget.clientId,
+      day: widget.day,
+      overrides: _confirmedRecords.values,
+    );
+    final total = adherence.scheduledMeals;
     final canExpand = widget.isPreview && total > _previewMealCount;
     final visibleMeals = canExpand && !_showAllMeals
         ? meals.take(_previewMealCount)
         : meals;
-    final completion = logged / total;
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
@@ -457,29 +454,29 @@ class _DailyMealContentState extends State<_DailyMealContent> {
             children: [
               Semantics(
                 header: true,
-                child: Text('Daily Meal Progress', style: textTheme.titleSmall),
+                child: Text('Daily Adherence', style: textTheme.titleSmall),
               ),
               Semantics(
                 liveRegion: true,
                 child: Text(
-                  'Completion: ${(completion * 100).round()}%',
+                  'Adherence: ${adherence.roundedPercentage}%',
+                  key: const Key('daily_adherence_percentage'),
                   style: textTheme.labelLarge,
                 ),
               ),
               LinearProgressIndicator(
-                value: completion,
+                value: adherence.fraction,
                 minHeight: 6,
                 borderRadius: BorderRadius.circular(6),
-                semanticsLabel: 'Daily meal completion',
+                semanticsLabel: 'Daily meal adherence',
               ),
               Wrap(
                 spacing: 12,
                 runSpacing: 4,
                 children: [
                   Text('Total meals: $total'),
-                  Text('Logged meals: $logged'),
-                  Text('Skipped meals: $skipped'),
-                  Text('Pending meals: ${total - logged - skipped}'),
+                  Text('Reported meals: ${adherence.reportedMeals}'),
+                  Text('Pending meals: ${adherence.pendingMeals}'),
                 ],
               ),
             ],
