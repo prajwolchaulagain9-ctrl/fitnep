@@ -13,7 +13,9 @@ import { listAuditEvents } from "./audit_reader";
 import { intakeFields } from "./client_intake_answers";
 import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
-import { isScheduledMealDate, readDailyMeals, readMealReminderPlan, saveDailyMealStatus } from "./client_daily_meals";
+import { isScheduledMealDate, readClientMealAdherence, readDailyMeals, readMealReminderPlan,
+  saveDailyMealStatus } from "./client_daily_meals";
+import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { readBmiCheckInSchedule, readCurrentBmiCheckIn } from "./client_bmi_check_ins";
 import { readWeightReminderSchedule, saveWeightReminderSchedule } from "./weight_reminders";
 import { logWaterIntake, readWaterIntake } from "./water_intake";
@@ -348,6 +350,23 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
         ? await readMealReminderPlan(db, transaction, clientId)
         : await readDailyMeals(db, transaction, clientId, date);
       return { data: schedule, recordIds: schedule.plan ? [schedule.plan.id] : [] };
+    });
+    response.json({ data });
+  }));
+  router.get("/dietitian/assigned-clients/:id/meal-adherence", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const date = request.query.date;
+    if (date !== undefined && !isScheduledMealDate(date)) {
+      throw new AccountInputError("Choose a valid meal date (YYYY-MM-DD).");
+    }
+    const data = await readHealth(response, { clientId, category: "meal-adherence" }, async transaction => {
+      const db = store().firestore;
+      const preferences = await new FirestorePrivacyPreferencesRepository(db).getForClient(clientId, transaction);
+      const schedule = await readClientMealAdherence(db, transaction, clientId, date, {
+        shareMealPhotos: preferences.shareMealPhotos,
+      });
+      return { data: schedule,
+        recordIds: schedule.plan ? [`${schedule.plan.id}:${schedule.plan.version}`] : [] };
     });
     response.json({ data });
   }));

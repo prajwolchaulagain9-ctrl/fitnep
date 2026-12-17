@@ -333,6 +333,16 @@ void main() {
     expect(find.text('AS'), findsOneWidget);
     expect(find.text('asha@example.test'), findsOneWidget);
     await tester.scrollUntilVisible(
+      find.text('Meal Adherence'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Meal Adherence'), findsOneWidget);
+    expect(
+      api.paths,
+      contains('dietitian/assigned-clients/client-1/meal-adherence'),
+    );
+    await tester.scrollUntilVisible(
       find.text('Assigned at'),
       200,
       scrollable: find.byType(Scrollable).first,

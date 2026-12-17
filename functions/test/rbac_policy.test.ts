@@ -60,6 +60,7 @@ it("existing and new protected endpoints have centralized permissions", () => {
     ["GET", "/clients/client/water-intake"], ["POST", "/clients/client/water-intake"],
     ["GET", "/dietitian/assigned-clients/client/intake"],
     ["PATCH", "/dietitian/assigned-clients/client/intake/review"],
+    ["GET", "/dietitian/assigned-clients/client/meal-adherence"],
     ["PATCH", "/notifications/id/read"], ["GET", "/purchases/current"], ["GET", "/conversations/id"]]) {
     assert(endpointAccess(method!, path!), path);
   }
@@ -429,5 +430,30 @@ describe("Support Chat permission and error plumbing (B4 step 1)", () => {
     // Off a Support Chat route, a Support Chat consent refusal stays a generic denial.
     failure = new PrivateRecordAuthorizationError("off", "shareSupportChat");
     assert.equal((await get().expect(403)).body.code, "permission-denied");
+  });
+});
+
+it("reports meal-adherence consent independently from other private-record denials", async () => {
+  const app = createNotificationApp({
+    authVerifier: {
+      async verifyIdToken(token) {
+        if (token !== "dietitian") throw new AuthenticationError("Invalid token.");
+        return { uid: "dietitian", role: "dietitian", emailVerified: true };
+      },
+    },
+    notificationRepository: new UnconfiguredNotificationRepository(),
+    privateRecordsStore: {
+      async readResource() {
+        throw new PrivateRecordAuthorizationError("Meal adherence sharing is off.", "shareMealAdherence");
+      },
+    } as never,
+  });
+  const response = await request(app)
+    .get("/dietitian/assigned-clients/client/meal-adherence")
+    .set("Authorization", "Bearer dietitian")
+    .expect(403);
+  assert.deepEqual(response.body, {
+    code: "meal-adherence-sharing-required",
+    error: "Ask the client to enable Share meal adherence in Privacy preferences.",
   });
 });

@@ -29,12 +29,14 @@ class AuthorizationRequestFailure extends AuthorizationFailure {
     required this.type,
     this.statusCode,
     this.failureKind,
+    this.apiCode,
   });
 
   final String host;
   final DioExceptionType type;
   final int? statusCode;
   final ConnectionFailureKind? failureKind;
+  final String? apiCode;
 
   bool get isAccessDenied => statusCode == 401 || statusCode == 403;
 
@@ -104,6 +106,9 @@ class AuthorizationRepository {
           : error;
       final payload = failure.response?.data;
       final status = failure.response?.statusCode;
+      final apiCode = payload is Map && payload['code'] is String
+          ? payload['code'] as String
+          : null;
       if (status == 409 &&
           payload is Map &&
           payload['code'] == 'plan-already-submitted') {
@@ -133,6 +138,10 @@ class AuthorizationRepository {
               when payload is Map &&
                   payload['code'] == 'nutrition-sharing-required' =>
             'Ask the client to enable Share nutrition records in Privacy preferences.',
+          403
+              when payload is Map &&
+                  payload['code'] == 'meal-adherence-sharing-required' =>
+            'Ask the client to enable Share meal adherence in Privacy preferences.',
           403 => 'You do not have permission to access this feature.',
           413 => 'The submitted data is too large.',
           400 || 404 || 409 =>
@@ -150,6 +159,7 @@ class AuthorizationRepository {
         type: failure.type,
         statusCode: status,
         failureKind: connectionFailureKind(failure),
+        apiCode: apiCode,
       );
     }
   }

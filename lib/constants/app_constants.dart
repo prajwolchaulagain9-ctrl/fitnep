@@ -64,4 +64,8 @@ class AppConstants {
 
   static String dietitianClientIntakeReviewEndpoint(String clientId) =>
       '${dietitianClientIntakeEndpoint(clientId)}/review';
+
+  /// Dietitian endpoint for a client's daily meal adherence and history.
+  static String dietitianClientMealAdherenceEndpoint(String clientId) =>
+      '${dietitianAssignedClientEndpoint(clientId)}/meal-adherence';
 }

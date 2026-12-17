@@ -107,6 +107,8 @@ async function seedClientConsent(uid: string): Promise<void> {
   });
   await new FirestorePrivacyPreferencesRepository(db).updateSharing(uid, {
     shareNutritionRecords: true,
+    shareMealAdherence: true,
+    shareMealPhotos: true,
   });
 }
 async function main() {

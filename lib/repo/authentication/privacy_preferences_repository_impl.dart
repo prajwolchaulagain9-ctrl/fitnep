@@ -8,6 +8,7 @@ class PrivacyPreferencesRepositoryImpl implements PrivacyPreferencesRepository {
   static const _endpoint = 'privacy/preferences';
   static const _fields = {
     PrivacySharingCategory.nutritionRecords: 'share_nutrition_records',
+    PrivacySharingCategory.mealAdherence: 'share_meal_adherence',
     PrivacySharingCategory.mealPhotos: 'share_meal_photos',
     PrivacySharingCategory.progressPhotos: 'share_progress_photos',
     PrivacySharingCategory.activityData: 'share_activity_data',
@@ -55,13 +56,22 @@ class PrivacyPreferencesRepositoryImpl implements PrivacyPreferencesRepository {
     if (body case {'data': {'preferences': final Map preferences}}) {
       bool shared(PrivacySharingCategory category) =>
           preferences[_fields[category]] == true;
+      final rawExcluded = preferences['meal_adherence_excluded_member_ids'];
+      final excluded = rawExcluded is List
+          ? [
+              for (final id in rawExcluded)
+                if (id is String && id.isNotEmpty) id,
+            ]
+          : const <String>[];
 
       return PrivacyPreferences(
         shareNutritionRecords: shared(PrivacySharingCategory.nutritionRecords),
+        shareMealAdherence: shared(PrivacySharingCategory.mealAdherence),
         shareMealPhotos: shared(PrivacySharingCategory.mealPhotos),
         shareProgressPhotos: shared(PrivacySharingCategory.progressPhotos),
         shareActivityData: shared(PrivacySharingCategory.activityData),
         shareSupportChat: shared(PrivacySharingCategory.supportChat),
+        mealAdherenceExcludedMemberIds: List.unmodifiable(excluded),
       );
     }
     throw const FormatException('Invalid privacy preferences response.');

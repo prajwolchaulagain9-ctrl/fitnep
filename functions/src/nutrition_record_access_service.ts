@@ -1,6 +1,6 @@
 import { AuthenticatedUser } from "./domain";
 import { PrivacyPreferencesRepository, SharingChoice } from "./privacy_preferences_repository";
-import { PermissionDeniedError } from "./authorization_policy";
+import { hasPermission, PermissionDeniedError } from "./authorization_policy";
 
 export interface CurrentAssignedTeam {
   dietitianId: string;
@@ -58,6 +58,48 @@ export class PrivateRecordAccessService {
     const preference = await this.preferences.getForClient(clientId);
     if (!preference[choice]) {
       throw new PrivateRecordAuthorizationError("The client has not enabled sharing for this category.", choice);
+    }
+    if (choice === "shareMealAdherence" &&
+        preference.mealAdherenceExcludedMemberIds.includes(user.uid)) {
+      throw new PrivateRecordAuthorizationError(
+        "The client has restricted meal adherence sharing for this care-team member.",
+      );
+    }
+    return team;
+  }
+
+  /**
+   * Meal adherence is private clinical workflow data. Only the assigned
+   * dietitian or a current care-team member whose role permits client records
+   * may read it, and only while the client has enabled meal adherence sharing
+   * without excluding that member. The client owner is intentionally refused
+   * on the dietitian-facing endpoint; clients read their own meals separately.
+   */
+  async assertCanReadMealAdherence(
+    user: AuthenticatedUser,
+    clientId: string,
+  ): Promise<CurrentAssignedTeam> {
+    if (user.role === "client" || !hasPermission(user.role, "view_client_records")) {
+      throw new PrivateRecordAuthorizationError();
+    }
+    const team = await this.assignments.getCurrentTeam(clientId);
+    const assigned = team && (user.role === "dietitian"
+      ? team.dietitianId === user.uid
+      : team.teamMemberIds.includes(user.uid));
+    if (!assigned || !(await this.acceptance.hasCurrentAcceptance(clientId))) {
+      throw new PrivateRecordAuthorizationError();
+    }
+    const preference = await this.preferences.getForClient(clientId);
+    if (!preference.shareMealAdherence) {
+      throw new PrivateRecordAuthorizationError(
+        "The client has not enabled meal adherence sharing.",
+        "shareMealAdherence",
+      );
+    }
+    if (preference.mealAdherenceExcludedMemberIds.includes(user.uid)) {
+      throw new PrivateRecordAuthorizationError(
+        "The client has restricted meal adherence sharing for this care-team member.",
+      );
     }
     return team;
   }

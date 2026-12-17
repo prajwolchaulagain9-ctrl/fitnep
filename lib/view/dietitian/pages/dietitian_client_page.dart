@@ -7,11 +7,13 @@ import '../../../model/notifications/notification_entity.dart';
 import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../repo/notifications/notification_destination_remote_datasource.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
+import '../../../viewmodel/dietitian/dietitian_meal_adherence_controller.dart';
 import '../../../viewmodel/notifications/notification_destination_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../consultations/widgets/consultation_card.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../routes/app_routes.dart';
+import '../widgets/dietitian_meal_adherence_section.dart';
 import '../../../repo/shared/friendly_error.dart';
 
 /// A dietitian's overview of one assigned client: who they are, where they
@@ -37,6 +39,7 @@ class DietitianClientPage extends ConsumerWidget {
       ref.invalidate(provider);
       ref.invalidate(assignedOnboardingJourneyProvider(clientId));
       ref.invalidate(clientConsultationsProvider(clientId));
+      refreshDietitianMealAdherence(ref, clientId);
       await ref
           .read(provider.future)
           .then<void>((_) {}, onError: (Object _) {});
@@ -100,6 +103,8 @@ class DietitianClientPage extends ConsumerWidget {
                       autoRefresh: false,
                       onOpenIntake: openIntake,
                     ),
+                    const SizedBox(height: 20),
+                    DietitianMealAdherenceSection(clientId: clientId),
                     const SizedBox(height: 20),
                     ConsultationCard(
                       clientId: clientId,

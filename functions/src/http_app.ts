@@ -844,6 +844,8 @@ export function createNotificationApp(
         const nutritionSharingRequired = user?.role === "dietitian" &&
           (access?.permission === "view_own_diet_plans" || access?.permission === "manage_diet_plans") &&
           error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareNutritionRecords";
+        const mealAdherenceSharingRequired = error instanceof PrivateRecordAuthorizationError &&
+          error.disabledSharingChoice === "shareMealAdherence";
         const mealPhotoSharingRequired = request.route?.path === scheduledMealPhotoPath &&
           error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareMealPhotos";
         const chatSharingRequired = isSupportChatSharingRequired(user?.role, access?.permission, error);
@@ -856,6 +858,9 @@ export function createNotificationApp(
           response.status(403).json(nutritionSharingRequired ? {
             code: "nutrition-sharing-required",
             error: "Ask the client to enable Share nutrition records in Privacy preferences.",
+          } : mealAdherenceSharingRequired ? {
+            code: "meal-adherence-sharing-required",
+            error: "Ask the client to enable Share meal adherence in Privacy preferences.",
           } : mealPhotoSharingRequired ? {
             code: "meal-photo-sharing-required",
             error: "Enable Share meal photos in Privacy preferences to upload a meal photo.",
@@ -1160,8 +1165,9 @@ function toApiNotification(notification: NotificationRecord) {
 }
 
 function toApiPrivacyPreferences(preferences: PrivacyPreferences) {
-  const result: Record<string, boolean | string | null> = {
+  const result: Record<string, boolean | string | null | readonly string[]> = {
     updated_at: preferences.updatedAt,
+    meal_adherence_excluded_member_ids: preferences.mealAdherenceExcludedMemberIds,
   };
   for (const choice of sharingChoices) {
     result[sharingFields[choice]] = preferences[choice];
