@@ -1499,7 +1499,7 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      final entry = find.widgetWithText(ListTile, '68.4 kg');
+      final entry = find.widgetWithText(ListTile, 'Weight · 68.4 kg');
       await tester.scrollUntilVisible(entry, 200);
       expect(entry, findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());

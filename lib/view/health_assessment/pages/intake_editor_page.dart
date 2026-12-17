@@ -29,10 +29,12 @@ class IntakeEditorPage extends ConsumerStatefulWidget {
     super.key,
     required this.clientId,
     this.bmiCheckIn = false,
+    this.returnToProgress = false,
   });
 
   final String clientId;
   final bool bmiCheckIn;
+  final bool returnToProgress;
 
   @override
   ConsumerState<IntakeEditorPage> createState() => _IntakeEditorPageState();
@@ -155,7 +157,8 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
             );
           }
           _restoreImperialHeight(imperialHeight);
-          if (previous == null && widget.bmiCheckIn) {
+          if (previous == null &&
+              (widget.bmiCheckIn || widget.returnToProgress)) {
             _step = IntakeStep.measurements;
           }
         }
@@ -547,10 +550,14 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
             : null,
       );
       if (router != null) {
-        if (widget.bmiCheckIn && router.canPop()) {
+        if ((widget.bmiCheckIn || widget.returnToProgress) && router.canPop()) {
           router.pop();
         } else {
-          router.go(AppRoutes.clientHome);
+          router.go(
+            widget.returnToProgress
+                ? AppRoutes.clientWellness
+                : AppRoutes.clientHome,
+          );
         }
       }
       return true;

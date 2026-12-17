@@ -172,7 +172,11 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final api = _HistoryApi([
         _record('v2', 62.5, '2026-03-01T04:00:00Z', height: 175),
-        _record('v1', 65, '2026-01-01T04:00:00Z', height: 165),
+        _record('v1', 65, '2026-01-01T04:00:00Z'),
+        {
+          'recorded_at': '2026-02-01T04:00:00Z',
+          'details': {'height_cm': 170.18},
+        },
       ]);
       await tester.pumpWidget(_app(api, mode: mode, textScale: 2));
       await tester.pumpAndSettle();
@@ -190,35 +194,61 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Latest recorded weight'), findsOneWidget);
-      expect(find.text('62.5 kg'), findsNWidgets(2));
+      expect(find.text('62.5 kg'), findsOneWidget);
       final localizations = MaterialLocalizations.of(
         tester.element(find.byType(ClientWellnessPage)),
       );
+      Finder row(int month) => find.widgetWithText(
+        ListTile,
+        localizations.formatMediumDate(DateTime.utc(2026, month, 1)),
+      );
       expect(
-        find.text(localizations.formatMediumDate(DateTime.utc(2026, 3, 1))),
+        find.descendant(of: row(3), matching: find.text('Height · 175 cm')),
         findsOneWidget,
       );
       expect(
-        find.text(localizations.formatMediumDate(DateTime.utc(2026, 1, 1))),
+        find.descendant(of: row(3), matching: find.text('Weight · 62.5 kg')),
         findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row(2), matching: find.text('Height · 170.18 cm')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row(2), matching: find.textContaining('Weight')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: row(1), matching: find.text('Weight · 65 kg')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row(1), matching: find.textContaining('Height')),
+        findsNothing,
+      );
+      expect(
+        tester.getTopLeft(row(3)).dy,
+        lessThan(tester.getTopLeft(row(2)).dy),
+      );
+      expect(
+        tester.getTopLeft(row(2)).dy,
+        lessThan(tester.getTopLeft(row(1)).dy),
       );
       expect(find.textContaining('since first record'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('Update'), findsNothing);
+      expect(find.text('Update measurements'), findsOneWidget);
       expect(find.byType(FilledButton), findsNothing);
     });
   }
 
-  testWidgets('wellness page explains missing data without actions', (
-    tester,
-  ) async {
+  testWidgets('wellness page explains missing measurements', (tester) async {
     await tester.pumpWidget(
       _app(_HistoryApi(const []), heightCm: null, weightKg: null),
     );
     await tester.pumpAndSettle();
     expect(find.text('BMI not available'), findsOneWidget);
     expect(find.textContaining('Check-ins start 15 days'), findsOneWidget);
-    expect(find.textContaining('No weight history yet'), findsOneWidget);
+    expect(find.textContaining('No measurements yet'), findsOneWidget);
     expect(find.text('No weight update schedule set.'), findsOneWidget);
     expect(
       find.text('Set a schedule in Notification Settings'),

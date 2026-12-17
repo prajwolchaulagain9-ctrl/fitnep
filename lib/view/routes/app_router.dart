@@ -242,6 +242,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             clientId: ref.read(routeSessionProvider).requireValue!.uid,
             bmiCheckIn:
                 state.uri.queryParameters[AppRoutes.bmiCheckInQuery] == 'true',
+            returnToProgress:
+                state.uri.queryParameters[AppRoutes.returnToProgressQuery] ==
+                'true',
           ),
         ),
       ),

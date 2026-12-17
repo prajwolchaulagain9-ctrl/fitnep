@@ -98,6 +98,7 @@ abstract final class AppRoutes {
   static const intakeEditor = '/client/intake/edit';
   static const intakeEditorName = 'intake-editor';
   static const bmiCheckInQuery = 'bmiCheckIn';
+  static const returnToProgressQuery = 'returnToProgress';
   static const ownIntakeHistory = '/client/intake/history';
   static const ownIntakeHistoryName = 'own-intake-history';
   static const ownIntakeVersionName = 'own-intake-version';

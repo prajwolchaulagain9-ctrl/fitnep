@@ -4,12 +4,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:fitnep/model/authorization/diet_plan.dart';
 import 'package:fitnep/model/client/client_meals.dart';
+import 'package:fitnep/model/client/client_health_measurements.dart';
 import 'package:fitnep/model/onboarding/onboarding_journey.dart';
 import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/shared/api_client.dart';
 import 'package:fitnep/repo/shared/token_storage.dart';
 import 'package:fitnep/viewmodel/client/client_daily_meals.dart';
+import 'package:fitnep/viewmodel/client/client_dashboard_providers.dart';
 import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 
 import '../../../../support/offline_hosted_session.dart';
@@ -69,6 +71,15 @@ void main() {
           );
         }),
         registrationAcceptedProvider.overrideWith((ref, uid) async => true),
+        clientMeasurementHistoryProvider.overrideWith(
+          (ref, uid) async => [
+            if (workspace.savedWeight case final weight?)
+              MeasurementEntry(
+                recordedAt: DateTime.utc(2026),
+                weightKg: weight,
+              ),
+          ],
+        ),
         routeSessionProvider.overrideWith(
           (ref) async => (
             uid: 'authenticated-client',
@@ -153,6 +164,29 @@ void main() {
     reload.complete();
     await tester.pumpAndSettle();
     expect(find.text('Onboarding progress'), findsNothing);
+
+    router.push(AppRoutes.clientWellness);
+    await tester.pumpAndSettle();
+    final update = find.text('Update measurements');
+    await tester.ensureVisible(update);
+    await tester.tap(update);
+    await tester.pumpAndSettle();
+    expect(find.text('Step 1 of 4'), findsOneWidget);
+    final weightField = find.byKey(const ValueKey('weight_kg'));
+    await tester.ensureVisible(weightField);
+    await tester.enterText(weightField, '72');
+    for (var step = 0; step < 3; step++) {
+      final next = find.text('Next');
+      await tester.ensureVisible(next);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+    }
+    final save = find.text('Submit updated intake');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'BMI and weight'), findsOneWidget);
+    expect(find.text('Weight · 72 kg'), findsOneWidget);
   });
 
   testWidgets('client home opens notifications and a pending intake request', (
@@ -1361,6 +1395,7 @@ class _DraftIntake extends Fake implements IntakeWorkspaceRepository {
     IntakeField.workoutFrequency: '3',
   };
   ClientIntake? latest;
+  double? savedWeight;
 
   @override
   Future<IntakeFormWorkspace> load(String uid) async => IntakeFormWorkspace(
@@ -1372,11 +1407,24 @@ class _DraftIntake extends Fake implements IntakeWorkspaceRepository {
   );
 
   @override
+  Future<IntakeFormWorkspace> saveDraft(
+    String uid,
+    IntakeFormChange change,
+  ) async => IntakeFormWorkspace(
+    answers: change.answers,
+    version: change.version,
+    draftRevision: change.draftRevision + 1,
+    profileReady: true,
+    latest: latest,
+  );
+
+  @override
   Future<IntakeFormWorkspace> submit(
     String uid,
     IntakeFormChange change,
     String requestId,
   ) {
+    savedWeight = double.tryParse(change.answers[IntakeField.weight] ?? '');
     latest = ClientIntake(
       clientId: uid,
       allergies: [],

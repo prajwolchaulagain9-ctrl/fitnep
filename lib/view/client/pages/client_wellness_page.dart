@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 import '../../../model/client/client_health_measurements.dart';
 import '../../../model/health_assessment/client_intake_form.dart';
@@ -13,7 +14,7 @@ import '../../routes/app_routes.dart';
 import '../widgets/client_bmi_check_in_card.dart';
 import '../widgets/client_dashboard_cards.dart';
 
-/// BMI, plan-based check-ins and weight history from submitted intake versions.
+/// BMI, plan-based check-ins and measurements from submitted intake versions.
 class ClientWellnessPage extends ConsumerWidget {
   const ClientWellnessPage({required this.clientId, super.key});
 
@@ -22,7 +23,7 @@ class ClientWellnessPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = ref.watch(clientHealthSnapshotProvider(clientId));
-    final history = ref.watch(clientWeightHistoryProvider(clientId));
+    final history = ref.watch(clientMeasurementHistoryProvider(clientId));
 
     Future<void> refresh() async {
       ref.invalidate(clientMeasurementHistoryProvider(clientId));
@@ -63,8 +64,22 @@ class ClientWellnessPage extends ConsumerWidget {
                   const SizedBox(height: 16),
                   _WeightUpdateCard(clientId: clientId),
                   const SizedBox(height: 20),
-                  const SectionHeader(title: 'Weight history'),
-                  const SizedBox(height: 12),
+                  const SectionHeader(title: 'Measurement history'),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: OutlinedButton.icon(
+                      onPressed: () => context.pushNamed(
+                        AppRoutes.intakeEditorName,
+                        queryParameters: {
+                          AppRoutes.returnToProgressQuery: 'true',
+                        },
+                      ),
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Update measurements'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   history.when(
                     loading: () => const Padding(
                       padding: EdgeInsets.all(24),
@@ -75,7 +90,7 @@ class ClientWellnessPage extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'Your weight history could not be loaded.',
+                            'Your measurement history could not be loaded.',
                           ),
                           const SizedBox(height: 12),
                           OutlinedButton.icon(
@@ -88,10 +103,8 @@ class ClientWellnessPage extends ConsumerWidget {
                         ],
                       ),
                     ),
-                    data: (items) => _WeightHistory(entries: items),
+                    data: (items) => _MeasurementHistory(entries: items),
                   ),
-                  const SizedBox(height: 16),
-                  const _HowWeightUpdates(),
                   const SizedBox(height: 16),
                   ClientHydrationPreview(clientId: clientId),
                 ],
@@ -232,79 +245,94 @@ class _NoMeasurements extends StatelessWidget {
   }
 }
 
-class _WeightHistory extends StatelessWidget {
-  const _WeightHistory({required this.entries});
+class _MeasurementHistory extends StatelessWidget {
+  const _MeasurementHistory({required this.entries});
 
-  final List<WeightEntry> entries;
+  final List<MeasurementEntry> entries;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final localizations = MaterialLocalizations.of(context);
+    final heightFormat = NumberFormat(
+      '0.##',
+      Localizations.localeOf(context).toString(),
+    );
     String shortDate(DateTime at) =>
         localizations.formatShortMonthDay(nepalWallClock(at));
     if (entries.isEmpty) {
       return FitCard(
         child: Text(
-          'No weight history yet. Weights from your submitted health intake '
-          'will appear here.',
+          'No measurements yet. Submit your health information to start your history.',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
       );
     }
-    final change = entries.length < 2
+    final weights = [
+      for (final entry in entries)
+        if (entry.weightKg case final weight?)
+          TrendPoint(shortDate(entry.recordedAt), weight),
+    ];
+    final change = weights.length < 2
         ? null
-        : entries.last.weightKg - entries.first.weightKg;
+        : weights.last.value - weights.first.value;
     return FitCard(
       key: const Key('client_wellness_weight_history'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Latest recorded weight', style: theme.textTheme.labelLarge),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                '${_format(entries.last.weightKg)} kg',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
+          if (weights.isNotEmpty) ...[
+            Text('Latest recorded weight', style: theme.textTheme.labelLarge),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '${_format(weights.last.value)} kg',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-              if (change != null)
-                StatusChip(
-                  label: change == 0
-                      ? 'No change'
-                      : '${change < 0 ? '↓' : '↑'} '
-                            '${_format(change.abs())} kg since first record',
-                  tone: FitTone.info,
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          TrendLineChart(
-            semanticLabel: 'Weight history',
-            unit: ' kg',
-            points: [
-              for (final entry in entries)
-                TrendPoint(shortDate(entry.recordedAt), entry.weightKg),
-            ],
-          ),
-          const SizedBox(height: 12),
-          const Divider(height: 1),
+                if (change != null)
+                  StatusChip(
+                    label: change == 0
+                        ? 'No change'
+                        : '${change < 0 ? '↓' : '↑'} '
+                              '${_format(change.abs())} kg since first record',
+                    tone: FitTone.info,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            TrendLineChart(
+              semanticLabel: 'Weight history',
+              unit: ' kg',
+              points: weights,
+            ),
+            const SizedBox(height: 12),
+            const Divider(height: 1),
+          ],
           for (final entry in entries.reversed)
             ListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
-              leading: const Icon(Icons.monitor_weight_outlined),
-              title: Text('${_format(entry.weightKg)} kg'),
-              subtitle: Text(
+              leading: const Icon(Icons.straighten_outlined),
+              title: Text(
                 localizations.formatMediumDate(
                   nepalWallClock(entry.recordedAt),
                 ),
+              ),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (entry.heightCm case final height?)
+                    Text('Height · ${heightFormat.format(height)} cm'),
+                  if (entry.weightKg case final weight?)
+                    Text('Weight · ${_format(weight)} kg'),
+                ],
               ),
             ),
         ],
@@ -384,34 +412,6 @@ class _WeightUpdateCard extends ConsumerWidget {
           ],
         ],
       ),
-    );
-  }
-}
-
-class _HowWeightUpdates extends StatelessWidget {
-  const _HowWeightUpdates();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(
-          Icons.info_outline_rounded,
-          size: 18,
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            'A new weight is added each time a health intake version is '
-            'submitted. To record a new weight, open Health information in '
-            'Profile, update your weight and submit the intake.',
-            style: theme.textTheme.bodySmall,
-          ),
-        ),
-      ],
     );
   }
 }
