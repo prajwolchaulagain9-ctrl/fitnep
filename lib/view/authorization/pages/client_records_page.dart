@@ -78,7 +78,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
 
   static Map<String, String> _categoriesFor(FitNepRole? role) => {
     for (final entry in categories.entries)
-      if (entry.key != 'meal-photos' || _showsMealPhotos(role))
+      if ((entry.key != 'meal-photos' || _showsMealPhotos(role)) &&
+          (entry.key != 'progress-photos' ||
+              role == FitNepRole.client ||
+              role == FitNepRole.dietitian))
         entry.key: entry.value,
   };
 

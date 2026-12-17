@@ -160,7 +160,7 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
     if ("bytes" in photo) return photo;
     // Fetch only after the existing consent, assignment and audit transaction.
     const bytes = await this.photoStorage!.read(id, photo.contentType);
-    if (category === "meal-photos" && actor.uid !== clientId) {
+    if (actor.uid !== clientId) {
       // Sharing or assignment may change while the private download is in flight.
       await this.withCurrentActor(actor, transaction =>
         this.access(transaction, actor).assertCanRead(actor, clientId, recordSharingChoices[category], false,
@@ -267,13 +267,14 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
     return this.firestore.runTransaction(async transaction => {
       const staged = await transaction.get(pending);
       const details = { content_type: reservation.content_type, ...reservation.meal };
-      if (reservation.meal) {
+      if (reservation.meal || reservation.category === "progress-photos") {
         const owner = { uid: reservation.client_id, role: "client" } as const;
         const account = await transaction.get(this.firestore.collection("users").doc(owner.uid));
         if (account.get("role") !== owner.role || account.get("account_status") !== "active") {
           throw new PrivateRecordAuthorizationError();
         }
-        await this.access(transaction, owner).assertCanCollect(owner, owner.uid, "shareMealPhotos");
+        await this.access(transaction, owner).assertCanCollect(
+          owner, owner.uid, recordSharingChoices[reservation.category]);
       }
       if (!staged.exists) {
         const saved = await transaction.get(record);

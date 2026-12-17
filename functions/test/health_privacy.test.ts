@@ -32,7 +32,11 @@ function fixture() {
 it("uses one owner/current-team policy for current reads and future plan, weight, message and intake adapters", async () => {
   const { access } = fixture();
   for (const choice of Object.values(healthSharingChoices)) {
-    for (const actor of [client, dietitian, staff, admin]) await access.assertCanRead(actor, client.uid, choice);
+    for (const actor of [client, dietitian, staff, admin]) {
+      if (choice === "shareProgressPhotos" && (actor.role === "staff" || actor.role === "admin")) {
+        await assert.rejects(access.assertCanRead(actor, client.uid, choice), PrivateRecordAuthorizationError);
+      } else await access.assertCanRead(actor, client.uid, choice);
+    }
     for (const actor of [otherClient, { ...dietitian, uid: "dietitian-2" }, { ...staff, uid: "staff-2" }, { ...admin, uid: "admin-2" }]) {
       await assert.rejects(access.assertCanRead(actor, client.uid, choice), PrivateRecordAuthorizationError);
     }
@@ -96,7 +100,7 @@ it("lets only the client and current assigned staff read routine meal photos, no
   for (const actor of [dietitian, admin]) await assert.rejects((await read(actor, "support-chat")).result, PrivateRecordAuthorizationError);
   // Every other category keeps its earlier care-team access.
   for (const category of Object.keys(healthSharingChoices) as (keyof typeof healthSharingChoices)[]) {
-    if (staffOnlyHealthCategories.has(category)) continue;
+    if (staffOnlyHealthCategories.has(category) || category === "progress-photos") continue;
     for (const actor of [client, dietitian, staff, admin]) assert.equal(await (await read(actor, category)).result, "record");
   }
   // Staff removed from the current assignment, or inactive on it, lose access at once.
@@ -111,6 +115,23 @@ it("lets only the client and current assigned staff read routine meal photos, no
   assert.equal(await (await read(client, "meal-photos")).result, "record");
   // The flag is ignored for the owner and never widens access for other clients.
   await assert.rejects(access.assertCanRead(otherClient, client.uid, "shareMealPhotos", false, true), PrivateRecordAuthorizationError);
+});
+
+it("keeps progress photos between the owner and current dietitian with separate consent", async () => {
+  const { access, state } = fixture();
+  for (const actor of [client, dietitian]) await access.assertCanRead(actor, client.uid, "shareProgressPhotos");
+  for (const actor of [otherClient, staff, admin]) {
+    await assert.rejects(access.assertCanRead(actor, client.uid, "shareProgressPhotos"), PrivateRecordAuthorizationError);
+    await assert.rejects(access.assertCanCollect(actor, client.uid, "shareProgressPhotos"), PrivateRecordAuthorizationError);
+  }
+  state.shared = false;
+  await access.assertCanRead(client, client.uid, "shareProgressPhotos");
+  await assert.rejects(access.assertCanRead(dietitian, client.uid, "shareProgressPhotos"), PrivateRecordAuthorizationError);
+  await assert.rejects(access.assertCanCollect(client, client.uid, "shareProgressPhotos"), PrivateRecordAuthorizationError);
+  state.shared = true;
+  state.assignment.dietitian_id = "replacement";
+  await assert.rejects(access.assertCanRead(dietitian, client.uid, "shareProgressPhotos"), PrivateRecordAuthorizationError);
+  await access.assertCanRead({ uid: "replacement", role: "dietitian" }, client.uid, "shareProgressPhotos");
 });
 
 it("rechecks assignment and sharing on every request and leaves owner-only drafts private", async () => {

@@ -846,7 +846,8 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
     const { api, headers, paths } = await healthFixture();
     for (const actor of ["clientA", "dietitian", "staff", "admin"] as const) {
       for (const path of paths) {
-        if (path.includes("/meal-photos/") && (actor === "dietitian" || actor === "admin")) {
+        if ((path.includes("/meal-photos/") && (actor === "dietitian" || actor === "admin")) ||
+            (path.includes("/progress-photos/") && (actor === "staff" || actor === "admin"))) {
           // Routine meal photos: the client and assigned staff only (admin-1 is on the team).
           await request(api).get(path.slice(0, path.lastIndexOf("/"))).set(headers[actor]).expect(403);
           await request(api).get(path).set(headers[actor]).expect(403);
@@ -861,7 +862,7 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
       }
     }
     const events = await firestore.collection("audit_events").where("action", "==", "health.read").get();
-    assert.equal(events.size, 34);
+    assert.equal(events.size, 28);
     for (const event of events.docs) {
       assert.equal(event.get("client_id"), "client-a");
       assert.equal(event.get("outcome"), "succeeded");
@@ -894,7 +895,8 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
       await firestore.doc(`client_records/${clientId}/${category}/${id}`).update({
         "details.download_url": "https://public.example/photo", public_url: "https://public.example/photo",
       });
-      const detail = await request(api).get(path).set(headers.staff).expect(200);
+      const detail = await request(api).get(path)
+        .set(path.includes("/progress-photos/") ? headers.dietitian : headers.staff).expect(200);
       assert.deepEqual(detail.body.data.record.details, { content_type: "image/png" });
       const image = await request(api).get(path + "/photo").set(headers.clientA).expect(200);
       assert.equal(image.headers["x-content-type-options"], "nosniff");

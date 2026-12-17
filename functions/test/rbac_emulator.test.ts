@@ -493,6 +493,61 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const recovered = await media.get(`${progress}/${upload.id}/photo`).set(bearer("client")).expect(200);
     assert.deepEqual(recovered.body, png);
   });
+  it("keeps progress photo reads private and checks consent again during uploads and downloads", async () => {
+    const png = Buffer.from("89504e470d0a1a0a", "hex");
+    const assets = new Map<string, Buffer>();
+    let onRead: (() => Promise<unknown>) | undefined;
+    let onWrite: (() => Promise<unknown>) | undefined;
+    const deps = createFitnepDependencies(auth, db, {
+      async write(id, bytes) { assets.set(id, bytes); await onWrite?.(); },
+      async read(id) { await onRead?.(); return assets.get(id)!; },
+    });
+    const media = request(createNotificationApp(deps));
+    const path = "/clients/client/records/progress-photos";
+    await media.put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff", "ceo"] }).expect(200);
+    await deps.privacyPreferencesRepository.updateSharing("client",
+      { shareNutritionRecords: true, shareMealPhotos: true }, clientConsent);
+    await media.post(path).set(bearer("client")).type("png").send(png).expect(403);
+    assert.equal(assets.size, 0);
+    await deps.privacyPreferencesRepository.updateSharing("client",
+      { shareProgressPhotos: true, shareNutritionRecords: false, shareMealPhotos: false }, clientConsent);
+    const uploaded = await media.post(path).set(bearer("client")).type("png").send(png).expect(201);
+    const detail = `${path}/${uploaded.body.data.record.id}`;
+    const preview = `${detail}/photo`;
+    for (const uid of ["client", "dietitian"]) {
+      await media.get(path).set(bearer(uid)).expect(200);
+      await media.get(detail).set(bearer(uid)).expect(200);
+      const photo = await media.get(preview).set(bearer(uid))
+        .expect("Cache-Control", "no-store").expect(200);
+      assert.deepEqual(photo.body, png);
+      assert.equal(photo.headers.location, undefined);
+    }
+    for (const uid of ["other", "staff", "ceo"]) {
+      for (const url of [path, detail, preview]) await media.get(url).set(bearer(uid)).expect(403);
+      await media.post(path).set(bearer(uid)).type("png").send(png).expect(403);
+    }
+    onRead = () => deps.privacyPreferencesRepository.updateSharing("client", { shareProgressPhotos: false }, clientConsent);
+    await media.get(preview).set(bearer("dietitian")).expect(403);
+    onRead = undefined;
+    await media.get(preview).set(bearer("client")).expect(200);
+    for (const url of [path, detail, preview]) await media.get(url).set(bearer("dietitian")).expect(403);
+
+    await deps.privacyPreferencesRepository.updateSharing("client", { shareProgressPhotos: true }, clientConsent);
+    const replacement = await extraDietitian("progress-replacement");
+    onRead = async () => {
+      await db.doc("client_assignments/client").update({ dietitian_id: "progress-replacement" });
+    };
+    await media.get(preview).set(bearer("dietitian")).expect(403);
+    onRead = undefined;
+    await media.get(preview).set("Authorization", "Bearer " + replacement).expect(200);
+
+    const records = db.collection("client_records/client/progress-photos");
+    onWrite = () => deps.privacyPreferencesRepository.updateSharing("client", { shareProgressPhotos: false }, clientConsent);
+    await media.post(path).set(bearer("client")).type("png").send(png).expect(403);
+    assert.equal((await records.get()).size, 1);
+  });
+
   async function seedMealPhotoPlan() {
     const today = new Date(Date.now() + nepalOffsetMinutes * 60_000).toISOString().slice(0, 10);
     const publishedAt = Date.parse(today) - nepalOffsetMinutes * 60_000;
