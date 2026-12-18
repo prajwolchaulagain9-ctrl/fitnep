@@ -191,13 +191,13 @@ const password = "FitNEP-emulator-test-123!";
       });
     const submitPlan = async (plan: Parameters<typeof act>[0]) =>
       (await act(plan, "dietitian", "submit").expect(200)).body.data.plan;
-    const reviewed = await submitPlan(structured.body.data.plan);
-    for (const [plan, status] of [[reviewed, "submitted"], [savedLegacy, "approved"]] as const) {
-      await act(plan, "admin", "publish").expect(403);
-      const rejected = await act(plan, "staff", "publish").expect(400);
-      assert.match(rejected.body.error, /intake must be submitted and the consultation completed/);
-      assert.equal((await db.doc(`diet_plans/${plan.id}`).get()).get("status"), status);
-    }
+    const blockedSubmission = await act(structured.body.data.plan, "dietitian", "submit").expect(400);
+    assert.match(blockedSubmission.body.error, /needs submitted allergy and dietary restriction records/);
+    assert.equal((await db.doc(`diet_plans/${planId}`).get()).get("status"), "draft");
+    await act(savedLegacy, "admin", "publish").expect(403);
+    const blockedPublication = await act(savedLegacy, "staff", "publish").expect(400);
+    assert.match(blockedPublication.body.error, /intake must be submitted and the consultation completed/);
+    assert.equal((await db.doc(`diet_plans/${savedLegacy.id}`).get()).get("status"), "approved");
     assert.deepEqual(await visiblePlans(), []);
 
     const submitted = await api.post("/intakes/me/submit").set(bearer("sita")).send(start(1)).expect(200);
@@ -206,6 +206,8 @@ const password = "FitNEP-emulator-test-123!";
     assert.equal(retry.body.data.version, 1);
     assert.equal((await db.collection(`client_intakes/${client}/versions`).get()).size, 1);
     await check(["completed", "completed", "completed", "completed", "not_started", "locked"], "consultation", true);
+    const reviewed = await submitPlan(structured.body.data.plan);
+    await act(reviewed, "admin", "publish").expect(403);
     const pendingId = uid("pending-consultation");
     await db.doc(`consultations/${pendingId}`).set({
       ...(await db.doc(`consultations/${uid("stale-consultation")}`).get()).data(),
