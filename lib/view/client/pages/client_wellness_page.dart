@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../model/client/client_health_measurements.dart';
+import '../../../model/client/weight_history_entry.dart';
 import '../../../model/health_assessment/client_intake_form.dart';
 import '../../../model/notifications/weight_reminder_schedule.dart';
 import '../../../model/shared/nepal_time.dart';
+import '../../../view/theme/app_theme.dart';
 import '../../../repo/notifications/reminder_preferences_repository.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
+import '../../../viewmodel/client/weight_history.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 import '../widgets/client_bmi_check_in_card.dart';
@@ -22,10 +24,12 @@ class ClientWellnessPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = ref.watch(clientHealthSnapshotProvider(clientId));
-    final history = ref.watch(clientWeightHistoryProvider(clientId));
+    final history = ref.watch(weightHistoryProvider(clientId));
+    final latest = ref.watch(latestWeightProvider(clientId));
 
     Future<void> refresh() async {
-      ref.invalidate(clientWeightHistoryProvider(clientId));
+      ref.invalidate(weightHistoryProvider(clientId));
+      ref.invalidate(latestWeightProvider(clientId));
       ref.invalidate(reminderPreferencesProvider(clientId));
       await Future.wait<Object?>([
         ref.read(clientHealthSnapshotProvider(clientId).future),
@@ -69,30 +73,10 @@ class ClientWellnessPage extends ConsumerWidget {
                   const SizedBox(height: 20),
                   const SectionHeader(title: 'Weight history'),
                   const SizedBox(height: 12),
-                  history.when(
-                    loading: () => const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
-                    error: (_, _) => FitCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Your weight history could not be loaded.',
-                          ),
-                          const SizedBox(height: 12),
-                          OutlinedButton.icon(
-                            onPressed: () => ref.invalidate(
-                              clientWeightHistoryProvider(clientId),
-                            ),
-                            icon: const Icon(Icons.refresh_rounded),
-                            label: const Text('Try again'),
-                          ),
-                        ],
-                      ),
-                    ),
-                    data: (items) => _WeightHistory(entries: items),
+                  _WeightHistorySection(
+                    clientId: clientId,
+                    latest: latest.value,
+                    history: history,
                   ),
                   const SizedBox(height: 16),
                   const _HowWeightUpdates(),
@@ -236,83 +220,269 @@ class _NoMeasurements extends StatelessWidget {
   }
 }
 
-class _WeightHistory extends StatelessWidget {
-  const _WeightHistory({required this.entries});
+class _WeightHistorySection extends ConsumerWidget {
+  const _WeightHistorySection({
+    required this.clientId,
+    required this.latest,
+    required this.history,
+  });
 
-  final List<WeightEntry> entries;
+  final String clientId;
+  final double? latest;
+  final AsyncValue<List<WeightHistoryEntry>> history;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return history.when(
+      loading: () => const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: CircularProgressIndicator()),
+      ),
+      error: (error, _) => FitCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Your weight history could not be loaded.',
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => ref.invalidate(
+                weightHistoryProvider(clientId),
+              ),
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Try again'),
+            ),
+          ],
+        ),
+      ),
+      data: (entries) => _WeightHistoryContent(
+        latest: latest,
+        entries: entries,
+        onRecordWeight: () => context.pushNamed(AppRoutes.clientRecordWeightName),
+      ),
+    );
+  }
+}
+
+/// The weight history content: latest summary, trend chart, and entry list.
+class _WeightHistoryContent extends StatelessWidget {
+  const _WeightHistoryContent({
+    required this.latest,
+    required this.entries,
+    required this.onRecordWeight,
+  });
+
+  final double? latest;
+  final List<WeightHistoryEntry> entries;
+  final VoidCallback onRecordWeight;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final localizations = MaterialLocalizations.of(context);
-    String shortDate(DateTime at) =>
-        localizations.formatShortMonthDay(nepalWallClock(at));
+
     if (entries.isEmpty) {
       return FitCard(
-        child: Text(
-          'No weight history yet. Weights from your submitted health intake '
-          'will appear here.',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+        key: const Key('client_wellness_weight_history_empty'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const IconBadge(
+              icon: Icons.monitor_weight_outlined,
+              tone: FitTone.neutral,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'No weight history yet',
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Your recorded weights will appear here. '
+              'Weights from your submitted health intake will also show.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              key: const Key('client_wellness_record_weight_button'),
+              onPressed: onRecordWeight,
+              icon: const Icon(Icons.monitor_weight_outlined),
+              label: const Text('Record weight'),
+            ),
+          ],
         ),
       );
     }
+
+    // Latest weight summary
+    final latestEntry = entries.first;
     final change = entries.length < 2
         ? null
         : entries.last.weightKg - entries.first.weightKg;
-    return FitCard(
-      key: const Key('client_wellness_weight_history'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Latest recorded weight', style: theme.textTheme.labelLarge),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FitCard(
+          key: const Key('client_wellness_latest_weight'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
             children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Latest weight',
+                      style: theme.textTheme.labelLarge,
+                    ),
+                  ),
+                  if (change != null)
+                    StatusChip(
+                      label: change == 0
+                          ? 'No change'
+                          : '${change < 0 ? '↓' : '↑'} '
+                              '${_format(change.abs())} kg',
+                      tone: FitTone.info,
+                    ),
+                ],
+              ),
               Text(
-                '${_format(entries.last.weightKg)} kg',
-                style: theme.textTheme.headlineSmall?.copyWith(
+                '${_format(latestEntry.weightKg)} kg',
+                style: theme.textTheme.headlineMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              if (change != null)
-                StatusChip(
-                  label: change == 0
-                      ? 'No change'
-                      : '${change < 0 ? '↓' : '↑'} '
-                            '${_format(change.abs())} kg since first record',
-                  tone: FitTone.info,
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          TrendLineChart(
-            semanticLabel: 'Weight history',
-            unit: ' kg',
-            points: [
-              for (final entry in entries)
-                TrendPoint(shortDate(entry.recordedAt), entry.weightKg),
-            ],
-          ),
-          const SizedBox(height: 12),
-          const Divider(height: 1),
-          for (final entry in entries.reversed)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              leading: const Icon(Icons.monitor_weight_outlined),
-              title: Text('${_format(entry.weightKg)} kg'),
-              subtitle: Text(
+              Text(
                 localizations.formatMediumDate(
-                  nepalWallClock(entry.recordedAt),
+                  nepalWallClock(latestEntry.recordedAt),
+                ),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        FitCard(
+          key: const Key('client_wellness_weight_chart'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: [
+              Text(
+                'Weight trend',
+                style: theme.textTheme.labelLarge,
+              ),
+              SizedBox(
+                height: 180,
+                child: TrendLineChart(
+                  semanticLabel: 'Weight history',
+                  unit: ' kg',
+                  points: [
+                    for (final entry in entries.reversed)
+                      TrendPoint(
+                        _shortDate(entry.recordedAt, localizations),
+                        entry.weightKg,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        ...[
+          for (final entry in entries)
+            _WeightHistoryEntryTile(entry: entry),
+        ],
+      ],
+    );
+  }
+
+  String _shortDate(DateTime at, MaterialLocalizations localizations) {
+    final wall = nepalWallClock(at);
+    return '${wall.month}/${wall.day}';
+  }
+}
+
+/// One weight history list entry: date, weight, source, sync status.
+class _WeightHistoryEntryTile extends StatelessWidget {
+  const _WeightHistoryEntryTile({required this.entry});
+
+  final WeightHistoryEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final localizations = MaterialLocalizations.of(context);
+
+    return ListTile(
+      key: ValueKey('client_wellness_weight_entry_${entry.measurementDate}'),
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      leading: Icon(
+        entry.isPending
+            ? Icons.sync_outlined
+            : Icons.monitor_weight_outlined,
+        color: entry.isPending
+            ? AppColors.warning
+            : theme.colorScheme.primary,
+      ),
+      title: Text(
+        '${_format(entry.weightKg)} kg',
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            localizations.formatMediumDate(
+              nepalWallClock(entry.recordedAt),
             ),
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 2),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (entry.sourceLabel != null) ...[
+                Text(
+                  entry.sourceLabel!,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  width: 4,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              if (entry.isPending)
+                Text(
+                  'Pending sync',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: AppColors.warning,
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
+      trailing: const Icon(Icons.chevron_right_rounded),
     );
   }
 }
