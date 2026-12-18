@@ -205,6 +205,65 @@ service cloud.firestore {
           && request.resource.data.entered_by is string;
     }
 
+    // A staff member's request for a client to record a weight update.
+    // One document per request. Staff creates; the client reads their own
+    // requests. Status transitions (pending → completed/cancelled) are
+    // enforced by the backend API.
+    match /clients/{clientId}/weight_update_requests/{requestId} {
+      allow read, write:
+        if request.auth != null
+          && request.auth.uid == clientId
+          && requestId.matches('[a-zA-Z0-9_-]{8,}')
+          && request.resource.data.keys().hasOnly([
+            'id', 'client_id', 'staff_id', 'request_date', 'status',
+            'message', 'created_at', 'updated_at'
+          ])
+          && request.resource.data.client_id == clientId
+          && request.resource.data.staff_id == request.auth.uid
+          && request.resource.data.status in ['pending', 'completed', 'cancelled']
+          && request.resource.data.created_at is timestamp;
+      allow create:
+        if request.auth != null
+          && request.auth.uid != clientId
+          && requestId.matches('[a-zA-Z0-9_-]{8,}')
+          && request.resource.data.keys().hasOnly([
+            'id', 'client_id', 'staff_id', 'request_date', 'status',
+            'message', 'created_at', 'updated_at'
+          ])
+          && request.resource.data.client_id == clientId
+          && request.resource.data.staff_id == request.auth.uid
+          && request.resource.data.status == 'pending'
+          && request.resource.data.created_at is timestamp;
+    }
+
+    // Client consent for a staff member to enter their weight.
+    // One document per permission. Staff creates (with client consent); the
+    // client reads their own permissions.
+    match /clients/{clientId}/weight_entry_permissions/{permissionId} {
+      allow read, write:
+        if request.auth != null
+          && request.auth.uid == clientId
+          && permissionId.matches('[a-zA-Z0-9_-]{8,}')
+          && request.resource.data.keys().hasOnly([
+            'id', 'client_id', 'staff_id', 'granted_at', 'expires_at',
+            'is_active', 'revoked_at'
+          ])
+          && request.resource.data.client_id == clientId
+          && request.resource.data.is_active is bool;
+      allow create:
+        if request.auth != null
+          && request.auth.uid != clientId
+          && permissionId.matches('[a-zA-Z0-9_-]{8,}')
+          && request.resource.data.keys().hasOnly([
+            'id', 'client_id', 'staff_id', 'granted_at', 'expires_at',
+            'is_active', 'revoked_at'
+          ])
+          && request.resource.data.client_id == clientId
+          && request.resource.data.staff_id == request.auth.uid
+          && request.resource.data.is_active == true
+          && request.resource.data.granted_at is timestamp;
+    }
+
     match /platform_sessions/{document=**} {
       allow read, write: if false;
     }

@@ -55,7 +55,9 @@ import '../dietitian/pages/dietitian_home_page.dart';
 import '../dietitian/widgets/dietitian_bottom_navigation.dart';
 import '../nutrition/pages/exchange_lists_page.dart';
 import '../nutrition/pages/meal_library_page.dart';
+import '../staff/pages/staff_enter_weight_page.dart';
 import '../staff/pages/staff_home_page.dart';
+import '../staff/pages/staff_request_weight_update_page.dart';
 import '../staff/pages/plan_review_queue_page.dart';
 import '../staff/pages/plan_review_page.dart';
 import '../nutrition/pages/plan_comments_page.dart';
@@ -397,6 +399,28 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ),
             _ => const AssignedClientsPage(),
           },
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.staffClientWeightRequest,
+        name: AppRoutes.staffClientWeightRequestName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: 'request_client_weight_update',
+          builder: (_) => const StaffTabScaffold(
+            current: StaffTab.clients,
+            child: StaffRequestWeightUpdatePage(),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.staffClientWeightEntry,
+        name: AppRoutes.staffClientWeightEntryName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: 'enter_client_weight',
+          builder: (_) => const StaffTabScaffold(
+            current: StaffTab.clients,
+            child: StaffEnterWeightPage(),
+          ),
         ),
       ),
       GoRoute(

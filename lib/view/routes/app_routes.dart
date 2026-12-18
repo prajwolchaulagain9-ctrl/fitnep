@@ -35,6 +35,10 @@ abstract final class AppRoutes {
   static const assignedClientRecordsName = 'assigned-client-records';
   static const assignedClientMealPhotoPreviewName =
       'assigned-client-meal-photo-preview';
+  static const staffClientWeightRequest = '/care/clients/:id/weight-request';
+  static const staffClientWeightRequestName = 'staff-client-weight-request';
+  static const staffClientWeightEntry = '/care/clients/:id/weight-entry';
+  static const staffClientWeightEntryName = 'staff-client-weight-entry';
   static const planReviews = '/care/plan-reviews';
   static const planReviewsName = 'plan-reviews';
   static const planReviewDetail = '/care/plan-reviews/:id';

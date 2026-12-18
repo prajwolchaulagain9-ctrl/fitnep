@@ -9,6 +9,8 @@ import '../shared/firebase_providers.dart';
 import '../../model/authorization/account.dart';
 import '../../model/authorization/assigned_client.dart';
 import '../../model/authorization/plan_review.dart';
+import '../../model/client/weight_entry_permission.dart';
+import '../../model/client/weight_update_request.dart';
 
 final authorizationRepositoryProvider = Provider<AuthorizationRepository>(
   (ref) => AuthorizationRepository(
@@ -267,6 +269,122 @@ class AuthorizationRepository {
     );
     return PlanComment.fromJson(
       Map<String, dynamic>.from(data['comment'] as Map),
+    );
+  }
+
+  /// Staff requests that [clientId] record a weight update.
+  ///
+  /// POST /clients/{clientId}/weight-update-requests
+  Future<WeightUpdateRequest> requestWeightUpdate({
+    required String clientId,
+    required String staffId,
+    String? message,
+  }) async {
+    final data = await request(
+      'clients/${Uri.encodeComponent(clientId)}/weight-update-requests',
+      method: 'POST',
+      data: {
+        'staff_id': staffId,
+        ...?message != null ? {'message': message} : null,
+      },
+    );
+    return WeightUpdateRequest.fromJson(
+      Map<String, dynamic>.from(data as Map),
+    );
+  }
+
+  /// Returns all weight update requests for [clientId].
+  ///
+  /// GET /clients/{clientId}/weight-update-requests
+  Future<List<WeightUpdateRequest>> getWeightUpdateRequests(
+    String clientId,
+  ) async {
+    final data = await request(
+      'clients/${Uri.encodeComponent(clientId)}/weight-update-requests',
+    );
+    final items = data['requests'] as List? ?? const [];
+    return items
+        .map(
+          (row) => WeightUpdateRequest.fromJson(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  /// Client records a weight in response to a staff request, marking the
+  /// request as completed.
+  ///
+  /// PATCH /clients/{clientId}/weight-update-requests/{requestId}
+  Future<void> completeWeightUpdateRequest(
+    String clientId,
+    String requestId,
+  ) async {
+    await request(
+      'clients/${Uri.encodeComponent(clientId)}/weight-update-requests/${Uri.encodeComponent(requestId)}',
+      method: 'PATCH',
+      data: {'status': 'completed'},
+    );
+  }
+
+  /// Staff grants [clientId] permission for [staffId] to enter their weight.
+  ///
+  /// POST /clients/{clientId}/weight-entry-permissions
+  Future<WeightEntryPermission> grantWeightEntryPermission({
+    required String clientId,
+    required String staffId,
+  }) async {
+    final data = await request(
+      'clients/${Uri.encodeComponent(clientId)}/weight-entry-permissions',
+      method: 'POST',
+      data: {'staff_id': staffId},
+    );
+    return WeightEntryPermission.fromJson(
+      Map<String, dynamic>.from(data as Map),
+    );
+  }
+
+  /// Returns all active weight entry permissions for [clientId].
+  ///
+  /// GET /clients/{clientId}/weight-entry-permissions
+  Future<List<WeightEntryPermission>> getWeightEntryPermissions(
+    String clientId,
+  ) async {
+    final data = await request(
+      'clients/${Uri.encodeComponent(clientId)}/weight-entry-permissions',
+    );
+    final items = data['permissions'] as List? ?? const [];
+    return items
+        .map(
+          (row) => WeightEntryPermission.fromJson(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  /// Staff enters a weight on behalf of [clientId], using [permissionReference]
+  /// as the client's consent reference.
+  ///
+  /// POST /clients/{clientId}/weight-records
+  Future<void> enterStaffWeight({
+    required String clientId,
+    required String staffId,
+    required double weightKg,
+    required String measurementDate,
+    required String permissionReference,
+  }) async {
+    await request(
+      'clients/${Uri.encodeComponent(clientId)}/weight-records',
+      method: 'POST',
+      data: {
+        'staff_id': staffId,
+        'weight_kg': weightKg,
+        'measurement_date': measurementDate,
+        'source': 'staff',
+        'permission_reference': permissionReference,
+        'permission_granted': true,
+      },
     );
   }
 
