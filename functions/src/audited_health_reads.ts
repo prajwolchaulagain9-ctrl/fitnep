@@ -8,6 +8,7 @@ import { recordSharingChoices } from "./private_records";
 /** Later producers use the same policy without exposing unfinished workflows. */
 export const healthSharingChoices = {
   ...recordSharingChoices,
+  "meal-adherence": "shareMealAdherence",
   "diet-plans": "shareNutritionRecords",
   "weight-history": "shareNutritionRecords",
   "water-intake": "shareNutritionRecords",
@@ -59,8 +60,10 @@ export class AuditedHealthReadService {
     if (target.category === "weight-history" && actor.role !== "client" && actor.role !== "dietitian") {
       throw new PrivateRecordAuthorizationError();
     }
-    const team = await this.access.assertCanRead(actor, target.clientId,
-      healthSharingChoices[target.category], target.ownerOnly, staffOnlyHealthCategories.has(target.category));
+    const team = target.category === "meal-adherence"
+      ? await this.access.assertCanReadMealAdherence(actor, target.clientId)
+      : await this.access.assertCanRead(actor, target.clientId,
+        healthSharingChoices[target.category], target.ownerOnly, staffOnlyHealthCategories.has(target.category));
     const { data, recordIds } = await load();
     this.audit.appendInTransaction(transaction, {
       actor, action: "health.read", outcome: "succeeded", correlationId,

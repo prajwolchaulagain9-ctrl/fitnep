@@ -6,6 +6,7 @@ import { AuthenticatedUser } from "./domain";
  */
 export const sharingFields = {
   shareNutritionRecords: "share_nutrition_records",
+  shareMealAdherence: "share_meal_adherence",
   shareMealPhotos: "share_meal_photos",
   shareProgressPhotos: "share_progress_photos",
   shareActivityData: "share_activity_data",
@@ -18,6 +19,7 @@ export const sharingChoices = Object.keys(sharingFields) as SharingChoice[];
 
 export const defaultSharingChoices: Readonly<SharingChoices> = Object.freeze({
   shareNutritionRecords: false,
+  shareMealAdherence: false,
   shareMealPhotos: false,
   shareProgressPhotos: false,
   shareActivityData: false,
@@ -25,7 +27,14 @@ export const defaultSharingChoices: Readonly<SharingChoices> = Object.freeze({
 });
 
 export interface PrivacyPreferences extends SharingChoices {
+  /** Care-team member IDs the client has excluded from meal adherence. */
+  readonly mealAdherenceExcludedMemberIds: readonly string[];
   updatedAt: string | null;
+}
+
+export interface PrivacyPreferencesUpdate {
+  choices?: Partial<SharingChoices>;
+  mealAdherenceExcludedMemberIds?: readonly string[];
 }
 
 /** Who changed the choices, for the `privacy.updated` audit events. */
@@ -40,6 +49,12 @@ export interface PrivacyPreferencesRepository {
   updateSharing(
     clientId: string,
     changes: Partial<SharingChoices>,
+    context?: SharingChangeContext,
+  ): Promise<PrivacyPreferences>;
+
+  updatePreferences(
+    clientId: string,
+    update: PrivacyPreferencesUpdate,
     context?: SharingChangeContext,
   ): Promise<PrivacyPreferences>;
 }
@@ -63,6 +78,10 @@ export class UnconfiguredPrivacyPreferencesRepository
   }
 
   async updateSharing(): Promise<PrivacyPreferences> {
+    return this.unavailable();
+  }
+
+  async updatePreferences(): Promise<PrivacyPreferences> {
     return this.unavailable();
   }
 }

@@ -211,6 +211,11 @@ const _sharingOptions = [
     'Share nutrition records',
   ),
   (
+    PrivacySharingCategory.mealAdherence,
+    Icons.event_available_outlined,
+    'Share meal adherence',
+  ),
+  (
     PrivacySharingCategory.mealPhotos,
     Icons.photo_camera_outlined,
     'Share meal photos',

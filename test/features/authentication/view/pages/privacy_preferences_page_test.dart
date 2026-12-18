@@ -132,6 +132,7 @@ void main() {
       expect(titles, [
         'Share Support Chat',
         'Share nutrition records',
+        'Share meal adherence',
         'Share meal photos',
         'Share progress photos',
         'Share device activity',
@@ -349,6 +350,9 @@ class _RecordingRepository implements PrivacyPreferencesRepository {
       shareNutritionRecords: category == PrivacySharingCategory.nutritionRecords
           ? enabled
           : saved.shareNutritionRecords,
+      shareMealAdherence: category == PrivacySharingCategory.mealAdherence
+          ? enabled
+          : saved.shareMealAdherence,
       shareMealPhotos: category == PrivacySharingCategory.mealPhotos
           ? enabled
           : saved.shareMealPhotos,
@@ -361,6 +365,7 @@ class _RecordingRepository implements PrivacyPreferencesRepository {
       shareSupportChat: category == PrivacySharingCategory.supportChat
           ? enabled
           : saved.shareSupportChat,
+      mealAdherenceExcludedMemberIds: saved.mealAdherenceExcludedMemberIds,
     );
     return saved;
   }

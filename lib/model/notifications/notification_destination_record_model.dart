@@ -149,6 +149,14 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
           );
           add('Restored by', const ['saved_by_name']);
         }
+        if (json['previous_version'] case final int sourceVersion) {
+          fields.add(
+            NotificationDestinationField(
+              label: 'Revised from',
+              value: 'Version $sourceVersion',
+            ),
+          );
+        }
         if (submitted) {
           fields.add(
             NotificationDestinationField(
@@ -190,17 +198,20 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
         );
         final savedAt =
             submittedAt ??
-            DateTime.tryParse(_firstString(json, const ['saved_at']) ?? '');
+            DateTime.tryParse(
+              _firstString(json, const ['saved_at', 'updated_at']) ?? '',
+            );
         if (savedAt != null) {
           fields.add(
             NotificationDestinationField(
-              label: submittedAt == null ? 'Saved on' : 'Submitted on',
+              label: submittedAt == null ? 'Last saved' : 'Submitted on',
               value: DateFormat.yMMMMd().add_jm().format(savedAt.toLocal()),
             ),
           );
         }
         add('Dietitian', const ['dietitian_name', 'created_by_name']);
         add('Changes requested', const ['return_reason']);
+        add('Reason for revision', const ['revision_reason']);
         if (json['foods'] case final List foods) {
           final names = [
             for (final food in foods.whereType<Map>())

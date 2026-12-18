@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:fitnep/model/health_assessment/client_intake.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/widgets/client_plan_card.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +18,8 @@ class _PlansApi extends Fake implements AuthorizationRepository {
   final List<Map<String, dynamic>> plans;
   final actions = <String>[];
   final reviewRequests = <Map<String, dynamic>>[];
+  final planUpdates = <Map<String, dynamic>>[];
+  Map<String, dynamic>? detailOverride;
 
   @override
   Future<PublishedPlanRows> publishedPlans(String clientId) async {
@@ -31,9 +35,29 @@ class _PlansApi extends Fake implements AuthorizationRepository {
     Map<String, dynamic>? query,
   }) async {
     final plan = plans.single;
+    if (method == 'GET') {
+      if (path == 'diet-plans/${plan['id']}') {
+        return {'diet_plan': detailOverride ?? plan};
+      }
+      if (path == 'clients/client/profile') {
+        return {
+          'client': {
+            'id': 'client',
+            'full_name': 'Record Client',
+            'email': 'client@fitnep.test',
+          },
+        };
+      }
+    }
     expect(path, 'clients/client/diet-plans/${plan['id']}');
     expect(method, 'PATCH');
-    final action = data!['action'] as String;
+    final action = data!['action'] as String?;
+    if (action == null) {
+      planUpdates.add(data);
+      plan.addAll(data);
+      plan['status'] = 'draft';
+      return {'plan': plan};
+    }
     expect(data['revision'], plan['revision']);
     actions.add(action);
     reviewRequests.add(data);
@@ -181,6 +205,21 @@ List<Map<String, dynamic>> _submittedPlans() => [
   {..._approvedPlans().single, 'status': 'submitted'},
 ];
 
+Map<String, dynamic> _planWithStatus(
+  String id,
+  String title,
+  String status,
+  int version,
+) => {
+  ..._approvedPlans().single,
+  'id': id,
+  'title': title,
+  'status': status,
+  'version': version,
+  'submitted_at': '2026-12-10T10:00:00Z',
+  'updated_at': '2026-12-11T10:00:00Z',
+};
+
 Future<void> _pumpPage(
   WidgetTester tester,
   List<Map<String, dynamic>> plans, {
@@ -188,6 +227,8 @@ Future<void> _pumpPage(
   _PlansApi? api,
   ThemeData? theme,
   String? reviewPlanId,
+  String? clientName,
+  ClientIntake? assignedIntake,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -204,11 +245,16 @@ Future<void> _pumpPage(
             plansReview: false,
           ),
         ),
+        if (assignedIntake != null)
+          clientIntakeProvider.overrideWith(
+            (ref, access) async => assignedIntake,
+          ),
       ],
       child: MaterialApp(
         theme: theme,
         home: ClientRecordsPage(
           clientId: 'client',
+          clientName: clientName,
           plansOnly: true,
           reviewPlanId: reviewPlanId,
         ),
@@ -257,6 +303,203 @@ void main() {
 
     expect(find.text('Version 1 • Approved'), findsOneWidget);
     expect(find.text('Publish plan'), findsNothing);
+  });
+
+  testWidgets(
+    'revising a returned plan shows reviewer comments and saves a draft',
+    (tester) async {
+      const note = 'Add a vegetarian dinner on day 3.';
+      final plans = <Map<String, dynamic>>[
+        {
+          'id': 'returned-plan',
+          'title': 'Returned plan',
+          'description': 'A plan with requested changes.',
+          'status': 'returned',
+          'version': 2,
+          'revision': 4,
+          'return_reason': note,
+          'returned_by_name': 'Stale Reviewer',
+          'returned_at': '2026-12-10T10:00:00Z',
+          'dietitian_name': 'Dietitian A',
+          'days': [
+            for (var day = 1; day <= 15; day++)
+              {
+                'day': day,
+                'meals': day == 3
+                    ? [
+                        {
+                          'type': 'dinner',
+                          'foods': [
+                            {'name': 'Dal', 'portion': '1 bowl'},
+                          ],
+                        },
+                      ]
+                    : <Map<String, dynamic>>[],
+              },
+          ],
+        },
+      ];
+      final api = _PlansApi(plans);
+      // The editor must read the latest note and reviewer from Firestore, not
+      // rely on an older list copy.
+      api.detailOverride = {
+        ...plans.single,
+        'returned_by_name': 'Fresh Reviewer',
+        'returned_at': '2026-12-11T09:00:00Z',
+      };
+      await _pumpPage(
+        tester,
+        plans,
+        role: FitNepRole.dietitian,
+        api: api,
+        assignedIntake: const ClientIntake(
+          clientId: 'client',
+          allergies: [],
+          medicalConditions: [],
+          sections: [],
+          submittedAt: null,
+          updatedAt: null,
+        ),
+      );
+
+      await tester.scrollUntilVisible(
+        find.text('Revise plan'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Revise plan'));
+      await tester.pumpAndSettle();
+      final reasonDialog = find.byKey(const Key('revision_reason_dialog'));
+      await tester.enterText(
+        find.descendant(of: reasonDialog, matching: find.byType(TextField)),
+        'Address the reviewer feedback',
+      );
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+      await tester.pumpAndSettle();
+
+      final context = find.byKey(const Key('plan_changes_requested'));
+      expect(context, findsOneWidget);
+      expect(
+        find.descendant(
+          of: context,
+          matching: find.textContaining('Record Client'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: context, matching: find.text('Returned plan')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: context, matching: find.text('Returned')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: context, matching: find.text('Returned on')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: context, matching: find.text(note)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: context, matching: find.text('Reviewer comments')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Fresh Reviewer'), findsOneWidget);
+      expect(find.textContaining('Stale Reviewer'), findsNothing);
+      expect(find.textContaining('is not published'), findsOneWidget);
+
+      await tester.enterText(
+        find.byType(TextFormField).first,
+        'Revised returned plan',
+      );
+      await tester.tap(find.text('Save draft'));
+      await tester.pumpAndSettle();
+
+      expect(api.planUpdates, hasLength(1));
+      expect(
+        api.planUpdates.single['revision_reason'],
+        'Address the reviewer feedback',
+      );
+      expect(api.planUpdates.single['version'], 2);
+      expect(api.planUpdates.single['draft'], true);
+      expect(plans.single['status'], 'draft');
+      expect(plans.single['return_reason'], note);
+      expect(find.text('Changes requested: $note'), findsOneWidget);
+      expect(api.actions, isEmpty);
+    },
+  );
+
+  testWidgets('dietitian filters plans by status and sees plan metadata', (
+    tester,
+  ) async {
+    final plans = [
+      _planWithStatus('plan-draft', 'Draft plan', 'draft', 2),
+      _planWithStatus('plan-submitted', 'Submitted plan', 'submitted', 3),
+      _planWithStatus('plan-returned', 'Returned plan', 'returned', 4),
+      _planWithStatus('plan-published', 'Published plan', 'published', 5),
+    ];
+    await _pumpPage(
+      tester,
+      plans,
+      role: FitNepRole.dietitian,
+      clientName: 'Record Client',
+    );
+
+    for (final title in [
+      'Draft plan',
+      'Submitted plan',
+      'Returned plan',
+      'Published plan',
+    ]) {
+      expect(find.text(title), findsOneWidget);
+    }
+    expect(find.textContaining('Client: Record Client'), findsNWidgets(4));
+    expect(find.textContaining('Last saved:'), findsOneWidget);
+    expect(find.textContaining('Last updated:'), findsNWidgets(3));
+
+    Future<void> select(String filter) async {
+      await tester.tap(find.byKey(ValueKey('plan_filter_$filter')));
+      await tester.pumpAndSettle();
+    }
+
+    await select('submitted');
+    expect(find.text('Submitted plan'), findsOneWidget);
+    expect(find.text('Draft plan'), findsNothing);
+    expect(find.text('Returned plan'), findsNothing);
+    expect(find.text('Published plan'), findsNothing);
+    expect(find.text('Read only while under review.'), findsOneWidget);
+    expect(find.text('Edit plan'), findsNothing);
+    expect(find.text('Revise plan'), findsNothing);
+
+    await select('returned');
+    expect(find.text('Returned plan'), findsOneWidget);
+    expect(find.text('Revise plan'), findsOneWidget);
+    expect(find.text('Edit plan'), findsNothing);
+
+    await select('published');
+    expect(find.text('Published plan'), findsOneWidget);
+    expect(find.text('Revise plan'), findsOneWidget);
+    expect(find.text('Edit plan'), findsNothing);
+
+    await select('draft');
+    expect(find.text('Draft plan'), findsOneWidget);
+    expect(find.text('Continue editing'), findsOneWidget);
+    expect(find.text('Edit plan'), findsNothing);
+    expect(find.text('Submit for review'), findsOneWidget);
+
+    await select('all');
+    for (final title in [
+      'Draft plan',
+      'Submitted plan',
+      'Returned plan',
+      'Published plan',
+    ]) {
+      expect(find.text(title), findsOneWidget);
+    }
   });
 
   testWidgets('offers review and publishing only to staff', (tester) async {
@@ -311,6 +554,7 @@ void main() {
         if (role == FitNepRole.staff) {
           for (final action in [
             'Edit plan',
+            'Continue editing',
             'Revise plan',
             'Submit for review',
           ]) {

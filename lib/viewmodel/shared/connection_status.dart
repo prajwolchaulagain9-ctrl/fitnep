@@ -63,7 +63,9 @@ final connectionProbeProvider = Provider<Future<bool> Function()>(
     try {
       final response = await dio.get<Object?>('${base}healthz');
       final status = response.statusCode ?? 0;
-      return status >= 200 && status < 300;
+      // An authenticated health route can answer 401/403 while the server is
+      // still reachable. Only missing responses and server errors mean offline.
+      return status > 0 && status < 500;
     } on DioException {
       return false;
     } finally {

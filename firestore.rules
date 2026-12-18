@@ -106,6 +106,14 @@ service cloud.firestore {
     match /diet_plans/{document=**} {
       allow read, write: if false;
     }
+    // Meal records are owner-only workflow data. The authenticated daily-meals
+    // API checks request.auth.uid against the client ID and verifies the meal
+    // against the client's assigned published plan before reading or writing.
+    // Direct client SDK access is denied for every user and every path, so a
+    // client cannot read or modify another client's records.
+    match /client_meal_logs/{clientId}/days/{date}/plans/{planVersion} {
+      allow read, write: if false;
+    }
     match /client_meal_logs/{document=**} {
       allow read, write: if false;
     }
@@ -170,6 +178,39 @@ service cloud.firestore {
     }
     match /client_records/{record=**} {
       allow read, write: if false;
+    }
+    match /clients/{clientId}/weight_records/{date} {
+      function activeOwner() {
+        let account = get(/databases/$(database)/documents/users/$(clientId)).data;
+        return request.auth != null && request.auth.uid == clientId
+          && request.auth.token.email_verified == true
+          && account.role == 'client' && account.account_status == 'active';
+      }
+
+      function validWeight(data) {
+        return date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && data.keys().hasOnly([
+            'id', 'client_id', 'weight_kg', 'measurement_date', 'source',
+            'created_at', 'updated_at', 'entered_by', 'sync_status',
+            'replaced_at', 'previous_weight_kg'
+          ])
+          && data.client_id == clientId && data.measurement_date == date
+          && data.source == 'client' && data.entered_by == clientId
+          && data.id is string && data.id.size() > 0
+          && data.weight_kg is number
+          && data.weight_kg >= 20 && data.weight_kg <= 500
+          && data.get('sync_status', 'synced') == 'synced'
+          && data.created_at is timestamp && data.updated_at is timestamp;
+      }
+
+      allow get, list: if activeOwner();
+      allow create: if activeOwner() && validWeight(request.resource.data)
+        && !request.resource.data.keys().hasAny(['replaced_at', 'previous_weight_kg']);
+      allow update: if activeOwner() && validWeight(request.resource.data)
+        && resource.data.source == 'client'
+        && request.resource.data.created_at == resource.data.created_at
+        && request.resource.data.replaced_at is timestamp
+        && request.resource.data.previous_weight_kg == resource.data.weight_kg;
     }
 
     match /platform_sessions/{document=**} {

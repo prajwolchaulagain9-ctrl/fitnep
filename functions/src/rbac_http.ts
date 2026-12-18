@@ -13,7 +13,9 @@ import { listAuditEvents } from "./audit_reader";
 import { intakeFields } from "./client_intake_answers";
 import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
-import { isScheduledMealDate, readDailyMeals, readMealReminderPlan, saveDailyMealStatus } from "./client_daily_meals";
+import { isScheduledMealDate, readClientMealAdherence, readDailyMeals, readMealReminderPlan,
+  saveDailyMealStatus } from "./client_daily_meals";
+import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { readBmiCheckInSchedule, readCurrentBmiCheckIn } from "./client_bmi_check_ins";
 import { readWeightReminderSchedule, saveWeightReminderSchedule } from "./weight_reminders";
 import { logWaterIntake, readWaterIntake } from "./water_intake";
@@ -21,7 +23,7 @@ import { getConsultation, listConsultations, listDietitianConsultations, schedul
   updateConsultation } from "./consultation_scheduling";
 import { NotificationWorkflowService } from "./notification_service";
 import type { NotificationRepository } from "./notification_repository";
-import { dietPlanSnapshot, dietPlanSubmission, isSavedPlanVersion, legacyPublishedSnapshot, PlanAlreadySubmittedError, publicDietPlan, readPlanVersionAttribution, readPlanVersionDecisions, writeDietPlan } from "./diet_plan_workflow";
+import { dietPlanSnapshot, dietPlanSubmission, isSavedPlanVersion, legacyPublishedSnapshot, PlanAlreadySubmittedError, planVersionSubmission, publicDietPlan, readPlanVersionAttribution, readPlanVersionDecisions, writeDietPlan } from "./diet_plan_workflow";
 import { addPlanComment, listPlanComments, resolvePlanComment } from "./plan_comments";
 import { assertCurrentReviewer, listPlanReviews } from "./plan_review";
 import { ClientIntakeError } from "./client_intake_service";
@@ -351,6 +353,23 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     });
     response.json({ data });
   }));
+  router.get("/dietitian/assigned-clients/:id/meal-adherence", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const date = request.query.date;
+    if (date !== undefined && !isScheduledMealDate(date)) {
+      throw new AccountInputError("Choose a valid meal date (YYYY-MM-DD).");
+    }
+    const data = await readHealth(response, { clientId, category: "meal-adherence" }, async transaction => {
+      const db = store().firestore;
+      const preferences = await new FirestorePrivacyPreferencesRepository(db).getForClient(clientId, transaction);
+      const schedule = await readClientMealAdherence(db, transaction, clientId, date, {
+        shareMealPhotos: preferences.shareMealPhotos,
+      });
+      return { data: schedule,
+        recordIds: schedule.plan ? [`${schedule.plan.id}:${schedule.plan.version}`] : [] };
+    });
+    response.json({ data });
+  }));
   router.put("/clients/:id/daily-meals", wrap(async (request, response) => {
     const data = await saveDailyMealStatus(store().firestore, actor(response), identifier(request.params.id), body(request));
     response.json({ data });
@@ -564,9 +583,15 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
         readPlanVersionDecisions(transaction, ref, clientId, entries),
       ]);
       const history = entries.map((doc, index) => {
-        const { version, status, created_at } = dietPlanSnapshot(planId, doc);
+        const { version, status, created_at, revision_reason, previous_version } = dietPlanSnapshot(planId, doc);
         const review = reviews[index];
-        return { version, status, created_at, ...attributions[index], ...(review ? { review } : {}) };
+        const submission = planVersionSubmission(planId, clientId, doc);
+        return { version, status, created_at,
+          ...(revision_reason === undefined ? {} : { revision_reason }),
+          ...(previous_version === undefined ? {} : { previous_version }),
+          ...attributions[index],
+          ...submission,
+          ...(review ? { review } : {}) };
       });
       return { data: { versions: history, next_cursor: next === null ? null : String(next) },
         recordIds: history.map(snapshot => String(snapshot.version)) };

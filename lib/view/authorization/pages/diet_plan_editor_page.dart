@@ -19,12 +19,14 @@ class DietPlanEditorPage extends ConsumerStatefulWidget {
     required this.viewerId,
     required this.onSave,
     this.plan,
+    this.revisionContext,
     super.key,
   });
 
   final String clientId;
   final String viewerId;
   final Map<String, dynamic>? plan;
+  final ReturnedPlanRevisionContext? revisionContext;
   final Future<void> Function(Map<String, dynamic>) onSave;
 
   @override
@@ -195,7 +197,10 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           if (PlanChangesRequested.isNeeded(widget.plan)) ...[
-                            PlanChangesRequested(plan: widget.plan),
+                            PlanChangesRequested(
+                              plan: widget.plan,
+                              revisionContext: widget.revisionContext,
+                            ),
                             const SizedBox(height: 16),
                           ],
                           TextFormField(

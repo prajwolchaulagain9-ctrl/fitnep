@@ -211,6 +211,12 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
               if (plan['return_reason'] case final String reason
                   when status == AssignedClientPlanStatus.returned)
                 Text('Changes requested: $reason'),
+              if (plan['revision_reason'] case final String reason
+                  when reason.trim().isNotEmpty)
+                Text(
+                  'Reason for revision: $reason',
+                  key: const Key('review_revision_reason'),
+                ),
               if (plan['reviewed_by_name'] case final String reviewer
                   when approved || status == AssignedClientPlanStatus.published)
                 Text(

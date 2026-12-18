@@ -34,12 +34,25 @@ class AuthenticationService {
   Future<void> restoreSession() async {
     if (auth.currentUser == null) return;
 
-    final rememberSession = await sessionPreferences.readRememberSession();
-    // A missing preference belongs to a session created before this policy was
-    // introduced. Preserve it; every new login writes an explicit preference.
-    if (rememberSession == false) {
-      await beforeSignOut?.call();
-      await auth.signOut();
+    try {
+      final rememberSession = await sessionPreferences.readRememberSession();
+      // A missing preference belongs to a session created before this policy was
+      // introduced. Preserve it; every new login writes an explicit preference.
+      if (rememberSession == false) {
+        try {
+          await beforeSignOut?.call();
+        } catch (_) {
+          // A failed cleanup must not prevent the app from starting or logging in.
+        }
+        try {
+          await auth.signOut();
+        } catch (_) {
+          // Ignore sign-out failures during startup; the next login replaces it.
+        }
+      }
+    } catch (_) {
+      // A missing or unreadable preference belongs to a pre-policy session.
+      // Preserve it instead of failing startup or blocking future logins.
     }
   }
 

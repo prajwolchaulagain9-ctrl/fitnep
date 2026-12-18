@@ -5,14 +5,16 @@ import { AccountInputError, accountFrom, accountMatchesActor, assignmentIncludes
   getCurrentAssignment, identifier } from "./account_service";
 import { FirestoreAuditWriter } from "./audit";
 import { PermissionDeniedError } from "./authorization_policy";
-import { dietPlanChecks, DietaryTag, dietaryTags, PlanFood as DayFood } from "./diet_plan_conflicts";
+import { dietPlanAllergenKey, dietPlanChecks, dietPlanConflictMatches, DietaryTag, dietaryTags,
+  PlanFood as DayFood } from "./diet_plan_conflicts";
 import { AuthenticatedUser } from "./domain";
 import { parseIntake } from "./firestore_client_intake_repository";
 import { ClientIntakeError, intakeIsComplete } from "./client_intake_service";
 import { publishedDietPlanFields, readOnboardingRecords } from "./client_onboarding_progress";
-import { parsePlanFoodSelections, PlanFoodItem, resolvePlanFoodItems } from "./food_catalogue";
+import { parsePlanFoodSelections, PlanFoodItem, planFoodAllergenTags, planFoodDietaryTag,
+  resolvePlanFoodItems } from "./food_catalogue";
 import { isCataloguePlanDays, parsePlanDays, planDayFoodItems, planDaySelections,
-  resolvePlanDays } from "./diet_plan_days";
+  PlanDay as CataloguePlanDay, resolvePlanDays } from "./diet_plan_days";
 import { customFoodsForPlan } from "./custom_foods";
 import { checkedPlanFoods, PlanFood, planFoodAcknowledgements, planFoodIds } from "./meal_plan_foods";
 import { advanceMealReminderRevision } from "./meal_reminder_revision";
@@ -83,11 +85,15 @@ export async function readPlanVersionDecisions(transaction: Transaction, plan: D
     const returned = decision.status === "returned";
     const at = returned ? decision.returned_at : decision.reviewed_at;
     const name = returned ? decision.returned_by_name : decision.reviewed_by_name;
+    const id = returned ? decision.returned_by_id : decision.reviewed_by_id;
+    const comment = typeof decision.return_reason === "string" ? decision.return_reason : null;
     return {
       status: decision.status,
       decided_at: at instanceof Timestamp ? at.toDate().toISOString() : null,
+      decided_by_id: typeof id === "string" ? id : null,
       decided_by_name: typeof name === "string" ? name : null,
-      ...(returned && typeof decision.return_reason === "string" ? { reason: decision.return_reason } : {}),
+      comments: comment,
+      ...(returned && comment !== null ? { reason: comment } : {}),
     };
   });
 }
@@ -167,7 +173,9 @@ export function publicDietPlan(
 function structuredSnapshot(fields: DocumentData, owner: boolean) {
   return {
     ...(fields.days === undefined ? {} : { days: owner ? clientVisibleDays(fields.days) : fields.days }),
-    ...(fields.food_items === undefined ? {} : { food_items: fields.food_items }),
+    ...(fields.food_items === undefined ? {} : {
+      food_items: owner ? clientVisibleFoodItems(fields.food_items) : fields.food_items,
+    }),
   };
 }
 
@@ -177,7 +185,11 @@ export function dietPlanSnapshot(id: string, data: DocumentData, owner = false, 
     ...(data.meal_days === undefined ? {} : { meal_days: data.meal_days }),
     ...structuredSnapshot(data, owner),
     status: data.status ?? "published", version: isSavedPlanVersion(data) ? data.version ?? 1 : null,
+    ...(Number.isSafeInteger(data.previous_version) ? { previous_version: data.previous_version as number } : {}),
+    ...(!owner && data.updated_at instanceof Timestamp
+      ? { updated_at: data.updated_at.toDate().toISOString() } : {}),
     ...(owner ? {} : { return_reason: data.return_reason ?? null }),
+    ...(owner || data.revision_reason === undefined ? {} : { revision_reason: data.revision_reason }),
     ...(!owner && data.reviewed_by_name && (data.reviewed_version ?? data.version) === data.version ? {
       reviewed_by_name: data.reviewed_by_name,
       reviewed_at: data.reviewed_at instanceof Timestamp ? data.reviewed_at.toDate().toISOString() : null } : {}),
@@ -188,7 +200,8 @@ export function dietPlanSnapshot(id: string, data: DocumentData, owner = false, 
 }
 
 export function isSavedPlanVersion(data: DocumentData) {
-  return data.status !== "draft" || Number.isSafeInteger(data.restored_from_version) ||
+  return data.status !== "draft" || Number.isSafeInteger(data.previous_version) ||
+    Number.isSafeInteger(data.restored_from_version) ||
     data.days !== undefined || data.food_items !== undefined;
 }
 
@@ -201,6 +214,26 @@ export function dietPlanSubmission(data: DocumentData | undefined, actor: Authen
     submission_id: data.submission_id, plan_id: planId, client_id: clientId, client_name: data.client_name,
     dietitian_id: data.saved_by_id, dietitian_name: data.saved_by_name, previous_status: data.previous_status,
     new_status: data.status, submitted_at: data.created_at.toDate().toISOString(),
+  } };
+}
+
+/** Audit metadata for a saved version, independent of its current review status. */
+export function planVersionSubmission(planId: string, clientId: string, data: DocumentData) {
+  if (typeof data.submission_id !== "string" || !data.submission_id) return {};
+  const submittedAt = data.submitted_at instanceof Timestamp ? data.submitted_at
+    : data.created_at instanceof Timestamp ? data.created_at : undefined;
+  return { submission: {
+    submission_id: data.submission_id,
+    plan_id: planId,
+    client_id: clientId,
+    client_name: typeof data.client_name === "string" ? data.client_name : null,
+    dietitian_id: typeof data.saved_by_id === "string" ? data.saved_by_id
+      : typeof data.dietitian_id === "string" ? data.dietitian_id : null,
+    dietitian_name: typeof data.saved_by_name === "string" ? data.saved_by_name
+      : typeof data.dietitian_name === "string" ? data.dietitian_name : null,
+    previous_status: typeof data.previous_status === "string" ? data.previous_status : null,
+    new_status: "submitted",
+    submitted_at: submittedAt?.toDate().toISOString() ?? null,
   } };
 }
 
@@ -221,16 +254,16 @@ export async function readPlanVersionAttribution(
 ) {
   const missing = new Map<number, string>();
   for (const snapshot of snapshots) {
-    if (!snapshot.saved_by_name || !(snapshot.created_at instanceof Timestamp)) {
+    if (!snapshot.saved_by_name || !snapshot.saved_by_id || !(snapshot.created_at instanceof Timestamp)) {
       missing.set(snapshot.version ?? 1, (snapshot.status ?? "published") === "published" ? "plan.published" : "plan.submitted");
     }
   }
-  const audited = new Map<number, { name: string; at: Timestamp }>();
+  const audited = new Map<number, { id: string | null; name: string; at: Timestamp }>();
   const versions = [...missing.keys()];
   for (let offset = 0; offset < versions.length; offset += 30) {
     const events = await transaction.get(plan.firestore.collection("audit_events")
       .where("target_id", "==", plan.id).where("version", "in", versions.slice(offset, offset + 30))
-      .select("version", "client_id", "target_type", "outcome", "action", "actor_role", "actor_name", "occurred_at"));
+      .select("version", "client_id", "target_type", "outcome", "action", "actor_role", "actor_id", "actor_name", "occurred_at"));
     for (const event of events.docs) {
       const data = event.data();
       if (data.client_id !== clientId || data.target_type !== "plan" || data.outcome !== "succeeded" ||
@@ -240,15 +273,29 @@ export async function readPlanVersionAttribution(
           typeof data.actor_name !== "string" || !(data.occurred_at instanceof Timestamp)) continue;
       const prior = audited.get(data.version);
       if (!prior || data.occurred_at.toMillis() > prior.at.toMillis()) {
-        audited.set(data.version, { name: data.actor_name, at: data.occurred_at });
+        audited.set(data.version, {
+          id: typeof data.actor_id === "string" ? data.actor_id : null,
+          name: data.actor_name,
+          at: data.occurred_at,
+        });
       }
     }
   }
   return snapshots.map(snapshot => {
     const event = audited.get(snapshot.version ?? 1);
     const savedAt = event?.at ?? snapshot.created_at;
+    const savedById = typeof snapshot.saved_by_id === "string" ? snapshot.saved_by_id : event?.id ?? null;
+    const savedByName = snapshot.saved_by_name || event?.name || snapshot.dietitian_name || null;
+    // Attribute the version to the person who actually saved/submitted it.
+    // snapshot.dietitian_id is the assigned care scope and can differ between
+    // legacy snapshots and their preserved copies.
+    const dietitianId = savedById;
+    const dietitianName = savedByName;
     return {
-      saved_by_name: snapshot.saved_by_name || event?.name || snapshot.dietitian_name || null,
+      saved_by_id: savedById,
+      saved_by_name: savedByName,
+      dietitian_id: dietitianId,
+      dietitian_name: dietitianName,
       saved_at: savedAt instanceof Timestamp ? savedAt.toDate().toISOString() : null,
       ...(Number.isSafeInteger(snapshot.restored_from_version) ? {
         restored_from_version: snapshot.restored_from_version as number,
@@ -268,7 +315,7 @@ async function writeCatalogueDietPlan(
   }
   const transition = action === undefined ? undefined : transitions[action as keyof typeof transitions];
   assertTransitionRole(actor.role, transition);
-  const allowed = restoring ? ["revision"] : transition ? ["action", "revision", "reason"] : ["title", "description", "draft", "revision", "request_id", "food_ids", "food_acknowledgements", "meal_days"];
+  const allowed = restoring ? ["revision"] : transition ? ["action", "revision", "reason"] : ["title", "description", "draft", "revision", "request_id", "revision_reason", "food_ids", "food_acknowledgements", "meal_days"];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
       (input.draft !== undefined && typeof input.draft !== "boolean") ||
       (input.food_acknowledgements !== undefined && input.draft !== true)) {
@@ -280,6 +327,8 @@ async function writeCatalogueDietPlan(
   const requestedDays = input.meal_days === undefined ? undefined : readPlanDays(input.meal_days);
   const requestedAcknowledgements = planFoodAcknowledgements(input.food_acknowledgements);
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  const requestedRevisionReason = input.revision_reason === undefined ? undefined
+    : planText(input.revision_reason, "Reason for revision", 500);
   if ((!restoring && !transition && !completePlan(title, description)) ||
       (action === "return" ? !reason || reason.length > 500 : input.reason !== undefined)) {
     throw new AccountInputError(action === "return" ? "Enter a reason up to 500 characters." : "Supply a title and a diet plan description.");
@@ -305,6 +354,14 @@ async function writeCatalogueDietPlan(
     assertTransitionRole(account.role, transition);
     const previous = current.data();
     const priorStatus = (previous?.status ?? "published") as string;
+    // Restoring an older published snapshot is its own audited workflow, so it
+    // keeps working without the revision-reason prompt used by Revise Plan.
+    const revisionReason = restoring ? undefined
+      : revisionReasonFor(requestedRevisionReason, previous, priorStatus, transition !== undefined);
+    // Keep the revision reason on the published snapshot as well; the working
+    // head clears it below once readers only need the client-visible plan.
+    const snapshotRevisionReason = revisionReason ?? (typeof previous?.revision_reason === "string" &&
+      previous.revision_reason.trim() ? previous.revision_reason : undefined);
     const previousFoods: PlanFood[] = previous?.foods ?? [];
     const priorDays = restoring || previous?.meal_days === undefined ? undefined : readPlanDays(previous.meal_days);
     const mealDays = requestedDays ?? priorDays;
@@ -336,6 +393,7 @@ async function writeCatalogueDietPlan(
       throw new AccountInputError("This plan status changed. Refresh before continuing.");
     }
     const publishingSubmission = action === "publish" && priorStatus === "submitted";
+    const revisedPublication = action === "publish" && priorVersion > 1;
     if (publishingSubmission && (previous?.saved_by_id ?? previous?.assigned_by_id) === actor.uid) {
       throw new AccountInputError("You cannot approve a plan you authored.");
     }
@@ -350,6 +408,10 @@ async function writeCatalogueDietPlan(
     const recordChatUnlock = action === "publish" ? await prepareSupportChatUnlock(db, transaction, clientId) : undefined;
     if (action === "submit" && !completePlan(previous?.title, previous?.description)) {
       throw new AccountInputError("Add a valid title and description before submitting this plan.");
+    }
+    if (action === "submit") {
+      const revisionIssues = revisionSubmissionIssues(previous);
+      if (revisionIssues.length) throw new AccountInputError(revisionIssues.join("\n"));
     }
     const versions = ref.collection("versions");
     const legacy = previous && legacyPublishedSnapshot(previous);
@@ -386,8 +448,22 @@ async function writeCatalogueDietPlan(
     if (dayIssues.length) throw new AccountInputError(dayIssues.join("\n"));
     const status = transition?.to ?? "draft";
     const snapshot = status === "submitted" || status === "published";
-    const version = snapshot || restoring ? priorVersion + 1 : priorVersion;
+    // A published catalogue plan opens as its own draft version. Saving that
+    // draft again updates the same version; submitting or publishing keeps the
+    // existing catalogue workflow's next-version behaviour.
+    const versionedDraft = !restoring && status === "draft" && previous !== undefined &&
+      (priorStatus === "published" || priorStatus === "approved" ||
+        (priorStatus === "draft" && Number.isSafeInteger(previous.previous_version)));
+    const version = snapshot || restoring || (versionedDraft && priorStatus !== "draft")
+      ? priorVersion + 1 : priorVersion;
     const revision = priorRevision + 1;
+    const versionRef = versions.doc(String(version));
+    const versionSnapshot = versionedDraft ? await transaction.get(versionRef) : undefined;
+    // Only an already-versioned draft keeps its original link while it is
+    // edited. Once that draft moves through review, a later revision must link
+    // to the immediately preceding version rather than a stale draft link.
+    const previousVersion = versionedDraft && priorStatus === "draft"
+      ? previous!.previous_version as number : priorVersion;
     const legacyRef = legacy ? versions.doc(String(legacy.version)) : undefined;
     const preserveLegacy = legacyRef && !(await transaction.get(legacyRef)).exists;
     const reviewRef = publishingSubmission || action === "return" ? versions.doc(String(priorVersion)) : undefined;
@@ -411,10 +487,13 @@ async function writeCatalogueDietPlan(
       dietitian_name: transition ? previous!.dietitian_name ?? "" : account.full_name,
       foods: checked.foods,
       ...(savedDays === undefined ? {} : { meal_days: savedDays }),
+      ...(snapshotRevisionReason === undefined ? {} : { revision_reason: snapshotRevisionReason }),
       status, version,
     };
     const updatedAt = FieldValue.serverTimestamp();
-    const published = status === "published" ? content : previous?.published ?? legacy;
+    const published = status === "published"
+      ? { ...content, ...(revisedPublication ? { published_revision: true } : {}) }
+      : previous?.published ?? legacy;
     const reviewStatus = publishingSubmission ? "approved" : status;
     const reviewer = reviewMetadata(reviewStatus, scopedActor, version, updatedAt);
     const submittedAt = action === "submit" ? updatedAt : reviewRef ? planSubmissionTime(previous!) : undefined;
@@ -428,12 +507,21 @@ async function writeCatalogueDietPlan(
       ...reviewer,
       ...(submittedAt === undefined ? {} : { submitted_at: submittedAt }),
       ...(restoring && savedDays === undefined ? { meal_days: FieldValue.delete() } : {}),
+      ...(restoring ? { restored_from_version: restoreVersion } : {}),
       ...(published ? { published } : {}),
-      ...(status === "published" ? { published_at: updatedAt } : {}),
+      ...(versionedDraft ? { previous_version: previousVersion } : {}),
+      // Version snapshots carry their own link. The working head must not keep
+      // the previous draft's link after a submission or publication.
+      ...(current.exists && snapshot ? { previous_version: FieldValue.delete() } : {}),
+      ...(status === "published" ? { published_at: updatedAt, restored_from_version: FieldValue.delete() } : {}),
       ...(status === "published" && neverPublished(previous) ? { first_published_at: updatedAt } : {}),
       ...(status === "submitted" ? { latest_submission_version: version } : {}),
     };
-    if (current.exists) transaction.update(ref, update);
+    if (current.exists) transaction.update(ref,
+      status === "published"
+        ? { ...update, revision_reason: FieldValue.delete(),
+          published_revision: revisedPublication ? true : FieldValue.delete() }
+        : { ...update, published_revision: FieldValue.delete() });
     else transaction.create(ref, { ...update, created_at: updatedAt });
     const snapshotScope = { client_id: clientId, plan_id: ref.id, dietitian_id: assignment.team.dietitianId };
     if (reviewRef && !reviewSnapshot?.exists && reviewRef.id !== legacyRef?.id) {
@@ -444,6 +532,17 @@ async function writeCatalogueDietPlan(
     }
     recordPlanReview(transaction, ref, clientId, priorVersion, reviewStatus, update.return_reason, reviewer);
     if (preserveLegacy) transaction.create(legacyRef!, { ...legacy, ...snapshotScope });
+    if (versionedDraft) {
+      const draftVersion = {
+        ...content, ...snapshotScope, previous_version: previousVersion,
+        saved_by_id: update.saved_by_id, saved_by_name: update.saved_by_name,
+      };
+      if (versionSnapshot?.exists) {
+        transaction.update(versionRef, { ...draftVersion, updated_at: updatedAt });
+      } else {
+        transaction.create(versionRef, { ...draftVersion, created_at: updatedAt });
+      }
+    }
     if (restoring) {
       transaction.create(versions.doc(String(version)), {
         ...content, ...snapshotScope, restored_from_version: restoreVersion,
@@ -480,7 +579,9 @@ async function writeCatalogueDietPlan(
         operationId: `${status}-v${version}`,
       }, event);
       transaction.create(versions.doc(String(version)), {
-        ...content, ...snapshotScope, saved_by_id: actor.uid, saved_by_name: scopedActor.displayName, created_at: updatedAt,
+        ...content, ...snapshotScope,
+        ...(previous ? { previous_version: priorVersion } : {}),
+        saved_by_id: actor.uid, saved_by_name: scopedActor.displayName, created_at: updatedAt,
         ...(status === "submitted" ? {
           submission_id: eventId, client_name: assignment.client.full_name, previous_status: priorStatus,
         } : {}),
@@ -508,6 +609,35 @@ function neverPublished(previous: DocumentData | undefined): boolean {
 function keptReturnReason(action: unknown, reason: string | undefined, previous: DocumentData | undefined) {
   if (action === "return") return reason;
   return action === "publish" ? null : previous?.return_reason ?? null;
+}
+
+const revisionReasonStatuses = new Set(["returned", "approved", "published"]);
+
+function isRevisedPlan(plan: DocumentData | undefined) {
+  return plan !== undefined && (plan.published !== undefined ||
+    (plan.return_reason !== undefined && plan.return_reason !== null) ||
+    plan.latest_submission_version !== undefined ||
+    (typeof plan.revision_reason === "string" && plan.revision_reason.trim().length > 0));
+}
+
+/** A revision keeps its reason on the working draft until it is reviewed. */
+function revisionSubmissionIssues(plan: DocumentData | undefined) {
+  if (Number.isSafeInteger(plan?.restored_from_version)) return [];
+  if (!isRevisedPlan(plan)) return [];
+  const reason = typeof plan?.revision_reason === "string" ? plan.revision_reason.trim() : "";
+  return reason ? [] : ["Enter a reason for revising this plan before submitting it for review."];
+}
+
+function revisionReasonFor(requested: string | undefined, previous: DocumentData | undefined,
+  status: string, transition: boolean) {
+  // A draft keeps the reason supplied when this revision started. Returned,
+  // approved, and published plans start a new revision and need a fresh one.
+  const saved = requested ?? (status === "draft" && typeof previous?.revision_reason === "string"
+    ? previous.revision_reason : undefined);
+  if (!transition && previous && revisionReasonStatuses.has(status) && !saved) {
+    throw new AccountInputError("Enter a reason for revising this plan.");
+  }
+  return saved;
 }
 
 function completePlan(title: unknown, description: unknown) {
@@ -546,6 +676,31 @@ function submissionDayIssues(days: PlanDay[]) {
   ];
 }
 
+type StructuredSubmissionDay = { meals: { foods?: readonly unknown[]; items?: readonly unknown[] }[] };
+
+/** Day-wise plans may be saved before every meal is ready, but not submitted. */
+function structuredSubmissionIssues(days: readonly StructuredSubmissionDay[] | undefined) {
+  if (!days) return [];
+  const emptyDays: number[] = [];
+  const emptyMeals: string[] = [];
+  for (const [dayIndex, day] of days.entries()) {
+    if (!day.meals.length) {
+      emptyDays.push(dayIndex + 1);
+      continue;
+    }
+    for (const [mealIndex, meal] of day.meals.entries()) {
+      if (meal.foods?.length || meal.items?.length) continue;
+      emptyMeals.push(`day ${dayIndex + 1}, meal ${mealIndex + 1}`);
+    }
+  }
+  return [
+    ...(emptyDays.length
+      ? [`Add at least one meal to ${emptyDays.length === 1 ? "day" : "days"} ${emptyDays.join(", ")}.`]
+      : []),
+    ...(emptyMeals.length ? [`Add at least one food to ${emptyMeals.join("; ")}.`] : []),
+  ];
+}
+
 // ---- Structured 15-day plans (free-text foods with portions) ----
 // Kept alongside the catalogue plan workflow so both editors and stored
 // documents stay supported.
@@ -560,9 +715,11 @@ async function writeStructuredDietPlan(
   const transition = action === undefined ? undefined : transitions[action as keyof typeof transitions];
   assertTransitionRole(actor.role, transition);
   const allowed = transition ? ["action", "version", "reason"]
-    : ["title", "description", "draft", "version", "request_id", "days", "food_items"];
+    : ["title", "description", "draft", "version", "request_id", "revision_reason", "days", "food_items",
+      "food_acknowledgements"];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
-      (input.draft !== undefined && typeof input.draft !== "boolean")) {
+      (input.draft !== undefined && typeof input.draft !== "boolean") ||
+      (input.food_acknowledgements !== undefined && input.draft !== true)) {
     throw new AccountInputError("The plan includes an unsupported field.");
   }
   const namedDays = isCataloguePlanDays(input.days);
@@ -570,6 +727,9 @@ async function writeStructuredDietPlan(
   const title = typeof input.title === "string" ? input.title.trim() : "";
   const description = typeof input.description === "string" ? input.description.trim() : "";
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  const requestedRevisionReason = input.revision_reason === undefined ? undefined
+    : planText(input.revision_reason, "Reason for revision", 500);
+  const requestedAcknowledgements = structuredFoodAcknowledgements(input.food_acknowledgements);
   if ((!transition && (!title || title.length > 120 || description.length > 10000 ||
       (input.description !== undefined && typeof input.description !== "string"))) ||
       (action === "return" ? !reason || reason.length > 500 : input.reason !== undefined)) {
@@ -582,7 +742,7 @@ async function writeStructuredDietPlan(
     throw new AccountInputError("Save the plan as a draft and submit it for review.");
   }
   const selections = input.food_items === undefined ? undefined : parsePlanFoodSelections(input.food_items);
-  const daySelections = namedDays ? parsePlanDays(input.days) : undefined;
+  const daySelections = namedDays ? parsePlanDays(input.days, { allowEmptyDays: true }) : undefined;
   if ((transition || (input.draft && planId) || input.version !== undefined) &&
       (!Number.isSafeInteger(input.version) || Number(input.version) < 1)) {
     throw new AccountInputError("Reload the plan to get the current version.");
@@ -645,6 +805,9 @@ async function writeStructuredDietPlan(
     }
     const priorVersion = (previous?.version ?? 1) as number;
     const priorStatus = (previous?.status ?? "published") as string;
+    if (action === "submit" && priorStatus === "submitted") {
+      throw new PlanAlreadySubmittedError();
+    }
     if (input.version !== undefined && input.version !== priorVersion) {
       throw new AccountInputError("This plan version changed. Refresh before continuing.");
     }
@@ -668,6 +831,13 @@ async function writeStructuredDietPlan(
         (priorStatus === "submitted" || (priorStatus === "approved" && !previousFoods?.length && !previousNamedDays?.length))) {
       throw new AccountInputError("Wait for the current plan decision before editing.");
     }
+    if (action === "submit") {
+      const revisionIssues = revisionSubmissionIssues(previous);
+      if (revisionIssues.length) throw new AccountInputError(revisionIssues.join("\n"));
+    }
+    const revisionReason = revisionReasonFor(requestedRevisionReason, previous, priorStatus, transition !== undefined);
+    const snapshotRevisionReason = revisionReason ?? (typeof previous?.revision_reason === "string" &&
+      previous.revision_reason.trim() ? previous.revision_reason : undefined);
     // Older editors omit this field. An explicit empty list removes the foods.
     const selectedFoods = selections === undefined ? previousFoods : resolvePlanFoodItems(selections,
       await customFoodsForPlan(db, transaction, actor.uid, selections, previousFoods ?? []), previousFoods);
@@ -676,75 +846,161 @@ async function writeStructuredDietPlan(
       await customFoodsForPlan(db, transaction, actor.uid, planDaySelections(daySelections), previousNamedFoods),
       previousNamedFoods);
     const allSelectedFoods = selectedFoods ?? (selectedDays === undefined ? undefined : planDayFoodItems(selectedDays));
-    if (allSelectedFoods?.length && transition && action !== "return") {
-      const intake = (await transaction.get(db.doc(`client_intakes/${clientId}`))).data();
-      if (intake && intake.status !== "draft" && (intake.client_id ?? clientId) === clientId) {
-        const conflicts = foodsMatchingReportedAllergies(allSelectedFoods, intake.allergies ?? intake.food_allergies);
-        if (conflicts.length) {
-          const names = conflicts.slice(0, 4).join(", ");
-          const extra = conflicts.length > 4 ? ` and ${conflicts.length - 4} more` : "";
-          throw new AccountInputError(`Potential allergy conflict with ${names}${extra}. Review and replace these foods before continuing.`);
+    if (action === "submit") {
+      const dayIssues = structuredSubmissionIssues(selectedDays ?? planDays);
+      if (dayIssues.length) throw new AccountInputError(dayIssues.join("\n"));
+    }
+    const intakeSnapshot = await transaction.get(db.doc(`client_intakes/${clientId}`));
+    const usableIntake = intakeSnapshot.exists && intakeSnapshot.get("status") !== "draft" &&
+      (intakeSnapshot.get("client_id") === undefined || intakeSnapshot.get("client_id") === clientId);
+    const rawAllergies = usableIntake ? intakeSnapshot.get("allergies") ?? intakeSnapshot.get("food_allergies") : undefined;
+    let parsedIntake: ReturnType<typeof parseIntake> | undefined;
+    if (usableIntake) {
+      const intakeData = intakeSnapshot.data()!;
+      try {
+        parsedIntake = parseIntake(clientId, intakeData);
+      } catch (error) {
+        if (!(error instanceof ClientIntakeError)) throw error;
+      }
+      // Match the catalogue conflict checker's support for legacy intake
+      // documents that have no explicit status field.
+      if (!parsedIntake && (intakeData.status === undefined || intakeData.status === null) &&
+          intakeData.answers === undefined && intakeData.submitted_at == null) {
+        try {
+          parsedIntake = parseIntake(clientId, { ...intakeData, status: "submitted" });
+        } catch (error) {
+          if (!(error instanceof ClientIntakeError)) throw error;
         }
       }
     }
-    let checkedDays = planDays;
+    const checks = dietPlanChecks(parsedIntake);
+    const blocking = action === "submit" || action === "publish";
+    if (blocking && !parsedIntake) {
+      throw new ClientIntakeError(
+        400,
+        "Food conflict check unavailable: the client needs submitted allergy and dietary restriction records.",
+      );
+    }
+    const selectedIds = new Set((allSelectedFoods ?? []).map(item => item.food_id));
+    if ([...requestedAcknowledgements.keys()].some(id => !selectedIds.has(id))) {
+      throw new AccountInputError("Only selected foods can have warnings acknowledged.");
+    }
+    const previousAcknowledgements = foodAcknowledgementsByFood(
+      selectedFoods !== undefined ? previousFoods ?? [] : previousNamedFoods,
+    );
+    const issues: string[] = [];
     let acknowledged = false;
-    if (planDays && (days || action === "submit") && planDays.some(day => day.meals.some(meal =>
+    const validateCatalogueItem = (item: PlanFoodItem, day: number | null, meal: string | null): PlanFoodItem => {
+      const conflicts = catalogueFoodConflicts(item, checks, rawAllergies);
+      const supplied = requestedAcknowledgements.get(item.food_id) ?? [];
+      const prior = previousAcknowledgements.get(item.food_id) ?? [];
+      const accepted: { conflict: string; reason: string }[] = [];
+      for (const [conflictKey, label] of conflicts) {
+        const suppliedReason = supplied.find(entry => dietPlanConflictMatches(conflictKey, entry.tags))?.reason;
+        const reason = suppliedReason ??
+          prior.find(entry => entry.conflict === conflictKey && entry.reason.trim())?.reason;
+        if (reason?.trim()) accepted.push({ conflict: conflictKey, reason: reason.trim() });
+        else if (blocking) issues.push(catalogueConflictMessage(day, meal, item.name, label, action));
+      }
+      if (supplied.length && accepted.length) acknowledged = true;
+      const { acknowledgements: _acknowledgements, ...content } = item;
+      return accepted.length ? { ...content, acknowledgements: accepted } : content;
+    };
+    let checkedSelectedFoods = selectedFoods;
+    let checkedSelectedDays = selectedDays;
+    if (selectedFoods !== undefined) {
+      checkedSelectedFoods = selectedFoods.map(item => validateCatalogueItem(
+        item, item.slot?.day ?? null, item.slot ? mealSlotLabel(item.slot.meal) : null,
+      ));
+    }
+    if (selectedDays !== undefined) {
+      checkedSelectedDays = selectedDays.map((day, dayIndex) => ({ ...day,
+        meals: day.meals.map((meal, mealIndex) => ({ ...meal, items: meal.items.map(item =>
+          validateCatalogueItem(item, dayIndex + 1, meal.title || `Meal ${mealIndex + 1}`)) })),
+      }));
+    }
+    if (issues.length) {
+      throw new AccountInputError(`${issues.join("\n")}\nEdit the plan to remove the conflicting ingredient or add a written acknowledgement reason.`);
+    }
+    let checkedDays = planDays;
+    if (planDays && (days || action === "submit" || action === "publish") && planDays.some(day => day.meals.some(meal =>
       meal.foods.some(food => Boolean(food.allergen_tags?.length || food.dietary_tag)),
     ))) {
-      const intake = await transaction.get(db.doc("client_intakes/" + clientId));
-      const checks = dietPlanChecks(
-        intake.exists && intake.get("status") !== "draft" ? parseIntake(clientId, intake.data()) : undefined,
-      );
-      const validateFood = (food: DayFood, day: number) => {
+      const validateFood = (food: DayFood, dayNumber: number, mealType: string) => {
+        const day = dayNumber + " (" + mealSlotLabel(mealType) + ")";
         const conflicts = checks(food);
+        addLocalizedAllergyConflicts(conflicts, food.allergen_tags ?? [], food.name, rawAllergies);
         const { acknowledgements: reasons = [], ...content } = food;
-        if (action === "submit") {
+        const accepted = reasons.filter(entry => conflicts.has(entry.conflict) && entry.reason.trim());
+        if (blocking) {
           for (const [conflict, label] of conflicts) {
-            if (!reasons.some(entry => entry.conflict === conflict && entry.reason.trim())) {
+            if (!accepted.some(entry => entry.conflict === conflict)) {
               throw new AccountInputError(
                 "Day " + day + " · " + food.name + ". " + label +
-                ". Edit the plan to remove the food or acknowledge the warning before submitting.",
+                ". Edit the plan to remove the food or acknowledge the warning before " +
+                (action === "publish" ? "publishing." : "submitting."),
               );
             }
           }
-          return food;
         }
-        const accepted = reasons.filter(entry => conflicts.has(entry.conflict));
-        acknowledged ||= accepted.length > 0;
+        if (!transition) acknowledged ||= accepted.length > 0;
         return accepted.length ? { ...content, acknowledgements: accepted } : content;
       };
-      checkedDays = mapStructuredFoods(planDays, validateFood);
+      checkedDays = planDays.map(day => ({ ...day, meals: day.meals.map(meal => ({
+        ...meal, foods: meal.foods.map(food => validateFood(food, day.day, meal.type)),
+      })) }));
     }
-    const version = transition ? priorVersion : previous ? priorVersion + 1 : 1;
+    const status = transition?.to ?? "draft";
+    // A published or approved plan opens as its own draft version. Saving that
+    // draft again updates the same version instead of forking another draft.
+    const versionedDraft = !transition && previous !== undefined &&
+      (priorStatus === "published" || priorStatus === "approved" ||
+        (priorStatus === "draft" && Number.isSafeInteger(previous.previous_version)));
+    const previousVersion = versionedDraft && priorStatus === "draft"
+      ? previous!.previous_version as number : priorVersion;
+    const version = transition ? priorVersion : !previous ? 1
+      : versionedDraft && priorStatus === "draft" ? priorVersion : priorVersion + 1;
     const versionRef = ref.collection("versions").doc(String(version));
-    const versionExists = transition ? (await transaction.get(versionRef)).exists : false;
+    const versionExists = transition || versionedDraft && priorStatus === "draft"
+      ? (await transaction.get(versionRef)).exists : false;
     const scopedActor = { ...actor, displayName: account.full_name || actor.displayName || actor.uid };
     const auditPlan = (event: Parameters<FirestoreAuditWriter["appendInTransaction"]>[1]["action"], status: string) =>
       audit.appendInTransaction(transaction, { actor: scopedActor, action: event, targetType: "plan",
         targetId: ref.id, clientId, dietitianId: assignment.team.dietitianId, version, status,
         outcome: "succeeded", correlationId });
-    const status = transition?.to ?? "draft";
-    const contentDays = checkedDays ?? selectedDays;
+    const revisedPublication = action === "publish" && priorVersion > 1;
+    const contentDays = checkedDays ?? checkedSelectedDays;
     const content = {
       title: transition ? previous!.title : title,
       description: transition ? previous!.description : description,
       dietitian_name: transition ? previous!.dietitian_name : account.full_name,
       ...(contentDays === undefined ? {} : { days: contentDays }),
-      ...(selectedFoods === undefined ? {} : { food_items: selectedFoods }),
+      ...(checkedSelectedFoods === undefined ? {} : { food_items: checkedSelectedFoods }),
+      ...(snapshotRevisionReason === undefined ? {} : { revision_reason: snapshotRevisionReason }),
       status, version,
     };
     const updatedAt = FieldValue.serverTimestamp();
     const published = status === "published" ? { ...content,
-      ...(checkedDays === undefined ? {} : { days: clientStructuredDays(checkedDays) }),
+      ...(contentDays === undefined ? {} : { days: clientVisibleDays(contentDays) }),
+      ...(checkedSelectedFoods === undefined ? {} : { food_items: clientVisibleFoodItems(checkedSelectedFoods) }),
+      ...(revisedPublication ? { published_revision: true } : {}),
     } : previous?.published ??
       (previous && priorStatus === "published" ? { title: previous.title, description: previous.description,
         ...(previous.days === undefined ? {} : { days: clientVisibleDays(previous.days) }),
         dietitian_name: previous.dietitian_name ?? "", status: "published", version: priorVersion,
-        ...(previous.food_items === undefined ? {} : { food_items: previous.food_items }) } : undefined);
+        ...(previous.food_items === undefined ? {} : { food_items: clientVisibleFoodItems(previous.food_items) }) } : undefined);
     const reviewStatus = publishingSubmission ? "approved" : status;
     const reviewer = reviewMetadata(reviewStatus, scopedActor, version, updatedAt);
     const submittedAt = action === "submit" ? updatedAt : previous && planSubmissionTime(previous);
+    const transitionEventId = transition ? audit.appendWithEvent(transaction, {
+      actor: scopedActor, action: transition.event, targetType: "plan", targetId: ref.id, clientId,
+      dietitianId: assignment.team.dietitianId, version, status, outcome: "succeeded", correlationId,
+      operationId: `${status}-v${version}`,
+    }, transition.event) : undefined;
+    const submissionFields = status === "submitted" ? {
+      submission_id: transitionEventId, client_name: assignment.client.full_name, previous_status: priorStatus,
+      submitted_at: updatedAt,
+    } : {};
     const update = {
       ...content, client_id: clientId, assigned_by_id: assignment.team.dietitianId, assigned_by_role: "dietitian",
       saved_by_id: transition ? previous?.saved_by_id ?? previous?.assigned_by_id ?? actor.uid : actor.uid,
@@ -752,22 +1008,34 @@ async function writeStructuredDietPlan(
         : scopedActor.displayName,
       updated_at: updatedAt,
       return_reason: keptReturnReason(action, reason, previous),
+      ...(versionedDraft ? { previous_version: previousVersion } : {}),
+      ...(transition && current.exists ? { previous_version: FieldValue.delete() } : {}),
       ...reviewer,
       ...(submittedAt === undefined ? {} : { submitted_at: submittedAt }),
       ...(published ? { published } : {}),
       ...(status === "published" ? { published_at: updatedAt } : {}),
+      ...(status === "submitted" ? { latest_submission_version: version } : {}),
+      ...(current.exists ? { published_revision: status === "published" && revisedPublication
+        ? true : FieldValue.delete() } : {}),
       ...(status === "published" && neverPublished(previous) ? { first_published_at: updatedAt } : {}),
     };
-    if (current.exists) transaction.update(ref, update);
+    if (current.exists) transaction.update(ref,
+      status === "published" ? { ...update, revision_reason: FieldValue.delete() } : update);
     else transaction.create(ref, { ...update, created_at: updatedAt,
       ...(requestFingerprint === undefined ? {} : { request_fingerprint: requestFingerprint }) });
     const snapshotScope = { client_id: clientId, plan_id: ref.id, dietitian_id: assignment.team.dietitianId };
     const decisionFields = { return_reason: action === "return" ? reason : null, updated_at: updatedAt };
-    if (transition && versionExists) {
-      transaction.update(versionRef, { status, ...decisionFields });
+    if (versionExists) {
+      transaction.update(versionRef, {
+        ...content, ...(transition ? { ...decisionFields, ...submissionFields } : {}),
+        ...(versionedDraft ? { previous_version: previousVersion } : {}),
+        saved_by_id: update.saved_by_id, saved_by_name: update.saved_by_name, updated_at: updatedAt,
+      });
     } else {
       transaction.create(versionRef, { ...content, ...snapshotScope, created_at: submittedAt ?? updatedAt,
-        ...(transition ? decisionFields : {}),
+        ...(transition ? { ...decisionFields, ...submissionFields } : {}),
+        ...(previous && (version > priorVersion || versionedDraft)
+          ? { previous_version: previousVersion } : {}),
         saved_by_id: update.saved_by_id, saved_by_name: update.saved_by_name });
     }
     recordPlanReview(transaction, ref, clientId, version, reviewStatus, update.return_reason, reviewer);
@@ -800,11 +1068,27 @@ function mapStructuredFoods(days: StructuredDay[], project: (food: DayFood, day:
 }
 
 function clientVisibleDays(days: StructuredDay[] | ReturnType<typeof resolvePlanDays>) {
-  return isCataloguePlanDays(days) ? days : clientStructuredDays(days);
+  return isCataloguePlanDays(days) ? clientVisibleCatalogueDays(days) : clientStructuredDays(days);
 }
 
 function clientStructuredDays(days: StructuredDay[]): StructuredDay[] {
   return mapStructuredFoods(days, ({ name, portion }) => ({ name, portion }));
+}
+
+function clientVisibleCatalogueDays(days: readonly CataloguePlanDay[]): CataloguePlanDay[] {
+  return days.map(day => ({ ...day, meals: day.meals.map(meal => ({
+    ...meal, items: clientVisibleFoodItems(meal.items),
+  })) }));
+}
+
+function clientVisibleFoodItems<T>(items: readonly T[]): T[] {
+  return items.map(item => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+    const clean = { ...(item as Record<string, unknown>) };
+    delete clean.acknowledgements;
+    delete clean.acknowledgement;
+    return clean as T;
+  });
 }
 
 function parseStructuredDays(value: unknown) {
@@ -886,4 +1170,96 @@ function planText(value: unknown, field: string, max: number, optional = false):
     throw new AccountInputError(`${field} must ${optional ? "have at most" : "have between 1 and"} ${max} characters.`);
   }
   return text;
+}
+
+type StructuredFoodAcknowledgement = { tags: string[]; reason: string };
+
+function structuredFoodAcknowledgements(value: unknown): Map<string, StructuredFoodAcknowledgement[]> {
+  const acknowledgements = new Map<string, StructuredFoodAcknowledgement[]>();
+  if (value === undefined) return acknowledgements;
+  const invalid = () => new AccountInputError(
+    "Enter a written reason of up to 500 characters to acknowledge each food warning.",
+  );
+  if (!Array.isArray(value) || value.length > 100) {
+    throw new AccountInputError("Supply up to 100 food warning acknowledgements.");
+  }
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw invalid();
+    const record = entry as Record<string, unknown>;
+    if (Object.keys(record).some(key => !["food_id", "allergens", "restrictions", "conflict", "conflicts", "reason"].includes(key))) {
+      throw invalid();
+    }
+    const tags: string[] = [];
+    for (const candidate of [record.allergens, record.restrictions, record.conflicts]) {
+      if (candidate === undefined) continue;
+      if (!Array.isArray(candidate) || candidate.length > 50 ||
+          candidate.some(tag => typeof tag !== "string" || !tag.trim() || tag.length > 120)) throw invalid();
+      tags.push(...candidate.map(tag => (tag as string).trim()));
+    }
+    if (record.conflict !== undefined) {
+      if (typeof record.conflict !== "string" || !record.conflict.trim() || record.conflict.length > 120) throw invalid();
+      tags.push(record.conflict.trim());
+    }
+    const reason = typeof record.reason === "string" ? record.reason.trim() : "";
+    if (!tags.length || !reason || reason.length > 500) throw invalid();
+    const id = identifier(record.food_id);
+    const existing = acknowledgements.get(id) ?? [];
+    const normalizedTags = [...new Set(tags)];
+    if (!existing.some(saved => saved.reason === reason &&
+        isDeepStrictEqual(saved.tags, normalizedTags))) {
+      existing.push({ tags: normalizedTags, reason });
+    }
+    acknowledgements.set(id, existing);
+  }
+  return acknowledgements;
+}
+
+function foodAcknowledgementsByFood(items: readonly PlanFoodItem[]) {
+  const byFood = new Map<string, { conflict: string; reason: string }[]>();
+  for (const item of items) {
+    const entries = byFood.get(item.food_id) ?? [];
+    for (const entry of item.acknowledgements ?? []) {
+      if (typeof entry?.conflict !== "string" || typeof entry?.reason !== "string" ||
+          !entry.conflict.trim() || !entry.reason.trim() ||
+          entries.some(existing => existing.conflict === entry.conflict)) continue;
+      entries.push({ conflict: entry.conflict, reason: entry.reason.trim() });
+    }
+    if (entries.length) byFood.set(item.food_id, entries);
+  }
+  return byFood;
+}
+
+function addLocalizedAllergyConflicts(conflicts: Map<string, string>, tags: readonly string[],
+  foodName: string, reported: unknown) {
+  for (const tag of tags) {
+    if (!foodsMatchingReportedAllergies([{
+      food_id: "localized-conflict-check", name: foodName, unit: "", amount: 1, allergen_tags: [tag],
+    }], reported).length) continue;
+    const canonical = dietPlanAllergenKey(tag) || tag.trim().toLowerCase();
+    if (!canonical) continue;
+    const key = "allergy:" + canonical;
+    if (!conflicts.has(key)) conflicts.set(key, "Allergy conflict: " + canonical);
+  }
+}
+
+function catalogueFoodConflicts(item: PlanFoodItem, checks: ReturnType<typeof dietPlanChecks>,
+  rawAllergies: unknown) {
+  const tags = planFoodAllergenTags(item);
+  const portion = item.amount === undefined ? item.amount_text ?? "" : String(item.amount);
+  const conflicts = checks({
+    name: item.name, portion, allergen_tags: [...tags], dietary_tag: planFoodDietaryTag(item),
+  });
+  addLocalizedAllergyConflicts(conflicts, tags, item.name, rawAllergies);
+  return conflicts;
+}
+
+function mealSlotLabel(slot: string): string {
+  return slot ? slot[0]!.toUpperCase() + slot.slice(1) : "Meal";
+}
+
+function catalogueConflictMessage(day: number | null, meal: string | null, food: string,
+  label: string, action: unknown): string {
+  const where = day === null ? (meal ?? "Plan item") : `Day ${day}${meal ? `, ${meal}` : ""}`;
+  return `${where} - ${food}. ${label}. Remove the conflicting ingredient or acknowledge the warning ` +
+    `with a written reason before ${action === "publish" ? "publishing" : "submitting"}.`;
 }

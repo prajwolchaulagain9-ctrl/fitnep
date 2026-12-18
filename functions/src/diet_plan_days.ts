@@ -73,7 +73,13 @@ function parseMeal(input: unknown, label: string): PlanMealSelection {
     ...(note ? { note } : {}), ...(time === undefined ? {} : { time }), items };
 }
 
-export function parsePlanDays(input: unknown): PlanDaySelection[] {
+export type ParsePlanDaysOptions = {
+  /** Drafts may leave days unfinished until the dietitian submits them. */
+  allowEmptyDays?: boolean;
+};
+
+export function parsePlanDays(input: unknown, options: ParsePlanDaysOptions = {}): PlanDaySelection[] {
+  const { allowEmptyDays = false } = options;
   if (!Array.isArray(input) || input.length === 0) {
     throw new AccountInputError("Add at least one day to the plan.");
   }
@@ -81,13 +87,14 @@ export function parsePlanDays(input: unknown): PlanDaySelection[] {
     throw new AccountInputError(`A plan can have up to ${planDaysLimits.maxDays} days.`);
   }
   requireContentSize(input);
-  return input.map((day: unknown, dayIndex) => {
+  const days = input.map((day: unknown, dayIndex) => {
     const dayLabel = `Day ${dayIndex + 1}`;
     if (!isRecord(day) || Object.keys(day).length !== 1 || !Object.hasOwn(day, "meals")) {
       throw new AccountInputError(`${dayLabel} needs a list of meals.`);
     }
     const meals = day.meals;
-    if (!Array.isArray(meals) || meals.length === 0 || meals.length > planDaysLimits.maxMealsPerDay) {
+    if (!Array.isArray(meals) || meals.length > planDaysLimits.maxMealsPerDay ||
+        (!allowEmptyDays && meals.length === 0)) {
       throw new AccountInputError(`${dayLabel} needs between 1 and ${planDaysLimits.maxMealsPerDay} meals.`);
     }
     const parsed = meals.map((meal, mealIndex) => parseMeal(meal, `${dayLabel}, meal ${mealIndex + 1}`));
@@ -96,6 +103,10 @@ export function parsePlanDays(input: unknown): PlanDaySelection[] {
     }
     return { meals: parsed };
   });
+  if (days.every(day => day.meals.length === 0)) {
+    throw new AccountInputError("Add at least one meal before saving.");
+  }
+  return days;
 }
 
 export function isCataloguePlanDays(input: unknown): input is PlanDay[] {

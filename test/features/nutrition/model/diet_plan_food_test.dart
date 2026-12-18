@@ -60,6 +60,85 @@ void main() {
       expect(foods.single.portionLabel, '175 ml');
     });
 
+    test('reads and preserves allergen tags and acknowledgment reasons', () {
+      final food = DietPlanFood.readList([
+        {
+          'food_id': 'dudh-cow',
+          'name': "Dudh (cow's milk)",
+          'unit': 'ml',
+          'amount': 150,
+          'allergen_tags': [' milk '],
+          'acknowledgements': [
+            {
+              'conflict': 'allergy:milk',
+              'reason': ' Client tolerates small amounts. ',
+            },
+          ],
+        },
+      ]).single;
+
+      expect(food.allergenTags, ['milk']);
+      expect(food.acknowledgements, {
+        'allergy:milk': 'Client tolerates small amounts.',
+      });
+      final updated = food.withAcknowledgements({
+        'allergy:milk': 'Updated clinical reason',
+        'restriction:vegan': 'Temporary exception',
+      });
+      expect(updated.allergenTags, ['milk']);
+      expect(updated.acknowledgements, {
+        'allergy:milk': 'Updated clinical reason',
+        'restriction:vegan': 'Temporary exception',
+      });
+      expect(updated.toSelection(), {'food_id': 'dudh-cow', 'amount': 150});
+      expect(food.toSelection(), isNot(contains('allergen_tags')));
+      expect(food.toSelection(), isNot(contains('acknowledgements')));
+    });
+
+    test('rejects malformed allergen and acknowledgment metadata', () {
+      final invalid = <Map<String, Object>>[
+        {
+          'food_id': 'dudh-cow',
+          'name': 'Milk',
+          'unit': 'ml',
+          'amount': 150,
+          'allergen_tags': 'milk',
+        },
+        {
+          'food_id': 'dudh-cow',
+          'name': 'Milk',
+          'unit': 'ml',
+          'amount': 150,
+          'allergen_tags': ['  '],
+        },
+        {
+          'food_id': 'dudh-cow',
+          'name': 'Milk',
+          'unit': 'ml',
+          'amount': 150,
+          'acknowledgements': [
+            {'conflict': '', 'reason': 'Reason'},
+          ],
+        },
+        {
+          'food_id': 'dudh-cow',
+          'name': 'Milk',
+          'unit': 'ml',
+          'amount': 150,
+          'acknowledgements': [
+            {'conflict': 'allergy:milk', 'reason': '  '},
+          ],
+        },
+      ];
+      for (final food in invalid) {
+        expect(
+          () => DietPlanFood.readList([food]),
+          throwsFormatException,
+          reason: '$food',
+        );
+      }
+    });
+
     test('matches the backend custom-food ID rule exactly', () {
       DietPlanFood food(String id) =>
           DietPlanFood(foodId: id, name: 'Food', unit: 'g', amount: 100);

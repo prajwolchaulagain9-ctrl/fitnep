@@ -6,6 +6,7 @@ import 'package:fitnep/model/notifications/notification_entity.dart';
 import 'package:fitnep/model/authorization/role_permissions.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/notifications/notification_repository.dart';
+import 'package:fitnep/viewmodel/dietitian/dietitian_meal_adherence_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A dietitian-facing API fake that records every path it is asked for.
@@ -22,6 +23,11 @@ class DietitianApi extends Fake implements AuthorizationRepository {
     },
     this.failedSummaryLoads = 0,
     this.summaryGate,
+    this.mealAdherenceByDate = const {},
+    this.mealAdherenceByClient = const {},
+    this.failedMealAdherenceLoads = 0,
+    this.mealAdherenceGate,
+    this.mealAdherenceError,
   });
 
   final List<Map<String, dynamic>> consultations;
@@ -39,6 +45,25 @@ class DietitianApi extends Fake implements AuthorizationRepository {
 
   /// When set, summary requests wait for it before answering.
   Completer<void>? summaryGate;
+
+  /// Meal adherence responses keyed by Nepal calendar date (YYYY-MM-DD).
+  final Map<String, Map<String, dynamic>> mealAdherenceByDate;
+
+  /// Meal adherence responses keyed by client ID, then date. When a client is
+  /// present here it takes precedence over [mealAdherenceByDate].
+  final Map<String, Map<String, Map<String, dynamic>>> mealAdherenceByClient;
+
+  /// The first N meal-adherence requests fail, as a lost connection would.
+  int failedMealAdherenceLoads;
+
+  /// When set, meal-adherence requests wait for it before answering.
+  Completer<void>? mealAdherenceGate;
+
+  /// When set, meal-adherence requests throw this error.
+  Object? mealAdherenceError;
+
+  /// The `date` query sent with each meal-adherence request.
+  final mealAdherenceDates = <String?>[];
 
   static Map<String, dynamic> account(String role) => {
     'id': 'dietitian-1',
@@ -58,6 +83,27 @@ class DietitianApi extends Fake implements AuthorizationRepository {
     Map<String, dynamic>? query,
   }) async {
     paths.add(path);
+    if (path.endsWith('/meal-adherence')) {
+      await mealAdherenceGate?.future;
+      final requestedDate = query?['date'] as String?;
+      mealAdherenceDates.add(requestedDate);
+      if (failedMealAdherenceLoads > 0) {
+        failedMealAdherenceLoads--;
+        throw StateError('meal adherence unavailable');
+      }
+      if (mealAdherenceError case final error?) throw error;
+      final today = nepalCalendarDateString();
+      final date = requestedDate ?? today;
+      final clientId = RegExp(
+        r'^dietitian/assigned-clients/([^/]+)/meal-adherence$',
+      ).firstMatch(path)?.group(1);
+      final byDate =
+          (clientId == null ? null : mealAdherenceByClient[clientId]) ??
+          mealAdherenceByDate;
+      return byDate[date] ??
+          byDate[today] ??
+          emptyMealAdherenceJson(date: date, today: today);
+    }
     if (path == 'dietitian/consultations' && failedAgendaLoads > 0) {
       failedAgendaLoads--;
       throw StateError('agenda unavailable');
@@ -154,4 +200,65 @@ Map<String, dynamic> consultationJson(
   'duration_minutes': 30,
   'mode': 'video',
   'status': status,
+};
+
+Map<String, dynamic> emptyMealAdherenceJson({
+  required String date,
+  String? today,
+  Map<String, dynamic>? plan,
+  List<Map<String, dynamic>> meals = const [],
+  double percentage = 0,
+  int reported = 0,
+  int pending = 0,
+  String? planPeriodStart,
+  String? planPeriodEnd,
+  int? day,
+}) => {
+  'scheduled_date': date,
+  'today': today ?? date,
+  'plan_period': planPeriodStart == null || planPeriodEnd == null
+      ? null
+      : {'start': planPeriodStart, 'end': planPeriodEnd},
+  'day': ?day,
+  'plan': plan,
+  'adherence': {
+    'scheduled_meals': meals.length,
+    'reported_meals': reported,
+    'pending_meals': pending,
+    'earned_points': 0,
+    'eligible_points': 0,
+    'percentage': percentage,
+    'is_complete': meals.isNotEmpty && pending == 0,
+  },
+  'meals': meals,
+  'reported_meals': reported,
+  'pending_meals': pending,
+};
+
+Map<String, dynamic> mealAdherenceItemJson({
+  required String key,
+  required String name,
+  required String planId,
+  required int planVersion,
+  String? scheduledTime,
+  String trackingState = 'pending',
+  String? adherenceStatus,
+  String? note,
+  String? photoUrl,
+  String? loggedAt,
+  String? updatedAt,
+  List<Map<String, dynamic>> history = const [],
+}) => {
+  'key': key,
+  'name': name,
+  'scheduled_time': scheduledTime,
+  'plan_id': planId,
+  'plan_version': planVersion,
+  'tracking_state': trackingState,
+  'adherence_status': adherenceStatus,
+  'note': note,
+  'photo_url': photoUrl,
+  'logged_at': loggedAt,
+  'updated_at': updatedAt,
+  'history': history,
 };

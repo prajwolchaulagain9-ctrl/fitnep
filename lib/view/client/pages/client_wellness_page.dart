@@ -4,6 +4,10 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../model/client/client_health_measurements.dart';
+import '../../../model/client/weight_history_entry.dart';
+import '../../../model/client/weight_record.dart';
+import '../../../viewmodel/client/weight_history.dart';
+import '../../../viewmodel/client/weight_queue_controller.dart';
 import '../../../model/health_assessment/client_intake_form.dart';
 import '../../../model/notifications/weight_reminder_schedule.dart';
 import '../../../model/shared/nepal_time.dart';
@@ -26,9 +30,11 @@ class ClientWellnessPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = ref.watch(clientHealthSnapshotProvider(clientId));
     final history = ref.watch(clientMeasurementHistoryProvider(clientId));
+    final dailyWeights = ref.watch(weightHistoryProvider(clientId));
 
     Future<void> refresh() async {
       ref.invalidate(clientMeasurementHistoryProvider(clientId));
+      ref.invalidate(weightHistoryProvider(clientId));
       ref.invalidate(reminderPreferencesProvider(clientId));
       ref.invalidate(clientBmiCheckInProvider(clientId));
       await Future.wait<Object?>([
@@ -108,6 +114,10 @@ class ClientWellnessPage extends ConsumerWidget {
                     ),
                     data: (items) => _MeasurementHistory(entries: items),
                   ),
+                  const SizedBox(height: 16),
+                  _RecordWeightCard(clientId: clientId),
+                  const SizedBox(height: 8),
+                  _DailyWeightLog(history: dailyWeights, clientId: clientId),
                   const SizedBox(height: 16),
                   ProgressPhotoCard(clientId: clientId),
                   const SizedBox(height: 16),
@@ -411,6 +421,128 @@ class _WeightUpdateCard extends ConsumerWidget {
                   : 'Every ${schedule.everyDays} days',
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _WeightHistoryEntryTile extends StatelessWidget {
+  const _WeightHistoryEntryTile({required this.entry});
+
+  final WeightHistoryEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final localizations = MaterialLocalizations.of(context);
+    final isPending = entry.isPending;
+    final hasError = entry.lastError != null;
+
+    return ListTile(
+      key: ValueKey('client_wellness_weight_entry_${entry.measurementDate}'),
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      leading: Icon(
+        isPending
+            ? Icons.sync_outlined
+            : Icons.monitor_weight_outlined,
+        color: isPending
+            ? const Color(0xFFD48700)
+            : theme.colorScheme.primary,
+      ),
+      title: Text(
+        '${_format(entry.weightKg)} kg',
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            localizations.formatMediumDate(
+              nepalWallClock(entry.recordedAt),
+            ),
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 2),
+          if (entry.sourceLabel != null)
+            Text(
+              entry.sourceLabel!,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          if (hasError)
+            Text(
+              'Sync failed',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: const Color(0xFFD94B4B),
+              ),
+            )
+          else if (isPending)
+            Text(
+              'Pending sync',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: const Color(0xFFD48700),
+              ),
+            ),
+        ],
+      ),
+      trailing: const Icon(Icons.chevron_right_rounded),
+    );
+  }
+}
+
+String _format(double value) => value == value.roundToDouble()
+    ? value.toStringAsFixed(0)
+    : value.toStringAsFixed(1);
+
+/// A card that opens the Record Weight screen so clients can log a new
+/// weight measurement.
+class _RecordWeightCard extends StatelessWidget {
+  const _RecordWeightCard({required this.clientId});
+
+  final String clientId;
+
+  @override
+  Widget build(BuildContext context) {
+    return FitCard(
+      child: ListTile(
+        leading: IconBadge(icon: Icons.monitor_weight_outlined),
+        title: const Text('Record weight'),
+        subtitle: const Text(
+          'Log a new weight measurement for today or a past date.',
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => context.pushNamed(AppRoutes.clientRecordWeightName),
+      ),
+    );
+  }
+}
+
+class _DailyWeightLog extends ConsumerWidget {
+  const _DailyWeightLog({required this.history, required this.clientId});
+
+  final AsyncValue<List<WeightHistoryEntry>> history;
+  final String clientId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(weightQueueControllerProvider(clientId));
+    return history.when(
+      loading: () => const FitLoadingState(label: 'Loading daily weights'),
+      error: (_, _) => FitErrorState(
+        title: 'Could not load daily weights',
+        onRetry: () => ref.invalidate(weightHistoryProvider(clientId)),
+      ),
+      data: (entries) => Column(
+        children: [
+          for (final entry in entries)
+            if (entry.source != WeightRecordSource.intake)
+              _WeightHistoryEntryTile(entry: entry),
         ],
       ),
     );

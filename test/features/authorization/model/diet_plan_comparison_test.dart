@@ -144,4 +144,163 @@ void main() {
       expect(changes[4].kind, DietPlanChangeKind.added);
     },
   );
+
+  test('labels added, removed, modified and unchanged structured meals', () {
+    expect(DietPlanChangeKind.added.label, 'Added');
+    expect(DietPlanChangeKind.removed.label, 'Removed');
+    expect(DietPlanChangeKind.changed.label, 'Modified');
+    expect(DietPlanChangeKind.unchanged.label, 'Unchanged');
+
+    final older = <String, dynamic>{
+      'id': 'plan-1',
+      'client_id': 'client-1',
+      'days': [
+        {
+          'day': 1,
+          'meals': [
+            {
+              'title': 'Breakfast',
+              'time': '07:30',
+              'items': [
+                {
+                  'food_id': 'oats',
+                  'name': 'Oats',
+                  'amount': 50,
+                  'unit': 'g',
+                  'nutrition': {'calories': 150, 'protein': 5},
+                },
+              ],
+            },
+            {
+              'title': 'Lunch',
+              'items': [
+                {'food_id': 'rice', 'name': 'Rice', 'amount': 1, 'unit': 'cup'},
+              ],
+            },
+            {
+              'title': 'Snack',
+              'items': [
+                {
+                  'food_id': 'apple',
+                  'name': 'Apple',
+                  'amount': 1,
+                  'unit': 'piece',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    final newer = <String, dynamic>{
+      'id': 'plan-1',
+      'client_id': 'client-1',
+      'days': [
+        {
+          'day': 1,
+          'meals': [
+            {
+              'title': 'Breakfast',
+              'time': '08:15',
+              'items': [
+                {
+                  'food_id': 'oats',
+                  'name': 'Oats',
+                  'amount': 60,
+                  'unit': 'g',
+                  'nutrition': {'calories': 190, 'protein': 7},
+                },
+              ],
+            },
+            {
+              'title': 'Snack',
+              'items': [
+                {
+                  'food_id': 'apple',
+                  'name': 'Apple',
+                  'amount': 1,
+                  'unit': 'piece',
+                },
+              ],
+            },
+            {
+              'title': 'Dinner',
+              'items': [
+                {'food_id': 'dal', 'name': 'Dal', 'amount': 1, 'unit': 'bowl'},
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    final comparison = compareDietPlanVersionsDetailed(older, newer);
+
+    final added = comparison.changes.singleWhere(
+      (change) => change.kind == DietPlanChangeKind.added,
+    );
+    expect(added.label, 'Day 1 \u00b7 Dinner');
+    expect(added.statusLabel, 'Added');
+    expect(added.category, DietPlanChangeCategory.meal);
+    expect(added.after, 'Dal \u00b7 1 bowl');
+
+    final removed = comparison.changes.singleWhere(
+      (change) => change.kind == DietPlanChangeKind.removed,
+    );
+    expect(removed.label, 'Day 1 \u00b7 Lunch');
+    expect(removed.statusLabel, 'Removed');
+    expect(removed.before, 'Rice \u00b7 1 cup');
+
+    final mealTime = comparison.changes.singleWhere(
+      (change) => change.category == DietPlanChangeCategory.mealTime,
+    );
+    expect(mealTime.statusLabel, 'Modified');
+    expect(mealTime.label, 'Day 1 \u00b7 Breakfast \u00b7 Meal time');
+    expect(mealTime.before, '07:30');
+    expect(mealTime.after, '08:15');
+
+    final portion = comparison.changes.singleWhere(
+      (change) => change.category == DietPlanChangeCategory.portion,
+    );
+    expect(portion.statusLabel, 'Modified');
+    expect(portion.label, 'Day 1 \u00b7 Breakfast \u00b7 Oats \u00b7 Portion');
+    expect(portion.before, '50 g');
+    expect(portion.after, '60 g');
+
+    final nutrition = comparison.changes.singleWhere(
+      (change) => change.category == DietPlanChangeCategory.nutrition,
+    );
+    expect(nutrition.statusLabel, 'Modified');
+    expect(
+      nutrition.label,
+      'Day 1 \u00b7 Breakfast \u00b7 Oats \u00b7 Nutrition',
+    );
+    expect(nutrition.before, contains('Calories: 150'));
+    expect(nutrition.before, contains('Protein: 5'));
+    expect(nutrition.after, contains('Calories: 190'));
+    expect(nutrition.after, contains('Protein: 7'));
+
+    expect(comparison.unchanged.map((change) => change.label), [
+      'Day 1 \u00b7 Snack',
+    ]);
+    expect(comparison.unchanged.single.kind, DietPlanChangeKind.unchanged);
+    expect(comparison.unchanged.single.statusLabel, 'Unchanged');
+  });
+
+  test('refuses to compare versions from different plans or clients', () {
+    expect(
+      () => compareDietPlanVersions(
+        {'id': 'plan-a', 'plan_id': 'plan-a', 'client_id': 'client-a'},
+        {'id': 'plan-b', 'plan_id': 'plan-b', 'client_id': 'client-a'},
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => compareDietPlanVersions(
+        {'plan_id': 'plan-a', 'client_id': 'client-a'},
+        {'plan_id': 'plan-a', 'client_id': 'client-b'},
+      ),
+      throwsArgumentError,
+    );
+  });
 }

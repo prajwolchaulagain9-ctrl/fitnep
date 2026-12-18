@@ -17,13 +17,14 @@ const admin: AuthenticatedUser = { uid: "admin-1", role: "admin", permissions: {
 
 function fixture() {
   const state = { assignment: { active: true, dietitian_id: dietitian.uid, team_member_ids: [staff.uid, admin.uid] } as Record<string, unknown>,
-    accepted: true, shared: true };
+    accepted: true, shared: true, adherenceShared: true, excluded: [] as string[] };
   const access = new PrivateRecordAccessService({
     async getCurrentTeam() { return currentAssignedTeam(state.assignment); },
   }, {
     async getForClient() {
       return { ...defaultSharingChoices, shareNutritionRecords: state.shared, shareMealPhotos: state.shared,
-        shareProgressPhotos: state.shared, shareActivityData: state.shared, shareSupportChat: state.shared, updatedAt: null };
+        shareMealAdherence: state.adherenceShared, shareProgressPhotos: state.shared, shareActivityData: state.shared,
+        shareSupportChat: state.shared, mealAdherenceExcludedMemberIds: state.excluded, updatedAt: null };
     },
   }, { async hasCurrentAcceptance() { return state.accepted; } });
   return { state, access };
@@ -52,7 +53,7 @@ it("keeps Support Chat, meal-photo and nutrition-record consent independent", as
     async getCurrentTeam() {
       return currentAssignedTeam({ active: true, dietitian_id: dietitian.uid, team_member_ids: [staff.uid] });
     },
-  }, { async getForClient() { return { ...choices, updatedAt: null }; } },
+  }, { async getForClient() { return { ...choices, mealAdherenceExcludedMemberIds: [], updatedAt: null }; } },
   { async hasCurrentAcceptance() { return true; } });
 
   // Meal-photo uploads follow Share meal photos only, never Support Chat consent.
@@ -101,6 +102,11 @@ it("lets only the client and current assigned staff read routine meal photos, no
   // Every other category keeps its earlier care-team access.
   for (const category of Object.keys(healthSharingChoices) as (keyof typeof healthSharingChoices)[]) {
     if (staffOnlyHealthCategories.has(category) || category === "progress-photos" || category === "weight-history") continue;
+    if (category === "meal-adherence") {
+      for (const actor of [dietitian, staff, admin]) assert.equal(await (await read(actor, category)).result, "record");
+      await assert.rejects((await read(client, category)).result, PrivateRecordAuthorizationError);
+      continue;
+    }
     for (const actor of [client, dietitian, staff, admin]) assert.equal(await (await read(actor, category)).result, "record");
   }
   // Staff removed from the current assignment, or inactive on it, lose access at once.
@@ -164,6 +170,61 @@ it("requires the current team policy for internal reads and collection", async (
   }
   await assert.rejects(access.assertCanCollect(client, client.uid, "shareNutritionRecords"), PrivateRecordAuthorizationError);
   await access.assertCanRead(client, client.uid, "shareMealPhotos");
+});
+
+it("requires a current care-team assignment, enabled meal-adherence sharing and no member exclusion", async () => {
+  const { state, access } = fixture();
+  for (const actor of [dietitian, staff, admin]) {
+    await access.assertCanReadMealAdherence(actor, client.uid);
+  }
+  await assert.rejects(access.assertCanReadMealAdherence(client, client.uid), PrivateRecordAuthorizationError);
+  await assert.rejects(access.assertCanReadMealAdherence(otherClient, client.uid), PrivateRecordAuthorizationError);
+  for (const actor of [
+    { ...dietitian, uid: "dietitian-2" },
+    { ...staff, uid: "staff-2" },
+    { ...admin, uid: "admin-2" },
+  ]) {
+    await assert.rejects(access.assertCanReadMealAdherence(actor, client.uid), PrivateRecordAuthorizationError);
+  }
+
+  // Assignment is checked before sharing, so unassigned accounts never learn
+  // whether the client enabled meal-adherence sharing.
+  state.assignment = { active: true, dietitian_id: dietitian.uid, team_member_ids: [admin.uid] };
+  await assert.rejects(access.assertCanReadMealAdherence(staff, client.uid), PrivateRecordAuthorizationError);
+  await assert.rejects(access.assertCanRead(staff, client.uid, "shareMealAdherence"), PrivateRecordAuthorizationError);
+  state.assignment = { active: false, dietitian_id: dietitian.uid, team_member_ids: [staff.uid, admin.uid] };
+  await assert.rejects(access.assertCanReadMealAdherence(staff, client.uid), PrivateRecordAuthorizationError);
+
+  state.assignment = { active: true, dietitian_id: dietitian.uid, team_member_ids: [staff.uid, admin.uid] };
+  // Meal-adherence consent is independent from other sharing choices.
+  state.shared = false;
+  state.adherenceShared = true;
+  for (const actor of [dietitian, staff, admin]) {
+    await access.assertCanReadMealAdherence(actor, client.uid);
+  }
+  await assert.rejects(access.assertCanRead(staff, client.uid, "shareMealPhotos"), PrivateRecordAuthorizationError);
+
+  state.adherenceShared = false;
+  for (const actor of [dietitian, staff, admin]) {
+    await assert.rejects(access.assertCanReadMealAdherence(actor, client.uid), error =>
+      error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareMealAdherence");
+    await assert.rejects(access.assertCanRead(actor, client.uid, "shareMealAdherence"), error =>
+      error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareMealAdherence");
+  }
+
+  state.adherenceShared = true;
+  state.shared = true;
+  state.excluded = [staff.uid];
+  await assert.rejects(access.assertCanReadMealAdherence(staff, client.uid), PrivateRecordAuthorizationError);
+  await assert.rejects(access.assertCanRead(staff, client.uid, "shareMealAdherence"), PrivateRecordAuthorizationError);
+  await access.assertCanReadMealAdherence(dietitian, client.uid);
+  await access.assertCanReadMealAdherence(admin, client.uid);
+  await access.assertCanRead(staff, client.uid, "shareNutritionRecords");
+
+  state.accepted = false;
+  for (const actor of [dietitian, staff, admin]) {
+    await assert.rejects(access.assertCanReadMealAdherence(actor, client.uid), PrivateRecordAuthorizationError);
+  }
 });
 
 it("audits the exact returned IDs and resource version while excluding clinical values", async () => {

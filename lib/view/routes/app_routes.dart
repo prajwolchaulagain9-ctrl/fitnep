@@ -35,6 +35,10 @@ abstract final class AppRoutes {
   static const assignedClientRecordsName = 'assigned-client-records';
   static const assignedClientMealPhotoPreviewName =
       'assigned-client-meal-photo-preview';
+  static const staffClientWeightRequest = '/care/clients/:id/weight-request';
+  static const staffClientWeightRequestName = 'staff-client-weight-request';
+  static const staffClientWeightEntry = '/care/clients/:id/weight-entry';
+  static const staffClientWeightEntryName = 'staff-client-weight-entry';
   static const planReviews = '/care/plan-reviews';
   static const planReviewsName = 'plan-reviews';
   static const planReviewDetail = '/care/plan-reviews/:id';
@@ -76,6 +80,9 @@ abstract final class AppRoutes {
   static const clientConsultations = '/client/consultations';
   static const clientWaterIntake = '/client/water-intake';
   static const clientWaterIntakeName = 'client-water-intake';
+
+  static const clientRecordWeight = '/client/record-weight';
+  static const clientRecordWeightName = 'client-record-weight';
 
   /// Client Support Chat tab: a UI-only placeholder until Phase C.
   static const clientSupportChat = '/client/support-chat';

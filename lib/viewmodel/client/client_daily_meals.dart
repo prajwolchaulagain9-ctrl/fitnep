@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../model/client/client_meal_record.dart';
 import '../../model/client/client_meals.dart';
 import '../../repo/authentication/hosted_session_service.dart';
 import '../../repo/authorization/authorization_repository.dart';
@@ -67,9 +68,32 @@ final clientDailyMealsProvider = FutureProvider.autoDispose
               clientDailyMealsPath(clientId),
               query: date == null ? null : {'date': date},
             );
-        final schedule = clientMealScheduleFromJson(response);
+        var schedule = clientMealScheduleFromJson(response);
         if (date != null && schedule.date != date) {
           throw const FormatException('Unexpected meal date.');
+        }
+        if (schedule.day case final day?) {
+          final records = clientMealRecordsFromJson(
+            response,
+            clientId: clientId,
+            day: day,
+          );
+          schedule = (
+            date: schedule.date,
+            today: schedule.today,
+            period: schedule.period,
+            planDay: schedule.planDay,
+            startUnavailable: schedule.startUnavailable,
+            planNotStarted: schedule.planNotStarted,
+            day: (
+              planId: day.planId,
+              version: day.version,
+              date: day.date,
+              meals: day.meals,
+              statuses: day.statuses,
+              records: records,
+            ),
+          );
         }
         if (response['plan'] case final Map<String, dynamic> plan
             when ref.mounted) {
@@ -136,6 +160,7 @@ String? clientMealLoadHelp(Object error) => switch (error) {
 typedef ClientMealSaveResult = ({
   ClientMealStatus status,
   bool alreadyRecorded,
+  ClientMealRecord? record,
 });
 
 final saveClientMealStatusProvider = Provider((ref) {
@@ -145,9 +170,35 @@ final saveClientMealStatusProvider = Provider((ref) {
     String clientId,
     ClientMealDay day,
     String mealKey,
-    ClientMealStatus status,
-  ) {
+    ClientMealStatus status, {
+    MealAdherenceStatus? adherenceStatus,
+    String? note,
+    String? photoUrl,
+    bool edit = false,
+  }) {
     final occurrence = (clientId, day.planId, day.version, day.date, mealKey);
+    final extended =
+        adherenceStatus != null || note != null || photoUrl != null;
+    final adherence =
+        adherenceStatus ??
+        switch (status) {
+          ClientMealStatus.pending => throw const FormatException(
+            'A pending meal cannot be saved.',
+          ),
+          ClientMealStatus.logged => MealAdherenceStatus.followed,
+          ClientMealStatus.skipped => MealAdherenceStatus.skipped,
+        };
+    if (extended &&
+        status == ClientMealStatus.skipped &&
+        adherence != MealAdherenceStatus.skipped) {
+      throw const FormatException('A skipped meal must use skipped adherence.');
+    }
+    final meal = extended
+        ? day.meals.where((meal) => meal.key == mealKey).firstOrNull
+        : null;
+    if (extended && meal == null) {
+      throw const FormatException('The selected meal is not in this day.');
+    }
     Future<ClientMealSaveResult> save() async {
       final response = await ref
           .read(authorizationRepositoryProvider)
@@ -160,9 +211,25 @@ final saveClientMealStatusProvider = Provider((ref) {
               'scheduled_date': day.date,
               'meal_key': mealKey,
               'status': status.name,
+              if (edit) 'edit': true,
+              if (extended) ...{
+                'tracking_state': MealTrackingState.logged.apiValue,
+                'adherence_status': adherence.apiValue,
+                'meal_name': meal!.name,
+                'local_date': day.date,
+                'timezone': nepalTimezone,
+                if (note case final value? when value.trim().isNotEmpty)
+                  'note': value.trim(),
+                if (photoUrl case final value? when value.trim().isNotEmpty)
+                  'photo_url': value.trim(),
+              },
             },
           );
       final saved = ClientMealStatus.readSaved(response['status']);
+      final rawRecord = response['record'];
+      final record = rawRecord is Map<String, dynamic>
+          ? ClientMealRecord.fromJson(rawRecord)
+          : null;
       if (ref.mounted) {
         final selected = ref.read(clientMealDateProvider(clientId));
         if (selected == null || selected == day.date) {
@@ -172,6 +239,7 @@ final saveClientMealStatusProvider = Provider((ref) {
       return (
         status: saved,
         alreadyRecorded: response['already_recorded'] == true,
+        record: record,
       );
     }
 

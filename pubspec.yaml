@@ -20,6 +20,7 @@ dependencies:
   firebase_core: ^5.2.0
   firebase_auth: ^7.1.0
   cloud_firestore: ^7.2.0
+
   cloud_functions: ^7.1.0
   google_fonts: ^6.2.1
   google_sign_in: ^7.2.0
@@ -63,3 +64,4 @@ flutter:
     - family: Inter
       fonts:
         - asset: lib/view/assets/fonts/Inter-Variable.ttf
+

@@ -173,6 +173,17 @@ describe("day-wise plan content", () => {
     for (const input of invalid) assert.throws(() => parsePlanDays(input), AccountInputError, JSON.stringify(input));
   });
 
+  it("allows unfinished days in drafts but still requires at least one meal", () => {
+    const days = parsePlanDays([
+      { meals: [{ title: "Breakfast", items: [{ food_id: "bhat-cooked", amount: 100 }] }] },
+      { meals: [] },
+    ], { allowEmptyDays: true });
+    assert.equal(days.length, 2);
+    assert.deepEqual(days[1], { meals: [] });
+    assert.throws(() => parsePlanDays([{ meals: [] }], { allowEmptyDays: true }),
+      /Add at least one meal before saving/);
+  });
+
   it("accepts a long but realistic plan", () => {
     const days = Array.from({ length: 15 }, (_, index) => ({
       meals: ["Early morning", "Breakfast", "Lunch", "Dinner"].map(title => ({

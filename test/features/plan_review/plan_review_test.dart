@@ -204,6 +204,27 @@ void main() {
       expect(api.lastVersion, isNull);
     });
 
+    testWidgets('shows the dietitian reason for revising a plan', (
+      tester,
+    ) async {
+      _useTallSurface(tester);
+      final detail = _detail('submitted');
+      detail.plan['revision_reason'] = 'Client asked for a larger lunch.';
+      await tester.pumpWidget(
+        _app(
+          _ReviewApi(detail: detail),
+          const PlanReviewPage(planId: 'p1'),
+          plansReview: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('review_revision_reason')), findsOneWidget);
+      expect(
+        find.text('Reason for revision: Client asked for a larger lunch.'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('staff can publish an already approved plan', (tester) async {
       _useTallSurface(tester);
       final api = _ReviewApi(detail: _detail('approved'));

@@ -61,6 +61,7 @@ import '../staff/pages/plan_review_page.dart';
 import '../nutrition/pages/plan_comments_page.dart';
 import '../staff/widgets/staff_bottom_navigation.dart';
 import '../client/pages/client_wellness_page.dart';
+import '../client/pages/client_record_weight_page.dart';
 import '../client/pages/client_water_intake_page.dart';
 import '../client/widgets/client_bottom_navigation.dart';
 import '../client/widgets/client_plan_access.dart';
@@ -687,6 +688,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
           builder: (_) => ClientWaterIntakePage(
+            clientId: ref.read(routeSessionProvider).requireValue!.uid,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientRecordWeight,
+        name: AppRoutes.clientRecordWeightName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => ClientRecordWeightPage(
             clientId: ref.read(routeSessionProvider).requireValue!.uid,
           ),
         ),

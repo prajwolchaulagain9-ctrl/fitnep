@@ -6,7 +6,6 @@ import 'package:timezone/timezone.dart' as tz;
 const nepalTimeOffset = Duration(hours: 5, minutes: 45);
 
 tz.Location? _nepalLocationCache;
-
 bool _nepalTimeInitialized = false;
 
 tz.Location get _nepalLocation {

@@ -1,3 +1,4 @@
+import { requireClientScheduledMeal, readMealEditHistory } from "../src/client_daily_meals";
 import assert from "node:assert/strict";
 import { before, beforeEach, after, describe, it } from "node:test";
 import { getAuth, Auth } from "firebase-admin/auth";
@@ -16,7 +17,7 @@ import { UserRole } from "../src/domain";
 import { createFitnepApi, createFitnepDependencies } from "../src/api_factory";
 import { maxPhotoBytes, PrivateRecordsError } from "../src/private_records";
 import { listAuditEvents } from "../src/audit_reader";
-import { nepalOffsetMinutes } from "../src/nepal_time";
+import { nepalCalendarDate, nepalOffsetMinutes } from "../src/nepal_time";
 import { buildPlanReturnedNotification } from "../src/plan_review_notifications";
 import { HostedWorkflowDelivery } from "../src/workflow_delivery";
 import { requireClientScheduledMeal } from "../src/client_daily_meals";
@@ -226,6 +227,356 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await plan.update({ version: 3 });
     await write({ meal_key: "meal-0", status: "logged" }).expect(400);
     assert.deepEqual((await read()).body.data.statuses, {});
+  });
+
+  it("saves detailed meal adherence records with server timestamps, null options, edits and uniqueness", async () => {
+    const offset = nepalOffsetMinutes * 60_000;
+    const date = new Date(Date.now() + offset).toISOString().slice(0, 10);
+    const midnight = Date.parse(date) - offset;
+    const completedAt = midnight - 60_000;
+    const publishedAt = Math.min(midnight + 60_000, Date.now());
+    await seedPublicationHistory("client", completedAt);
+    const plan = db.doc("diet_plans/adherence-plan");
+    await plan.set({
+      client_id: "client", status: "published", version: 1, title: "Adherence plan",
+      created_at: Timestamp.fromMillis(completedAt - 1_000),
+      published_at: Timestamp.fromMillis(publishedAt),
+      days: [{ meals: [
+        { title: "Breakfast", time: "07:30", items: [{ food_id: "oats", name: "Oats", unit: "g", amount: 50 }] },
+        { title: "Snack", time: "10:30", items: [{ food_id: "apple", name: "Apple", unit: "g", amount: 100 }] },
+        { title: "Lunch", time: "13:00", items: [{ food_id: "rice", name: "Rice", unit: "g", amount: 150 }] },
+        { title: "Dinner", time: "19:30", items: [{ food_id: "dal", name: "Dal", unit: "g", amount: 100 }] },
+      ] }],
+    });
+
+    const path = "/clients/client/daily-meals";
+    const base = { plan_id: plan.id, plan_version: 1, scheduled_date: date };
+    const write = (fields: Record<string, unknown>, uid = "client") =>
+      request(api).put(path).set(bearer(uid)).send({ ...base, ...fields });
+    const pending = (await request(api).get(path).set(bearer("client")).expect(200)).body.data;
+    assert.equal(pending.day, 1);
+    assert.equal(pending.plan.id, plan.id);
+    assert.deepEqual(pending.statuses, {});
+    assert.equal("records" in pending, false);
+
+    const saves = [
+      { meal_key: "meal-0", status: "logged", adherence_status: "followed", meal_name: "Spoofed name" },
+      { meal_key: "meal-1", status: "logged", adherence_status: "partly_followed",
+        meal_name: "Snack", note: "  Ate half  ", photo_url: "https://example.com/meal.jpg" },
+      { meal_key: "meal-2", status: "logged", adherence_status: "replaced",
+        meal_name: "Lunch", note: "", photo_url: null },
+      { meal_key: "meal-3", status: "skipped", adherence_status: "skipped",
+        meal_name: "Dinner", note: "Out for dinner", photo_url: null },
+    ];
+    const names = ["Breakfast", "Snack", "Lunch", "Dinner"];
+    for (const [index, save] of saves.entries()) {
+      const response = await write({ ...save, tracking_state: "logged" }).expect(200);
+      const data = response.body.data as {
+        status: string; already_recorded: boolean; adherence_status: string;
+        record: Record<string, unknown>;
+      };
+      assert.equal(data.status, save.status);
+      assert.equal(data.already_recorded, false);
+      assert.equal(data.adherence_status, save.adherence_status);
+      assert.equal(data.record.client_id, "client");
+      assert.equal(data.record.plan_id, plan.id);
+      assert.equal(data.record.plan_version, 1);
+      assert.equal(data.record.meal_id, save.meal_key);
+      assert.equal(data.record.meal_name, names[index]);
+      assert.equal(data.record.tracking_state, "logged");
+      assert.equal(data.record.adherence_status, save.adherence_status);
+      assert.equal(data.record.local_date, date);
+      assert.equal(data.record.timezone, "Asia/Kathmandu");
+      assert.equal(typeof data.record.logged_at, "string");
+      assert.equal(typeof data.record.updated_at, "string");
+      assert.equal(data.record.note, save.meal_key === "meal-1" ? "Ate half"
+        : save.meal_key === "meal-3" ? "Out for dinner" : null);
+      assert.equal(data.record.photo_url, save.meal_key === "meal-1" ? save.photo_url : null);
+    }
+
+    const logs = await db.collection(`client_meal_logs/client/days/${date}/plans`).get();
+    assert.equal(logs.size, 1);
+    const log = logs.docs[0]!;
+    assert.equal(log.id, `${plan.id}:1`);
+    const stored = log.get("records") as Record<string, Record<string, unknown>>;
+    assert.deepEqual(Object.keys(stored).sort(), ["meal-0", "meal-1", "meal-2", "meal-3"]);
+    for (const [index, save] of saves.entries()) {
+      const record = stored[save.meal_key]!;
+      assert.equal(record.client_id, "client");
+      assert.equal(record.plan_id, plan.id);
+      assert.equal(record.plan_version, 1);
+      assert.equal(record.meal_id, save.meal_key);
+      assert.equal(record.meal_name, names[index]);
+      assert.equal(record.tracking_state, "logged");
+      assert.equal(record.adherence_status, save.adherence_status);
+      assert.equal(record.local_date, date);
+      assert.equal(record.timezone, "Asia/Kathmandu");
+      assert.equal(record.note, save.meal_key === "meal-1" ? "Ate half"
+        : save.meal_key === "meal-3" ? "Out for dinner" : null);
+      assert.equal(record.photo_url, save.meal_key === "meal-1" ? save.photo_url : null);
+      assert(record.logged_at instanceof Timestamp);
+      assert(record.updated_at instanceof Timestamp);
+    }
+    assert(log.get("updated_at") instanceof Timestamp);
+
+    const beforeDuplicate = (await log.ref.get()).data();
+    const duplicate = await write({
+      meal_key: "meal-0", status: "skipped", adherence_status: "skipped",
+      tracking_state: "logged", meal_name: "Breakfast", note: "duplicate",
+    }).expect(200);
+    assert.equal(duplicate.body.data.status, "logged");
+    assert.equal(duplicate.body.data.already_recorded, true);
+    assert.equal(duplicate.body.data.record.adherence_status, "followed");
+    assert.equal(duplicate.body.data.record.note, null);
+    assert.deepEqual((await log.ref.get()).data(), beforeDuplicate);
+
+    const originalLoggedAt = stored["meal-1"]!.logged_at as Timestamp;
+    const edited = await write({
+      meal_key: "meal-1", status: "logged", adherence_status: "replaced",
+      tracking_state: "logged", edit: true, meal_name: "Snack", note: "  Updated note  ",
+    }).expect(200);
+    assert.equal(edited.body.data.status, "logged");
+    assert.equal(edited.body.data.already_recorded, false);
+    assert.equal(edited.body.data.record.adherence_status, "replaced");
+    assert.equal(edited.body.data.record.note, "Updated note");
+    assert.equal(edited.body.data.record.photo_url, "https://example.com/meal.jpg");
+    assert.equal(edited.body.data.record.logged_at, originalLoggedAt.toDate().toISOString());
+    const editedLog = await log.ref.get();
+    const editedRecords = editedLog.get("records") as Record<string, Record<string, unknown>>;
+    assert.deepEqual(Object.keys(editedRecords).sort(), ["meal-0", "meal-1", "meal-2", "meal-3"]);
+    assert.equal(editedRecords["meal-1"]!.adherence_status, "replaced");
+    assert.equal(editedRecords["meal-1"]!.note, "Updated note");
+    assert.equal(editedRecords["meal-1"]!.photo_url, "https://example.com/meal.jpg");
+    const editedLoggedAt = editedRecords["meal-1"]!.logged_at;
+    assert(editedLoggedAt instanceof Timestamp);
+    assert(editedLoggedAt.isEqual(originalLoggedAt));
+    assert(editedRecords["meal-1"]!.updated_at instanceof Timestamp);
+    assert(editedLog.get("updated_at") instanceof Timestamp);
+    const editHistory = editedRecords["meal-1"]!.history as Record<string, unknown>[];
+    assert.equal(editHistory.length, 1);
+    assert.equal(editHistory[0]!.previous_status, "partly_followed");
+    assert.equal(editHistory[0]!.updated_status, "replaced");
+    assert.equal(editHistory[0]!.previous_note, "Ate half");
+    assert.equal(editHistory[0]!.updated_note, "Updated note");
+    assert(editHistory[0]!.edited_at instanceof Timestamp);
+
+    const after = (await request(api).get(path).set(bearer("client")).expect(200)).body.data;
+    assert.deepEqual(Object.keys(after.records).sort(), ["meal-0", "meal-1", "meal-2", "meal-3"]);
+    assert.equal(after.records["meal-0"].meal_name, "Breakfast");
+    assert.equal(after.records["meal-0"].note, null);
+    assert.equal(after.records["meal-0"].photo_url, null);
+    assert.equal(after.records["meal-1"].adherence_status, "replaced");
+    assert.equal(after.records["meal-1"].note, "Updated note");
+    assert.equal(after.records["meal-1"].logged_at, originalLoggedAt.toDate().toISOString());
+    assert.equal(typeof after.records["meal-1"].updated_at, "string");
+    assert.equal(after.records["meal-2"].photo_url, null);
+    assert.equal(after.records["meal-3"].adherence_status, "skipped");
+
+    denied(await request(api).get(path).set(bearer("other")));
+    denied(await write({ meal_key: "meal-0", status: "logged", adherence_status: "followed" }, "other"));
+    await write({ meal_key: "meal-0", status: "logged", adherence_status: "followed",
+      client_id: "other" }).expect(400);
+    const directUrl = `http://${dbHost}/v1/projects/${project}` +
+      `/databases/(default)/documents/${log.ref.path}`;
+    for (const uid of ["client", "other"]) {
+      assert.equal((await fetch(directUrl, { headers: bearer(uid) })).status, 403);
+      assert.equal((await fetch(directUrl, {
+        method: "PATCH", headers: { ...bearer(uid), "Content-Type": "application/json" },
+        body: JSON.stringify({ fields: { statuses: { mapValue: { fields: {} } } } }),
+      })).status, 403);
+    }
+  });
+
+  it("uses the Nepal calendar day before and after midnight and blocks expired edits", async context => {
+    const offset = nepalOffsetMinutes * 60_000;
+    const dayMillis = 86_400_000;
+    const today = nepalCalendarDate(Date.now());
+    const yesterday = new Date(Date.parse(today) - dayMillis).toISOString().slice(0, 10);
+    const todayStart = Date.parse(today) - offset;
+    const planStart = todayStart - dayMillis;
+    const beforeMidnight = todayStart - 60_000;
+    const afterMidnight = todayStart + 60_000;
+    await seedPublicationHistory("client", planStart - 60_000);
+    await db.doc("customer_purchases/client/purchases/active-package").update({
+      purchased_at: Timestamp.fromMillis(planStart - dayMillis),
+      expires_at: Timestamp.fromMillis(planStart + 5 * dayMillis),
+    });
+    const plan = db.doc("diet_plans/midnight-plan");
+    const days = Array.from({ length: 15 }, () => ({
+      meals: [{ type: "dinner", time: "19:00", foods: [{ name: "Dal", portion: "1 bowl" }] }],
+    }));
+    await plan.set({ client_id: "client", status: "published", version: 1, title: "Midnight plan",
+      published_at: Timestamp.fromMillis(planStart), created_at: Timestamp.fromMillis(planStart), days });
+    const path = "/clients/client/daily-meals";
+    const put = (fields: Record<string, unknown>) => request(api).put(path).set(bearer("client"))
+      .send({ plan_id: plan.id, plan_version: 1, meal_key: "meal-0", ...fields });
+
+    const beforeClock = context.mock.method(Date, "now", () => beforeMidnight);
+    try {
+      const before = (await request(api).get(path).set(bearer("client")).expect(200)).body.data;
+      assert.equal(before.today, yesterday);
+      assert.equal(before.scheduled_date, yesterday);
+      assert.equal(before.day, 1);
+      const recorded = await put({ scheduled_date: yesterday, status: "logged", adherence_status: "followed",
+        tracking_state: "logged", meal_name: "Dinner", note: "Before midnight", local_date: yesterday,
+        timezone: "Asia/Kathmandu" }).expect(200);
+      assert.equal(recorded.body.data.record.local_date, yesterday);
+      assert.equal(recorded.body.data.record.timezone, "Asia/Kathmandu");
+      await put({ scheduled_date: today, status: "logged", adherence_status: "followed",
+        tracking_state: "logged", meal_name: "Dinner", local_date: today })
+        .expect(400);
+    } finally {
+      beforeClock.mock.restore();
+    }
+
+    const afterClock = context.mock.method(Date, "now", () => afterMidnight);
+    try {
+      const after = (await request(api).get(path).set(bearer("client")).expect(200)).body.data;
+      assert.equal(after.today, today);
+      assert.equal(after.scheduled_date, today);
+      assert.equal(after.day, 2);
+      const expiredEdit = await put({ scheduled_date: yesterday, status: "logged",
+        adherence_status: "replaced", tracking_state: "logged", edit: true, meal_name: "Dinner",
+        note: "Too late" });
+      assert.equal(expiredEdit.status, 400);
+      assert.match(expiredEdit.body.error, /edit window.*closed/i);
+      const recorded = await put({ scheduled_date: today, status: "logged", adherence_status: "followed",
+        tracking_state: "logged", meal_name: "Dinner", note: "After midnight", local_date: today })
+        .expect(200);
+      assert.equal(recorded.body.data.record.local_date, today);
+      const historical = (await request(api).get(path).set(bearer("client"))
+        .query({ date: yesterday }).expect(200)).body.data;
+      assert.equal(historical.records["meal-0"].local_date, yesterday);
+      assert.equal(historical.records["meal-0"].note, "Before midnight");
+      const current = (await request(api).get(path).set(bearer("client"))
+        .query({ date: today }).expect(200)).body.data;
+      assert.equal(current.records["meal-0"].local_date, today);
+      assert.equal(current.records["meal-0"].note, "After midnight");
+    } finally {
+      afterClock.mock.restore();
+    }
+  });
+
+  it("keeps a historical meal on its old plan version after a new version is published", async context => {
+    const offset = nepalOffsetMinutes * 60_000;
+    const dayMillis = 86_400_000;
+    const today = nepalCalendarDate(Date.now());
+    const yesterday = new Date(Date.parse(today) - dayMillis).toISOString().slice(0, 10);
+    const oldStart = Date.parse(yesterday) - offset;
+    const oldRecordedAt = oldStart + 22 * 3_600_000;
+    const revisionPublishedAt = Date.now();
+    await seedPublicationHistory("client", oldStart - 60_000);
+    await db.doc("customer_purchases/client/purchases/active-package").update({
+      purchased_at: Timestamp.fromMillis(oldStart - dayMillis),
+      expires_at: Timestamp.fromMillis(oldStart + 5 * dayMillis),
+    });
+    // Seed the old version and record the historical meal before publishing the new one,
+    // so the schedule lookup can see version 1 as a published schedule.
+    const plan = db.doc("diet_plans/historical-plan");
+    const oldDays = Array.from({ length: 15 }, () => ({
+      meals: [{ type: "breakfast", time: "08:00", foods: [{ name: "Oats", portion: "1 bowl" }] }],
+    }));
+    await plan.set({ client_id: "client", status: "published", version: 1, title: "Old plan",
+      published_at: Timestamp.fromMillis(oldStart), created_at: Timestamp.fromMillis(oldStart), days: oldDays });
+    await plan.collection("versions").doc("1").set({ client_id: "client", plan_id: plan.id,
+      status: "published", version: 1, title: "Old plan",
+      published_at: Timestamp.fromMillis(oldStart), created_at: Timestamp.fromMillis(oldStart), days: oldDays });
+    const path = "/clients/client/daily-meals";
+    const recordedClock = context.mock.method(Date, "now", () => oldRecordedAt);
+    try {
+      const firstHistoricalResp = await request(api).put(path).set(bearer("client")).send({
+        plan_id: plan.id, plan_version: 1, scheduled_date: yesterday, meal_key: "meal-0",
+        status: "logged", adherence_status: "followed", tracking_state: "logged",
+        meal_name: "Old breakfast", note: "Recorded on the old version",
+        local_date: yesterday, timezone: "Asia/Kathmandu",
+      }).expect(200);
+      assert.equal(firstHistoricalResp.status, 200);
+    } finally {
+      recordedClock.mock.restore();
+    }
+    // Now publish the new version.
+    const newDays = Array.from({ length: 15 }, () => ({
+      meals: [{ type: "breakfast", time: "08:30", foods: [{ name: "Chiura", portion: "1 bowl" }] }],
+    }));
+    await plan.set({ client_id: "client", status: "published", version: 2, title: "New plan",
+      published_at: Timestamp.fromMillis(revisionPublishedAt),
+      created_at: Timestamp.fromMillis(oldStart), days: newDays });
+    await plan.collection("versions").doc("2").set({ client_id: "client", plan_id: plan.id,
+      status: "published", version: 2, title: "New plan",
+      created_at: Timestamp.fromMillis(oldStart), days: newDays });
+    // The historical meal must stay on version 1 after the new version is published.
+    const historicalMealResp = await request(api).put(path).set(bearer("client")).send({
+      plan_id: plan.id, plan_version: 1, scheduled_date: today, meal_key: "meal-0",
+      status: "logged", adherence_status: "followed", tracking_state: "logged",
+      meal_name: "Old breakfast", note: "Recorded on the old version",
+      local_date: today, timezone: "Asia/Kathmandu",
+    });
+    assert.equal(historicalMealResp.status, 200);
+    assert.equal((await db.doc("client_meal_logs/client/days/" + today + "/plans/" + plan.id + ":1").get()).get("records")["meal-0"]?.plan_version, 1);
+
+    const historical = (await request(api).get(path).set(bearer("client"))
+      .query({ date: yesterday }).expect(200)).body.data;
+    assert.equal(historical.plan.version, 1);
+    assert.equal(historical.records["meal-0"].plan_version, 1);
+    assert.equal(historical.records["meal-0"].note, "Recorded on the old version");
+    const current = (await request(api).get(path).set(bearer("client"))
+      .query({ date: today }).expect(200)).body.data;
+    assert.equal(current.plan.version, 2);
+    assert.deepEqual(current.statuses, {});
+    assert.equal(current.records, undefined);
+    const oldDayLogs = await db.collection(`client_meal_logs/client/days/${yesterday}/plans`).get();
+    assert.deepEqual(oldDayLogs.docs.map(doc => doc.id), [`${plan.id}:1`]);
+    assert.equal((oldDayLogs.docs[0]!.get("records") as Record<string, Record<string, unknown>>)["meal-0"]!.plan_version, 1);
+    const expired = await request(api).put(path).set(bearer("client")).send({
+      plan_id: plan.id, plan_version: 1, scheduled_date: yesterday, meal_key: "meal-0",
+      status: "logged", adherence_status: "replaced", tracking_state: "logged", edit: true,
+      meal_name: "Old breakfast", note: "Cannot move this", local_date: yesterday,
+    });
+    assert.equal(expired.status, 400);
+    assert.match(expired.body.error, /edit window.*closed/i);
+    assert.equal((await oldDayLogs.docs[0]!.ref.get()).get("records")["meal-0"].plan_version, 1);
+
+    const base = { plan_id: plan.id, plan_version: 2, scheduled_date: today, meal_key: "meal-0" };
+    await request(api).put(path).set(bearer("client")).send({ ...base, status: "logged",
+      adherence_status: "followed", tracking_state: "logged", meal_name: "New breakfast",
+      note: "First note", local_date: today, timezone: "Asia/Kathmandu" }).expect(200);
+    const edited = await request(api).put(path).set(bearer("client")).send({ ...base, status: "logged",
+      adherence_status: "replaced", tracking_state: "logged", edit: true, meal_name: "New breakfast",
+      note: "Edited note", local_date: today, timezone: "Asia/Kathmandu" }).expect(200);
+    assert.equal(edited.body.data.record.plan_version, 2);
+    assert.equal(edited.body.data.record.note, "Edited note");
+    const currentLog = await db.doc(`client_meal_logs/client/days/${today}/plans/${plan.id}:2`).get();
+    const history = (currentLog.get("records") as Record<string, Record<string, unknown>>)["meal-0"]!.history as Record<string, unknown>[];
+    assert.equal(history.length, 1);
+    assert.equal(history[0]!.previous_status, "followed");
+    assert.equal(history[0]!.updated_status, "replaced");
+    assert.equal(history[0]!.previous_note, "First note");
+    assert.equal(history[0]!.updated_note, "Edited note");
+    assert(history[0]!.edited_at instanceof Timestamp);
+    const editedLog2 = await db.doc(`client_meal_logs/client/days/${today}/plans/${plan.id}:2`).get();
+    const editedRecords = editedLog2.get("records") as Record<string, Record<string, unknown>>;
+    assert.deepEqual(readMealEditHistory(editedRecords["meal-0"]?.history as Record<string, unknown>[] | undefined), []);
+    const mealOneHistory = editedRecords["meal-1"]?.history as Record<string, unknown>[] | undefined;
+    assert.deepEqual(readMealEditHistory(mealOneHistory), mealOneHistory ? [mealOneHistory[0]] : []);
+  });
+
+    it("rejects edits without a saved meal", async () => {
+    const path = "/clients/client/daily-meals";
+    await seedPublicationHistory();
+    await db.doc("diet_plans/has-meal").set({ client_id: "client", status: "published", version: 1,
+      created_at: Timestamp.now(), published_at: Timestamp.now(), meal_days: scheduled("rice") });
+    const base = { plan_id: "has-meal", plan_version: 1, scheduled_date: today, meal_key: "meal-0" };
+    await request(api).put(path).set(bearer("client")).send({ ...base, status: "logged", edit: true }).expect(400);
+    assert.match((await request(api).put(path).set(bearer("client")).send({ ...base, status: "logged", edit: true })).body.error,
+      /no saved meal/i);
+
+    await db.doc("diet_plans/no-meals").set({ client_id: "client", status: "published", version: 1,
+      created_at: Timestamp.now(), published_at: Timestamp.now(), meal_days: [{ meals: [] }] });
+    const emptyBase = { plan_id: "no-meals", plan_version: 1, scheduled_date: today, meal_key: "meal-0" };
+    await request(api).put(path).set(bearer("client")).send({ ...emptyBase, status: "logged",
+      edit: true }).expect(400);
+    assert.match((await request(api).put(path).set(bearer("client")).send({ ...emptyBase, status: "skipped",
+      edit: true })).body.error, /meal schedule|changed/i);
   });
 
   it("distinguishes no assigned plan from invalid daily-meals authentication", async () => {
