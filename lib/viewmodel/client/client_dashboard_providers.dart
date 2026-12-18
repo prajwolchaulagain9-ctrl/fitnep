@@ -1,10 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../model/client/weight_progress.dart';
 import '../../model/health_assessment/client_intake_form.dart';
 import '../../model/shared/nepal_time.dart';
 import '../../repo/authorization/authorization_repository.dart';
 import '../../repo/authorization/client_profile_repository.dart';
 import '../onboarding/client_onboarding_providers.dart';
+
+export '../../model/client/weight_progress.dart' show WeightEntry;
 
 /// The signed-in client's own profile (name, date of birth). Read-only here.
 final ownClientProfileProvider = FutureProvider.autoDispose
@@ -76,14 +79,6 @@ final clientHealthSnapshotProvider = FutureProvider.autoDispose
         age: age,
       );
     }, retry: (_, _) => null);
-
-/// One weight taken from a submitted intake version.
-class WeightEntry {
-  const WeightEntry({required this.weightKg, required this.recordedAt});
-
-  final double weightKg;
-  final DateTime recordedAt;
-}
 
 /// The client's weight history, oldest first. Each submitted intake version
 /// with a weight contributes one entry; nothing here writes data.

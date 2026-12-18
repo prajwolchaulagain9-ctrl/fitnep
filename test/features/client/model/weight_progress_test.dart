@@ -1,0 +1,303 @@
+import 'package:fitnep/model/client/weight_progress.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// A weight recorded at a UTC instant. Nepal time is UTC+05:45, so a Nepal
+/// day starts at 18:15 UTC on the day before.
+WeightEntry _at(String utc, double weightKg) =>
+    WeightEntry(weightKg: weightKg, recordedAt: DateTime.parse(utc));
+
+List<double> _weights(WeightTrend trend) => [
+  for (final entry in trend.points) entry.weightKg,
+];
+
+void main() {
+  // 2026-12-18 10:00 in Nepal.
+  final now = DateTime.parse('2026-12-18T04:15:00Z');
+
+  group('weightTrend periods', () {
+    test('7 days starts at midnight Nepal time, six days before today', () {
+      // Nepal 2026-12-12 00:00 is 2026-12-11 18:15 UTC.
+      final entries = [
+        _at('2026-12-11T18:14:59Z', 70), // Nepal 2026-12-11 23:59:59
+        _at('2026-12-11T18:15:00Z', 71), // Nepal 2026-12-12 00:00
+        _at('2026-12-18T04:00:00Z', 72),
+      ];
+      final trend = weightTrend(entries, WeightPeriod.week, now: now);
+      expect(_weights(trend), [71, 72]);
+      expect(trend.hasEnoughForChart, isTrue);
+    });
+
+    test('30 days starts 29 days before today', () {
+      // Nepal 2026-11-19 00:00 is 2026-11-18 18:15 UTC.
+      final entries = [
+        _at('2026-11-18T18:14:00Z', 60),
+        _at('2026-11-18T18:16:00Z', 61),
+        _at('2026-12-01T06:00:00Z', 62),
+      ];
+      expect(_weights(weightTrend(entries, WeightPeriod.month, now: now)), [
+        61,
+        62,
+      ]);
+    });
+
+    test('All time keeps every day, however old', () {
+      final entries = [
+        _at('2024-02-29T06:00:00Z', 80),
+        _at('2026-12-18T04:00:00Z', 75),
+      ];
+      final trend = weightTrend(entries, WeightPeriod.allTime, now: now);
+      expect(_weights(trend), [80, 75]);
+      expect(trend.allTimeDays, 2);
+    });
+
+    test('periods cross month and year boundaries', () {
+      // Nepal 2027-01-03 09:00; seven days start on 2026-12-28.
+      final newYear = DateTime.parse('2027-01-03T03:15:00Z');
+      final entries = [
+        _at('2026-12-26T18:14:00Z', 70), // Nepal 2026-12-26
+        _at('2026-12-27T18:15:00Z', 71), // Nepal 2026-12-28 00:00
+        _at('2027-01-02T10:00:00Z', 72),
+      ];
+      expect(_weights(weightTrend(entries, WeightPeriod.week, now: newYear)), [
+        71,
+        72,
+      ]);
+      // Nepal 2027-03-01 09:00 in a non-leap year: 30 days start on Jan 31.
+      final march = DateTime.parse('2027-03-01T03:15:00Z');
+      final monthEntries = [
+        _at('2027-01-30T06:00:00Z', 70),
+        _at('2027-01-31T06:00:00Z', 71),
+      ];
+      expect(
+        _weights(weightTrend(monthEntries, WeightPeriod.month, now: march)),
+        [71],
+      );
+    });
+
+    test('today is the Nepal date, whatever the device time zone', () {
+      // 2026-12-17 18:30 UTC is already 2026-12-18 00:15 in Nepal.
+      final lateUtc = DateTime.parse('2026-12-17T18:30:00Z');
+      final entries = [
+        _at('2026-12-11T18:15:00Z', 70), // Nepal 2026-12-12, day one
+        _at('2026-12-11T18:14:00Z', 69), // Nepal 2026-12-11, outside
+      ];
+      expect(_weights(weightTrend(entries, WeightPeriod.week, now: lateUtc)), [
+        70,
+      ]);
+      expect(
+        _weights(
+          weightTrend(entries, WeightPeriod.week, now: lateUtc.toLocal()),
+        ),
+        [70],
+      );
+    });
+  });
+
+  group('weights dated after today', () {
+    // Nepal 2026-12-19 00:00 is 2026-12-18 18:15 UTC.
+    final history = [
+      _at('2026-10-01T06:00:00Z', 74), // older than 30 days
+      _at('2026-12-01T06:00:00Z', 73), // within 30 days
+      _at('2026-12-16T06:00:00Z', 72), // within 7 days
+      _at('2026-12-18T18:14:59Z', 71), // Nepal 2026-12-18 23:59:59, today
+    ];
+    final future = [
+      _at('2026-12-18T18:15:00Z', 90), // Nepal 2026-12-19 00:00
+      _at('2026-12-25T06:00:00Z', 91),
+      _at('2027-06-01T06:00:00Z', 92),
+    ];
+
+    test('are left out of every period, mixed with history', () {
+      // Future entries first, so input order cannot hide the result.
+      final entries = [...future, ...history];
+      expect(_weights(weightTrend(entries, WeightPeriod.week, now: now)), [
+        72,
+        71,
+      ]);
+      expect(_weights(weightTrend(entries, WeightPeriod.month, now: now)), [
+        73,
+        72,
+        71,
+      ]);
+      final allTime = weightTrend(entries, WeightPeriod.allTime, now: now);
+      expect(_weights(allTime), [74, 73, 72, 71]);
+      expect(allTime.allTimeDays, 4);
+    });
+
+    test('a weight from later today still counts', () {
+      // 2026-12-18 17:00 UTC is Nepal 22:45, after `now` but still today.
+      final entries = [
+        _at('2026-12-17T06:00:00Z', 70),
+        _at('2026-12-18T17:00:00Z', 71),
+      ];
+      expect(_weights(weightTrend(entries, WeightPeriod.week, now: now)), [
+        70,
+        71,
+      ]);
+    });
+
+    test('never replace a historical weight or count toward a trend', () {
+      final entries = [
+        _at('2026-12-17T06:00:00Z', 70),
+        _at('2026-12-20T06:00:00Z', 71),
+      ];
+      for (final period in WeightPeriod.values) {
+        final trend = weightTrend(entries, period, now: now);
+        expect(_weights(trend), [70], reason: period.label);
+        expect(trend.hasEnoughForChart, isFalse, reason: period.label);
+        expect(trend.allTimeHasEnough, isFalse, reason: period.label);
+        expect(trend.allTimeDays, 1, reason: period.label);
+      }
+    });
+
+    test('only future weights leave nothing to chart', () {
+      final trend = weightTrend(future, WeightPeriod.allTime, now: now);
+      expect(trend.points, isEmpty);
+      expect(trend.allTimeDays, 0);
+    });
+
+    test('future days do not make All time look sufficient', () {
+      final entries = [
+        _at('2026-10-01T06:00:00Z', 72), // only historical day outside 7 days
+        _at('2026-12-19T06:00:00Z', 70),
+      ];
+      final week = weightTrend(entries, WeightPeriod.week, now: now);
+      expect(week.points, isEmpty);
+      expect(week.allTimeHasEnough, isFalse);
+    });
+  });
+
+  group('weightTrend days and order', () {
+    test('keeps the latest weight of each Nepal day, in any input order', () {
+      final entries = [
+        _at('2026-12-16T12:00:00Z', 73), // Nepal 2026-12-16 17:45, latest
+        _at('2026-12-15T05:00:00Z', 70),
+        _at('2026-12-16T02:00:00Z', 72), // Nepal 2026-12-16 07:45
+        _at('2026-12-15T18:20:00Z', 71), // Nepal 2026-12-16 00:05
+      ];
+      final input = List.of(entries);
+      final trend = weightTrend(entries, WeightPeriod.week, now: now);
+      expect(_weights(trend), [70, 73]);
+      expect(entries, input, reason: 'the input is not changed');
+    });
+
+    test('one UTC date can hold two Nepal days', () {
+      final entries = [
+        _at('2026-12-15T18:00:00Z', 70), // Nepal 2026-12-15 23:45
+        _at('2026-12-15T18:30:00Z', 71), // Nepal 2026-12-16 00:15
+      ];
+      expect(_weights(weightTrend(entries, WeightPeriod.week, now: now)), [
+        70,
+        71,
+      ]);
+    });
+
+    test('two weights at the same instant keep the later one given', () {
+      final entries = [
+        _at('2026-12-16T06:00:00Z', 70),
+        _at('2026-12-16T06:00:00Z', 71),
+      ];
+      expect(_weights(weightTrend(entries, WeightPeriod.week, now: now)), [71]);
+    });
+
+    test('points are oldest first and cannot be changed', () {
+      final trend = weightTrend(
+        [_at('2026-12-17T06:00:00Z', 71), _at('2026-12-10T06:00:00Z', 70)],
+        WeightPeriod.month,
+        now: now,
+      );
+      expect(_weights(trend), [70, 71]);
+      expect(
+        () => trend.points.add(trend.points.first),
+        throwsUnsupportedError,
+      );
+    });
+
+    test('weights the server would refuse are left out', () {
+      final entries = [
+        _at('2026-12-10T06:00:00Z', double.nan),
+        _at('2026-12-11T06:00:00Z', double.infinity),
+        _at('2026-12-12T06:00:00Z', 0.5),
+        _at('2026-12-13T06:00:00Z', 500.5),
+        _at('2026-12-14T06:00:00Z', 1),
+        _at('2026-12-15T06:00:00Z', 500),
+      ];
+      final trend = weightTrend(entries, WeightPeriod.allTime, now: now);
+      expect(_weights(trend), [1, 500]);
+      expect(trend.allTimeDays, 2);
+    });
+
+    test('a refused weight never replaces a valid one on the same day', () {
+      final entries = [
+        _at('2026-12-16T02:00:00Z', 70),
+        _at('2026-12-16T09:00:00Z', double.nan),
+      ];
+      expect(_weights(weightTrend(entries, WeightPeriod.week, now: now)), [70]);
+    });
+  });
+
+  group('fewer than two weights', () {
+    test('no weights', () {
+      final trend = weightTrend(const [], WeightPeriod.allTime, now: now);
+      expect(trend.points, isEmpty);
+      expect(trend.hasEnoughForChart, isFalse);
+      expect(trend.allTimeHasEnough, isFalse);
+      expect(trend.allTimeDays, 0);
+    });
+
+    test('one weight', () {
+      final trend = weightTrend(
+        [_at('2026-12-17T06:00:00Z', 70)],
+        WeightPeriod.week,
+        now: now,
+      );
+      expect(trend.hasEnoughForChart, isFalse);
+      expect(trend.allTimeHasEnough, isFalse);
+    });
+
+    test('two weights on one day are a single point', () {
+      final trend = weightTrend(
+        [_at('2026-12-17T02:00:00Z', 70), _at('2026-12-17T09:00:00Z', 71)],
+        WeightPeriod.allTime,
+        now: now,
+      );
+      expect(_weights(trend), [71]);
+      expect(trend.hasEnoughForChart, isFalse);
+    });
+
+    test('suggests All time when only older days have enough', () {
+      final entries = [
+        _at('2026-10-01T06:00:00Z', 72),
+        _at('2026-12-17T06:00:00Z', 70),
+      ];
+      final week = weightTrend(entries, WeightPeriod.week, now: now);
+      expect(week.hasEnoughForChart, isFalse);
+      expect(week.allTimeHasEnough, isTrue);
+      final allTime = weightTrend(entries, WeightPeriod.allTime, now: now);
+      expect(allTime.hasEnoughForChart, isTrue);
+      expect(allTime.allTimeHasEnough, isFalse);
+    });
+  });
+
+  test('period labels and lengths', () {
+    expect(
+      [for (final period in WeightPeriod.values) period.label],
+      ['7 days', '30 days', 'All time'],
+    );
+    expect(
+      [for (final period in WeightPeriod.values) period.days],
+      [7, 30, null],
+    );
+  });
+
+  test('nepalDate is the Nepal calendar date at UTC midnight', () {
+    expect(
+      nepalDate(DateTime.parse('2026-12-17T18:15:00Z')),
+      DateTime.utc(2026, 12, 18),
+    );
+    expect(
+      nepalDate(DateTime.parse('2026-12-17T18:14:59Z')),
+      DateTime.utc(2026, 12, 17),
+    );
+  });
+}
