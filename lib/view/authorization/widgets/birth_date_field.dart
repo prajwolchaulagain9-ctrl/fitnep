@@ -11,6 +11,7 @@ class BirthDateField extends StatelessWidget {
     super.key,
     required this.controller,
     this.enabled = true,
+    this.isRequired = false,
     this.age,
     this.validator,
     this.errorText,
@@ -20,6 +21,7 @@ class BirthDateField extends StatelessWidget {
 
   final TextEditingController controller;
   final bool enabled;
+  final bool isRequired;
   final int? age;
   final FormFieldValidator<String>? validator;
   final String? errorText;
@@ -48,7 +50,7 @@ class BirthDateField extends StatelessWidget {
     textInputAction: TextInputAction.done,
     maxLength: 10,
     decoration: InputDecoration(
-      labelText: 'Date of birth',
+      labelText: isRequired ? 'Date of birth *' : 'Date of birth',
       hintText: 'YYYY-MM-DD',
       floatingLabelBehavior: FloatingLabelBehavior.always,
       helperText: age == null ? 'Example: 2000-05-14 (A.D.)' : 'Age $age',

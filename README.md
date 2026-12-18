@@ -1,103 +1,152 @@
 # FitNep
 
 FitNep is a Flutter app for Android and iOS that connects nutrition clients with
-their dietitian and care team. Clients can choose a program, complete intake,
-view their published meal plan, and track daily meals. The app uses Riverpod and
-GoRouter, Firebase Auth and Firestore, and a TypeScript API hosted on Render.
-Clients and care-team members can choose light or dark mode. FitNep restores the
-saved appearance on startup.
+their dietitian and care team. Clients choose a program, complete intake,
+attend a consultation, and receive a meal plan they can follow day by day.
+The app uses Riverpod and GoRouter, Firebase Auth and Firestore, and a
+TypeScript API hosted on Render. FitNep restores the user's light or dark
+appearance setting on startup.
 
-## Current project status
+## Current app flow
 
-Sprint 4 snapshot as of 10 December 2026.
-
-| Role | Available workflows |
-| --- | --- |
-| Client | Email and Google sign-in, email verification, password recovery, program selection, payment proof, onboarding progress, health intake, consultation details, My Plan, daily meal tracking, notifications, and privacy preferences |
-| Dietitian | Assigned clients, consent-protected intake and records, consultation scheduling and agenda, catalogue-based nutrition plans, 15-day meal plans, meal library, exchange lists, plan submission, and plan version history |
-| Admin | User roles and staff accounts, client assignments, package catalogue and history, manual payment verification, and audit logs |
-| Staff | Dedicated dashboard, assigned clients and onboarding progress, diet plan review and publication, notifications, and profile. Payment verification and audit access depend on the permissions granted to the staff account. |
+Sprint 5 is in progress. US44 adds published nutrition totals to **My Plan**
+and plan-based BMI check-ins to **Progress**.
 
 ### Client journey
 
-1. Sign up, verify the account, and accept the privacy policy. Initial setup
-   supports height in centimetres or feet and inches, weight in kilograms, and a
-   BMI estimate. **Skip for now** opens the client dashboard.
-2. Choose a program and upload payment proof. An authorized admin or staff
-   member verifies the payment. The checkout uses manual review.
-3. Open **Health intake** from the dashboard or **Profile**. The four-step form
-   autosaves the draft and resumes at the same step on the same device. Required
-   screening fields are marked with `*` and offer explicit **No** or **None**
-   answers where applicable. The alternate contact email is optional. Clients
-   can start a draft before payment and submit after verification. Date of birth
-   and guardian consent, where applicable, are checked before submission.
+1. Sign up or sign in with email or Google. Complete email verification when
+   prompted and accept the privacy policy. Initial setup supports height in
+   centimetres or feet and inches, weight in kilograms, and a BMI estimate.
+   **Skip for now** opens **Home**.
+2. Open **Packages**, choose a program, and submit payment proof. An admin or
+   staff member with payment permission verifies it manually. **Membership**
+   shows the program status and payment history.
+3. Open **Health intake** from **Home** when prompted or use **Profile → Health
+   information**. The four-step form autosaves the draft and resumes at the same
+   step on the same device. Required fields use `*` and offer **No** or **None**
+   where applicable. An alternate contact email is optional. Clients can start
+   a draft before payment and submit after verification. The app checks date of
+   birth and guardian consent where applicable before submission.
 4. The assigned dietitian reviews the intake and schedules a consultation.
-   The client can open consultation details from **Consultations**.
-5. The dietitian submits the plan for review. Assigned staff can return it for
-   changes or approve and publish it once payment is verified, health intake is
-   submitted, and the consultation is complete.
-6. **My Plan** shows the published schedule, portions, version, and publication
-   date. A previously loaded plan can be opened offline on the same device.
-   The **Meals** card uses Nepal dates and shows the selected day's meals and
-   their **Pending**, **Logged**, or **Skipped** status. Clients can browse the
-   plan dates and record a status for today's meals.
+   Open **Consultation** to see upcoming and past appointments and their details.
+5. Follow the payment, intake, consultation, and publication steps on the Home
+   progress card. The meal plan appears when assigned staff publish it.
+6. Open **My Plan**, choose **Meals** inside the published plan card, and select
+   a **Plan day**. The card shows the plan version, publication date, portions,
+   and calories, protein, carbs, and fat for the day and each meal.
+   Partial totals show how many portions were excluded. Plans without usable
+   nutrition values show **Nutrition totals unavailable**. The newest cached
+   plan can be reopened offline on the same device.
+7. Use the separate **Meals** shortcut at the top of **My Plan** to browse
+   plan dates in Nepal time. The publication date is Day 1 for newly published
+   plans. Record today's meals as **Logged** or **Skipped**. Meals awaiting a
+   status show **Pending**.
 
-### Sprint 4 features
+**Home** shows BMI and weight from the latest submitted measurements, with
+initial setup as a fallback. **Quick access → Progress** opens BMI, check-ins,
+and weight history. The first BMI check-in is due 15 days after the first
+verified meal plan publication. A new check-in opens every 15 days on the
+Nepal calendar. When it is due, select **Record check-in** on **Home** or
+**Progress**, confirm or update height and weight, and submit the saved intake.
+An unchanged measurement can count. **Progress** shows the saved check-in and
+the next due date. The optional weight reminder has its own schedule.
 
-- **US34 · View my published diet plan.** The client can open their own published
-  plan, see its day-by-day schedule, and reopen a previously loaded plan offline.
-- **US35 · See today's meals.** Daily Meals displays foods, portions, and any
-  scheduled times. It supports browsing plan dates and saves the client's meal
-  statuses by date, plan version, and meal.
-- **US37 · Upload a photo of my meal.** The backend accepts private, validated
-  photos for scheduled meals when the client enables **Share meal photos**.
-  It verifies the published plan, version, Nepal date, and meal key, including
-  an original published revision. Reusing the upload ID prevents duplicate
-  photos when retrying. Clients can read their own meal photos through the
-  protected API, and the assigned care team can read them while sharing is
-  enabled. Flutter models and a repository handle uploads, metadata, and
-  previews. From **Meals**, clients can take or select a photo for a scheduled
-  meal, review it, then tap **Upload photo**. The app saves the photo and upload
-  ID in an account-specific queue on the device before sending. It retries
-  pending photos when the signed-in app reconnects. **Meals** also lets clients
-  retry or remove queued photos. The queue holds up to six photos at a time.
-  Open **Uploaded meal photos** from **Meals** to browse the upload history
-  and view a protected preview. Dietitians and staff can open an assigned
-  client's **Records and diet plans** and choose **Meal photos** under
-  **Record category** when the client enables sharing.
+**Explore** opens the client
+stories page, **Wellness Essentials** shows a coming-soon screen, and **Workout
+Routine** is locked. Sleep and step cards show **Not connected**. **Support
+Chat** is in the bottom navigation and currently shows a coming-soon screen.
+Use the Home bell for notifications and the avatar for **Profile**, where
+clients can edit health information, privacy preferences, and reminder settings.
 
-### Create and publish a plan
+### Admin workspace
 
-1. As the assigned dietitian, open **Assigned clients**, select a client, and
-   choose **Open records and diet plans**.
-2. Choose **Create new plan** to use the food catalogue and nutrition editor, or
-   **New 15-day plan** to work from the assigned-client and previous-plan view.
-   In the catalogue editor, select **Add food**, enter the **Assigned amount**,
-   choose a **Plan day** and **Meal**, then select **Use amount**.
-3. Tap a portion to change its amount, day, or meal, or select **Replace food**.
-   Review the calories, protein, carbs, and fat by meal and day. The editor flags
-   portions with missing nutrition and excludes them from the totals. Choose a
-   catalogue entry again with **Replace food** to refresh its nutrition in the
-   draft. Resolve allergy or dietary restriction warnings before submitting.
-4. Select **Save plan**, then submit it. The client's care team needs at least
-   one active staff member to receive the submission.
-5. As assigned staff, open **New Diet Plan Submitted** and select **Review this
-   plan**, or open the client's **Records and diet plans**. Select **Approve and
-   publish** or **Return for changes**. The dietitian sees the return note when
-   editing. After publication, the client sees the plan in **My Plan**.
+- Use **Clients** to view client accounts, assigned dietitians, onboarding
+  status, and payment history. In **Users and roles**, use **Assign care team**
+  on the client account to choose their dietitian and staff reviewers.
+- Use **Payments** to verify submitted payment proofs or reject them with a
+  reason. Use **Package management** and **Package history** to maintain the
+  program catalogue, including goal-based programs.
+- Use **Staff accounts** and **Users and roles** to manage accounts, roles, and
+  staff permissions. Staff access to the payment or plan review queue can be
+  granted here. Admins can open **Audit logs** and view plans for clients they
+  are assigned to.
 
-Dietitians can reuse portions from their **Meal library** and make substitutions
-using **Exchange lists**. Saved portions keep the nutrition values and reference
-sizes for their plan version. Older portions can remain **Unscheduled** or be
-assigned a day and meal. Staff see the saved totals when reviewing, admins on
-the care team can see them under **View diet plans**, and clients can see them
-after publication under **View nutrition** or from a diet plan notification.
+### Dietitian workspace
 
-For a catalogue check, assign **50 g of Chiura** to breakfast and **100 g of
-Bhat** to lunch on Day 1. The daily totals should be **309 kcal, 6.34 g protein,
-68.35 g carbs, and 1.14 g fat**. Change the Bhat to **150 g** and check that the
-total becomes **373.5 kcal**. Save and submit the plan, then check that the staff
-review and the client's published plan show the same saved totals.
+The dietitian dashboard shows assigned clients, clients awaiting plan review,
+today's consultations, and plans to prepare or revise. Use **Clients** to open
+an assignment and **Agenda** to manage consultations.
+
+1. Open the assigned client and use **Open full intake form** to review submitted
+   information when sharing is enabled. Schedule the consultation and mark it
+   complete after it takes place.
+2. Select **Open records and diet plans**. **Create New Plan** opens the
+   catalogue editor. **Previous Plans** lets you review assigned clients,
+   previous plans, intake, and weight history before opening the same editor.
+3. With **Day-wise meals**, use the day roller to switch days, **+** to add
+   days in batches, and **Copy day** to reuse meals. Select a meal, choose
+   **Add food**, enter the **Assigned amount**, and tap **Use amount**. With
+   **Flat food list**, choose the day and meal in the amount dialog.
+4. Review the calories, protein, carbs, and fat by meal and day. The editor
+   identifies portions with missing nutrition and excludes them from the
+   totals. **Replace food** refreshes a catalogue item's nutrition in the draft.
+   Address allergy and dietary restriction warnings before submitting.
+5. Select **Save plan**, then **Submit for review**. The client needs
+   **Share nutrition records** enabled and an active staff reviewer on their care
+   team.
+   Use the plan history to review prior versions. If staff return a plan,
+   review the note, make the changes, and resubmit.
+
+The **Meal library** provides reusable meals, and **Exchange lists** provides
+alternatives in the day-wise editor. Published plans keep the saved nutrition
+values and reference sizes for their version. Unscheduled portions appear
+separately from scheduled totals. Free-text meals remain readable and show
+nutrition totals as unavailable.
+
+### Staff review and publication
+
+1. Find the submitted plan in the **New Diet Plan Submitted** notification,
+   in the client's **Records and diet plans**, or under **Plan reviews** when
+   queue access is enabled.
+2. Review the saved meals, portions, and warnings. **Return for changes**
+   sends a note to the assigned dietitian. **Approve and publish** makes the
+   plan available in **My Plan** after payment is verified, intake is submitted,
+   and the consultation is complete.
+
+Staff can follow their assigned clients' onboarding progress from **Clients**.
+Payment verification and audit-log access depend on the staff account's
+permissions.
+
+### Meal photos
+
+The client enables **Profile → Privacy preferences → Share meal photos**,
+then opens **My Plan → Meals** using the shortcut at the top. On a scheduled
+meal, take or select a photo, preview it, and tap **Upload photo**. The app
+queues up to six pending photos per account on the device and retries them
+when the signed-in app reconnects. Each retry reuses its upload ID to avoid
+duplicates. Clients can retry or remove pending photos, or browse protected
+previews under **Uploaded meal photos**.
+
+While sharing is enabled, assigned staff can open the client's **Records and diet
+plans** and select **Meal photos** under **Record category**.
+
+### Check published nutrition totals and BMI
+
+1. In **Create New Plan**, add **50 g of Chiura** to breakfast and **100 g of
+   Bhat** to lunch on Day 1. The meal totals should be **180 kcal** and **129
+   kcal**. The daily total should be **309 kcal, 6.34 g protein, 68.35 g carbs,
+   and 1.14 g fat**.
+2. Save and submit the plan, then approve and publish it as assigned staff.
+   Sign in as the client, open **My Plan → published plan card → Meals**, and
+   select **Day 1**. Compare the daily and meal totals with the saved plan.
+3. If the plan contains another day, switch to it with **Plan day** and check
+   that the meals and totals match that day.
+4. Open **Progress**. Check that the BMI uses the latest submitted height
+   and weight. With a first publication at least 15 days ago and a check-in
+   due, select **Record check-in**, update or confirm the measurements, advance
+   through the saved intake, and select **Save check-in**. Verify **Recorded**
+   and the next check-in date. Another intake submission in the same cycle
+   replaces that cycle's reading.
 
 ## Run the app
 
@@ -125,6 +174,15 @@ flutter run -d <device-id> --dart-define=AUTO_LOCAL_BACKEND=false
 See the [local and Render backend setup](docs/backend-selection.md) for the local
 API start command, Android USB forwarding, and troubleshooting.
 
+### Run Flutter checks before pushing
+
+Run the same dependency, formatting, analysis, and test checks as GitHub Actions
+from the repository root. On Windows, use Git Bash.
+
+```bash
+bash scripts/check-flutter.sh
+```
+
 ### Local demo with seeded accounts
 
 Use Node.js **22**, Java **21** or newer, and the Firebase CLI. In one terminal,
@@ -146,6 +204,10 @@ flutter run -d <device-id> --dart-define=USE_FIREBASE_EMULATORS=true \
 
 Sign in with the emulator password `FitnepDemo123!`. Each client below starts
 with a verified demo membership and is assigned to the dietitian in the same row.
+These accounts are seeded only in the local `demo-fitnep` emulator. A normal
+debug launch uses the live Firebase project, where they do not exist, and will
+report that the email or password is incorrect. Launch with the emulator
+defines shown above before signing in.
 
 | Program | Client | Assigned dietitian |
 | --- | --- | --- |
@@ -158,11 +220,39 @@ with a verified demo membership and is assigned to the dietitian in the same row
 - Use `demo-admin@fitnep.test` for payment review and client assignment. Add
   `demo-staff@fitnep.test` to the client's care team to review and publish plans.
   The unassigned dietitian account is `demo-dietitian@fitnep.test`.
-- For an end-to-end My Plan or Daily Meals check, complete the client's intake
-  and consultation, then publish a plan with meals scheduled for the selected
-  date. The demo seeds sample nutrition records and descriptive plan versions.
+- For an end-to-end check, complete the client's intake and consultation, then
+  publish a catalogue-based plan to check nutrition totals in **My Plan**.
+  To check meal tracking, use the separate **Meals** shortcut and choose a date
+  covered by the published plan. The demo seeds sample nutrition records and
+  descriptive plan versions.
 - For a physical Android phone or the Windows startup script, see the
   [local demo guide](docs/free-demo.md).
+
+## Test measurements and progress photos (US42)
+
+The client opens **Home → Progress → Update measurements**, edits height and
+weight in the existing intake form, then submits it. Submitted versions appear
+in dated measurement history. Height and weight remain the supported measurements.
+
+For photos, turn on **Profile → Privacy preferences → Share progress photos**.
+Open **Progress → Add progress photo**, select the camera or gallery, review
+the preview, then tap **Upload photo**. **View photo history** lists saved photos
+with the newest first. Tap a date to open a protected, zoomable preview.
+
+The assigned dietitian opens **Clients → client → Records and diet plans**.
+Select **Measurement history** to see dated height and weight, or **Progress
+photos → View photo history**. Measurement reads require **Share nutrition
+records**. Photo reads require **Share progress photos**. Other clients,
+unassigned dietitians, staff and admins cannot read this progress history.
+
+Turn progress photo sharing off as the client. Further uploads are blocked.
+The client retains access to saved photos. The dietitian loses access, including
+an open preview after the next access check (on app resume or within 30 seconds
+while the app is active). These photos use a separate consent from routine meal photos.
+
+For live testing, deploy the updated API to Render and rebuild or fully restart
+Flutter with this checkout. The local demo uses the API in the local checkout.
+No Firebase document migration is required.
 
 ## Test customer reminder settings
 
@@ -273,10 +363,9 @@ notification.
 
 ### Test Android weight update reminders
 
-Weight history comes from submitted **Health information** (Health Intake)
-versions, not from saved drafts. There was no existing weight update cadence.
-FitNEP schedules nothing until the customer both enables **Weight Update
-Reminders** and configures a schedule.
+Weight history uses submitted versions of **Health information**. FitNep
+schedules weight reminders after the client enables **Weight Update Reminders**
+and sets a schedule.
 
 1. Run the updated demo API and Android app. For live Firebase, deploy the
    updated API and Firestore rules before testing.

@@ -19,6 +19,8 @@ it("gives clients the publication date of the visible plan, not the draft", () =
   assert.equal(plan?.title, "Published plan");
   assert.equal(plan?.created_at, createdAt.toDate().toISOString());
   assert.equal(plan && "published_at" in plan && plan.published_at, publishedAt.toDate().toISOString());
+  const managed = publicDietPlan("plan", { ...document, status: "published" }, false, consultationCompletedAt);
+  assert.equal(managed && "published_at" in managed && managed.published_at, publishedAt.toDate().toISOString());
   assert.equal(publicDietPlan("plan", { ...document, published: undefined }, true, consultationCompletedAt), null);
   assert.equal(publicDietPlan("plan", document, true, null), null);
 });
@@ -169,6 +171,17 @@ describe("day-wise plan content", () => {
       [{ meals: [meal({ items: [{ food_id: "bhat-cooked", amount: 0 }] })] }],
     ];
     for (const input of invalid) assert.throws(() => parsePlanDays(input), AccountInputError, JSON.stringify(input));
+  });
+
+  it("allows unfinished days in drafts but still requires at least one meal", () => {
+    const days = parsePlanDays([
+      { meals: [{ title: "Breakfast", items: [{ food_id: "bhat-cooked", amount: 100 }] }] },
+      { meals: [] },
+    ], { allowEmptyDays: true });
+    assert.equal(days.length, 2);
+    assert.deepEqual(days[1], { meals: [] });
+    assert.throws(() => parsePlanDays([{ meals: [] }], { allowEmptyDays: true }),
+      /Add at least one meal before saving/);
   });
 
   it("accepts a long but realistic plan", () => {

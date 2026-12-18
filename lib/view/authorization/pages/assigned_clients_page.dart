@@ -128,6 +128,7 @@ class _AssignedClientsPageState extends ConsumerState<AssignedClientsPage> {
     await context.pushNamed(
       AppRoutes.assignedClientRecordsName,
       pathParameters: {'id': client.id},
+      extra: client.fullName,
     );
     if (mounted) await _reload();
   }

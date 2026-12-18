@@ -1,17 +1,60 @@
 import 'dart:async';
 
+import 'package:fitnep/model/client/client_bmi_check_in.dart';
+import 'package:fitnep/model/client/client_health_measurements.dart';
+import 'package:fitnep/model/client/queued_weight_record.dart';
+import 'package:fitnep/model/client/weight_record.dart';
+import 'package:fitnep/model/client/weight_progress.dart';
 import 'package:fitnep/model/notifications/weight_reminder_schedule.dart';
 import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
 import 'package:fitnep/model/shared/nepal_time.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/repo/client/weight_queue_store.dart';
+import 'package:fitnep/repo/client/weight_repository.dart';
 import 'package:fitnep/repo/notifications/reminder_preferences_repository.dart';
 import 'package:fitnep/view/client/pages/client_wellness_page.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/widgets/ui/fitnep_ui.dart';
 import 'package:fitnep/viewmodel/client/client_dashboard_providers.dart';
+import 'package:fitnep/viewmodel/client/meal_adherence_provider.dart';
 import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _MockWeightStore extends WeightQueueStore {
+  @override
+  Future<List<QueuedWeightRecord>> read(String uid) async =>
+      <QueuedWeightRecord>[];
+
+  @override
+  Future<List<QueuedWeightRecord>> update(
+    String uid,
+    List<QueuedWeightRecord> Function(List<QueuedWeightRecord>) change,
+  ) async => change(<QueuedWeightRecord>[]);
+}
+
+class _MockWeightRepository extends WeightRepository {
+  @override
+  Future<List<WeightRecord>> getWeightHistory(String clientId) async =>
+      <WeightRecord>[];
+
+  @override
+  Future<WeightRecord?> getWeightForDate(String clientId, String date) async =>
+      null;
+
+  @override
+  Future<bool> weightRecordExists(String clientId, String date) async => false;
+
+  @override
+  Future<void> addWeightRecord(WeightRecord record) async {}
+
+  @override
+  Future<void> updateWeightRecord(WeightRecord record) async {}
+
+  @override
+  Future<void> replaceWeightRecord(WeightRecord record) async {}
+}
 
 void main() {
   test('weight updates follow the configured cadence and Nepal dates', () {
@@ -47,6 +90,33 @@ void main() {
     expect(nextPeriod.nextDueAt, nextDue);
   });
 
+  test('BMI moves to the next cycle at midnight in Nepal', () {
+    final checkIn = ClientBmiCheckIn.fromJson({
+      'schedule': {'every_days': 15, 'first_due_date': '2026-12-15'},
+      'current_check_in': {
+        'cycle_start_date': '2026-12-15',
+        'recorded_at': '2026-12-15T03:00:00Z',
+        'bmi': 22.9,
+      },
+    })!;
+    final start = DateTime.utc(2026, 12, 14, 18, 15);
+    final next = start.add(const Duration(days: 15));
+    expect(
+      checkIn.periodAt(start.subtract(const Duration(seconds: 1))).status,
+      WeightUpdateStatus.upcoming,
+    );
+    expect(
+      checkIn.periodAt(next.subtract(const Duration(seconds: 1))).status,
+      WeightUpdateStatus.completed,
+    );
+    expect(checkIn.periodAt(next).dueAt, next);
+    expect(checkIn.isDueAt(next), isTrue);
+    expect(
+      checkIn.periodAt(next.add(const Duration(days: 1))).status,
+      WeightUpdateStatus.overdue,
+    );
+  });
+
   test('age and first name helpers', () {
     expect(ageFromBirthDate('2000-06-15', DateTime(2026, 6, 14)), 25);
     expect(ageFromBirthDate('2000-06-15', DateTime(2026, 6, 15)), 26);
@@ -56,9 +126,82 @@ void main() {
     expect(firstNameOf(' '), isNull);
     const snapshot = ClientHealthSnapshot(heightCm: 160, weightKg: 64, age: 30);
     expect(snapshot.bmi!.bmi, 25);
-    expect(snapshot.bmiFor(56)!.headline, 'Normal weight');
+    const teen = ClientHealthSnapshot(heightCm: 160, weightKg: 56, age: 17);
+    expect(teen.bmi!.category, isNull);
+    expect(teen.bmi!.headline, 'Age-specific assessment needed');
     expect(const ClientHealthSnapshot(weightKg: 60).bmi, isNull);
   });
+
+  test('a legacy weight uses the last valid submitted height or setup', () {
+    final legacy = MeasurementEntry.fromJson(
+      _record('legacy', 60, '2026-03-01T04:00:00Z', height: 0),
+    )!;
+    final previous = MeasurementEntry.fromJson(
+      _record('previous', 65, '2026-02-01T04:00:00Z', height: 170),
+    )!;
+    const setup = ClientOnboardingProgress(
+      status: ClientOnboardingStatus.completed,
+      heightCm: 160,
+      weightKg: 64,
+    );
+    expect(legacy.heightCm, isNull);
+    final withPrevious = ClientHealthSnapshot.fromSaved(
+      history: [previous, legacy],
+      setup: setup,
+    );
+    expect(withPrevious.heightCm, 170);
+    expect(withPrevious.weightKg, 60);
+    final withSetup = ClientHealthSnapshot.fromSaved(
+      history: [legacy],
+      setup: setup,
+    );
+    expect(withSetup.heightCm, 160);
+    expect(withSetup.weightKg, 60);
+  });
+
+  test(
+    'history keeps partial measurements and sorts submitted records',
+    () async {
+      const clientId = 'wellness-client';
+      final api = _HistoryApi([
+        {
+          'recorded_at': '2026-03-01T09:45:00+05:45',
+          'details': {'height_cm': 172},
+        },
+        _record('older', 65, '2026-02-01T04:00:00Z'),
+        _record('invalid', 0, '2026-04-01T04:00:00Z'),
+      ]);
+      final container = ProviderContainer(
+        overrides: [authorizationRepositoryProvider.overrideWithValue(api)],
+      );
+      addTearDown(container.dispose);
+      final weights = container.listen(
+        clientWeightHistoryProvider(clientId),
+        (_, _) {},
+      );
+      addTearDown(weights.close);
+
+      final history = await container.read(
+        clientMeasurementHistoryProvider(clientId).future,
+      );
+      expect(history.map((entry) => entry.recordedAt), [
+        DateTime.utc(2026, 2, 1, 4),
+        DateTime.utc(2026, 3, 1, 4),
+      ]);
+      expect(history.first.heightCm, isNull);
+      expect(history.last.weightKg, isNull);
+      final snapshot = ClientHealthSnapshot.fromSaved(history: history);
+      expect(snapshot.heightCm, 172);
+      expect(snapshot.weightKg, 65);
+      expect(
+        (await container.read(clientWeightHistoryProvider(clientId).future))
+            .single
+            .weightKg,
+        65,
+      );
+      expect(api.paths, ['clients/wellness-client/weight-history']);
+    },
+  );
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     testWidgets('wellness page shows BMI and history at 320px 2x ($mode)', (
@@ -69,8 +212,12 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final api = _HistoryApi([
-        _record('v2', 62.5, '2026-03-01T04:00:00Z'),
+        _record('v2', 62.5, '2026-03-01T04:00:00Z', height: 175),
         _record('v1', 65, '2026-01-01T04:00:00Z'),
+        {
+          'recorded_at': '2026-02-01T04:00:00Z',
+          'details': {'height_cm': 170.18},
+        },
       ]);
       await tester.pumpWidget(_app(api, mode: mode, textScale: 2));
       await tester.pumpAndSettle();
@@ -78,8 +225,8 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(api.paths, ['clients/wellness-client/weight-history']);
       expect(find.byKey(const Key('client_wellness_bmi_card')), findsOneWidget);
-      // Latest weight 62.5 kg with the setup height of 160 cm.
-      expect(find.text('24.4 kg/m²'), findsOneWidget);
+      // Latest intake has both 62.5 kg and 175 cm.
+      expect(find.text('20.4 kg/m²'), findsOneWidget);
       expect(find.text('Normal weight'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.byKey(const Key('client_wellness_weight_history')),
@@ -88,40 +235,562 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Latest recorded weight'), findsOneWidget);
-      expect(find.text('62.5 kg'), findsNWidgets(2));
-      final localizations = MaterialLocalizations.of(
-        tester.element(find.byType(ClientWellnessPage)),
+      expect(find.text('62.5 kg'), findsOneWidget);
+      Finder row(String date) => find.ancestor(
+        of: find.textContaining('$date 1, 2026'),
+        matching: find.byType(ListTile),
       );
       expect(
-        find.text(localizations.formatMediumDate(DateTime.utc(2026, 3, 1))),
+        find.descendant(of: row('Mar'), matching: find.text('Height · 175 cm')),
         findsOneWidget,
       );
       expect(
-        find.text(localizations.formatMediumDate(DateTime.utc(2026, 1, 1))),
+        find.descendant(
+          of: row('Mar'),
+          matching: find.text('Weight · 62.5 kg'),
+        ),
         findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: row('Feb'),
+          matching: find.text('Height · 170.18 cm'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: row('Feb'),
+          matching: find.textContaining('Weight'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: row('Jan'), matching: find.text('Weight · 65 kg')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: row('Jan'),
+          matching: find.textContaining('Height'),
+        ),
+        findsNothing,
+      );
+      expect(
+        tester.getTopLeft(row('Mar')).dy,
+        lessThan(tester.getTopLeft(row('Feb')).dy),
+      );
+      expect(
+        tester.getTopLeft(row('Feb')).dy,
+        lessThan(tester.getTopLeft(row('Jan')).dy),
       );
       expect(find.textContaining('since first record'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Update measurements'),
+        -150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Update measurements'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('View photo history'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Add progress photo'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('Update'), findsNothing);
-      expect(find.byType(FilledButton), findsNothing);
     });
   }
 
-  testWidgets('wellness page explains missing data without actions', (
-    tester,
-  ) async {
+  group('weight chart periods', () {
+    final records = [
+      _daysAgo('v5', 1, 70.2),
+      _daysAgo('v4', 3, 70.8),
+      _daysAgo('v3', 20, 71.5),
+      _daysAgo('v2', 100, 73),
+      // Two weights on one Nepal day: only the later one is plotted.
+      _daysAgo('v1', 100, 74, earlier: true),
+    ];
+
+    testWidgets('defaults to 7 days and switches without reloading', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final api = _HistoryApi(records);
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      await _showMeasurement(tester, _chart);
+      await tester.pumpAndSettle();
+
+      expect(_selectedPeriod(tester), WeightPeriod.week);
+      expect(_chartDates(tester), [_dayAgo(3), _dayAgo(1)]);
+      expect(_chartValues(tester), [70.8, 70.2]);
+      final chart = tester.widget<TrendLineChart>(_chart);
+      expect(chart.showValueAxis, isTrue);
+      expect(chart.interactive, isTrue);
+      expect(chart.unit, ' kg');
+      expect(
+        tester.getSemantics(_chart).label,
+        startsWith('Weight trend, last 7 days. 2 entries from '),
+      );
+
+      await _choose(tester, WeightPeriod.month);
+      expect(_selectedPeriod(tester), WeightPeriod.month);
+      expect(_chartDates(tester), [_dayAgo(20), _dayAgo(3), _dayAgo(1)]);
+
+      await _choose(tester, WeightPeriod.allTime);
+      expect(_selectedPeriod(tester), WeightPeriod.allTime);
+      expect(_chartDates(tester), [
+        _dayAgo(100),
+        _dayAgo(20),
+        _dayAgo(3),
+        _dayAgo(1),
+      ]);
+      expect(_chartValues(tester), [73, 71.5, 70.8, 70.2]);
+
+      await _choose(tester, WeightPeriod.week);
+      expect(_chartDates(tester), hasLength(2));
+      await _showMeasurement(tester, find.text('Weight · 74 kg'));
+      expect(find.byIcon(Icons.straighten_outlined), findsNWidgets(5));
+      expect(api.paths, hasLength(1), reason: 'periods never reload');
+      semantics.dispose();
+    });
+
+    testWidgets('one recent weight suggests All time when it has enough', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(_HistoryApi([_daysAgo('v2', 2, 70), _daysAgo('v1', 45, 72)])),
+      );
+      await tester.pumpAndSettle();
+      expect(_chart, findsNothing);
+      await _showMeasurement(
+        tester,
+        find.text('Add at least two weights to see a trend.'),
+      );
+      expect(
+        find.text('Add at least two weights to see a trend.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('your full history has'), findsOneWidget);
+      await _choose(tester, WeightPeriod.month);
+      expect(_chart, findsNothing);
+      expect(_showAllTime, findsOneWidget);
+      await tester.ensureVisible(_showAllTime);
+      await tester.tap(_showAllTime);
+      await tester.pumpAndSettle();
+      expect(_selectedPeriod(tester), WeightPeriod.allTime);
+      expect(_chartDates(tester), [_dayAgo(45), _dayAgo(2)]);
+    });
+
+    testWidgets('without two days of weights every period explains why', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(
+          _HistoryApi([
+            _daysAgo('v2', 1, 70),
+            _daysAgo('v1', 1, 71, earlier: true),
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final period in WeightPeriod.values) {
+        await _choose(tester, period);
+        expect(_chart, findsNothing, reason: period.label);
+        expect(
+          find.text('Add at least two weights to see a trend.'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('More weight updates are needed'),
+          findsOneWidget,
+        );
+        expect(_showAllTime, findsNothing);
+      }
+      // The history list keeps both entries.
+      await _showMeasurement(tester, find.text('Weight · 71 kg'));
+      expect(find.text('Weight · 70 kg'), findsOneWidget);
+    });
+
+    testWidgets('loading shows no empty state, and errors can be retried', (
+      tester,
+    ) async {
+      final api = _HistoryApi(records, failures: 1)..hold = Completer<void>();
+      await tester.pumpWidget(_app(api));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsWidgets);
+      expect(find.textContaining('No weight history yet'), findsNothing);
+      expect(
+        find.text('Add at least two weights to see a trend.'),
+        findsNothing,
+      );
+      expect(_chart, findsNothing);
+
+      api.hold!.complete();
+      await tester.pumpAndSettle();
+      await _showMeasurement(
+        tester,
+        find.text('Your measurement history could not be loaded.'),
+      );
+      expect(
+        find.text('Your measurement history could not be loaded.'),
+        findsOneWidget,
+      );
+      expect(_chart, findsNothing);
+      await tester.scrollUntilVisible(
+        find.widgetWithText(OutlinedButton, 'Try again').last,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Try again').last);
+      await tester.pumpAndSettle();
+      expect(api.paths, hasLength(2));
+      expect(
+        find.text('Your measurement history could not be loaded.'),
+        findsNothing,
+      );
+      expect(_selectedPeriod(tester), WeightPeriod.week);
+      expect(_chartDates(tester), hasLength(2));
+    });
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets('chart fits 320px at 2x text (${mode.name})', (tester) async {
+        tester.view.physicalSize = const Size(320, 2400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          _app(_HistoryApi(records), mode: mode, textScale: 2),
+        );
+        await tester.pumpAndSettle();
+        for (final period in WeightPeriod.values) {
+          await _choose(tester, period);
+          expect(tester.takeException(), isNull, reason: period.label);
+          expect(_chart, findsOneWidget);
+          final chartBox = tester.getRect(_chart);
+          expect(chartBox.left, greaterThanOrEqualTo(0));
+          expect(chartBox.right, lessThanOrEqualTo(320));
+        }
+      });
+    }
+  });
+
+  group('meal adherence', () {
+    testWidgets('shows today so far, upcoming meals and past days', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final api = _HistoryApi(const [], adherence: _weekWithPlan);
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      expect(api.adherenceQueries, [
+        {'from': '2026-12-12', 'to': '2026-12-18'},
+      ]);
+      await _showAdherence(tester, _adherence);
+      final card = find.descendant(of: _adherence, matching: find.byType(Text));
+      String texts() => tester
+          .widgetList<Text>(card)
+          .map((text) => text.data ?? '')
+          .join(' | ');
+
+      // Today is provisional and labelled so.
+      expect(find.text('So far today'), findsOneWidget);
+      expect(find.text('In progress'), findsOneWidget);
+      expect(find.text('50%'), findsOneWidget);
+      expect(
+        find.text(
+          '1 meal is not due yet. It is not counted until its time has '
+          'passed or you record it.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .getSemantics(
+              find.byKey(const Key('client_wellness_adherence_today')),
+            )
+            .label,
+        'So far today, 50 percent. 1 logged, 0 skipped, 1 not recorded, '
+        '1 upcoming.',
+      );
+      // Past days use the server's percentages, newest first.
+      expect(find.text('67%'), findsOneWidget);
+      expect(find.text('0%'), findsOneWidget);
+      expect(find.text('No plan'), findsNWidgets(4));
+      expect(find.text('Upcoming 1'), findsOneWidget);
+      expect(find.text('Upcoming 0'), findsNothing);
+      expect(find.text('Logged 2'), findsOneWidget);
+      expect(find.text('Skipped 1'), findsOneWidget);
+      final localizations = MaterialLocalizations.of(
+        tester.element(find.byType(ClientWellnessPage)),
+      );
+      final dec17 = localizations.formatMediumDate(DateTime.utc(2026, 12, 17));
+      final dec12 = localizations.formatMediumDate(DateTime.utc(2026, 12, 12));
+      expect(
+        tester
+            .getSemantics(
+              find.byKey(
+                const ValueKey('client_wellness_adherence_day_2026-12-17'),
+              ),
+            )
+            .label,
+        '$dec17, 67 percent. 2 logged, 1 skipped, 0 not recorded.',
+      );
+      expect(texts().indexOf(dec17), lessThan(texts().indexOf(dec12)));
+      expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
+      semantics.dispose();
+    });
+
+    testWidgets('nothing due today shows no percentage, never 0%', (
+      tester,
+    ) async {
+      final api = _HistoryApi(
+        const [],
+        adherence: (from, to) => _adherenceResponse(from, to, {
+          to: _planDay(to, planned: 2, upcoming: 2, today: true),
+        }),
+      );
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      await _showAdherence(tester, _adherence);
+      expect(find.text('So far today'), findsOneWidget);
+      expect(find.text('Nothing due yet'), findsOneWidget);
+      expect(find.textContaining('%'), findsNothing);
+      expect(find.textContaining('2 meals are not due yet'), findsOneWidget);
+    });
+
+    testWidgets('no planned meals shows an empty state', (tester) async {
+      final api = _HistoryApi(const []);
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      final empty = find.byKey(const Key('client_wellness_adherence_empty'));
+      await _showAdherence(tester, empty);
+      expect(
+        find.textContaining('No meals were planned for you in the last 7'),
+        findsOneWidget,
+      );
+      expect(_adherence, findsNothing);
+      expect(find.text('So far today'), findsNothing);
+      expect(find.textContaining('%'), findsNothing);
+    });
+
+    testWidgets('a past-only plan says today has no meals', (tester) async {
+      final api = _HistoryApi(
+        const [],
+        adherence: (from, to) => _adherenceResponse(from, to, {
+          '2026-12-15': _planDay(
+            '2026-12-15',
+            planned: 2,
+            logged: 2,
+            percent: 100,
+          ),
+        }),
+      );
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      await _showAdherence(tester, _adherence);
+      expect(find.text('No meals are planned for today.'), findsOneWidget);
+      expect(find.text('So far today'), findsNothing);
+      expect(find.text('100%'), findsOneWidget);
+    });
+
+    testWidgets('loading, then an error that can be retried', (tester) async {
+      final api = _HistoryApi(
+        const [],
+        adherence: _weekWithPlan,
+        adherenceFailures: 1,
+      )..adherenceHold = Completer<void>();
+      await tester.pumpWidget(_app(api));
+      await tester.pump();
+      await tester.pump();
+      // Still loading: the spinner keeps animating, so no pumpAndSettle here.
+      await tester.scrollUntilVisible(
+        find.text('Meal plan adherence'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsWidgets);
+      expect(
+        find.byKey(const Key('client_wellness_adherence_empty')),
+        findsNothing,
+      );
+      expect(find.textContaining('%'), findsNothing);
+
+      api.adherenceHold!.complete();
+      await tester.pumpAndSettle();
+      final retry = find.byKey(const Key('client_wellness_adherence_retry'));
+      await _showAdherence(tester, retry);
+      expect(
+        find.text('Your meal adherence could not be loaded.'),
+        findsOneWidget,
+      );
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(api.adherenceQueries, hasLength(2));
+      await _showAdherence(tester, _adherence);
+      expect(find.text('So far today'), findsOneWidget);
+      expect(
+        find.text('Your meal adherence could not be loaded.'),
+        findsNothing,
+      );
+    });
+
+    for (final (name, broken)
+        in <(String, Map<String, dynamic> Function(String, String))>[
+          (
+            'a missing day',
+            (from, to) {
+              final response = _weekWithPlan(from, to);
+              (response['days'] as List).removeAt(2);
+              return response;
+            },
+          ),
+          (
+            'counts that do not add up',
+            (from, to) => _adherenceResponse(from, to, {
+              to: {
+                ..._planDay(
+                  to,
+                  planned: 3,
+                  logged: 1,
+                  percent: 33,
+                  today: true,
+                ),
+                'not_recorded': 5,
+              },
+            }),
+          ),
+          (
+            'a percentage over 100',
+            (from, to) => _adherenceResponse(from, to, {
+              '2026-12-16': _planDay(
+                '2026-12-16',
+                planned: 1,
+                logged: 1,
+                percent: 140,
+              ),
+            }),
+          ),
+          (
+            'a different range',
+            (from, to) => _adherenceResponse('2026-12-11', to),
+          ),
+          ('no days list', (from, to) => {'from': from, 'to': to, 'today': to}),
+        ]) {
+      testWidgets('an unexpected response ($name) shows the error', (
+        tester,
+      ) async {
+        await tester.pumpWidget(_app(_HistoryApi(const [], adherence: broken)));
+        await tester.pumpAndSettle();
+        await _showAdherence(
+          tester,
+          find.byKey(const Key('client_wellness_adherence_error')),
+        );
+        expect(
+          find.text('Your meal adherence could not be loaded.'),
+          findsOneWidget,
+        );
+        expect(_adherence, findsNothing);
+        expect(find.textContaining('%'), findsNothing);
+      });
+    }
+
+    testWidgets('the weight chart and its periods are unaffected', (
+      tester,
+    ) async {
+      final api = _HistoryApi(
+        [_daysAgo('v2', 1, 70.2), _daysAgo('v1', 3, 70.8)],
+        adherence: _weekWithPlan,
+        adherenceFailures: 1,
+      );
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      // The adherence failure leaves the weight chart working.
+      await _showMeasurement(tester, _chart);
+      await tester.pumpAndSettle();
+      expect(_selectedPeriod(tester), WeightPeriod.week);
+      expect(_chartDates(tester), [_dayAgo(3), _dayAgo(1)]);
+      await _choose(tester, WeightPeriod.allTime);
+      expect(_chartDates(tester), hasLength(2));
+      expect(api.paths, hasLength(1));
+      expect(
+        api.adherenceQueries,
+        hasLength(1),
+        reason: 'periods never reload',
+      );
+      expect(
+        find.text('Your meal adherence could not be loaded.'),
+        findsOneWidget,
+      );
+    });
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets('fits 320px at 2x text (${mode.name})', (tester) async {
+        tester.view.physicalSize = const Size(320, 2400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          _app(
+            _HistoryApi(const [], adherence: _weekWithPlan),
+            mode: mode,
+            textScale: 2,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _showAdherence(tester, find.text('So far today'));
+        await _showAdherence(tester, find.text('67%'));
+        expect(tester.takeException(), isNull);
+        final box = tester.getRect(_adherence);
+        expect(box.left, greaterThanOrEqualTo(0));
+        expect(box.right, lessThanOrEqualTo(320));
+      });
+    }
+  });
+
+  testWidgets('wellness page explains missing measurements', (tester) async {
     await tester.pumpWidget(
       _app(_HistoryApi(const []), heightCm: null, weightKg: null),
     );
     await tester.pumpAndSettle();
     expect(find.text('BMI not available'), findsOneWidget);
-    expect(find.textContaining('No weight history yet'), findsOneWidget);
+    expect(find.textContaining('Check-ins start 15 days'), findsOneWidget);
+    expect(find.textContaining('No measurements yet'), findsOneWidget);
     expect(find.text('No weight update schedule set.'), findsOneWidget);
     expect(
       find.text('Set a schedule in Notification Settings'),
       findsOneWidget,
     );
     expect(find.byType(FilledButton), findsNothing);
+  });
+
+  testWidgets('the due BMI check-in shows the saved reading after refresh', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final today = nepalWallClock(now).toIso8601String().substring(0, 10);
+    final api = _HistoryApi(const [])
+      ..bmiSchedule = {'every_days': 15, 'first_due_date': today};
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Due today'), findsOneWidget);
+    expect(find.text('Record check-in'), findsOneWidget);
+    api.currentCheckIn = {
+      'cycle_start_date': today,
+      'recorded_at': now.toUtc().toIso8601String(),
+      'bmi': 21.7,
+    };
+    final context = tester.element(find.byType(ClientWellnessPage));
+    final loaded = await ProviderScope.containerOf(context)
+        .refresh(clientBmiCheckInProvider('wellness-client').future);
+    expect(loaded?.periodAt(now).status, WeightUpdateStatus.completed);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Recorded'), findsOneWidget);
+    expect(find.textContaining('21.7 kg/m² recorded'), findsOneWidget);
+    expect(find.textContaining('Next check-in'), findsOneWidget);
+    expect(find.text('Record check-in'), findsNothing);
   });
 
   testWidgets('a saved completion advances the next date with reminders off', (
@@ -176,6 +845,8 @@ Widget _app(
   retry: (_, _) => null,
   overrides: [
     authorizationRepositoryProvider.overrideWithValue(api),
+    // 10:00 in Nepal on 2026-12-18: the last seven days are Dec 12 to 18.
+    mealAdherenceClockProvider.overrideWithValue(() => _adherenceNow),
     reminderPreferencesProvider('wellness-client')
         .overrideWith((ref) => preferences ?? Stream.value(_preferences())),
     clientOnboardingProgressProvider.overrideWith(
@@ -185,6 +856,8 @@ Widget _app(
         weightKg: weightKg,
       ),
     ),
+    weightQueueStoreProvider.overrideWithValue(_MockWeightStore()),
+    weightRepositoryProvider.overrideWithValue(_MockWeightRepository()),
   ],
   child: MaterialApp(
     theme: AppTheme.light,
@@ -212,17 +885,103 @@ ReminderPreferences _preferences({
   isSaving: false,
 );
 
-Map<String, dynamic> _record(String id, num weight, String at) => {
-  'id': id,
-  'details': {'weight_kg': weight},
-  'recorded_at': at,
-};
+final _chart = find.byKey(const Key('client_wellness_weight_chart'));
+final _showAllTime = find.byKey(const Key('client_wellness_show_all_time'));
+
+/// The same time of day [days] days ago, so its Nepal date is [days] back.
+final _now = DateTime.now().toUtc();
+
+Map<String, dynamic> _daysAgo(
+  String id,
+  int days,
+  num weight, {
+  bool earlier = false,
+}) => _record(
+  id,
+  weight,
+  _now
+      .subtract(Duration(days: days, minutes: earlier ? 1 : 0))
+      .toIso8601String(),
+);
+
+DateTime _dayAgo(int days) => nepalDate(_now.subtract(Duration(days: days)));
+
+WeightPeriod _selectedPeriod(WidgetTester tester) =>
+    WeightPeriod.values.singleWhere(
+      (period) => tester
+          .widget<ChoiceChip>(
+            find.byKey(ValueKey('client_wellness_period_${period.name}')),
+          )
+          .selected,
+    );
+
+Future<void> _showMeasurement(WidgetTester tester, Finder target) async {
+  await tester.scrollUntilVisible(
+    target,
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _choose(WidgetTester tester, WeightPeriod period) async {
+  final chip = find.byKey(ValueKey('client_wellness_period_${period.name}'));
+  // The page list builds lazily: scroll until the chip exists.
+  await tester.scrollUntilVisible(
+    chip,
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(chip);
+  await tester.pumpAndSettle();
+}
+
+List<DateTime> _chartDates(WidgetTester tester) => [
+  for (final point in tester.widget<TrendLineChart>(_chart).points) point.date!,
+];
+
+List<double> _chartValues(WidgetTester tester) => [
+  for (final point in tester.widget<TrendLineChart>(_chart).points) point.value,
+];
+
+Map<String, dynamic> _record(String id, num weight, String at, {num? height}) =>
+    {
+      'id': id,
+      'details': {'weight_kg': weight, 'height_cm': ?height},
+      'recorded_at': at,
+    };
 
 class _HistoryApi extends Fake implements AuthorizationRepository {
-  _HistoryApi(this.records);
+  _HistoryApi(
+    this.records, {
+    this.failures = 0,
+    this.adherence,
+    this.adherenceFailures = 0,
+  });
 
   final List<Map<String, dynamic>> records;
   final paths = <String>[];
+  Map<String, dynamic>? bmiSchedule;
+  Map<String, dynamic>? currentCheckIn;
+
+  /// The meal-adherence `data` for a request; by default no plan on any day.
+  final Map<String, dynamic> Function(String from, String to)? adherence;
+
+  /// The query of every meal-adherence request.
+  final adherenceQueries = <Map<String, dynamic>?>[];
+
+  /// How many meal-adherence requests fail before one succeeds.
+  int adherenceFailures;
+
+  /// When set, meal-adherence requests wait for it.
+  Completer<void>? adherenceHold;
+
+  /// How many history requests fail before one succeeds.
+  int failures;
+
+  /// When set, history requests wait for it.
+  Completer<void>? hold;
 
   @override
   Future<Map<String, dynamic>> request(
@@ -232,6 +991,19 @@ class _HistoryApi extends Fake implements AuthorizationRepository {
     Map<String, dynamic>? query,
   }) async {
     expect(method, 'GET');
+    if (path == 'clients/wellness-client/bmi-check-in-schedule') {
+      return {'schedule': bmiSchedule, 'current_check_in': currentCheckIn};
+    }
+    if (path == 'clients/wellness-client/meal-adherence') {
+      adherenceQueries.add(query);
+      await adherenceHold?.future;
+      if (adherenceFailures > 0) {
+        adherenceFailures--;
+        throw StateError('meal adherence unavailable');
+      }
+      final from = query!['from'] as String, to = query['to'] as String;
+      return (adherence ?? _adherenceResponse)(from, to);
+    }
     expect(path, 'profile/me');
     return {
       'account': {
@@ -254,6 +1026,103 @@ class _HistoryApi extends Fake implements AuthorizationRepository {
   }) async {
     expect(key, 'records');
     paths.add(path);
+    await hold?.future;
+    if (failures > 0) {
+      failures--;
+      throw StateError('weight history unavailable');
+    }
     return records;
   }
+}
+
+final _adherenceNow = DateTime.parse('2026-12-18T04:15:00Z');
+
+Map<String, dynamic> _noPlanDay(String date, String today) => {
+  'date': date,
+  'has_plan': false,
+  'in_progress': date == today,
+  'planned': 0,
+  'logged': 0,
+  'skipped': 0,
+  'not_recorded': 0,
+  'upcoming': 0,
+  'adherence_percent': null,
+};
+
+/// A response for the range: no plan on any day unless [days] gives one.
+Map<String, dynamic> _adherenceResponse(
+  String from,
+  String to, [
+  Map<String, Map<String, dynamic>> days = const {},
+]) {
+  final first = DateTime.parse('${from}T00:00:00Z');
+  final last = DateTime.parse('${to}T00:00:00Z');
+  return {
+    'from': from,
+    'to': to,
+    'today': to,
+    'time_zone': 'Asia/Kathmandu',
+    'days': [
+      for (
+        var day = first;
+        !day.isAfter(last);
+        day = day.add(const Duration(days: 1))
+      )
+        days[day.toIso8601String().substring(0, 10)] ??
+            _noPlanDay(day.toIso8601String().substring(0, 10), to),
+    ],
+  };
+}
+
+Map<String, dynamic> _planDay(
+  String date, {
+  required int planned,
+  int logged = 0,
+  int skipped = 0,
+  int upcoming = 0,
+  int? percent,
+  bool today = false,
+}) => {
+  'date': date,
+  'has_plan': true,
+  'in_progress': today,
+  'planned': planned,
+  'logged': logged,
+  'skipped': skipped,
+  'not_recorded': planned - logged - skipped - upcoming,
+  'upcoming': upcoming,
+  'adherence_percent': percent,
+};
+
+/// Today: 1 logged, 1 not recorded, 1 upcoming (50% so far); two past days
+/// with plans and the rest without.
+Map<String, dynamic> _weekWithPlan(String from, String to) =>
+    _adherenceResponse(from, to, {
+      '2026-12-18': _planDay(
+        '2026-12-18',
+        planned: 3,
+        logged: 1,
+        upcoming: 1,
+        percent: 50,
+        today: true,
+      ),
+      '2026-12-17': _planDay(
+        '2026-12-17',
+        planned: 3,
+        logged: 2,
+        skipped: 1,
+        percent: 67,
+      ),
+      '2026-12-16': _planDay('2026-12-16', planned: 3, percent: 0),
+    });
+
+final _adherence = find.byKey(const Key('client_wellness_adherence'));
+
+Future<void> _showAdherence(WidgetTester tester, Finder target) async {
+  await tester.scrollUntilVisible(
+    target,
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
 }

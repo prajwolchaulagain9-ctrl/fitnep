@@ -36,8 +36,8 @@ export function createFitnepDependencies(auth: Auth, db: Firestore, photoStorage
   const privatePhotoStorage = photoStorage ?? (emulator ? undefined : cloudinaryPhotoStorageFromEnv());
   const proofStorage = privatePhotoStorage ?? (emulator ? emulatorProofStorage(db) : undefined);
   const accounts = new FirestoreAccountService(db, auth);
-  const preferences = new FirestorePrivacyPreferencesRepository(db);
   const auditWriter = new FirestoreAuditWriter(db);
+  const preferences = new FirestorePrivacyPreferencesRepository(db, auditWriter);
   const notificationRepository = new FirestoreNotificationRepository(db);
   const staffAccountRepository = new FirebaseStaffAccountRepository(auth, db);
   const packageService = new FirestorePackageService(db);

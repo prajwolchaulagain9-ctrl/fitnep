@@ -16,6 +16,7 @@ class ConsultationCard extends ConsumerWidget {
     this.manage = false,
     this.assigned = false,
     this.compact = false,
+    this.hideCompleted = false,
     super.key,
   });
 
@@ -28,6 +29,7 @@ class ConsultationCard extends ConsumerWidget {
   /// client-scoped endpoint instead of `/consultations/me`.
   final bool assigned;
   final bool compact;
+  final bool hideCompleted;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -49,15 +51,21 @@ class ConsultationCard extends ConsumerWidget {
       error: (error, _) => manage
           ? _ErrorCard(error: error, onRetry: () => ref.invalidate(provider))
           : const SizedBox.shrink(),
-      data: (items) => !manage && items.isEmpty
-          ? const SizedBox.shrink()
-          : _Content(
-              clientId: clientId,
-              consultations: items,
-              manage: manage,
-              assigned: assigned,
-              compact: compact,
-            ),
+      data: (items) {
+        final visibleItems = hideCompleted
+            ? items
+                  .where((item) => item.status != ConsultationStatus.completed)
+                  .toList()
+            : items;
+        if (!manage && visibleItems.isEmpty) return const SizedBox.shrink();
+        return _Content(
+          clientId: clientId,
+          consultations: visibleItems,
+          manage: manage,
+          assigned: assigned,
+          compact: compact,
+        );
+      },
     );
   }
 }

@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:typed_data';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +12,7 @@ import '../../../model/authorization/diet_plan_meals.dart';
 import '../../../model/client/published_diet_plan.dart';
 import '../../../model/nutrition/diet_plan_day.dart' as named;
 import '../../../model/nutrition/diet_plan_food.dart' as nutrition;
+import '../../shared/progress_timestamp.dart';
 import '../../routes/app_routes.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../consultations/widgets/consultation_card.dart';
@@ -21,6 +20,9 @@ import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/authorization/published_diet_plan_cache.dart';
 import '../../../repo/authorization/published_diet_plans.dart';
 import '../../../viewmodel/client/offline_published_plan.dart';
+import '../../../viewmodel/client/client_dashboard_providers.dart'
+    show clientMeasurementHistoryProvider;
+import '../../../viewmodel/client/meal_adherence_provider.dart';
 import '../../../viewmodel/client/meal_photo_history_controller.dart';
 import '../../../model/onboarding/onboarding_journey.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
@@ -32,15 +34,18 @@ import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../nutrition/widgets/plan_changes_requested.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/client_plan_card.dart';
+import '../widgets/client_progress_section.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../widgets/diet_plan_meal_widgets.dart';
 import 'diet_plan_editor_page.dart';
 import 'new_fifteen_day_plan_page.dart';
 import '../../shared/status_badges.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../client/pages/progress_photo_history_page.dart';
 import '../../client/widgets/client_bottom_navigation.dart';
 import '../../client/widgets/client_plan_content.dart';
 import '../../client/widgets/meal_photo_history_section.dart';
+import '../../client/widgets/client_dashboard_cards.dart';
 import '../../client/widgets/saved_plan_fallback.dart';
 
 class ClientRecordsPage extends ConsumerStatefulWidget {
@@ -63,12 +68,31 @@ class ClientRecordsPage extends ConsumerStatefulWidget {
 
 class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   static const categories = {
+    'progress-summary': 'Progress summary',
     'nutrition-records': 'Nutrition records',
     'meal-photos': 'Meal photos',
     'progress-photos': 'Progress photos',
     'activity-data': 'Device activity',
-    'weight-history': 'Weight history',
+    'weight-history': 'Measurement history',
   };
+
+  /// Routine meal photos are for the client and assigned staff only; the
+  /// server refuses dietitians and admins, so the category is hidden for them.
+  static bool _showsMealPhotos(FitNepRole? role) =>
+      role == FitNepRole.client || role == FitNepRole.staff;
+
+  static bool _showsProgress(FitNepRole? role) =>
+      role == FitNepRole.client || role == FitNepRole.dietitian;
+
+  static Map<String, String> _categoriesFor(FitNepRole? role) => {
+    for (final entry in categories.entries)
+      if ((entry.key != 'progress-summary' || role == FitNepRole.dietitian) &&
+          (entry.key != 'meal-photos' || _showsMealPhotos(role)) &&
+          ((entry.key != 'progress-photos' && entry.key != 'weight-history') ||
+              _showsProgress(role)))
+        entry.key: entry.value,
+  };
+
   late String category;
   late Future<_WorkspaceContents> contents;
   String? error;
@@ -77,13 +101,19 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   bool _refreshing = false;
   late final AppLifecycleListener _lifecycle;
   late final Timer _refreshTimer;
+  final _workspaceScroll = ScrollController();
+  bool _recordsOpen = false;
   String? _existingSubmissionPlanId;
+  String? _recentPlanId;
   String get clientPath => 'clients/${Uri.encodeComponent(widget.clientId)}';
   @override
   void initState() {
     super.initState();
     final requested = widget.initialCategory;
-    category = requested != null && categories.containsKey(requested)
+    final available = _categoriesFor(
+      ref.read(routeSessionProvider).value?.role,
+    );
+    category = requested != null && available.containsKey(requested)
         ? requested
         : 'nutrition-records';
     _load();
@@ -99,12 +129,23 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   void dispose() {
     _lifecycle.dispose();
     _refreshTimer.cancel();
+    _workspaceScroll.dispose();
     super.dispose();
   }
 
   void _refreshVisible() {
     if (!saving && (ModalRoute.isCurrentOf(context) ?? true)) {
       unawaited(_refresh());
+    }
+  }
+
+  void _toggleRecords() {
+    setState(() {
+      _recordsOpen = !_recordsOpen;
+      if (_recordsOpen) _load();
+    });
+    if (_recordsOpen && _workspaceScroll.hasClients) {
+      _workspaceScroll.jumpTo(0);
     }
   }
 
@@ -118,6 +159,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final clientId = widget.clientId;
     final plansOnly = widget.plansOnly;
     final selectedCategory = category;
+    final recordsOpen = _recordsOpen;
     final plansPath = '$clientPath/diet-plans';
     final recordsPath = selectedCategory == 'weight-history'
         ? '$clientPath/weight-history'
@@ -125,7 +167,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final session = await ref.read(routeSessionProvider.future);
     final isClient = session?.role == FitNepRole.client;
     final (records, managedPlans, publishedPlans) = await (
-      plansOnly || selectedCategory == 'meal-photos'
+      plansOnly ||
+              (session?.role == FitNepRole.dietitian && !recordsOpen) ||
+              selectedCategory == 'progress-summary' ||
+              selectedCategory == 'meal-photos' ||
+              selectedCategory == 'progress-photos'
           ? Future.value(
               const _WorkspaceSection<Map<String, dynamic>>([], null),
             )
@@ -159,6 +205,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     _refreshing = true;
     _invalidateOnboarding();
     ref.invalidate(clientConsultationsProvider(widget.clientId));
+    if (_recordsOpen && category == 'progress-summary') {
+      ref.invalidate(clientMeasurementHistoryProvider(widget.clientId));
+      ref.invalidate(clientMealAdherenceProvider(widget.clientId));
+    }
     final viewerId = ref.read(routeSessionProvider).asData?.value?.uid;
     if (category == 'meal-photos' && viewerId != null) {
       ref.invalidate(
@@ -196,9 +246,64 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     if (mounted) ref.invalidate(mealPhotoHistoryControllerProvider(target));
   }
 
-  Future<void> _editPlan(Map<String, dynamic> plan) async {
+  Future<String?> _askRevisionReason() => showDialog<String>(
+    context: context,
+    builder: (context) => const _PlanReasonDialog(
+      key: Key('revision_reason_dialog'),
+      title: 'Why are you revising this plan?',
+      label: 'Revision reason',
+      actionLabel: 'Continue',
+    ),
+  );
+
+  Future<void> _editPlan(Map<String, dynamic> selectedPlan) async {
     final viewer = ref.read(routeSessionProvider).value;
     if (viewer == null || viewer.role != FitNepRole.dietitian) return;
+    var plan = selectedPlan;
+    var status = AssignedClientPlanStatus.fromApi(plan['status']);
+    ReturnedPlanRevisionContext? revisionContext;
+    if (status == AssignedClientPlanStatus.returned) {
+      final repository = ref.read(authorizationRepositoryProvider);
+      final planId = Uri.encodeComponent(plan['id'] as String);
+      try {
+        final result = await repository.request('diet-plans/$planId');
+        if (!mounted) return;
+        if (result['diet_plan'] case final Map<String, dynamic> detail) {
+          plan = detail;
+          status = AssignedClientPlanStatus.fromApi(plan['status']);
+        }
+      } on AuthorizationFailure catch (failure) {
+        if (mounted) setState(() => error = failure.message);
+        return;
+      }
+      if (status == AssignedClientPlanStatus.returned) {
+        var clientName = plan['client_name'] as String?;
+        if (clientName == null) {
+          try {
+            final profile = await repository.request('$clientPath/profile');
+            if (profile['client'] case {'full_name': final String name}) {
+              clientName = name;
+            }
+          } on AuthorizationFailure {
+            // The client reference still identifies the plan.
+          }
+        }
+        revisionContext = ReturnedPlanRevisionContext(
+          clientId: widget.clientId,
+          clientName: clientName,
+        );
+      }
+    }
+    if (!mounted) return;
+    final requiresReason =
+        status == AssignedClientPlanStatus.returned ||
+        status == AssignedClientPlanStatus.approved ||
+        status == AssignedClientPlanStatus.published ||
+        (status == AssignedClientPlanStatus.draft &&
+            plan['revision_reason'] == null &&
+            (plan['return_reason'] != null || plan['published_at'] != null));
+    final revisionReason = requiresReason ? await _askRevisionReason() : null;
+    if (!mounted || (requiresReason && revisionReason == null)) return;
     // Stored 15-day structured plans keep their dedicated editor.
     if (plan['days'] != null &&
         !named.DietPlanDay.isCatalogueDays(plan['days'])) {
@@ -209,10 +314,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             clientId: widget.clientId,
             viewerId: viewer.uid,
             plan: plan,
+            revisionContext: revisionContext,
             onSave: (submission) => _requestPlan({
               ...submission,
               'draft': true,
               'version': plan['version'] ?? 1,
+              'revision_reason': ?revisionReason,
             }, plan: plan),
           ),
         ),
@@ -231,7 +338,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     // portion editor; the 15-day editor preserves those portions as well.
     if (plan['food_items'] != null ||
         named.DietPlanDay.isCatalogueDays(plan['days'])) {
-      await _editNutritionPlan(plan);
+      await _editNutritionPlan(
+        plan: plan,
+        revisionReason: revisionReason,
+        revisionContext: revisionContext,
+      );
       return;
     }
     await showDialog<void>(
@@ -244,21 +355,27 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           ...submission,
           'draft': true,
           'revision': plan['revision'],
+          'revision_reason': ?revisionReason,
         }, plan: plan),
       ),
     );
   }
 
-  Future<void> _editNutritionPlan([Map<String, dynamic>? plan]) async {
-    if (saving ||
-        ref.read(routeSessionProvider).value?.role != FitNepRole.dietitian) {
-      return;
-    }
+  Future<void> _editNutritionPlan({
+    Map<String, dynamic>? plan,
+    String? revisionReason,
+    ReturnedPlanRevisionContext? revisionContext,
+  }) async {
+    final viewer = ref.read(routeSessionProvider).value;
+    if (saving || viewer == null || viewer.role != FitNepRole.dietitian) return;
     final requestId = plan == null ? newPackageRequestId() : null;
-    await showDialog<void>(
+    await showDialog<bool>(
       context: context,
       builder: (_) => DietPlanEditor(
+        clientId: widget.clientId,
+        viewerId: viewer.uid,
         plan: plan,
+        revisionContext: revisionContext,
         onSave: (submission) => _savePlan(
           {
             ...submission,
@@ -267,6 +384,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               'food_items': submission['food_items'] ?? const [],
             if (plan != null) 'version': plan['version'] ?? 1,
             'request_id': ?requestId,
+            'revision_reason': ?revisionReason,
           },
           plan: plan,
           showPageError: false,
@@ -275,7 +393,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     );
   }
 
-  Future<void> _createStructuredPlan() async {
+  Future<void> _openFifteenDayWorkspace() async {
     final viewer = ref.read(routeSessionProvider).value;
     if (viewer == null || viewer.role != FitNepRole.dietitian || saving) {
       return;
@@ -287,8 +405,15 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         builder: (_) => NewFifteenDayPlanPage(
           initialClientId: widget.clientId,
           viewerId: viewer.uid,
+          recentPlanId: _recentPlanId,
           onSave: (clientId, submission) => _requestPlan(
-            {...submission, 'draft': true, 'request_id': requestId},
+            {
+              ...submission,
+              'draft': true,
+              if (!submission.containsKey('days'))
+                'food_items': submission['food_items'] ?? const [],
+              'request_id': requestId,
+            },
             plan: null,
             clientId: clientId,
           ),
@@ -390,6 +515,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             data: submission,
           );
       if (!mounted) return null;
+      if (plan == null) _rememberCreatedPlan(response, widget.clientId);
       var refreshList = true;
       if (submission['action'] == 'submit') {
         final saved = response['plan'];
@@ -451,14 +577,26 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final planPath = plan == null
         ? ''
         : '/${Uri.encodeComponent(plan['id'] as String)}';
-    await ref
+    final response = await ref
         .read(authorizationRepositoryProvider)
         .request(
           '$path/diet-plans$planPath',
           method: plan == null ? 'POST' : 'PATCH',
           data: submission,
         );
-    if (mounted) _invalidateOnboarding(targetId);
+    if (!mounted) return;
+    if (plan == null) _rememberCreatedPlan(response, targetId);
+    _invalidateOnboarding(targetId);
+  }
+
+  void _rememberCreatedPlan(Map<String, dynamic> response, String clientId) {
+    if (response['plan'] case {'id': final String id} when id.isNotEmpty) {
+      if (clientId == widget.clientId) _recentPlanId = id;
+      return;
+    }
+    throw const AuthorizationFailure(
+      'Could not confirm the new plan was saved. Check the plan list before retrying.',
+    );
   }
 
   Future<void> _replacePlan(Map<String, dynamic> plan) async {
@@ -527,10 +665,14 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final theme = Theme.of(context);
     final viewer = ref.watch(routeSessionProvider).value;
     final role = viewer?.role;
+    final availableCategories = _categoriesFor(role);
+    final categoryAvailable = availableCategories.containsKey(category);
     final photoTarget = viewer == null
         ? null
         : (clientId: widget.clientId, viewerId: viewer.uid);
     final isClient = role == FitNepRole.client;
+    final canToggleRecords = !widget.plansOnly && role == FitNepRole.dietitian;
+    final showRecordsFirst = canToggleRecords && _recordsOpen;
     final mayManage = AuthorizationService(role)
         .hasPermission('manage_diet_plans');
     final mayManageConsultations = AuthorizationService(role)
@@ -547,6 +689,14 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               : 'Records and diet plans',
         ),
         actions: [
+          if (canToggleRecords)
+            IconButton(
+              tooltip: _recordsOpen ? 'Hide records' : 'Show records',
+              isSelected: _recordsOpen,
+              onPressed: _toggleRecords,
+              icon: const Icon(Icons.folder_outlined),
+              selectedIcon: const Icon(Icons.folder_open_outlined),
+            ),
           IconButton(
             tooltip: 'Refresh',
             onPressed: saving ? null : _refresh,
@@ -599,9 +749,105 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                 final hasPlans = isClient
                     ? publishedPlans.isNotEmpty
                     : managedPlans.isNotEmpty;
+                final recordsSection = <Widget>[
+                  if (!widget.plansOnly &&
+                      (!canToggleRecords || showRecordsFirst)) ...[
+                    if (!showRecordsFirst) const SizedBox(height: 24),
+                    Text(
+                      'Records',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: categoryAvailable ? category : null,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Record category',
+                      ),
+                      items: [
+                        for (final entry in availableCategories.entries)
+                          DropdownMenuItem(
+                            value: entry.key,
+                            child: Text(
+                              entry.value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null && value != category) {
+                          setState(() {
+                            category = value;
+                            _load();
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    if (!categoryAvailable)
+                      const Text('This record category is unavailable.')
+                    else if (category == 'progress-summary')
+                      ClientProgressSection(clientId: widget.clientId)
+                    else if (category == 'meal-photos') ...[
+                      if (photoTarget != null && _showsMealPhotos(role))
+                        MealPhotoHistorySection(
+                          target: photoTarget,
+                          onOpenPhoto: (photoId) =>
+                              _openMealPhoto(photoTarget, photoId),
+                        ),
+                    ] else if (category == 'progress-photos') ...[
+                      if (photoTarget != null && _showsProgress(role))
+                        OutlinedButton.icon(
+                          onPressed: () => ProgressPhotoHistoryPage.open(
+                            context,
+                            photoTarget,
+                          ),
+                          icon: const Icon(Icons.photo_library_outlined),
+                          label: const Text('View photo history'),
+                        ),
+                    ] else if (snapshot.connectionState ==
+                        ConnectionState.waiting)
+                      const FitLoadingState(label: 'Loading records')
+                    else ...[
+                      if (recordsError != null) Text(recordsError),
+                      if (records.isEmpty && recordsError == null)
+                        Text(
+                          'No entries yet for ${categories[category]!.toLowerCase()}.',
+                        ),
+                      for (final record in records)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: FitCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 4,
+                              children: [
+                                Text(
+                                  _recordedAt(record['recorded_at']),
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                for (final entry
+                                    in (record['details'] as Map).entries)
+                                  Text(switch ((category, entry.key)) {
+                                    ('weight-history', 'height_cm') =>
+                                      'Height: ${entry.value} cm',
+                                    ('weight-history', 'weight_kg') =>
+                                      'Weight: ${entry.value} kg',
+                                    _ =>
+                                      '${entry.key.toString().replaceAll('_', ' ')}: ${entry.value}',
+                                  }),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ],
+                ];
                 final workspace = RefreshIndicator(
                   onRefresh: _refresh,
                   child: ListView(
+                    controller: canToggleRecords ? _workspaceScroll : null,
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: isClient
                         ? ClientPlanContent.padding
@@ -612,6 +858,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                             16 + MediaQuery.paddingOf(context).bottom,
                           ),
                     children: [
+                      if (showRecordsFirst) ...[
+                        ...recordsSection,
+                        const SizedBox(height: 24),
+                      ],
                       Wrap(
                         alignment: WrapAlignment.spaceBetween,
                         crossAxisAlignment: WrapCrossAlignment.center,
@@ -631,16 +881,28 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                           ),
                           if (mayManage && plansError == null) ...[
                             OutlinedButton(
-                              onPressed: saving ? null : _createStructuredPlan,
-                              child: const Text('New 15-day plan'),
+                              onPressed: saving
+                                  ? null
+                                  : _openFifteenDayWorkspace,
+                              child: const Text(NewFifteenDayPlanPage.title),
                             ),
                             FilledButton(
                               onPressed: saving ? null : _editNutritionPlan,
-                              child: const Text('Create new plan'),
+                              child: const Text(createNewPlanTitle),
                             ),
                           ],
                         ],
                       ),
+                      // Today's meals and meal photos (the Meals page), the
+                      // same link the saved-plan view shows offline.
+                      if (isClient)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: ClientMealsShortcut(
+                            key: const Key('client_plan_meals_link'),
+                            onTap: () => context.push(AppRoutes.clientMeals),
+                          ),
+                        ),
                       if (plansError != null)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 16),
@@ -754,83 +1016,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                             ],
                           ),
                         ),
-                      if (!widget.plansOnly) ...[
-                        const SizedBox(height: 24),
-                        Text(
-                          'Records',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 8),
-                        DropdownButtonFormField<String>(
-                          initialValue: category,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Record category',
-                          ),
-                          items: [
-                            for (final entry in categories.entries)
-                              DropdownMenuItem(
-                                value: entry.key,
-                                child: Text(
-                                  entry.value,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: (value) {
-                            if (value != null) {
-                              setState(() {
-                                category = value;
-                                _load();
-                              });
-                            }
-                          },
-                        ),
-                        const SizedBox(height: 16),
-                        if (category == 'meal-photos') ...[
-                          if (photoTarget != null)
-                            MealPhotoHistorySection(
-                              target: photoTarget,
-                              onOpenPhoto: (photoId) =>
-                                  _openMealPhoto(photoTarget, photoId),
-                            ),
-                        ] else ...[
-                          if (recordsError != null) Text(recordsError),
-                          if (records.isEmpty && recordsError == null)
-                            Text(
-                              'No entries yet for ${categories[category]!.toLowerCase()}.',
-                            ),
-                          for (final record in records)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: FitCard(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  spacing: 4,
-                                  children: [
-                                    Text(
-                                      _recordedAt(record['recorded_at']),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleSmall,
-                                    ),
-                                    for (final entry
-                                        in (record['details'] as Map).entries)
-                                      Text(
-                                        '${entry.key.toString().replaceAll('_', ' ')}: ${entry.value}',
-                                      ),
-                                    if (category == 'progress-photos')
-                                      _ProtectedPhoto(
-                                        path:
-                                            '$clientPath/records/$category/${Uri.encodeComponent(record['id'] as String)}/photo',
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                        ],
-                      ],
+                      if (!canToggleRecords) ...recordsSection,
                     ],
                   ),
                 );
@@ -857,7 +1043,9 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final text = value is String ? value : '';
     final date = DateTime.tryParse(text);
     if (date == null) return text.isEmpty ? 'Date not recorded' : text;
-    return DateFormat.yMMMd().add_jm().format(date.toLocal());
+    return category == 'weight-history'
+        ? formatProgressTimestamp(context, date)
+        : DateFormat.yMMMd().add_jm().format(date.toLocal());
   }
 
   Widget _planCard(Map<String, dynamic> plan, FitNepRole? role) {
@@ -1120,6 +1308,7 @@ class _PublishPlanDialog extends StatelessWidget {
 
 class _PlanReasonDialog extends StatefulWidget {
   const _PlanReasonDialog({
+    super.key,
     required this.title,
     required this.label,
     required this.actionLabel,
@@ -1156,51 +1345,6 @@ class _PlanReasonDialogState extends State<_PlanReasonDialog> {
         child: Text(widget.actionLabel),
       ),
     ],
-  );
-}
-
-class _ProtectedPhoto extends ConsumerStatefulWidget {
-  const _ProtectedPhoto({required this.path});
-  final String path;
-  @override
-  ConsumerState<_ProtectedPhoto> createState() => _ProtectedPhotoState();
-}
-
-class _ProtectedPhotoState extends ConsumerState<_ProtectedPhoto> {
-  late Future<Response<List<int>>> photo;
-  @override
-  void initState() {
-    super.initState();
-    photo = ref
-        .read(authorizationRepositoryProvider)
-        .dio
-        .get<List<int>>(
-          widget.path,
-          options: Options(responseType: ResponseType.bytes),
-        );
-  }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder(
-    future: photo,
-    builder: (context, snapshot) {
-      if (snapshot.hasError) {
-        return const Text(
-          'This photo could not be loaded. Check your permission and connection.',
-        );
-      }
-      if (!snapshot.hasData) {
-        return const Padding(
-          padding: EdgeInsets.all(12),
-          child: CircularProgressIndicator(),
-        );
-      }
-      return Image.memory(
-        Uint8List.fromList(snapshot.data!.data!),
-        height: 220,
-        fit: BoxFit.contain,
-      );
-    },
   );
 }
 

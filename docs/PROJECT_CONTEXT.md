@@ -1,6 +1,6 @@
 # FitNEP project context
 
-Last updated: 2026-12-10
+Last updated: 2026-12-13
 
 ## Repository state
 
@@ -17,10 +17,19 @@ Last updated: 2026-12-10
   `c865185` (Flutter meal library, exchange lists and plan integration),
   both on top of `03c8a69`. The owner creates every commit manually.
 - US32 (publish confirmation and regression tests) is committed
-  (`ec9f0d4`). The staff-led approve-and-publish workflow (Phases 1–4) is
-  complete in the working tree on top of it; not yet committed and not yet
-  tested on a phone (2026-12-10).
-- Do not commit: `.scratch_emulators/`, the three `firebase-export-*` folders,
+  (`ec9f0d4`). The staff-led approve-and-publish workflow (Phases 1–4) was
+  tested by the owner on an Android phone and committed (`e5c108b`,
+  2026-12-10). The owner then merged further development work; `barsha`
+  was at `d1afd00` when UI/UX Phase 1 started (2026-12-11).
+- Support Chat backend B1–B5 is committed (`e042aea` B1, `065f9d6` B2,
+  `daee35e` B3, `ef8280e` B4+B5). On
+  2026-12-13 the owner committed, in order: `9c48ab7` dietitian D1 top bar
+  and navigation, `74675ac` client Support Chat tab (placeholder),
+  `abf3aa0` client Home health overview, `fc3fe7c` client navigation test
+  follow-up and `7af4744` Phase C Step 1 (Support Chat consent). Then
+  `1b6d741` D2b dietitian dashboard summary endpoint (backend) and
+  `c776d92` D2a dietitian Home redesign.
+- Do not commit: `.scratch_emulators/`, all `firebase-export-*` folders,
   `US-20-reference/`.
 
 ## Product
@@ -55,6 +64,694 @@ unless approved): chat, steps/water/sleep tracking, client self-booking of
 consultations, PDF download of plans (owner declined for now), a client
 "update weight" action, and full dietitian profiles (only the three
 approved names are shown until profile content is supplied).
+
+## UI/UX overview (owner decisions, 2026-12-11)
+
+Reference: the owner's overview document (client dashboard, navigation,
+Quick Access, staff support chat, AI assistant, escalation, dietitian
+workspace). It is a reference, not a pixel copy; the FitNep palette,
+cream backgrounds, Inter, Material 3, light/dark themes and `fitnep_ui`
+components stay unchanged.
+
+Owner decisions:
+- The six-step onboarding and its logic stay. Workout Routine is a
+  separate Quick Access feature, never an onboarding step; dietitians may
+  create and approve routines, AI never prescribes workouts.
+- Client tabs: Home, My Plan, Explore, Consultation. Bell and avatar at the
+  top right; privacy and sign-out in Profile. (Revised below: Explore
+  becomes Support Chat in Phase C.)
+- Meal photos are a core requirement: clients send a photo of every meal
+  (Breakfast, Lunch, Dinner or Snack) through Staff Support Chat; staff
+  review them and follow up. Dietitians never receive routine photos or
+  messages automatically. The "Share meal photos" consent needs a clear
+  explanation before chat work; access limits and audit logging stay.
+- Escalation: staff escalate only serious health-related text messages to
+  the assigned dietitian, who replies in the same conversation.
+- Wellness Essentials: no purchasing, payments or supplement
+  recommendations; maybe an information-only catalogue later.
+- Weight updates: staff record them; the design (with audit history) needs
+  owner approval before building.
+- AI assistant: separate from staff chat; general education, recipes and
+  app help only. No identifiable health data goes to an outside provider
+  until provider, data rules, privacy policy and consent are approved.
+- Emergency and escalation wording is drafted for owner review before it
+  appears in the app.
+
+Revised plan (owner-approved structure, 2026-12-11, after phone testing):
+- Quick Access on Home: Wellness Essentials, Workout Routine, Explore,
+  Progress (Explore replaces Nutrition). The carousel is on Home only.
+- Explore is the success-stories page: only stories, results and photos a
+  client explicitly consented to share, reviewed by authorised staff and
+  confirmed by the client; first name, initials or anonymous; separate
+  consent per photo and detail; withdrawal unpublishes immediately. No
+  sample or invented content; an empty state until approved content exists.
+- Final client tabs, exactly four in this order: Home, My Plan, Support Chat,
+  Consultation. The visible label is "Support Chat". Explore
+  is not kept as a fifth tab; it stays reachable from the Explore Quick
+  Access card on Home. (Original 2026-12-11 plan: keep Home, My Plan,
+  Explore, Consultation until the Phase C chat screens were ready.)
+  Current decision (owner, 2026-12-13): Support Chat replaced Explore in
+  the client bottom navigation on 2026-12-13, labelled "Support Chat". It
+  shows a placeholder for now; the actual chat UI is future work (Phase C).
+  See "Client UI updates, 2026-12-13".
+- Support Chat: one conversation per client with every active staff member
+  on the current care team (each reply records its sender; removed staff
+  lose access at once). Backend-enforced lock until the client's diet plan
+  is published (same server check as the onboarding plan step); not locked
+  again by membership expiry; deactivated accounts lose access. Separate
+  consents: Support Chat, Share meal photos, Share nutrition records
+  (turning nutrition sharing off never blocks text chat).
+- Meal photos: one history. The Meals page photo button stays as a shortcut;
+  every photo, from either place, appears in the chat with the same
+  consent, authorisation, timestamp and duplicate rules. Routine meal
+  photos are for assigned staff only: no dietitian access or photo
+  notifications, no default admin access (any exception is an explicit,
+  audited permission). Progress photos are visible to the owner and current assigned dietitian
+  under their own consent. Dated height and weight history is also limited to
+  the owner and assigned dietitian, with nutrition sharing required for the
+  latter. The dietitian can open the Progress summary from the Records icon.
+  Daily weight logs are entered by the client and stay private to that client.
+- Staff inbox separates unread messages, new meal photos and clients with
+  missing meals: a meal scheduled in that day's published plan with no
+  photo by the end of the day, Nepal time; one photo satisfies one meal.
+- Escalation: staff escalate serious health text messages to the assigned
+  dietitian in the same conversation. Consent, locked-chat and emergency
+  wording is drafted for owner review and not shown before approval.
+- Home metrics (Phase F): four cards (BMI, Current weight, Sleep, Steps)
+  for every registered client, never restricted by payment, membership,
+  consultation, plan publication or onboarding completion. The cards always
+  show; without data they show an empty, Connect or unavailable state, never
+  a hidden card or an invented value. BMI uses the latest valid weight and
+  height and updates with each new valid weight entry; Current weight shows
+  the latest authorised record, keeping weight history, authorisation and
+  audit. Sleep shows actual daily sleep duration and Steps the actual daily
+  step count, after device permission and consent. All four fit at 320 px
+  with 2x text in light and dark mode. Staff weight recording: assigned
+  staff only, immutable entries, corrections as new entries with a reason
+  and a link to the corrected one, who and when recorded, no weight value
+  in audit metadata, latest by measurement date. Sleep and steps are read
+  on the device (Health Connect on Android 9+, HealthKit on iOS), never
+  uploaded or shared; older devices show an unavailable state rather than
+  raising the app's minimum Android version. Never fabricated values.
+  The four cards' UI was built on 2026-12-13 ahead of Phase F (see "Client
+  UI updates, 2026-12-13"): Sleep and Steps show only a not-connected
+  state until Phase F adds device data; staff weight recording and the
+  health-data work above are still future work.
+- Phases: A Explore card and stories empty state (implementation complete
+  2026-12-11; the owner tested it on a physical Android phone, confirmed
+  that the Explore Quick Access card opens the Explore page and that it
+  works as expected); B Support Chat backend; C chat screens and the
+  tab change; D dietitian escalation; E success stories and moderation;
+  F Home metrics and health data. Later, each approved separately:
+  dietitian dashboard and navigation, AI assistant, Workout Routine and
+  Wellness Essentials.
+
+Original order (superseded by the revised plan): 1 client dashboard and navigation
+(done 2026-12-11, awaiting owner review); 2 dietitian dashboard and
+navigation; 3 staff chat backend; 4 client and staff chat UI with meal
+photos; 5 dietitian escalation; 6 dietitian Plans tab and dashboard
+counts; 7 AI assistant after approval; 8 Workout Routine and Wellness
+Essentials once their requirements are final.
+
+## Phase B (Support Chat backend), task by task
+
+Approved structure (2026-12-11): B1 consent and consent audit; B2 meal
+photos for assigned staff only; B3 chat access rules and data model; B4
+conversation and text-message API; B5 meal photos in the chat history; B6
+chat notifications; B7 staff inbox summary; B8 Firestore rules and full
+regression. One task at a time; the owner commits each task before the next.
+Progress (2026-12-12): B1–B5 complete; B6 starts only after owner approval.
+Owner decisions: sticky unlock (`unlocked_at`, `unlocked_plan_id`) after the
+first valid published plan; without Support Chat consent the client can
+read but not send and staff have no access; storage in
+`conversations/{clientId}` with subcollections; no backfill of older meal
+photos; several photos per planned meal, one meal counted once, one photo
+never for two meals; at most one unread chat notification per conversation
+and recipient; contact details allowed in messages; `meal_type` optional
+until Phase C; dedicated `chat.*` audit actions including
+`chat.inbox_viewed`; messages immutable; 30 text messages per minute per
+sender. The locked-state request never creates a conversation.
+
+### B1 (Support Chat consent and consent audit) summary
+
+- New sharing choice `shareSupportChat` (`share_support_chat` in
+  `privacy_preferences/{clientId}` and the `/privacy/preferences` API), off
+  by default for new and existing clients: a missing document or field reads
+  as off. No other choice implies it, and it implies none: meal-photo uploads
+  still need only Share meal photos, and turning nutrition sharing off does
+  not affect it.
+- `FirestorePrivacyPreferencesRepository.updateSharing` saves only choices
+  whose value changes (unchanged submissions write nothing) and, given the
+  signed-in client and correlation ID, writes one `privacy.updated` audit
+  event per changed choice in the same transaction: target
+  `<clientId>/privacy/<field>`, status `enabled` or `disabled`, client ID.
+  No other data. The demo seed still writes without audit.
+- `healthSharingChoices` gains `support-chat` → `shareSupportChat` for the
+  later chat reads (B3 adds the staff-only chat rule; no route uses the
+  category yet). The old `messages` category keeps nutrition sharing.
+- The app reads only the privacy fields it knows, so the new field changes
+  nothing there; the consent screen is Phase C, with wording for approval.
+
+### B2 (meal photos for assigned staff only) summary
+
+- Routine meal photos (`meal-photos` records: list, single record and photo
+  preview) can be read only by the client and active staff on the client's
+  current care team. The assigned dietitian and admins are refused with the
+  existing 403, even when an admin is in `team_member_ids`; there is no
+  admin override. Other categories (nutrition records, progress photos,
+  device activity, weight history, plans, intakes) keep their earlier
+  care-team access.
+- One rule: `staffOnlyHealthCategories` (`meal-photos` only) in
+  `audited_health_reads.ts` sets the new `staffOnly` flag of
+  `PrivateRecordAccessService.assertCanRead`, used by every record read and
+  by the post-download recheck in `readPhoto`. Account status, role
+  revision, current assignment, privacy acceptance and Share meal photos are
+  still checked on every read, so removal from the team revokes access at
+  once.
+- Uploads are unchanged: they still need only Share meal photos, never
+  Support Chat consent.
+- App: the client records page (`ClientRecordsPage`) offers the Meal photos
+  category only to clients and staff; dietitians and admins no longer see
+  it. Other categories and navigation are unchanged.
+- Firestore rules unchanged (B8).
+- Tests (2026-12-11): backend unit 257/257, emulator suite 281 passed and
+  2 skipped, role-access emulator 76/76, Flutter 686/686.
+
+### B3 (Support Chat foundation) summary
+
+- `functions/src/support_chat.ts`, `SupportChatService` (service only; the
+  HTTP routes, messages, notifications and inbox are B4–B7, so nothing
+  calls it from the app yet). One conversation per client at
+  `conversations/{clientId}`: `kind: "support_chat"`, `client_id`,
+  `created_at`, `unlocked_at`, `unlocked_plan_id`, `last_message_at`,
+  `last_client_message_at`, `last_staff_message_at` (last three null
+  until B4). `messages` and `read_state` subcollections are reserved.
+- Rule (owner, 2026-12-11): a client is permanently eligible from their
+  first genuinely valid published plan, new or legacy. One resolver,
+  `firstValidPublication` (`functions/src/support_chat_unlock.ts`), serves
+  both the publication hook and the request-time fallback, so both record
+  the same plan and the same stored Timestamp (copied, never rebuilt;
+  Firestore keeps microseconds). Earliest wins; ties by plan ID.
+- A publication counts if either:
+  - current rules accept the plan now (`readOnboardingRecords`,
+    `publishedDietPlanFields`, as for plan access), counted from its
+    earliest publication record after the consultation (or, for plans with
+    no record, the stored `published_at` as before); or
+  - history proves, at its time T: T from an immutable publication record,
+    T on or after 2026-11-25 (Nepal; intake review history starts then), a
+    completed consultation at or before T (`consultationCompletedAt`, now
+    also returned by `readOnboardingRecords`), the intake submitted or
+    reviewed and not awaiting information at T (intake submissions plus
+    `intake_review_history`), and a verified package proven at or before T.
+- Publication records: catalogue versions (created at publication,
+  `created_at`), day-wise versions (`status: "published"`, `updated_at`
+  set at publication and never changed afterwards) and the new plan field
+  `first_published_at`. It is set only by a publication of a plan with no
+  earlier publication (no `published_at`, `published` or legacy status), so
+  republishing never moves it and legacy plans never get an invented time.
+- Package proof: (1) memberships with stored `status: "active"` (set at
+  activation and never changed back; expiry is derived from the dates, so
+  an expired or completed package still counts) and a `payment_id`: its
+  `start_at` (activation requires start at or after verification); the
+  payment's own time (manual `verified_at`; checkout `reviewed_at` with
+  `status: "verified"`), checked against client and membership; or a
+  `payment.verified` audit event for that payment (owner-approved
+  exception): `outcome: "succeeded"`, `status: "verified"`,
+  `target_type: "payment"`, `target_id` = the payment, `client_id` = the
+  client, `occurred_at` set. (2) Retained legacy `customer_purchases`
+  under the client, on the `assignmentStatus` terms: `is_active` not
+  false, `purchased_at` and `expires_at` Timestamps with `expires_at`
+  later, `customer_id` (if present) the client; proof time `purchased_at`,
+  whether or not it has expired since.
+- Precision (`provablyAtOrBefore`): Timestamps (publications, intake
+  events, audit events, purchases) compare exactly by seconds and
+  nanoseconds. ISO strings (membership `start_at`, payment times,
+  consultation `completed_at`) hold milliseconds only, so they count only
+  in an earlier millisecond than T. `consultationProgress` now also returns
+  the stored completion value (`completedStored`) for this; the current-
+  rules path keeps the gate's millisecond rule.
+- Reads: per-plan version queries and per-membership payment and audit
+  reads run in parallel; intake and package history is read only when a
+  historical candidate is earlier than the current-rules result. No caps,
+  no caches.
+- Field projections (owner-approved): plan, published-version and intake
+  head/version reads fetch only the fields the resolver uses
+  (`planHistoryFields`, `planVersionHistoryFields`, `intakeHistoryFields`
+  in `support_chat_unlock.ts`), never plan content or intake answers. A
+  test checks that the projected snapshots hold exactly those fields.
+- Publication hook: both layouts in `writeDietPlan` call
+  `prepareSupportChatUnlock` after the unchanged gate (`planPublishBlocker`)
+  and before any write. With no conversation yet it creates one with the
+  resolver's earliest publication, or else the plan being published at its
+  `published_at` (same commit); `created_at` is the commit time; one
+  `chat.conversation_created` event. An existing conversation is never
+  changed; concurrent publications conflict on its read and Firestore
+  retries one, and `transaction.create` never overwrites.
+- Request-time fallback (`SupportChatService.conversation`): if no
+  conversation exists, the same resolver creates it, so a legacy client
+  with a historically valid publication unlocks even after package expiry
+  or an intake re-request. Otherwise the state is `{status: "locked"}` and
+  nothing is written. Once created it never locks again.
+- Access (`authorize`, every request, inside the transaction): active
+  account with the current role revision; the client only for their own
+  conversation, reading without Support Chat consent but sending only with
+  it; staff only when on the current care team (role revision on the
+  assignment), the client has accepted the privacy policy and Support Chat
+  consent is on. The dietitian and admins are always refused, even in
+  `team_member_ids`. `support-chat` joined `staffOnlyHealthCategories`.
+- Legacy `GET /conversations/:id` and `GET /messages/:id` refuse any
+  document with `kind: "support_chat"` (also rechecked inside the read
+  transaction); other conversations and messages are unchanged.
+- Audit: actions `chat.conversation_created`, `chat.message_sent`,
+  `chat.messages_read`, `chat.read`, `chat.inbox_viewed`; target types
+  `support_chat` and `support_chat_inbox`. Only creation is written in B3
+  (B4 adds `chat.message_sent` and `chat.read`).
+- No new permission in B3: the role rules are in the service; B4 added
+  the route permission `use_support_chat` (mirrored in
+  `lib/model/authorization/role_permissions.dart`). Firestore rules
+  unchanged (B8).
+
+### B4 (conversation and text-message API) summary
+
+Completed 2026-12-12 in six reviewed steps. Backend only: no app screens,
+notifications, unread counts, read receipts or staff inbox (B6, B7, C).
+Firestore rules unchanged; the catch-all deny covers the new paths (B8).
+
+- Permission `use_support_chat`: a role permission for client and staff
+  only (`authorization_policy.ts`, mirrored in
+  `lib/model/authorization/role_permissions.dart`; not a per-account
+  grant). Dietitians, admins and unverified accounts get 403
+  `permission-denied` before any route. Routes (`endpoint_access.ts`,
+  `rbac_http.ts`):
+  - `GET /support-chat/:clientId` (state)
+  - `GET /support-chat/:clientId/messages?before=&limit=` (history)
+  - `POST /support-chat/:clientId/messages` (send)
+  The service then runs the B3 `authorize` inside each transaction.
+- Access: the client reads their own conversation with or without Support
+  Chat consent and sends only with it (403
+  `support-chat-sharing-required` otherwise). Staff read and send only while
+  active, on the current care team with the current role revision, with the
+  client's privacy acceptance and Support Chat consent; removal, an inactive
+  account or consent withdrawal refuses them at once (403
+  `permission-denied`). The dietitian and admins are always refused, even
+  in `team_member_ids`. Meal-photo and nutrition-record sharing neither
+  grant nor remove chat access, and Support Chat consent never allows a
+  meal-photo upload.
+- Locked and unlock: until the client's first valid published plan the
+  state is `{status: "locked"}` with nothing written; history and send give
+  409 `support-chat-locked`. The B3 unlock is unchanged: publication
+  normally creates the conversation; otherwise the first read or send
+  creates it from `firstValidPublication` (one `chat.conversation_created`
+  event, in the same commit), and it never locks again.
+- Validation (`support_chat_messages.ts`, `parseSendMessageInput`): the body
+  holds exactly `text` and `request_id` (other keys, including any sender
+  fields, are refused). Text: well-formed UTF-16; CRLF becomes LF; no C0
+  or C1 control characters except newline and tab (DEL and a lone CR
+  refused) and no bidi overrides or isolates (U+202A–U+202E,
+  U+2066–U+2069), checked before trimming; trimmed; 1–2,000 Unicode code
+  points (an emoji counts as its code points). Phone numbers, e-mail
+  addresses, emoji and any script are allowed; text is stored as sent (no
+  normalisation). `request_id` matches `[A-Za-z0-9_-]{16,128}`. Failures
+  are 400 `invalid-argument` before anything is read.
+- Messages: `conversations/{clientId}/messages/{messageId}`, `messageId` =
+  SHA-256 of sender, client and request ID. Fields: `kind:
+  "support_chat_message"`, `client_id`, `sequence` (1, 2, 3 … without
+  gaps), `type: "text"`, `sender_id`, `sender_role` (`client` or `staff`),
+  `sender_name` (the account's stored name at sending, else "Client" or
+  "FitNep staff", never an e-mail), `text`, `request_fingerprint` (SHA-256
+  of the text), `created_at` (server time). All set by the server from the
+  signed-in account; written with `transaction.create` and never changed.
+  The API shape leaves out the fingerprint and, since B5, the sequence.
+- Send (one transaction, every read before any write): authorize, the
+  message document, the conversation, then (new messages only) the
+  sender's rate log. Same request ID and text: 200 with the stored message,
+  nothing written, no rate slot used. Same request ID, other text: 409
+  `request-conflict`. New: 201; the message, the conversation update
+  (`message_count`, `last_message_at`, `last_client_message_at` or
+  `last_staff_message_at`), the rate log and one `chat.message_sent` event
+  commit together.
+- Rate limit: at most 30 new messages per sender (all their conversations
+  together) in a rolling window; each accepted message counts for 61
+  seconds (60 plus one second of margin). Log
+  `support_chat_rate_limits/{senderUid}`, `sent_at`: at most 30 Timestamps.
+  "Now" is the Firestore read time of that log in the transaction (checked
+  on the SDK and emulator), never the server clock. Over the limit: 429
+  `rate-limited` with `Retry-After` (seconds until a slot frees, at least
+  1), nothing written. A malformed log fails closed (503).
+- Contention: Support Chat transactions run with at most 5 attempts
+  (`runSupportChatTransaction`); contention beyond that is 503
+  `support-chat-busy` with `Retry-After: 1`, never 429. Nothing is saved,
+  so the same request can be sent again. In 40 concurrent sends at most 30
+  succeed; about half of a burst usually gets 503.
+- State response: `{data: {support_chat: {status: "locked"}}}` or
+  `{status: "unlocked", can_send, conversation: {client_id, created_at,
+  unlocked_at, last_message_at, last_client_message_at,
+  last_staff_message_at, message_count}}`. Same shape since B5; for staff
+  with Share meal photos off the values leave out photo messages (B5).
+- History response: `{data: {messages, next_before}}`, at most `limit`
+  (1–50, default 50) messages, oldest first. The first page is the newest
+  messages; `next_before` fetches the page before, or is null when nothing
+  older is visible. Sequences never change and new messages only get
+  higher ones, so pages neither repeat nor skip messages while new ones
+  arrive. Superseded by B5: `next_before` and `before` are now an opaque
+  message-ID cursor (no longer a number), messages no longer carry
+  `sequence`, and invalid stored documents are skipped while a page is
+  filled rather than returning empty pages. Other or repeated parameters
+  are 400; invalid documents are never returned raw; a fractional
+  sequence fails the read (503).
+- Audit (identifiers only, never text, fingerprints or request IDs):
+  `chat.conversation_created` once per conversation; `chat.message_sent`
+  per new message (`record_ids`: the message ID); `chat.read` per
+  successful state or history read, client or staff, in the same
+  transaction (history reads add the returned message IDs). Locked,
+  refused and invalid reads write nothing. `chat.messages_read` and
+  `chat.inbox_viewed` stay unused until B6/B7.
+- Errors: 400 `invalid-argument`; 401 signed out; 403 `permission-denied`
+  or `support-chat-sharing-required`; 409 `support-chat-locked` or
+  `request-conflict`; 429 `rate-limited`; 503 `support-chat-busy` or
+  `unavailable` (a stored document that is not valid Support Chat data).
+- Tests: `functions/test/support_chat_messages.test.ts` (validation, model,
+  rate-limit and query rules) and the Support Chat tests in
+  `rbac_policy.test.ts` and `rbac_emulator.test.ts`. Results: see the
+  development log, 2026-12-12.
+
+### B5 (meal photos in Support Chat) summary
+
+Completed 2026-12-12 in four reviewed steps (Step 3 with an approved
+privacy fix). Backend only: no notifications, inbox, unread counts, read
+receipts, missing-meal detection, `meal_type` choice, Firestore rule
+changes, backfill, migration or app screens (B6–B8, Phase C).
+
+- Photo messages (`support_chat_messages.ts`): every new meal-photo record
+  becomes one Support Chat message in the same Firestore transaction, so
+  both commit or neither does. Message ID: SHA-256 of
+  `support_chat_meal_photo`, the client ID and the photo record ID (one
+  message per photo, never two). Stored fields: `kind`, `client_id`,
+  `sequence` (the next number after text messages, shared counter),
+  `type: "meal_photo"`, `sender_id` (the client), `sender_role: "client"`,
+  `sender_name` (stored name, else "Client"), `photo_record_id`,
+  `content_type`, `meal` (the scheduled-meal identity, or null for a plain
+  upload), `photo_recorded_at` (the photo's time) and `created_at` (commit
+  time). No image bytes, text or fingerprint; the image stays in
+  `client_records/{clientId}/meal-photos`.
+- Upload paths (`firestore_private_records_store.ts`): the inline upload
+  (`collectRecord`) and the Cloudinary finish (`finishPhotoUpload`, also
+  used by `recoverPhotoUploads`) prepare the message before any write and
+  write it with the record. Recovery has no signed-in account: the sender
+  is still the client. Photo uploads, their consent rules and the photo
+  routes are otherwise unchanged; Support Chat consent is not needed for a
+  photo to reach the chat.
+- Locked conversation: no message, now or later (no backfill). If the
+  client has a valid published plan but no conversation yet, the B3
+  fallback creates it in the same commit (one
+  `chat.conversation_created`). Each photo message updates
+  `message_count`, `last_message_at` and `last_client_message_at` and
+  writes one `chat.message_sent` event (the message ID only). Photo
+  messages do not use the text rate limit.
+- History visibility (`GET /support-chat/:clientId/messages`): the client
+  sees every text and photo message, also after withdrawing Support Chat
+  or Share meal photos consent. Staff (still needing Support Chat consent
+  and the B4 access rules) see photo messages only while Share meal photos
+  is on; otherwise photo messages are left out completely, with no
+  placeholder or metadata. Nutrition-record sharing has no effect.
+  Dietitians, admins, unassigned and inactive accounts stay refused.
+- Public message shape (history and send, the same for clients and staff):
+  text `{id, type: "text", sender_id, sender_role, sender_name, text,
+  created_at}`; photo `{id, type: "meal_photo", sender_id, sender_role,
+  sender_name, created_at, photo: {record_id, content_type, meal,
+  recorded_at}}`. No `sequence` (its gaps would show staff how many
+  messages are hidden); it stays in Firestore for ordering and paging.
+  Phase C must keep messages in the order the server returns them.
+- Paging: `before` is an opaque cursor, the ID of the oldest message on
+  the previous page (64 lowercase hex characters), returned as
+  `next_before`. The server looks it up in that client's conversation and
+  pages below its stored sequence: a changed, unknown or damaged cursor,
+  or one from another client's conversation, is 400 `invalid-argument`
+  with nothing audited. A cursor naming a photo still works, so a consent
+  change between pages does not break paging. Pages are filled by reading
+  older messages in batches of 50 until `limit` visible messages plus one
+  are found or none are left, so hidden or damaged messages never end a
+  page early; `next_before` is null only when nothing older is visible.
+  `limit` rules are unchanged.
+- State for staff with Share meal photos off (`GET /support-chat/:clientId`,
+  same response shape): `message_count` is the stored count minus a count
+  of `type: "meal_photo"` messages; `last_message_at` and
+  `last_client_message_at` are the times of the newest messages history
+  would show that reader (read back in batches of 50 with the same
+  converter, so photos and invalid documents are skipped);
+  `last_staff_message_at` is unchanged (only clients send photos).
+  Clients, and staff with the consent on, get the stored values.
+- Legacy text messages (owner decision, 2026-12-13): a stored document
+  with no `type` field at all is read as `type: "text"` in history, state
+  and cursors, but only if it has the full text structure, a 64-hex
+  `request_fingerprint` and no meal-photo fields. `type: null` or any other
+  value, missing fields, or photo fields make it invalid, never text. The
+  service always stores `type`; no migration or backfill.
+- Audit and photos: `chat.read` lists only the returned message IDs, so a
+  staff read with photos hidden names no photo message. Images are served
+  only by the existing staff route
+  `GET /clients/:id/records/meal-photos/:recordId/photo`, with its consent
+  check and `health.read` audit; B5 adds no photo route.
+- Limitations: a staff read with photos hidden may scan far back through
+  hidden photos (no cap, by design, so nothing is skipped), which slows
+  very long conversations. `message_count` counts stored message
+  documents (minus photos for staff without meal-photo consent), so a
+  malformed document, which the service never writes, is still counted
+  although history leaves it out; excluding it would need a full scan per
+  read or a new counter. A photo message ID can be computed by someone
+  who already knows the photo record ID; used as a cursor it reveals
+  nothing new.
+- Tests: `support_chat_messages.test.ts` (photo model, cursor format) and
+  the B5 tests in `rbac_emulator.test.ts` (atomic upload paths, recovery,
+  locked fallback, visibility under both consents, hidden-photo paging,
+  damaged records, cursor tampering and cross-client cursors, staff state
+  values, legacy text messages without `type` and malformed ones). Results: development log, 2026-12-12.
+
+## Dashboard redesign roadmap (owner decisions, 2026-12-13)
+
+- The client dashboard is treated as complete for this redesign (owner
+  tested it on a phone); only bug fixes and previously approved features.
+- Order, one task at a time, each reviewed and phone-tested by the owner
+  before the next: D1 dietitian top bar and navigation (done, `9c48ab7`);
+  D2 dietitian workspace Home (D2a layout done, `c776d92`; D2b backend
+  summary done, `1b6d741`; D2b frontend next); S1 staff visual refresh and
+  navigation; A1 admin consistency and navigation. S1 and A1 have not
+  started.
+- Staff and admin navigation: Option C (bell and avatar top bar; the side
+  menu and sign-out icon removed only after checking that every
+  destination, including Payments, Plan reviews and audit access, stays
+  reachable).
+- Deferred (backend, separate approval): a dietitian-wide plans list (for a
+  Plans tab), Support Chat escalation, the dietitian Chat entry and a New
+  messages count; B6/B7 and Phases D–F are not part of the redesign. The
+  assigned-client and awaiting-review counts were approved and built in
+  D2b (see "Dietitian D2").
+
+## Dietitian D1 (top bar and navigation) summary
+
+- `RoleDashboardAppBar` (`lib/view/shared/role_dashboard_app_bar.dart`):
+  FitNep wordmark and the "Dietitian dashboard" title, a notifications bell
+  with the unread count (`unreadNotificationCountProvider`; badge "99+"
+  above 99; tooltip "Notifications, N unread") and a `ProfileAvatarButton`
+  with the dietitian's initials that opens Profile. Keys use the prefix
+  `dietitian_home` (`_notifications`, `_notifications_badge`, `_profile`).
+  The client Home keeps its own bar; staff and admin will reuse this one
+  in S1/A1.
+- `DietitianTab`: Home, Clients, Agenda, Profile. Notifications left the
+  bar: the bell opens the unchanged `/notifications` route, which keeps
+  the bar with no tab selected (`DietitianTabScaffold` without `current`).
+- The dietitian Home no longer has the side menu or the sign-out icon.
+  Every former side-menu destination for the dietitian (My profile,
+  Notifications, Assigned clients, Consultation agenda) is reachable from
+  a tab, the bell, the avatar or a Home shortcut; a test checks this.
+  Appearance and sign-out (with its confirmation) are in Profile.
+- Not changed: Home content and shortcuts, agenda, client pages, plan
+  editors, permissions, backend. Home still never loads `clients/assigned`.
+  No Plans tab until a plans list exists (deferred). Not yet recorded as
+  tested on a phone. (The Home content changed later in D2a; see
+  "Dietitian D2".)
+
+## Dietitian D2 (workspace Home) summary
+
+### D2a: Home layout (`c776d92`)
+
+- Order: greeting (unchanged), one compact statistics card, Quick actions,
+  Today's agenda (unchanged, with its consultation details), Tools.
+- Statistics card (`dietitian_home_stats`): Today's consultations (with
+  "N still scheduled") and This week (Sunday to Saturday, Nepal time),
+  both from the existing consultation agenda; side by side, stacked when
+  large text needs the room; each opens the Agenda tab. Keys
+  `dietitian_home_today_tile` and `dietitian_home_week_tile` kept.
+- Quick actions: Clients and Agenda (`dietitian_home_clients_action`,
+  `dietitian_home_agenda_action`), existing tab routes and permissions;
+  the tile is private to the dietitian Home.
+- Tools: Meal library and Exchange lists, existing keys and routes.
+- Removed: the Shortcuts rows for Assigned clients, Consultation agenda and
+  Notifications; the tabs, quick actions and bell still reach them.
+- Agenda loading and errors use `FitLoadingState` and `FitErrorState`
+  (Try again reloads the agenda; key `dietitian_home_agenda_error` kept);
+  after a failed load no figures or agenda are shown. Pull-to-refresh
+  unchanged. Home still makes one request (`dietitian/consultations`) and
+  never loads `clients/assigned`.
+- Responsive at 320 px with 1x and 2x text, light and dark. The owner
+  tested and approved the screen on a phone.
+
+### D2b backend: dashboard summary endpoint (`1b6d741`)
+
+- `GET /dietitian/dashboard-summary`
+  (`functions/src/dietitian_dashboard_summary.ts`) returns only
+  `{ assigned_clients, plans_awaiting_review }`, with
+  `Cache-Control: no-store`. No client IDs, names, plan statuses or health
+  information.
+- `assigned_clients`: assignments naming the dietitian that
+  `getCurrentAssignment` accepts (active assignment, active client and
+  dietitian accounts, current role revisions); unassigned, inactive and
+  stale assignments are excluded.
+- `plans_awaiting_review`: of those clients, the ones who share nutrition
+  records and whose latest plan is `submitted`. Draft, returned, published,
+  locked and legacy `approved` plans are not counted; clients are counted,
+  not plan documents. The latest plan is chosen by `latestOnboardingPlan`
+  (`functions/src/assigned_clients.ts`), shared with the Clients list,
+  whose behaviour is unchanged.
+- Access: permission `view_dietitian_dashboard` (dietitian only) on the
+  route, and the service refuses every other role before reading; the
+  dietitian's own account must still match the sign-in.
+- Audit: one `dashboard.summary_viewed` event per request (target type
+  `dietitian_dashboard`, the dietitian's own ID, no client IDs or record
+  details); no per-client `health.read` events.
+- Cost: one read-only transaction, about 7–8 Firestore reads per client
+  (more for clients with several plans). It also reads past assignments
+  that still name the dietitian. No stored counters, background jobs,
+  polling or changes to write paths.
+
+### D2b frontend: approved design (not built yet)
+
+- The two-statistics card becomes one horizontally scrollable row of three
+  statistics: Assigned clients (opens the Clients tab), Awaiting review
+  (opens the Clients tab) and Today's consultations (opens the Agenda
+  tab). This week leaves the card.
+- Today's consultations reuses the existing agenda data: no extra request.
+  The two other figures come from one summary request.
+- New messages is deferred: dietitians have no authorised Support Chat
+  message-count source.
+
+### D2 verification
+
+- D2a: `flutter test` 720/720, `flutter analyze` no issues, `dart format`
+  clean, `git diff --check` clean.
+- D2b backend: `npm --prefix functions test` 294/294; dashboard summary
+  emulator tests 5/5; full emulator suite (Auth, Functions and Firestore,
+  `FITNEP_RUN_TRIGGER_TESTS=true`) 334 passed, 0 failed, 2 skipped by
+  design; the RBAC suite without trigger tests 108/108, including those
+  two. No tests were weakened. Run on the test ports (Auth 9098, Firestore
+  18090, Functions 5001) with the current `firestore.rules`; the rules
+  copy in `.scratch_emulators/` is out of date and should not be used for
+  rules tests.
+- Found during verification, not changed: meal-photo record transactions
+  (`functions/src/firestore_private_records_store.ts`) return 500 instead
+  of 503 "busy" when Firestore contention outlasts its retries, which made
+  one Support Chat burst test fail once under load. Fixing it needs owner
+  approval.
+
+## Client UI updates, 2026-12-13 summary
+
+- Support Chat tab (`74675ac`, test follow-up `fc3fe7c`): `ClientTab` is
+  Home, My Plan, Support Chat (`/client/support-chat`, chat-bubble icon),
+  Consultation. The tab opens `ClientSupportChatPage`, a UI-only
+  placeholder: "Support Chat is coming soon" / "You will be able to
+  message your FitNep care team here. Messaging is not available yet."
+  There is no message list, typing box, sending, photo upload or API call;
+  the real chat is Phase C. The route uses `view_client_dashboard`, like
+  Explore. Explore (`/client/explore`) is no longer a tab: its Home Quick
+  Access card opens it on top of Home, with the bar and no tab selected.
+  The owner confirmed on a phone that Support Chat appears in the client
+  navigation.
+- Home health overview (`abf3aa0`): four `StatTile` cards, BMI, Weight,
+  Sleep Tracking (moon icon) and Steps Counter (walking icon), in a
+  two-column grid (one column with large text), for every registered
+  client whatever their package or payment status. BMI and Weight use the
+  existing setup measurements (`clientHealthSnapshotProvider`) and open the
+  BMI and weight page; without measurements they show "—" and "Not recorded
+  yet" and do nothing when tapped. Sleep Tracking and Steps Counter always
+  show "—" and "Not connected": no readings, device integration,
+  permissions, Health Connect or HealthKit, or backend changes.
+- Home no longer has "Your plan today" (the Nutrition card, which only
+  opened My Plan) or the Meals card. My Plan (`ClientRecordsPage`, client
+  only) shows a Meals link (`client_plan_meals_link`) to the existing
+  Meals screen and route (`/client/meals`); the offline saved-plan view
+  already had one. Plan access, payment restrictions, published-plan
+  visibility and the other Home sections and tabs are unchanged.
+  `TodayFocusCard` is no longer used but was kept. The owner tested and
+  approved the client dashboard on a phone.
+
+## Phase C Step 1 (Support Chat consent) summary
+
+- `PrivacyPreferences.shareSupportChat` (`PrivacySharingCategory.supportChat`,
+  field `share_support_chat`), off by default; a missing or non-boolean value
+  reads as off. It is part of equality and is saved on its own: changing it
+  sends only `{share_support_chat: <bool>}`, other choices are unchanged.
+- Privacy preferences lists "Share Support Chat" first, with the approved
+  description for each state and an explanation: assigned support staff
+  can read and reply while it is on; the dietitian and FitNep admins do not
+  read the chat; meal photos in the chat are shown to staff only when Share
+  meal photos is also on.
+- Turning it on saves directly. Turning it off asks first ("Turn off
+  Support Chat sharing?"): Keep on, or tapping outside the dialog, changes
+  nothing; Turn off sends one change. The withdrawal note adds that turning
+  it off stops new messages and removes support staff access, while the
+  chat history is kept and stays readable by the client.
+- The approved wording (A1–A6) is in `lib/model/shared/support_chat_text.dart`
+  (`SupportChatConsentText`); tests match it exactly.
+- Not part of Step 1: the chat screens, sending, meal-photo upload in chat,
+  and the persistent "not an emergency service" notice. The owner approved
+  that notice's wording for the chat screen, opened by tapping the
+  persistent notice (no first-open popup, no device storage); it is not in
+  the app yet.
+
+## UI/UX Phase 1 (client dashboard and navigation) summary
+
+- `ClientTab`: Home, My Plan, Explore (`/client/explore`, permission
+  `view_client_dashboard`), Consultation. Notifications and Profile left the
+  bar; their routes are unchanged and show the bar with no tab selected.
+- Home top bar: logo, then the bell (unread count unchanged) and a
+  `ProfileAvatarButton` with the client's initials (from the profile request
+  Home already makes). The client side menu, privacy icon and sign-out icon
+  were removed; Profile keeps privacy preferences, appearance and sign-out,
+  and Home keeps Packages and Membership.
+- The Home "Quick access" section uses `ClientQuickAccessCarousel`: all
+  four cards, always shown, in one horizontally scrolling row with
+  fixed-width cards (owner correction, 2026-12-11; an earlier version hid
+  unfinished categories). Since Phase A the carousel is on Home only.
+  - Wellness Essentials → `/client/explore/wellness-essentials`, a "coming
+    soon" page. No products, purchasing or supplement advice.
+  - Workout Routine → `/client/explore/workout-routine`, locked for every
+    client, explaining how to ask the care team for access, with a "View
+    consultations" button.
+  - Explore (Phase A, replacing Nutrition) → `/client/explore`, the
+    success-stories page (`ClientExplorePage`). It shows only an empty
+    state ("No success stories yet") until Phase E adds consented,
+    reviewed stories. The card switches to the Explore tab.
+  - Progress → the existing BMI and weight page (`/client/wellness`).
+- Future work (needs owner approval, backend): workout access approval.
+  Nothing in the app or backend grants or records workout access today. It
+  needs a per-client access record set only by the assigned dietitian or
+  authorised staff, an audit event, a client request path (Staff Support,
+  Phase 4) and the routine itself (dietitian-created). Until then the card
+  stays locked.
+- Profile (`ProfilePage`, all roles) shows the existing sign-out icon in its
+  app bar while the profile is loading or could not be loaded, because the
+  client Home no longer has its own sign-out. When loaded, nothing changes.
+- Owner corrections (2026-12-11): when the profile cannot load, Profile
+  still shows the App group (Appearance, About, Privacy Policy, Terms),
+  which needs no profile data. The Home "Training" image card was removed
+  (no working workout feature). "Your FitNep updates" lists only notices
+  clients really receive: Diet plans, Consultations, Intake requests and
+  Payments (with membership); Messages and Tasks were removed.
+- Not changed: onboarding card and logic, BMI and weight tiles, consultation
+  card, meals, plan access, notifications, privacy, authentication, backend.
+- Not built: plan-length and weight-change tiles from the reference (they
+  would add a plan and a weight-history request to every Home load), the
+  support-chat bar and the AI button (later phases).
 
 ## Phase 5 scope (owner decisions, 2026-12-07)
 
@@ -315,6 +1012,85 @@ date, and clients see all their published plans.
   follow the most recently published one.
 - Not yet tested on a device.
 
+## US41 progress charts (2026-12-18) summary
+
+User story: as a client, I want to see charts of my weight and meal
+adherence so I can understand my progress. Tasks 1–6 approved and tested by
+the owner on an Android phone; completed.
+
+Where:
+- Client: `/client/wellness` (`ClientWellnessPage`): the weight chart, then
+  "Meal plan adherence" (`MealAdherenceSection`).
+- Assigned staff and dietitian: a read-only "Progress" section
+  (`ClientProgressSection`) on the full `ClientRecordsPage`
+  (`/care/clients/:id/records`), not on the plans-only page. Admins and
+  clients never get it, and it sends no request for them.
+
+Weight chart (`lib/model/client/weight_progress.dart`, `TrendLineChart`):
+- Periods 7 days, 30 days and All time; a period of N days is today and the
+  N − 1 Nepal calendar days before it. Changing the period never reloads.
+- Weights come only from submitted intake versions
+  (`GET /clients/:id/weight-history`). The undated setup weight is left out,
+  as are weights outside 1–500 kg and weights dated after today (Nepal).
+- One point per Nepal calendar day: the latest valid weight that day.
+- A trend needs weights on at least two different days in the period;
+  otherwise a message, with "Show all time" when All time has enough.
+- No new way to enter weight: intake-based weight updates are unchanged.
+
+Meal adherence (`GET /clients/:id/meal-adherence?from=&to=`,
+`functions/src/meal_adherence.ts`):
+- Per Nepal day, counted against the published plan version in force that
+  day: `planned`, `logged`, `skipped`, `not_recorded`, `upcoming`,
+  `adherence_percent`, `has_plan`, `in_progress`. Counts only: no meal names,
+  foods or plan content.
+- `adherence_percent` = round(logged / (logged + skipped + not_recorded) ×
+  100); `null` when that sum is 0 or there is no plan (never shown as 0%).
+  Skipped counts as not followed. The app shows the server's value and never
+  calculates it.
+- Today is `in_progress` and labelled "So far today". A meal is due at its
+  scheduled Nepal time; until then it is `upcoming`, shown apart from not
+  recorded and not counted. Logged or skipped meals count at once. A meal
+  without a valid time stays upcoming all day unless recorded. Past days
+  have no upcoming meals.
+- `from`/`to` are Nepal dates, `from` ≤ `to`, `to` not after today, at most
+  90 days (else 400). The app asks for the last 7 days. `Cache-Control:
+  no-store`, also on refusals.
+
+Access (server-authorized; the app only decides where the section appears):
+- Both endpoints use `readHealth` (`audited_health_reads.ts`), category
+  `meal-adherence` or `weight-history`, governed by `shareNutritionRecords`.
+- The client always reads their own progress, whatever the sharing
+  setting, while their account is active.
+- Assigned staff and the currently assigned dietitian read only with Share
+  nutrition records on, the client's current privacy acceptance and a
+  current assignment, from an active account. Removed, replaced or never
+  assigned members are refused. `share_support_chat` is not consent here.
+- Admins are refused both endpoints, even on the care team
+  (`careTeamOnlyHealthCategories`). Their other permissions are unchanged.
+- Each read is audited (`health.read`, identifiers only); refusals write
+  `access.denied`. Deactivated accounts are refused by the sign-in check and
+  audited in `audit_logs`. No audit record contains weights or meal content.
+- Staff and dietitian progress is read-only: no edit, save or record action.
+
+Known limitations:
+- A due meal has no grace period.
+- If a plan with a different ID is published mid-day, that day counts only
+  the new plan's meal log.
+- Admins on a care team can still read intake versions, which include the
+  weight (owner's decision).
+- The adherence card covers the last 7 days by day; there is no weekly view
+  or longer range.
+- Data loads once per page visit; pull to refresh (client) or Refresh
+  (records page) reloads it. A phone dated ahead of the server's Nepal date
+  gets the error card (400).
+
+Verification (2026-12-18): `flutter analyze` clean; 838 Flutter tests pass
+in all files but `authentication_flow_test` and `saved_plan_startup_test`
+(known hangs). Backend: 301 unit tests, 113 RBAC emulator tests (three for
+US41: adherence counting, adherence access, weight-history access and audit)
+and 110 other emulator tests pass. `dart format` and `git diff --check`
+clean.
+
 ## Phase 5D (staff workspace) summary
 
 - `StaffTab`, `StaffTabScaffold` and `StaffBottomNavigation` in
@@ -497,7 +1273,8 @@ date, and clients see all their published plans.
   `/dietitian/home`, Clients `/dietitian/assigned-clients`, Agenda
   `/dietitian/consultations`, Notifications `/notifications`, Profile
   `/account/profile`. The bar appears only for the dietitian role; staff
-  and admin pages are unchanged.
+  and admin pages are unchanged. (Since D1, 2026-12-13: four tabs, with
+  Notifications on the Home bell; see "Dietitian D1".)
 - Home (`DietitianHomePage`) uses only `GET dietitian/consultations`:
   consultations today, this week (Sunday–Saturday, Nepal time), today's
   agenda and shortcuts. It deliberately does **not** load assigned clients

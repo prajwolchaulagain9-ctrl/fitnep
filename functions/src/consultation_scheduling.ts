@@ -102,7 +102,7 @@ export function parseConsultationInput(
   };
 }
 
-function optionalText(value: unknown, maximum: number, field: string): string | null {
+function optionalText(value: unknown, maximum: number, field: string, multiline = false): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== "string") throw new AccountInputError(`Enter valid consultation ${field}.`);
   const trimmed = value.trim();
@@ -110,7 +110,8 @@ function optionalText(value: unknown, maximum: number, field: string): string | 
   if (trimmed.length > maximum) {
     throw new AccountInputError(`Consultation ${field} is too long.`);
   }
-  if (/[\u0000-\u001f\u007f]/.test(trimmed)) {
+  const invalidCharacters = multiline ? /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/ : /[\u0000-\u001f\u007f]/;
+  if (invalidCharacters.test(trimmed)) {
     throw new AccountInputError(`Consultation ${field} contains invalid characters.`);
   }
   return trimmed;
@@ -226,25 +227,32 @@ export async function getConsultation(
 
 export async function consultationProgress(
   db: Firestore, clientId: string, firstSubmittedAt: number, transaction: Transaction,
-): Promise<{ status: ConsultationStatus | null; completedAt: number | null }> {
+): Promise<{ status: ConsultationStatus | null; completedAt: number | null; completedStored: unknown }> {
   const records = db.collection("consultations").where("client_id", "==", clientId);
   const completed = records.where("status", "==", "completed")
     .select("completed_at", "completed_by", "scheduled_at");
   const snapshot = await transaction.get(completed);
   let completedAt = Infinity;
+  // The stored value of that earliest completion, unrounded (Support Chat history compares it exactly).
+  let completedStored: unknown = null;
   const now = Date.now();
   for (const doc of snapshot.docs) {
     const at = storedTimeMillis(doc.get("completed_at"));
     const by = doc.get("completed_by");
     if (typeof by === "string" && by.trim() && firstSubmittedAt <= at && at <= now &&
         storedTimeMillis(doc.get("scheduled_at")) <= at) {
+      const stored = doc.get("completed_at");
+      if (at < completedAt || (at === completedAt && stored instanceof Timestamp &&
+          completedStored instanceof Timestamp && stored.valueOf() < completedStored.valueOf())) {
+        completedStored = stored;
+      }
       completedAt = Math.min(completedAt, at);
     }
   }
-  if (Number.isFinite(completedAt)) return { status: "completed", completedAt };
+  if (Number.isFinite(completedAt)) return { status: "completed", completedAt, completedStored };
   const scheduled = records.where("status", "==", "scheduled").select().limit(1);
   const pending = await transaction.get(scheduled);
-  return { status: pending.empty ? null : "scheduled", completedAt: null };
+  return { status: pending.empty ? null : "scheduled", completedAt: null, completedStored: null };
 }
 
 export async function scheduleConsultation(
@@ -350,15 +358,18 @@ export async function updateConsultation(
   }
   const cancelling = input.status === "cancelled";
   const completing = input.status === "completed";
-  if ((cancelling || completing) && Object.keys(input).some(key => key !== "status")) {
-    throw new AccountInputError(cancelling
-      ? "Cancel the consultation without other changes."
-      : "Complete the consultation without other changes.");
+  if (cancelling && Object.keys(input).some(key => key !== "status")) {
+    throw new AccountInputError("Cancel the consultation without other changes.");
   }
   if (completing && actor.role !== "dietitian") {
     throw new PermissionDeniedError("Only the assigned dietitian can complete a consultation.");
   }
-  const parsed = cancelling || completing ? null : parseConsultationInput(input);
+  if (completing && Object.keys(input).some(key => key !== "status" && key !== "notes")) {
+    throw new AccountInputError("Complete the consultation with only status and optional notes.");
+  }
+  const completionNotes = completing && Object.hasOwn(input, "notes")
+    ? optionalText(input.notes, 1000, "notes", true)
+    : undefined;
   return db.runTransaction(async transaction => {
     const reference = db.collection("consultations").doc(consultationId);
     const [snapshot, actorSnapshot] = await Promise.all([
@@ -382,15 +393,17 @@ export async function updateConsultation(
       }
       await requireSubmittedIntake(db, current.client_id, transaction);
       const recordedAt = new Date().toISOString();
+      const notes = completionNotes === undefined ? current.notes : completionNotes;
       transaction.update(reference, {
         status: "completed",
         completed_at: FieldValue.serverTimestamp(),
         completed_by: actor.uid,
+        notes,
         updated_at: FieldValue.serverTimestamp(),
       });
       return {
         ...current, status: "completed", completed_at: recordedAt, completed_by: actor.uid,
-        updated_at: recordedAt,
+        notes, updated_at: recordedAt,
       };
     }
     if (cancelling) {
@@ -401,19 +414,20 @@ export async function updateConsultation(
       });
       return { ...current, status: "cancelled", cancelled_at: new Date().toISOString() };
     }
+    const parsed = parseConsultationInput(input);
     await requireSubmittedIntake(db, current.client_id, transaction);
     const clash = (await listConsultations(db, current.client_id, transaction)).find(item =>
       item.id !== current.id && item.status === "scheduled" &&
-      Math.abs(Date.parse(item.scheduled_at) - parsed!.scheduledAt.getTime()) < 60_000);
+      Math.abs(Date.parse(item.scheduled_at) - parsed.scheduledAt.getTime()) < 60_000);
     if (clash) throw new ConsultationError(409, "The client already has a consultation at that time.");
     const dietitianId = assignment?.team.dietitianId ?? current.dietitian_id;
     const dietitianName = await dietitianNameFor(db, dietitianId, transaction);
     transaction.update(reference, {
-      scheduled_at: Timestamp.fromDate(parsed!.scheduledAt),
-      duration_minutes: parsed!.durationMinutes,
-      mode: parsed!.mode,
-      location: parsed!.location,
-      notes: parsed!.notes,
+      scheduled_at: Timestamp.fromDate(parsed.scheduledAt),
+      duration_minutes: parsed.durationMinutes,
+      mode: parsed.mode,
+      location: parsed.location,
+      notes: parsed.notes,
       dietitian_id: dietitianId,
       updated_at: FieldValue.serverTimestamp(),
     });
@@ -421,11 +435,11 @@ export async function updateConsultation(
       ...current,
       dietitian_id: dietitianId,
       dietitian_name: dietitianName,
-      scheduled_at: parsed!.scheduledAt.toISOString(),
-      duration_minutes: parsed!.durationMinutes,
-      mode: parsed!.mode,
-      location: parsed!.location,
-      notes: parsed!.notes,
+      scheduled_at: parsed.scheduledAt.toISOString(),
+      duration_minutes: parsed.durationMinutes,
+      mode: parsed.mode,
+      location: parsed.location,
+      notes: parsed.notes,
     };
   });
 }

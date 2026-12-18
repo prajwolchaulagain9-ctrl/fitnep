@@ -137,16 +137,12 @@ class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
   String? _validate(IntakeField field) {
     final value = _answer(field);
     if (field == IntakeField.height && _useFeetAndInches) {
-      if (value.isEmpty) {
-        return _heightFeet.text.trim().isEmpty &&
-                _heightInches.text.trim().isEmpty
-            ? 'Height is required.'
-            : 'Use whole feet and inches under 12.';
-      }
-      if (field.measurement(value) == null) {
-        final (min, max) = field.range!;
-        return 'Height must be $min–$max cm.';
-      }
+      return validateHeightInFeetAndInches(
+        value,
+        _heightFeet.text.trim(),
+        _heightInches.text.trim(),
+        complete: true,
+      );
     }
     return validateIntakeField(field, value, complete: true);
   }

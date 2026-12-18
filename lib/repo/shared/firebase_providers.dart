@@ -58,18 +58,22 @@ final firebaseInitializationProvider = FutureProvider<void>((ref) async {
 
 // Read these after firebaseInitializationProvider has completed successfully.
 // Teammates can override these providers for feature tests and emulators.
-final firebaseAuthProvider = Provider<FirebaseAuth>(
-  (ref) => FirebaseAuth.instanceFor(app: _activeApp()),
-);
+final firebaseAuthProvider = Provider<FirebaseAuth>((ref) {
+  // Rebuild when initialization completes if this was read too early.
+  ref.watch(firebaseInitializationProvider);
+  return FirebaseAuth.instanceFor(app: _activeApp());
+});
 
 FirebaseApp _activeApp() =>
     Firebase.app(AppConfig.useFirebaseEmulators ? 'fitnep-demo' : '[DEFAULT]');
 
-final firestoreProvider = Provider<FirebaseFirestore>(
-  (ref) => FirebaseFirestore.instanceFor(app: _activeApp()),
-);
+final firestoreProvider = Provider<FirebaseFirestore>((ref) {
+  ref.watch(firebaseInitializationProvider);
+  return FirebaseFirestore.instanceFor(app: _activeApp());
+});
 
 final firebaseFunctionsProvider = Provider<FirebaseFunctions>((ref) {
+  ref.watch(firebaseInitializationProvider);
   final functions = FirebaseFunctions.instanceFor(
     app: _activeApp(),
     region: AppConfig.functionsRegion,

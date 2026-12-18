@@ -34,6 +34,7 @@ import {
 } from "../src/client_assignment_service";
 import { ClientIntakeService } from "../src/client_intake_service";
 import { FirestoreClientIntakeRepository } from "../src/firestore_client_intake_repository";
+import { resetFirestoreEmulator } from "./reset_firestore_emulator";
 
 const projectId = "demo-fitnep";
 const privatePhoto = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN84AAAAASUVORK5CYII=", "base64");
@@ -79,7 +80,7 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
   });
 
   beforeEach(async () => {
-    await Promise.all([clearAuth(), clearFirestore()]);
+    await Promise.all([clearAuth(), resetFirestoreEmulator(firestoreEmulatorHost!, projectId)]);
     await Promise.all([
       createAccount(auth, "client-a", "client-a@fitnep.test", "client"),
       createAccount(auth, "client-b", "client-b@fitnep.test", "client"),
@@ -162,6 +163,48 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
     await firestore.doc("users/client-a").update({ account_status: "inactive" });
     assert.equal((await fetch(url, { headers: client })).status, 403);
     assert.equal((await save(meal)).status, 403);
+  });
+
+  it("protects daily weights and permits only valid owner writes", async () => {
+    await Promise.all([
+      firestore.doc("users/client-a").set({ role: "client", account_status: "active" }),
+      firestore.doc("users/client-b").set({ role: "client", account_status: "active" }),
+      firestore.doc("users/dietitian-1").set({ role: "dietitian", account_status: "active" }),
+    ]);
+    const [client, other, dietitian] = await Promise.all([
+      signIn("client-a@fitnep.test").then(bearer),
+      signIn("client-b@fitnep.test").then(bearer),
+      signIn("dietitian@fitnep.test").then(bearer),
+    ]);
+    const date = "2026-12-18";
+    const time = { timestampValue: "2026-12-18T10:00:00Z" };
+    const dateField = { stringValue: date };
+    const ownerField = { stringValue: "client-a" };
+    const fields = {
+      id: dateField, client_id: ownerField, entered_by: ownerField,
+      measurement_date: dateField, source: { stringValue: "client" },
+      weight_kg: { doubleValue: 72.5 }, sync_status: { stringValue: "synced" },
+      created_at: time, updated_at: time,
+    };
+    const url = `http://${firestoreEmulatorHost}/v1/projects/${projectId}/databases/(default)/documents/clients/client-a/weight_records/${date}`;
+    const save = (body: Record<string, unknown>, headers = client) => fetch(url, {
+      method: "PATCH",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: body }),
+    });
+
+    assert.equal((await save(fields, other)).status, 403);
+    assert.equal((await save({ ...fields, source: { stringValue: "staff" } })).status, 403);
+    assert.equal((await save(fields)).status, 200);
+    assert.equal((await fetch(url, { headers: client })).status, 200);
+    assert.equal((await fetch(url, { headers: dietitian })).status, 403);
+    assert.equal((await fetch(url, { headers: other })).status, 403);
+    assert.equal((await fetch(url.slice(0, -(date.length + 1)), { headers: client })).status, 200);
+    assert.equal((await save({ ...fields, weight_kg: { doubleValue: 73 } })).status, 403);
+    assert.equal((await save({ ...fields, weight_kg: { doubleValue: 73 }, replaced_at: time,
+      previous_weight_kg: fields.weight_kg })).status, 200);
+    await firestore.doc("users/client-a").update({ account_status: "inactive" });
+    assert.equal((await fetch(url, { headers: client })).status, 403);
   });
 
   it("wires staff accounts into the shared Firebase API", async () => {
@@ -845,6 +888,14 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
     const { api, headers, paths } = await healthFixture();
     for (const actor of ["clientA", "dietitian", "staff", "admin"] as const) {
       for (const path of paths) {
+        if ((path.includes("/meal-photos/") && (actor === "dietitian" || actor === "admin")) ||
+            (path.includes("/progress-photos/") && (actor === "staff" || actor === "admin"))) {
+          // Routine meal photos: the client and assigned staff only (admin-1 is on the team).
+          await request(api).get(path.slice(0, path.lastIndexOf("/"))).set(headers[actor]).expect(403);
+          await request(api).get(path).set(headers[actor]).expect(403);
+          await request(api).get(path + "/photo").set(headers[actor]).expect(403);
+          continue;
+        }
         const list = await request(api).get(path.slice(0, path.lastIndexOf("/"))).set(headers[actor]).expect(200);
         assert.equal(list.headers["cache-control"], "no-store");
         assert.equal(list.body.data.records.length, 1);
@@ -853,7 +904,7 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
       }
     }
     const events = await firestore.collection("audit_events").where("action", "==", "health.read").get();
-    assert.equal(events.size, 40);
+    assert.equal(events.size, 28);
     for (const event of events.docs) {
       assert.equal(event.get("client_id"), "client-a");
       assert.equal(event.get("outcome"), "succeeded");
@@ -886,7 +937,8 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
       await firestore.doc(`client_records/${clientId}/${category}/${id}`).update({
         "details.download_url": "https://public.example/photo", public_url: "https://public.example/photo",
       });
-      const detail = await request(api).get(path).set(headers.staff).expect(200);
+      const detail = await request(api).get(path)
+        .set(path.includes("/progress-photos/") ? headers.dietitian : headers.staff).expect(200);
       assert.deepEqual(detail.body.data.record.details, { content_type: "image/png" });
       const image = await request(api).get(path + "/photo").set(headers.clientA).expect(200);
       assert.equal(image.headers["x-content-type-options"], "nosniff");
@@ -1470,16 +1522,6 @@ async function clearAuth(): Promise<void> {
   );
   if (!response.ok) {
     throw new Error(`Could not clear Auth emulator: ${response.status}`);
-  }
-}
-
-async function clearFirestore(): Promise<void> {
-  const response = await fetch(
-    `http://${firestoreEmulatorHost}/emulator/v1/projects/${projectId}/databases/(default)/documents`,
-    { method: "DELETE" },
-  );
-  if (!response.ok) {
-    throw new Error(`Could not clear Firestore emulator: ${response.status}`);
   }
 }
 

@@ -25,9 +25,28 @@ final _comparisonProvider = FutureProvider.autoDispose.family((
     fetchDietPlanVersion(repository, request.planId, request.older),
     fetchDietPlanVersion(repository, request.planId, request.newer),
   ]);
+  final olderVersion = versions.first;
+  final newerVersion = versions.last;
+  if (olderVersion['client_id'] != null &&
+      newerVersion['client_id'] != null &&
+      olderVersion['client_id'] != newerVersion['client_id']) {
+    throw const FormatException(
+      'These saved versions belong to different clients.',
+    );
+  }
+  for (final version in versions) {
+    for (final key in const ['id', 'plan_id']) {
+      final value = version[key];
+      if (value != null && value != request.planId) {
+        throw const FormatException(
+          'The saved versions belong to another plan.',
+        );
+      }
+    }
+  }
   return (
     versions: versions,
-    changes: compareDietPlanVersions(versions.first, versions.last),
+    comparison: compareDietPlanVersionsDetailed(olderVersion, newerVersion),
   );
 }, retry: (retryCount, error) => null);
 
@@ -78,35 +97,70 @@ class PlanComparisonPage extends ConsumerWidget {
                             in comparison.versions.indexed)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 8),
-                            child: Card(
-                              child: ListTile(
-                                title: Text(
-                                  '${index == 0 ? 'Older' : 'Newer'} · Version ${version['version']}',
-                                ),
-                                subtitle: Text(
-                                  dietPlanVersionDateLabel(version),
-                                ),
-                              ),
+                            child: _VersionSummaryCard(
+                              label: index == 0 ? 'Older' : 'Newer',
+                              version: version,
                             ),
                           ),
                         const SizedBox(height: 8),
-                        if (comparison.changes.isEmpty)
+                        if (comparison.comparison.changes.isEmpty)
                           const ListTile(
                             title: Text(
                               'No differences between these versions.',
                             ),
-                          )
-                        else
-                          for (final kind in DietPlanChangeKind.values)
-                            _ChangeSection(
-                              kind: kind,
-                              changes: comparison.changes
-                                  .where((change) => change.kind == kind)
-                                  .toList(),
-                            ),
+                          ),
+                        for (final kind in const [
+                          DietPlanChangeKind.added,
+                          DietPlanChangeKind.removed,
+                          DietPlanChangeKind.changed,
+                          DietPlanChangeKind.unchanged,
+                        ])
+                          _ChangeSection(
+                            kind: kind,
+                            changes: kind == DietPlanChangeKind.unchanged
+                                ? comparison.comparison.unchanged
+                                : comparison.comparison.changes
+                                      .where((change) => change.kind == kind)
+                                      .toList(),
+                          ),
                       ],
                     ),
                   ),
+      ),
+    );
+  }
+}
+
+class _VersionSummaryCard extends StatelessWidget {
+  const _VersionSummaryCard({required this.label, required this.version});
+
+  final String label;
+  final Map<String, dynamic> version;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final status = version['status'];
+    final savedBy = version['saved_by_name'];
+    final reason = version['revision_reason'];
+    return Card(
+      child: ListTile(
+        title: Text('$label \u00b7 Version ${version['version']}'),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(dietPlanVersionDateLabel(version)),
+            if (status is String && status.trim().isNotEmpty)
+              Text('Status: ${status.trim()}'),
+            if (savedBy is String && savedBy.trim().isNotEmpty)
+              Text('Saved by: ${savedBy.trim()}'),
+            if (reason is String && reason.trim().isNotEmpty)
+              Text(
+                'Reason for revision: ${reason.trim()}',
+                style: theme.textTheme.bodySmall,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -136,6 +190,11 @@ class _ChangeSection extends StatelessWidget {
         Icons.edit_outlined,
         FitTone.warning,
       ),
+      DietPlanChangeKind.unchanged => (
+        'Unchanged items',
+        Icons.check_circle_outline,
+        FitTone.info,
+      ),
     };
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -155,17 +214,66 @@ class _ChangeSection extends StatelessWidget {
               for (final change in changes) ...[
                 const Divider(),
                 ListTile(
-                  title: Text(change.label),
+                  dense: true,
+                  title: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(change.label),
+                      _ChangeBadge(label: kind.label, tone: tone),
+                      if (change.category != DietPlanChangeCategory.plan)
+                        Text(
+                          change.category.label,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                        ),
+                    ],
+                  ),
                   subtitle: Text(switch (kind) {
                     DietPlanChangeKind.added => change.after!,
                     DietPlanChangeKind.removed => change.before!,
                     DietPlanChangeKind.changed =>
                       'Before: ${change.before}\nAfter: ${change.after}',
+                    DietPlanChangeKind.unchanged => change.after ?? 'Unchanged',
                   }),
                 ),
               ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ChangeBadge extends StatelessWidget {
+  const _ChangeBadge({required this.label, required this.tone});
+
+  final String label;
+  final FitTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (tone) {
+      FitTone.success => Theme.of(context).colorScheme.primary,
+      FitTone.danger => Theme.of(context).colorScheme.error,
+      FitTone.warning => const Color(0xFF9A5B00),
+      _ => Theme.of(context).colorScheme.secondary,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: color, fontWeight: FontWeight.w700),
       ),
     );
   }

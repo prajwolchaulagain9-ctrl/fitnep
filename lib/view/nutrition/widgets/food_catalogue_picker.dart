@@ -96,6 +96,8 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
         nutrition: nutrition,
         refreshNutrition: canRefresh || saved?.refreshNutrition == true,
         slot: widget.initialSlot,
+        allergenTags: food.allergenTags,
+        acknowledgements: saved?.acknowledgements ?? const {},
       ),
       allowScheduling: widget.allowScheduling,
     );
@@ -425,6 +427,8 @@ class _FoodAmountDialogState extends State<_FoodAmountDialog> {
       slot: _slot,
       nutrition: widget.food.nutrition,
       refreshNutrition: widget.food.refreshNutrition,
+      allergenTags: widget.food.allergenTags,
+      acknowledgements: widget.food.acknowledgements,
     );
     Navigator.of(context).pop(quantity);
   }

@@ -226,11 +226,18 @@ Assigned staff decide on a submitted plan in one step. Every action uses `PATCH 
 - `publish` is refused, and the plan's status is unchanged, until payment, intake and consultation are complete.
 - Publishing a submitted plan records both `plan.approved` and `plan.published` in the audit log.
 - `return_reason` stays on the working plan through edits and resubmission until the plan is published or returned with a newer reason. Clients never receive it.
+- Starting a revision from a returned, approved or published plan requires `revision_reason`. It is stored on that draft version, carried through later draft saves, and shown in version history and staff review. Publishing clears it from the working plan; older versions keep their own reasons.
 - `GET /diet-plans/:id` includes `client_id` for assigned staff only, so the app can open the review screen from a notification.
 
 ## Diet plan versions
 
 New drafts use `meal_days`, an ordered array of day objects. Each day has a `meals` array, and each meal has nonempty catalog `food_ids`. Drafts can have empty or missing days, but the existing `submit` action requires exactly 15 days with at least one meal on each. Submission checks the selected ingredients against the latest intake and rejects conflicts without a current acknowledgement. Existing flat `food_ids` remain readable but do not count as scheduled meals.
+
+Plans using `days` follow the same draft/submission split. A draft can leave days
+unfinished or a meal without foods so the dietitian can continue later. Before
+submission, every saved day must contain at least one meal and every meal must
+contain at least one food; revised plans must also carry their revision reason
+through the ordinary submission and staff review workflow.
 
 Submitting a plan that is already under review returns `409` with `code: "plan-already-submitted"`. The status, revision, version snapshot and submission audit are written together, so simultaneous requests or retries of the same draft cannot create another submission.
 
@@ -259,7 +266,7 @@ Run the submission-notification retry and access tests with
 `firebase emulators:exec --only auth,firestore --project demo-fitnep "npm --prefix functions run test:rbac:emulator"`.
 These tests use the worker directly to simulate a failed delivery and retry.
 
-Draft saves only update the working plan. Every update to an existing plan requires the current `revision` from the working plan response, not a version number from history. For catalogue plans, submitting or publishing creates the next numbered snapshot with a create-only write, and editing or returning the working plan never alters a saved snapshot. Plans using `days` or `food_items` get a new version on each saved edit; submitting, returning and publishing update the status of that version. The history endpoints reject writes, and Firestore rules deny direct client writes to plans and their versions. Clients continue to see only the latest published plan.
+Draft saves only update the working plan. Every update to an existing plan requires the current `revision` from the working plan response, not a version number from history. For catalogue plans, submitting or publishing creates the next numbered snapshot with a create-only write, and editing or returning the working plan never alters a saved snapshot. Plans using `days` or `food_items` get a new version on each ordinary saved edit. A saved draft created by revising a published plan is reused on later saves of the same revision, so reopening it and selecting **Continue editing** does not fork another draft; submitting, returning and publishing update the status of that version. The history endpoints reject writes, and Firestore rules deny direct client writes to plans and their versions. Clients continue to see only the latest published plan.
 
 An assigned dietitian can list `GET /diet-plans/:id/versions` (newest first, paginated with `after`) and open a complete snapshot with `GET /diet-plans/:id/versions/:version`. Both include `saved_by_name` and `saved_at`, captured when the version was submitted or published. For older snapshots, the API uses the matching plan audit event when available, otherwise the stored author and date. Both reads require current nutrition-record sharing. Existing historical numbers are preserved, so older histories can have gaps where drafts previously consumed a number.
 

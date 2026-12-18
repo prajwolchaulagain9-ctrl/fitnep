@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../model/authorization/diet_plan.dart';
 import '../../../model/authorization/diet_plan_conflicts.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';
+import '../../nutrition/widgets/copy_plan_day_dialog.dart';
 import '../../nutrition/widgets/plan_changes_requested.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/diet_plan_client_context.dart';
@@ -18,12 +19,14 @@ class DietPlanEditorPage extends ConsumerStatefulWidget {
     required this.viewerId,
     required this.onSave,
     this.plan,
+    this.revisionContext,
     super.key,
   });
 
   final String clientId;
   final String viewerId;
   final Map<String, dynamic>? plan;
+  final ReturnedPlanRevisionContext? revisionContext;
   final Future<void> Function(Map<String, dynamic>) onSave;
 
   @override
@@ -122,14 +125,15 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
 
   Future<void> _copyDay() async {
     final source = _currentDay;
-    final destinations = await showDialog<Set<int>>(
-      context: context,
-      builder: (_) => _CopyDayDialog(source: source, days: _days),
+    final destinations = await showCopyPlanDay(
+      context,
+      sourceIndex: _dayIndex,
+      occupiedDays: [for (final day in _days) day.meals.isNotEmpty],
     );
     if (destinations == null || !mounted) return;
     setState(() {
-      for (final number in destinations) {
-        _days[number - 1] = DietPlanDay(number, List.of(source.meals));
+      for (final index in destinations) {
+        _days[index] = DietPlanDay(index + 1, List.of(source.meals));
       }
       _error = null;
     });
@@ -193,7 +197,10 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           if (PlanChangesRequested.isNeeded(widget.plan)) ...[
-                            PlanChangesRequested(plan: widget.plan),
+                            PlanChangesRequested(
+                              plan: widget.plan,
+                              revisionContext: widget.revisionContext,
+                            ),
                             const SizedBox(height: 16),
                           ],
                           TextFormField(
@@ -470,91 +477,6 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
                 ),
             ],
           ),
-        ),
-      ],
-    );
-  }
-}
-
-class _CopyDayDialog extends StatefulWidget {
-  const _CopyDayDialog({required this.source, required this.days});
-
-  final DietPlanDay source;
-  final List<DietPlanDay> days;
-
-  @override
-  State<_CopyDayDialog> createState() => _CopyDayDialogState();
-}
-
-class _CopyDayDialogState extends State<_CopyDayDialog> {
-  final _selected = <int>{};
-
-  @override
-  Widget build(BuildContext context) {
-    final days = widget.days.where((day) => day.number != widget.source.number);
-    final overwrites = days.any(
-      (day) => day.meals.isNotEmpty && _selected.contains(day.number),
-    );
-    return AlertDialog(
-      scrollable: true,
-      title: Text('Copy day ${widget.source.number}'),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Choose destination days. Copying replaces any meals on those days.',
-            ),
-            TextButton(
-              onPressed:
-                  days.any(
-                    (day) =>
-                        day.meals.isEmpty && !_selected.contains(day.number),
-                  )
-                  ? () => setState(
-                      () => _selected.addAll(
-                        days
-                            .where((day) => day.meals.isEmpty)
-                            .map((day) => day.number),
-                      ),
-                    )
-                  : null,
-              child: const Text('Select empty days'),
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final day in days)
-                  FilterChip(
-                    label: Text(
-                      'Day ${day.number}${day.meals.isEmpty ? '' : ' (has meals)'}',
-                    ),
-                    selected: _selected.contains(day.number),
-                    onSelected: (selected) => setState(() {
-                      if (selected) {
-                        _selected.add(day.number);
-                      } else {
-                        _selected.remove(day.number);
-                      }
-                    }),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _selected.isEmpty
-              ? null
-              : () => Navigator.of(context).pop(_selected),
-          child: Text(overwrites ? 'Replace meals and copy' : 'Copy meals'),
         ),
       ],
     );

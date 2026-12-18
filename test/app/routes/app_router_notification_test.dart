@@ -139,23 +139,38 @@ class _DietPlanApi extends Fake implements AuthorizationRepository {
           'version': 4,
           'status': 'draft',
           'restored_from_version': 1,
+          'saved_by_id': 'dietitian-1',
           'saved_by_name': 'Dietitian A',
           'saved_at': '2026-12-03T12:00:00Z',
         },
       {
         'version': 3,
         'status': 'published',
+        'previous_version': 2,
+        'saved_by_id': 'dietitian-1',
         'saved_by_name': 'Dietitian A',
         'saved_at': '2026-11-30T12:00:00Z',
+        'revision_reason': 'Increase the lunch portion.',
       },
       {
         'version': 2,
         'status': 'submitted',
+        'previous_version': 1,
+        'saved_by_id': 'dietitian-1',
         'saved_by_name': 'Dietitian A',
         'saved_at': '2026-11-28T12:00:00Z',
+        'submission': {
+          'submission_id': 'submission-2',
+          'submitted_at': '2026-11-28T12:05:00Z',
+          'previous_status': 'draft',
+          'dietitian_id': 'dietitian-1',
+          'dietitian_name': 'Dietitian A',
+        },
         'review': {
           'status': 'returned',
           'reason': 'Include a vegetarian lunch option.',
+          'comments': 'Include a vegetarian lunch option.',
+          'decided_by_id': 'staff-1',
           'decided_by_name': 'Admin Reviewer',
           'decided_at': '2026-11-29T12:00:00Z',
         },
@@ -163,6 +178,7 @@ class _DietPlanApi extends Fake implements AuthorizationRepository {
       {
         'version': 1,
         'status': 'published',
+        'saved_by_id': 'dietitian-2',
         'saved_by_name': 'Dietitian B',
         'saved_at': '2026-11-25T12:00:00Z',
       },
@@ -212,6 +228,121 @@ class _DietPlanApi extends Fake implements AuthorizationRepository {
           2 => '2026-11-28T12:00:00Z',
           _ => '2026-11-30T12:00:00Z',
         },
+      },
+    };
+  }
+}
+
+class _StructuredDietPlanApi extends Fake implements AuthorizationRepository {
+  @override
+  Future<List<Map<String, dynamic>>> all(
+    String path,
+    String key, {
+    Map<String, dynamic>? query,
+  }) async {
+    expect(path, 'diet-plans/plan-77/versions');
+    expect(key, 'versions');
+    return [
+      {
+        'version': 2,
+        'status': 'draft',
+        'previous_version': 1,
+        'saved_by_id': 'dietitian-1',
+        'saved_by_name': 'Dietitian A',
+        'saved_at': '2026-12-02T10:00:00Z',
+        'revision_reason': 'Update breakfast time and portion.',
+      },
+      {
+        'version': 1,
+        'status': 'published',
+        'saved_by_id': 'dietitian-1',
+        'saved_by_name': 'Dietitian A',
+        'saved_at': '2026-12-01T10:00:00Z',
+      },
+    ];
+  }
+
+  @override
+  Future<Map<String, dynamic>> request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? query,
+  }) async {
+    expect(method, 'GET');
+    final version = int.parse(path.split('/').last);
+    expect(path, 'diet-plans/plan-77/versions/$version');
+    return {
+      'diet_plan': {
+        'id': 'plan-77',
+        'client_id': 'client-1',
+        'title': 'Structured meal plan',
+        'description': 'Day-wise guidance.',
+        'foods': <Map<String, dynamic>>[],
+        'status': version == 1 ? 'published' : 'draft',
+        'version': version,
+        'saved_by_id': 'dietitian-1',
+        'saved_by_name': 'Dietitian A',
+        'saved_at': version == 1
+            ? '2026-12-01T10:00:00Z'
+            : '2026-12-02T10:00:00Z',
+        'revision_reason': version == 1
+            ? null
+            : 'Update breakfast time and portion.',
+        'days': [
+          {
+            'day': 1,
+            'meals': [
+              {
+                'title': 'Breakfast',
+                'time': version == 1 ? '07:30' : '08:00',
+                'items': [
+                  {
+                    'food_id': 'oats',
+                    'name': 'Oats',
+                    'amount': version == 1 ? 50 : 60,
+                    'unit': 'g',
+                  },
+                ],
+              },
+              if (version == 1)
+                {
+                  'title': 'Lunch',
+                  'items': [
+                    {
+                      'food_id': 'rice',
+                      'name': 'Rice',
+                      'amount': 1,
+                      'unit': 'cup',
+                    },
+                  ],
+                },
+              {
+                'title': 'Snack',
+                'items': [
+                  {
+                    'food_id': 'apple',
+                    'name': 'Apple',
+                    'amount': 1,
+                    'unit': 'piece',
+                  },
+                ],
+              },
+              if (version == 2)
+                {
+                  'title': 'Dinner',
+                  'items': [
+                    {
+                      'food_id': 'dal',
+                      'name': 'Dal',
+                      'amount': 1,
+                      'unit': 'bowl',
+                    },
+                  ],
+                },
+            ],
+          },
+        ],
       },
     };
   }
@@ -696,6 +827,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Version History'));
     await tester.pumpAndSettle();
+    expect(
+      find.text('Reason for revision: Increase the lunch portion.'),
+      findsOneWidget,
+    );
+    expect(find.text('Revised from Version 2'), findsOneWidget);
     await tester.tap(find.text('View Version 3'));
     await tester.pumpAndSettle();
     final restore = find.text('Restore as New Version');
@@ -844,6 +980,168 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'shows chronological revision audit history with attribution and reviewer details',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 3200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final api = _DietPlanApi();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            routeSessionProvider.overrideWith(
+              (ref) async => (
+                uid: 'dietitian-1',
+                role: FitNepRole.dietitian,
+                auditRead: false,
+                paymentsVerify: false,
+                plansReview: false,
+              ),
+            ),
+            notificationDestinationRepositoryProvider.overrideWithValue(
+              _FakeDestinationRepository(planStatus: 'published'),
+            ),
+            authorizationRepositoryProvider.overrideWithValue(api),
+          ],
+          child: const MaterialApp(
+            home: NotificationDestinationPage(
+              type: NotificationType.dietPlan,
+              referenceId: 'record-99',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Version History'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Revision activity'), findsOneWidget);
+      expect(find.text('Audit history from oldest to newest.'), findsOneWidget);
+      expect(find.text('Revision to Version 1'), findsOneWidget);
+      expect(find.text('Revision to Version 2'), findsOneWidget);
+      expect(find.text('Revision to Version 3'), findsOneWidget);
+      expect(find.text('New version: Version 1'), findsOneWidget);
+      expect(find.text('New version: Version 2'), findsOneWidget);
+      expect(find.text('New version: Version 3'), findsOneWidget);
+      expect(find.text('Previous version: Version 1'), findsOneWidget);
+      expect(find.text('Previous version: Version 2'), findsOneWidget);
+      expect(find.textContaining('Recorded at:'), findsNWidgets(3));
+      expect(find.text('Dietitian name: Dietitian B'), findsOneWidget);
+      expect(find.text('Dietitian name: Dietitian A'), findsNWidgets(2));
+      expect(find.text('Dietitian ID: dietitian-1'), findsWidgets);
+      expect(
+        find.text('Reason for revision: Increase the lunch portion.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Revision reason: Increase the lunch portion.'),
+        findsOneWidget,
+      );
+      expect(find.text('Submission ID: submission-2'), findsWidgets);
+      expect(
+        find.textContaining('Submitted at: November 28, 2026'),
+        findsOneWidget,
+      );
+      expect(find.text('Submitted from: Draft'), findsOneWidget);
+      expect(find.text('Submitted by: Dietitian A'), findsOneWidget);
+      expect(find.text('Submitted by ID: dietitian-1'), findsOneWidget);
+      expect(
+        find.text('Reviewer decision: Returned for changes'),
+        findsOneWidget,
+      );
+      expect(find.text('Reviewer name: Admin Reviewer'), findsOneWidget);
+      expect(find.text('Reviewer ID: staff-1'), findsWidgets);
+      expect(
+        find.textContaining('Reviewer decided at: November 29, 2026'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Reviewer comments: Include a vegetarian lunch option.'),
+        findsOneWidget,
+      );
+
+      final first = tester.getTopLeft(find.text('Revision to Version 1'));
+      final second = tester.getTopLeft(find.text('Revision to Version 2'));
+      final third = tester.getTopLeft(find.text('Revision to Version 3'));
+      expect(first.dy, lessThan(second.dy));
+      expect(second.dy, lessThan(third.dy));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('compares structured day-wise versions and shows change labels', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          routeSessionProvider.overrideWith(
+            (ref) async => (
+              uid: 'dietitian-1',
+              role: FitNepRole.dietitian,
+              auditRead: false,
+              paymentsVerify: false,
+              plansReview: false,
+            ),
+          ),
+          notificationDestinationRepositoryProvider.overrideWithValue(
+            _FakeDestinationRepository(planStatus: 'published'),
+          ),
+          authorizationRepositoryProvider.overrideWithValue(
+            _StructuredDietPlanApi(),
+          ),
+        ],
+        child: const MaterialApp(
+          home: NotificationDestinationPage(
+            type: NotificationType.dietPlan,
+            referenceId: 'plan-77',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Version History'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Compare versions'), findsOneWidget);
+    await tester.tap(find.text('Compare versions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Compare'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Plan Comparison'), findsOneWidget);
+    expect(find.text('Older \u00b7 Version 1'), findsOneWidget);
+    expect(find.text('Newer \u00b7 Version 2'), findsOneWidget);
+    expect(
+      find.text('Reason for revision: Update breakfast time and portion.'),
+      findsOneWidget,
+    );
+    expect(find.text('Added items'), findsOneWidget);
+    expect(find.text('Removed items'), findsOneWidget);
+    expect(find.text('Changed items'), findsOneWidget);
+    expect(find.text('Unchanged items'), findsOneWidget);
+    expect(find.text('Added'), findsOneWidget);
+    expect(find.text('Removed'), findsOneWidget);
+    expect(find.text('Modified'), findsWidgets);
+    expect(find.text('Unchanged'), findsOneWidget);
+    expect(find.text('Meal time'), findsOneWidget);
+    expect(find.text('Portion'), findsOneWidget);
+    expect(find.text('Day 1 \u00b7 Dinner'), findsOneWidget);
+    expect(find.text('Day 1 \u00b7 Lunch'), findsOneWidget);
+    expect(find.text('Before: 07:30\nAfter: 08:00'), findsOneWidget);
+    expect(find.text('Before: 50 g\nAfter: 60 g'), findsOneWidget);
+    expect(find.text('Dal \u00b7 1 bowl'), findsOneWidget);
+    expect(find.text('Rice \u00b7 1 cup'), findsOneWidget);
+    expect(find.text('Apple \u00b7 1 piece'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'assigned dietitian opens the complete intake with priority health alerts first',

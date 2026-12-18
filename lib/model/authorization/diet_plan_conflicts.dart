@@ -29,14 +29,44 @@ String dietPlanConflictLabel(String key, [String? tag]) {
   return "Conflicts with the client's $diet diet";
 }
 
+/// Ingredient or diet token stored with a structured plan acknowledgement.
+String dietPlanConflictTag(String key) {
+  if (key.startsWith('allergy:')) return key.substring('allergy:'.length);
+  if (key.startsWith('restriction:avoid:')) {
+    return key.substring('restriction:avoid:'.length);
+  }
+  if (key.startsWith('restriction:')) {
+    return key.substring('restriction:'.length);
+  }
+  return key;
+}
+
+bool hasUnacknowledgedDietPlanConflicts(
+  Map<String, String> conflicts,
+  Map<String, String> acknowledgements,
+) => conflicts.keys.any((key) => (acknowledgements[key] ?? '').trim().isEmpty);
+
 class DietPlanChecks {
   DietPlanChecks(ClientIntake? intake)
     : _allergies = intake?.allergies.map(_normalize).toList() ?? const [],
       _restrictions = intake == null
           ? const []
-          : dietPlanRestrictions(intake)
-                .map((value) => _normalize(value).replaceAll(_negatedDiet, ''))
-                .toList();
+          : [
+              ...dietPlanRestrictions(intake)
+                  .expand((value) => value.split(RegExp(r'[,;\n]')))
+                  .map(
+                    (value) => _normalize(value).replaceAll(_negatedDiet, ''),
+                  ),
+              ..._preferenceDiets(intake),
+            ],
+      _reportedNutAllergy = (intake?.allergies ?? const [])
+          .map(_normalize)
+          .any(
+            (allergy) =>
+                (_hasPhrase(allergy, 'nut') || _hasPhrase(allergy, 'nuts')) &&
+                !_hasPhrase(allergy, 'tree nut') &&
+                !_hasPhrase(allergy, 'tree nuts'),
+          );
 
   // Keep the inline warnings aligned with the server's diet_plan_conflicts.ts.
   static final _nonWord = RegExp(r'[^\p{L}\p{N}\p{M}]+', unicode: true);
@@ -46,10 +76,24 @@ class DietPlanChecks {
   static final _consonantY = RegExp(r'[^aeiou]y$');
   static const _aliases = [
     ['peanut', 'groundnut'],
-    ['milk', 'dairy', 'cow milk', 'cow s milk'],
+    [
+      'milk',
+      'dairy',
+      'cow milk',
+      'cow s milk',
+      'curd',
+      'dahi',
+      'yogurt',
+      'yoghurt',
+      'whey',
+      'casein',
+    ],
+    ['egg', 'eggs'],
     ['soy', 'soya', 'soybean'],
-    ['tree nut'],
-    ['shellfish', 'crustacean'],
+    ['tree nut', 'tree nuts', 'almond', 'walnut', 'cashew', 'pistachio'],
+    ['shellfish', 'crustacean', 'prawn', 'shrimp'],
+    ['fish', 'salmon', 'tuna', 'trout', 'rohu', 'rahu'],
+    ['wheat', 'gluten'],
   ];
   static const _nonVegetarian = {
     'meat',
@@ -64,24 +108,97 @@ class DietPlanChecks {
     'mutton',
     'goat',
     'gelatin',
+    'crustacean',
+    'prawn',
+    'prawns',
+    'shrimp',
+    'salmon',
+    'tuna',
+    'trout',
+    'rohu',
+    'rahu',
+    'turkey',
+    'masu',
+    'machha',
+    'khasi',
+    'kukhura',
+    'sukuti',
+    'crab',
+    'lobster',
+    'sausage',
+    'ham',
+    'bacon',
+    'keema',
+    'duck',
   };
   static const _nonVegan = {
     'milk',
     'egg',
+    'eggs',
     'honey',
     'cheese',
     'yogurt',
+    'yoghurt',
     'butter',
     'whey',
+    'curd',
+    'dahi',
+    'paneer',
+    'ghee',
+    'cream',
+    'casein',
+    'dudh',
+    'mohi',
   };
 
   final List<String> _allergies;
   final List<String> _restrictions;
+  final bool _reportedNutAllergy;
 
-  Map<String, String> call(DietPlanFood food) {
+  Map<String, String> call(DietPlanFood food) =>
+      _conflicts(allergenTags: food.allergenTags, dietaryTag: food.dietaryTag);
+
+  /// Checks a catalogue food used by the structured day-wise or flat editor.
+  Map<String, String> structuredConflicts({
+    required String foodId,
+    required String name,
+    required List<String> allergenTags,
+  }) => _conflicts(
+    allergenTags: allergenTags,
+    dietaryTag: structuredDietaryTag(
+      foodId: foodId,
+      name: name,
+      allergenTags: allergenTags,
+    ),
+  );
+
+  /// Mirrors the server's dietary-tag inference for catalogue foods.
+  static DietFoodCompatibility? structuredDietaryTag({
+    required String foodId,
+    required String name,
+    List<String> allergenTags = const [],
+  }) {
+    final words = <String>{
+      ..._foodWords(name),
+      ..._foodWords(foodId),
+      for (final tag in allergenTags) ..._foodWords(tag),
+    };
+    if (words.any(_nonVegetarian.contains)) {
+      return DietFoodCompatibility.nonVegetarian;
+    }
+    if (words.any(_nonVegan.contains)) {
+      return DietFoodCompatibility.vegetarian;
+    }
+    return null;
+  }
+
+  Map<String, String> _conflicts({
+    required List<String> allergenTags,
+    DietFoodCompatibility? dietaryTag,
+  }) {
     final conflicts = <String, String>{};
     final ingredients = <String>{};
-    for (final rawTag in food.allergenTags) {
+    for (final rawTag in allergenTags) {
       final tag = _normalize(rawTag);
       if (tag.isEmpty) continue;
       final aliases = _aliases
@@ -95,25 +212,46 @@ class DietPlanChecks {
           .where((name) => name.isNotEmpty)
           .toList();
       ingredients.add(key);
-      if (_allergies.any(
-        (allergy) => names.any((name) => _hasPhrase(allergy, name)),
-      )) {
+      final allergyConflict =
+          _allergies.any(
+            (allergy) => names.any((name) => _hasPhrase(allergy, name)),
+          ) ||
+          ((key == 'peanut' || key == 'tree nut') && _reportedNutAllergy) ||
+          (key == 'tree nut' &&
+              _allergies.any(
+                (allergy) =>
+                    _hasPhrase(allergy, 'tree nut') ||
+                    _hasPhrase(allergy, 'tree nuts'),
+              ));
+      if (allergyConflict) {
         conflicts['allergy:$key'] = dietPlanConflictLabel(
           'allergy:$key',
           aliases?.first ?? rawTag,
         );
       }
-      if (_restrictions.any(
-        (restriction) => names.any(
-          (name) =>
-              restriction == name ||
-              [
-                'no $name',
-                'avoid $name',
-                '$name free',
-              ].any((phrase) => _hasPhrase(restriction, phrase)),
-        ),
-      )) {
+      final restrictionNames = _aliasGroup(key)
+          .expand(_variants)
+          .where((name) => name.isNotEmpty)
+          .toList();
+      final restrictionConflict = _restrictions.any(
+        (restriction) =>
+            restrictionNames.any(
+              (name) =>
+                  restriction == name ||
+                  _avoidPhrases(name)
+                      .any((phrase) => _hasPhrase(restriction, phrase)),
+            ) ||
+            ((key == 'peanut' || key == 'tree nut') &&
+                _restrictions.any(
+                  (restriction) => [
+                    'no nuts',
+                    'avoid nuts',
+                    'nut free',
+                    'nuts free',
+                  ].any((phrase) => _hasPhrase(restriction, phrase)),
+                )),
+      );
+      if (restrictionConflict) {
         conflicts['restriction:avoid:$key'] = dietPlanConflictLabel(
           'restriction:avoid:$key',
           aliases?.first ?? rawTag,
@@ -121,11 +259,11 @@ class DietPlanChecks {
       }
     }
     final containsMeat =
-        food.dietaryTag == DietFoodCompatibility.nonVegetarian ||
+        dietaryTag == DietFoodCompatibility.nonVegetarian ||
         ingredients.any(_nonVegetarian.contains);
     final containsAnimalProducts =
         containsMeat ||
-        food.dietaryTag == DietFoodCompatibility.vegetarian ||
+        dietaryTag == DietFoodCompatibility.vegetarian ||
         ingredients.any(_nonVegan.contains);
     if (containsAnimalProducts &&
         _restrictions.any((value) => _hasPhrase(value, 'vegan'))) {
@@ -149,6 +287,37 @@ class DietPlanChecks {
   static String _normalize(String value) =>
       value.toLowerCase().replaceAll(_nonWord, ' ').trim();
 
+  static Iterable<String> _preferenceDiets(ClientIntake intake) sync* {
+    final diet = RegExp(r'^(?:vegetarian|vegan)(?: diet)?$');
+    for (final section in intake.sections) {
+      for (final field in section.fields) {
+        final label = field.label.toLowerCase();
+        if (label != 'food preferences' && label != 'most enjoyed foods') {
+          continue;
+        }
+        for (final entry in field.value.split(RegExp(r'[,;\n]'))) {
+          final value = _normalize(entry);
+          if (diet.hasMatch(value)) {
+            yield value.replaceFirst(RegExp(r' diet$'), '');
+          }
+        }
+      }
+    }
+  }
+
+  static Iterable<String> _aliasGroup(String key) => _aliases
+      .where((group) => group.first == key)
+      .expand((group) => group)
+      .followedBy([key])
+      .toSet();
+
+  static Iterable<String> _avoidPhrases(String name) => [
+    'no $name',
+    'avoid $name',
+    '$name free',
+    'low $name',
+  ];
+
   static String _singular(String tag) => tag
       .replaceFirstMapped(_pluralIes, (match) => '${match[1]}y')
       .replaceFirstMapped(_pluralS, (match) => match[1]!);
@@ -163,4 +332,7 @@ class DietPlanChecks {
 
   static bool _hasPhrase(String text, String phrase) =>
       ' $text '.contains(' $phrase ');
+
+  static Iterable<String> _foodWords(String value) =>
+      _normalize(value).split(' ').where((word) => word.isNotEmpty);
 }

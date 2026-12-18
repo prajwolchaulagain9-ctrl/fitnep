@@ -22,6 +22,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/memory_session_preference_store.dart';
 import '../support/empty_notifications.dart';
@@ -163,6 +164,7 @@ void main() {
   ) async {
     FlutterSecureStorage.setMockInitialValues({});
     addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+    SharedPreferences.setMockInitialValues({});
     final auth = _Auth();
     final preferences = MemorySessionPreferenceStore();
     final container = await _open(tester, auth, preferences);
@@ -198,7 +200,7 @@ void main() {
       'status': 'published',
       'version': 1,
     });
-    final signOut = find.byTooltip('Sign out');
+    final signOut = find.byKey(ClientHomePage.signOutButtonKey);
     expect(signOut.hitTestable(), findsOneWidget);
     await tester.tap(signOut);
     await tester.pumpAndSettle();
@@ -209,6 +211,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(auth.signOuts, 0);
     expect(find.text('Sign out?'), findsNothing);
+    expect(find.byType(ClientHomePage), findsOneWidget);
     expect((await cache.read('client-1'))?.plan.id, 'saved-plan');
 
     await tester.tap(signOut);

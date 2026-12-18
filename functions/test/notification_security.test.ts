@@ -289,6 +289,7 @@ describe("recipient-based notification security", () => {
 
 it("stores privacy choices for the authenticated client only", async () => {
   const stored = new Map<string, PrivacyPreferences>();
+  const contexts: { actor: string; correlationId: string }[] = [];
   const app = createNotificationApp({
     authVerifier: new FakeAuthVerifier({
       "token-client-a": clientA,
@@ -298,10 +299,19 @@ it("stores privacy choices for the authenticated client only", async () => {
     notificationRepository: new InMemoryNotificationRepository(),
     privacyPreferencesRepository: {
       async getForClient(uid) {
-        return stored.get(uid) ?? { ...defaultSharingChoices, updatedAt: null };
+        return stored.get(uid) ?? { ...defaultSharingChoices, mealAdherenceExcludedMemberIds: [], updatedAt: null };
       },
-      async updateSharing(uid, changes) {
-        const preference = { ...await this.getForClient(uid), ...changes };
+      async updateSharing(uid, changes, context) {
+        return this.updatePreferences(uid, { choices: changes }, context);
+      },
+      async updatePreferences(uid, update, context) {
+        contexts.push({ actor: context!.actor.uid, correlationId: context!.correlationId });
+        const preference = {
+          ...await this.getForClient(uid),
+          ...(update.choices ?? {}),
+          ...(update.mealAdherenceExcludedMemberIds === undefined ? {}
+            : { mealAdherenceExcludedMemberIds: [...update.mealAdherenceExcludedMemberIds] }),
+        };
         stored.set(uid, preference);
         return preference;
       },
@@ -324,7 +334,10 @@ it("stores privacy choices for the authenticated client only", async () => {
   assert.equal(enabled.body.data.preferences.share_nutrition_records, true);
   assert.equal(enabled.body.data.preferences.share_progress_photos, true);
   assert.equal(enabled.body.data.preferences.share_meal_photos, false);
+  assert.equal(enabled.body.data.preferences.share_meal_adherence, false);
+  assert.deepEqual(enabled.body.data.preferences.meal_adherence_excluded_member_ids, []);
   assert.equal(enabled.body.data.preferences.share_activity_data, false);
+  assert.equal(enabled.body.data.preferences.share_support_chat, false);
 
   const other = await request(app)
     .get(path)
@@ -340,7 +353,25 @@ it("stores privacy choices for the authenticated client only", async () => {
   assert.equal(disabled.body.data.preferences.share_nutrition_records, false);
   assert.equal(disabled.body.data.preferences.share_progress_photos, true);
   assert.equal(stored.get(clientA.uid)?.shareNutritionRecords, false);
+  const chat = await request(app).patch(path).set(firstClient).send({ share_support_chat: true }).expect(200);
+  assert.equal(chat.body.data.preferences.share_support_chat, true);
+  assert.equal(chat.body.data.preferences.share_meal_photos, false);
+  assert.equal(chat.body.data.preferences.share_nutrition_records, false);
+  const adherence = await request(app).patch(path).set(firstClient)
+    .send({ share_meal_adherence: true, meal_adherence_excluded_member_ids: ["staff-1", "staff-1"] })
+    .expect(200);
+  assert.equal(adherence.body.data.preferences.share_meal_adherence, true);
+  assert.deepEqual(adherence.body.data.preferences.meal_adherence_excluded_member_ids, ["staff-1"]);
+  assert.equal(stored.get(clientA.uid)?.shareMealAdherence, true);
+  assert.deepEqual(stored.get(clientA.uid)?.mealAdherenceExcludedMemberIds, ["staff-1"]);
+  assert.equal(stored.get(clientB.uid), undefined);
+  // Each change carries the signed-in client and the request's correlation ID for its audit entry.
+  assert.ok(contexts.length >= 3 && contexts.every(entry =>
+    entry.actor === clientA.uid && /^[0-9a-f-]{36}$/.test(entry.correlationId)));
+  await request(app).patch(path).set(firstClient).send({ share_support_chat: "yes" }).expect(400);
   await request(app).patch(path).set(firstClient).send({ share_activity_data: "true" }).expect(400);
+  await request(app).patch(path).set(firstClient).send({ meal_adherence_excluded_member_ids: "staff-1" }).expect(400);
+  await request(app).patch(path).set(firstClient).send({ meal_adherence_excluded_member_ids: ["staff 1"] }).expect(400);
   await request(app).patch(path).set(firstClient).send({ role: "admin" }).expect(400);
 });
 
@@ -369,7 +400,8 @@ it("withdrawing optional consent blocks collection and dietitian access while pr
   const access = new PrivateRecordAccessService({
     async getCurrentTeam() { return { dietitianId: assignedDietitian, teamMemberIds: [] }; },
   }, {
-    async getForClient() { return { ...defaultSharingChoices, shareActivityData, updatedAt: null }; },
+    async getForClient() { return { ...defaultSharingChoices, shareActivityData,
+      mealAdherenceExcludedMemberIds: [], updatedAt: null }; },
   }, {
     async hasCurrentAcceptance() { return true; },
   });

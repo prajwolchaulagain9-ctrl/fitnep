@@ -5,6 +5,118 @@ import '../../../model/nutrition/diet_plan_nutrition.dart';
 import '../../../model/nutrition/food_catalogue_item.dart';
 import 'diet_plan_nutrition_summary.dart';
 
+/// A food conflict warning shown under a portion in the plan editor.
+class DietPlanPortionWarning {
+  const DietPlanPortionWarning({
+    required this.messages,
+    this.acknowledged = false,
+    this.onAcknowledge,
+  });
+
+  final List<String> messages;
+  final bool acknowledged;
+  final VoidCallback? onAcknowledge;
+}
+
+/// Asks the dietitian for the written reason required to keep a food that
+/// conflicts with the client's allergies or dietary restrictions.
+Future<String?> showDietPlanAcknowledgementDialog(
+  BuildContext context, {
+  required String foodName,
+  required List<String> messages,
+}) => showDialog<String>(
+  context: context,
+  builder: (_) =>
+      _DietPlanAcknowledgementDialog(foodName: foodName, messages: messages),
+);
+
+class _DietPlanAcknowledgementDialog extends StatefulWidget {
+  const _DietPlanAcknowledgementDialog({
+    required this.foodName,
+    required this.messages,
+  });
+
+  final String foodName;
+  final List<String> messages;
+
+  @override
+  State<_DietPlanAcknowledgementDialog> createState() =>
+      _DietPlanAcknowledgementDialogState();
+}
+
+class _DietPlanAcknowledgementDialogState
+    extends State<_DietPlanAcknowledgementDialog> {
+  final _formKey = GlobalKey<FormState>();
+  String _reason = '';
+
+  void _confirm() {
+    if (!_formKey.currentState!.validate()) return;
+    Navigator.of(context).pop(_reason.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Acknowledge food warning'),
+      content: SizedBox(
+        width: 440,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Keeping ${widget.foodName} requires a written reason.',
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 8),
+              for (final message in widget.messages)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    message,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              TextFormField(
+                autofocus: true,
+                minLines: 2,
+                maxLines: 4,
+                maxLength: 500,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Reason for keeping this food (required)',
+                  helperText:
+                      'Explain why this ingredient is safe for this client.',
+                ),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Enter a written reason.'
+                    : null,
+                onChanged: (value) => _reason = value,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _confirm,
+          child: const Text('Confirm acknowledgement'),
+        ),
+      ],
+    );
+  }
+}
+
 /// Compact reorder control shared by portion rows and the day-wise editor.
 class DietPlanReorderButton extends StatelessWidget {
   const DietPlanReorderButton({
@@ -38,7 +150,9 @@ class DietPlanPortions extends StatelessWidget {
     this.onMove,
     this.enabled = true,
     this.showHeader = true,
+    this.showDailyNutrition = true,
     this.showEmptyDays = false,
+    this.warningFor,
     super.key,
   });
 
@@ -55,7 +169,11 @@ class DietPlanPortions extends StatelessWidget {
 
   /// Hidden when a parent (for example a meal heading) already labels the list.
   final bool showHeader;
+  final bool showDailyNutrition;
   final bool showEmptyDays;
+
+  /// Resolves the warning (and acknowledgement state) for a portion index.
+  final DietPlanPortionWarning? Function(int index)? warningFor;
 
   @override
   Widget build(BuildContext context) {
@@ -79,19 +197,20 @@ class DietPlanPortions extends StatelessWidget {
             child: Text('Food portions', style: theme.textTheme.titleSmall),
           ),
         for (final day in days) ...[
-          if (nutrition.byDay[day] case final total?)
-            DietPlanNutritionSummary(
-              title: 'Day $day',
-              total: total,
-              isDaily: true,
-              announceChanges: onEdit != null,
-            )
-          else
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text('Day $day'),
-              subtitle: const Text('No meals on this day.'),
-            ),
+          if (showDailyNutrition)
+            if (nutrition.byDay[day] case final total?)
+              DietPlanNutritionSummary(
+                title: 'Day $day',
+                total: total,
+                isDaily: true,
+                announceChanges: onEdit != null,
+              )
+            else
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('Day $day'),
+                subtitle: const Text('No meals on this day.'),
+              ),
           for (final meal in DietPlanMeal.values)
             if (bySlot[(day: day, meal: meal)] case final indices?) ...[
               DietPlanNutritionSummary(
@@ -126,6 +245,7 @@ class DietPlanPortions extends StatelessWidget {
 
   Widget _portionRow(ThemeData theme, int index, bool missingNutrition) {
     final food = foods[index];
+    final warning = warningFor?.call(index);
     const shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.all(Radius.circular(12)),
     );
@@ -151,6 +271,38 @@ class DietPlanPortions extends StatelessWidget {
             ),
             if (missingNutrition && food.amount != null)
               Text('Nutrition unavailable', style: theme.textTheme.bodySmall),
+            if (warning != null && warning.messages.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              if (warning.acknowledged)
+                Text(
+                  'Food warning acknowledged.',
+                  style: theme.textTheme.bodySmall,
+                )
+              else ...[
+                for (final message in warning.messages)
+                  Text(
+                    message,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                Wrap(
+                  spacing: 4,
+                  children: [
+                    if (onRemove != null)
+                      TextButton(
+                        onPressed: enabled ? () => onRemove!(index) : null,
+                        child: const Text('Remove'),
+                      ),
+                    if (warning.onAcknowledge != null)
+                      TextButton(
+                        onPressed: enabled ? warning.onAcknowledge : null,
+                        child: const Text('Acknowledge'),
+                      ),
+                  ],
+                ),
+              ],
+            ],
           ],
         ),
         onTap: enabled && onEdit != null ? () => onEdit!(index) : null,

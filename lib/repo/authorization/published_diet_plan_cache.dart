@@ -1,11 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../model/client/published_diet_plan.dart';
-import '../../model/authentication/registration_consent.dart';
 import '../../model/shared/app_config.dart';
+import '../../model/shared/privacy_policy.dart';
 
 typedef SavedPublishedDietPlan = ({
   PublishedDietPlan plan,
@@ -19,9 +19,9 @@ final publishedDietPlanCacheProvider = Provider<PublishedDietPlanCache>(
 );
 
 class PublishedDietPlanCache {
-  PublishedDietPlanCache([this._storage = const FlutterSecureStorage()]);
+  PublishedDietPlanCache() : _prefs = SharedPreferences.getInstance();
 
-  final FlutterSecureStorage _storage;
+  final Future<SharedPreferences> _prefs;
   final _latestResult = <String, int>{};
   final _cleared = <String>{};
   int _loadSequence = 0;
@@ -58,9 +58,10 @@ class PublishedDietPlanCache {
     _latestResult[uid] = load;
     return _write(() async {
       if (_latestResult[uid] != load) return;
-      await _storage.write(
-        key: _key(uid),
-        value: jsonEncode({
+      final prefs = await _prefs;
+      await prefs.setString(
+        _key(uid),
+        jsonEncode({
           'uid': uid,
           'saved_at': DateTime.now().toUtc().toIso8601String(),
           'session_id': ?sessionId,
@@ -78,7 +79,10 @@ class PublishedDietPlanCache {
   Future<void> clear(String uid) {
     _latestResult[uid] = ++_loadSequence;
     _cleared.add(uid);
-    return _write(() => _storage.delete(key: _key(uid)));
+    return _write(() async {
+      final prefs = await _prefs;
+      await prefs.remove(_key(uid));
+    });
   }
 
   Future<SavedPublishedDietPlan?> read(String uid) async {
@@ -86,7 +90,8 @@ class PublishedDietPlanCache {
     if (_cleared.contains(uid)) return null;
     final result = _latestResult[uid];
     try {
-      final stored = await _storage.read(key: _key(uid));
+      final prefs = await _prefs;
+      final stored = prefs.getString(_key(uid));
       if (stored == null || _latestResult[uid] != result) return null;
       final envelope = jsonDecode(stored);
       if (envelope
@@ -112,7 +117,7 @@ class PublishedDietPlanCache {
         }
       }
     } catch (_) {
-      // A damaged entry or an unavailable secure store delivers no saved copy.
+      // A damaged entry or an unavailable store delivers no saved copy.
     }
     return null;
   }
@@ -122,7 +127,7 @@ class PublishedDietPlanCache {
         try {
           await update();
         } catch (_) {
-          // Secure-storage failures must not stop online reads or signing out.
+          // Storage failures must not stop online reads or signing out.
         }
       });
 }

@@ -113,17 +113,78 @@ void main() {
     expect(repository.previewRequests, isEmpty);
   });
 
-  for (final role in [FitNepRole.dietitian, FitNepRole.staff]) {
-    testWidgets('$role views an assigned client’s photos only with sharing', (
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('dietitians can show and hide all record categories ($mode)', (
       tester,
     ) async {
+      final repository = _Photos();
+      await _open(
+        tester,
+        repository,
+        mode,
+        path: _assignedRecords,
+        role: FitNepRole.dietitian,
+        viewerId: 'dietitian-1',
+      );
+      final toggle = find.byTooltip('Show records');
+      final category = find.byType(DropdownButtonFormField<String>);
+      expect(toggle.hitTestable(), findsOneWidget);
+      expect(category, findsNothing);
+      await _tap(tester, toggle);
+      expect(category.hitTestable(), findsOneWidget);
+      await _tap(tester, category);
+      for (final other in [
+        'Nutrition records',
+        'Progress photos',
+        'Device activity',
+        'Measurement history',
+      ]) {
+        expect(find.text(other), findsWidgets);
+      }
+      expect(find.text('Meal photos'), findsNothing);
+      await _tap(tester, find.text('Progress photos').last);
+      final history = find.text('View photo history');
+      expect(history.hitTestable(), findsOneWidget);
+      await _tap(tester, find.byTooltip('Hide records'));
+      expect(category, findsNothing);
+      expect(history, findsNothing);
+      await _tap(tester, toggle);
+      expect(history.hitTestable(), findsOneWidget);
+      expect(find.byType(MealPhotoHistorySection), findsNothing);
+      expect(repository.listRequests, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('admins viewing client plans are not shown meal photos', (
+    tester,
+  ) async {
+    final repository = _Photos();
+    await _open(
+      tester,
+      repository,
+      ThemeMode.dark,
+      path: '/admin/clients/$_uid/plans',
+      role: FitNepRole.admin,
+      viewerId: 'admin-1',
+    );
+    expect(find.text('Meal photos'), findsNothing);
+    expect(find.byType(MealPhotoHistorySection), findsNothing);
+    expect(repository.listRequests, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('staff view an assigned client’s photos only with sharing '
+        '($mode)', (tester) async {
+      const role = FitNepRole.staff;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final repository = _Photos()..sharingEnabled = false;
       final viewer = '${role.name}-1';
       await _open(
         tester,
         repository,
-        role == FitNepRole.dietitian ? ThemeMode.light : ThemeMode.dark,
+        mode,
         path: _assignedRecords,
         role: role,
         viewerId: viewer,
@@ -132,6 +193,8 @@ void main() {
       final category = find.byType(DropdownButtonFormField<String>);
       await tester.scrollUntilVisible(category, 160);
       await _tap(tester, category);
+      expect(find.text('Progress photos'), findsNothing);
+      expect(find.text('Measurement history'), findsNothing);
       await _tap(tester, find.text('Meal photos').last);
       final history = find.byType(MealPhotoHistorySection);
       final sharingMessage = find.textContaining('Share meal photos enabled');

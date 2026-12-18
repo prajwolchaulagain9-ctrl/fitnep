@@ -51,11 +51,12 @@ Future<Consultation> scheduleConsultation(
 /// validates the status and the current assignment.
 Future<Consultation> completeConsultation(
   WidgetRef ref,
-  String consultationId,
-) async {
+  String consultationId, {
+  String? notes,
+}) async {
   final consultation = await ref
       .read(consultationRepositoryProvider)
-      .completeConsultation(consultationId);
+      .completeConsultation(consultationId, notes: notes);
   return consultation;
 }
 

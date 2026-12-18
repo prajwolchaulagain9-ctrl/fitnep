@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../routes/app_routes.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../model/shared/privacy_policy.dart';
+import '../../../model/shared/support_chat_text.dart';
 import '../../../model/authentication/privacy_preferences.dart';
 import '../../../viewmodel/authentication/privacy_preferences_controller.dart';
 
@@ -19,6 +20,39 @@ class PrivacyPreferencesPage extends ConsumerStatefulWidget {
 class _PrivacyPreferencesPageState
     extends ConsumerState<PrivacyPreferencesPage> {
   bool _isSaving = false;
+  bool _isConfirming = false;
+
+  /// Turning Support Chat sharing off asks first (A5); turning it on does not.
+  /// Either way only `share_support_chat` is sent, and no history is deleted.
+  Future<void> _setSupportChat(bool enabled) async {
+    if (_isSaving || _isConfirming) return;
+    if (!enabled) {
+      _isConfirming = true;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          key: const ValueKey('support_chat_turn_off_dialog'),
+          title: const Text(SupportChatConsentText.turnOffTitle),
+          content: const Text(SupportChatConsentText.turnOffMessage),
+          actions: [
+            TextButton(
+              key: const ValueKey('support_chat_keep_on'),
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text(SupportChatConsentText.keepOn),
+            ),
+            TextButton(
+              key: const ValueKey('support_chat_turn_off'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text(SupportChatConsentText.turnOff),
+            ),
+          ],
+        ),
+      );
+      _isConfirming = false;
+      if (confirmed != true || !mounted) return;
+    }
+    await _save(PrivacySharingCategory.supportChat, enabled);
+  }
 
   Future<void> _save(PrivacySharingCategory category, bool enabled) async {
     if (_isSaving) return;
@@ -100,6 +134,34 @@ class _PrivacyPreferencesPageState
               ],
               const SizedBox(height: 24),
               Card(
+                key: const ValueKey('privacy_support_chat_card'),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _PrivacyOption(
+                      icon: Icons.chat_bubble_outline_rounded,
+                      title: SupportChatConsentText.title,
+                      description: value.shareSupportChat
+                          ? SupportChatConsentText.onDescription
+                          : SupportChatConsentText.offDescription,
+                      value: value.shareSupportChat,
+                      onChanged: _isSaving ? null : _setSupportChat,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      child: Text(
+                        SupportChatConsentText.explanation,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Card(
                 clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
@@ -107,9 +169,11 @@ class _PrivacyPreferencesPageState
                       _PrivacyOption(
                         icon: icon,
                         title: title,
-                        description: value.isShared(category)
-                            ? PrivacyPolicyText.sharedVisibility
-                            : PrivacyPolicyText.privateVisibility,
+                        description: !value.isShared(category)
+                            ? PrivacyPolicyText.privateVisibility
+                            : category == PrivacySharingCategory.progressPhotos
+                            ? 'Visible to you and your assigned dietitian.'
+                            : PrivacyPolicyText.sharedVisibility,
                         value: value.isShared(category),
                         onChanged: _isSaving
                             ? null
@@ -121,6 +185,13 @@ class _PrivacyPreferencesPageState
               const SizedBox(height: 16),
               Text(
                 PrivacyPolicyText.withdrawal,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                SupportChatConsentText.withdrawal,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -138,6 +209,11 @@ const _sharingOptions = [
     PrivacySharingCategory.nutritionRecords,
     Icons.restaurant_outlined,
     'Share nutrition records',
+  ),
+  (
+    PrivacySharingCategory.mealAdherence,
+    Icons.event_available_outlined,
+    'Share meal adherence',
   ),
   (
     PrivacySharingCategory.mealPhotos,

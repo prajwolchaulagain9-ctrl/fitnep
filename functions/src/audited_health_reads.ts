@@ -2,17 +2,34 @@ import { Transaction } from "firebase-admin/firestore";
 
 import { AuditEventInput, AuditWriter } from "./audit";
 import { AuthenticatedUser } from "./domain";
-import { PrivateRecordAccessService } from "./nutrition_record_access_service";
+import { PrivateRecordAccessService, PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
 import { recordSharingChoices } from "./private_records";
 
 /** Later producers use the same policy without exposing unfinished workflows. */
 export const healthSharingChoices = {
   ...recordSharingChoices,
+  "meal-adherence": "shareMealAdherence",
+  "meal-adherence-summary": "shareMealAdherence",
   "diet-plans": "shareNutritionRecords",
   "weight-history": "shareNutritionRecords",
+  "water-intake": "shareNutritionRecords",
+  "bmi-check-ins": "shareNutritionRecords",
   messages: "shareNutritionRecords",
   intakes: "shareNutritionRecords",
+  // Support Chat has its own consent, independent of nutrition records.
+  "support-chat": "shareSupportChat",
 } as const;
+
+/**
+ * Categories only the client and their currently assigned, active staff may
+ * read. The dietitian and admins are refused even when on the care team.
+ */
+export const staffOnlyHealthCategories: ReadonlySet<keyof typeof healthSharingChoices> =
+  new Set(["meal-photos", "support-chat"]);
+
+/** These progress categories are private even for admins assigned to the team. */
+export const careTeamOnlyHealthCategories: ReadonlySet<keyof typeof healthSharingChoices> =
+  new Set(["meal-adherence-summary", "weight-history"]);
 
 export interface HealthReadTarget {
   clientId: string;
@@ -45,8 +62,17 @@ export class AuditedHealthReadService {
     correlationId: string,
     load: () => Promise<{ data: T; recordIds?: readonly string[] }>,
   ): Promise<T> {
-    const team = await this.access.assertCanRead(actor, target.clientId,
-      healthSharingChoices[target.category], target.ownerOnly);
+    if (target.category === "weight-history" && actor.role !== "client" && actor.role !== "dietitian") {
+      throw new PrivateRecordAuthorizationError();
+    }
+    if (actor.role === "admin" && careTeamOnlyHealthCategories.has(target.category)) {
+      throw new PrivateRecordAuthorizationError();
+    }
+    const team = (target.category === "meal-adherence" ||
+      (target.category === "meal-adherence-summary" && actor.role !== "client"))
+      ? await this.access.assertCanReadMealAdherence(actor, target.clientId)
+      : await this.access.assertCanRead(actor, target.clientId,
+        healthSharingChoices[target.category], target.ownerOnly, staffOnlyHealthCategories.has(target.category));
     const { data, recordIds } = await load();
     this.audit.appendInTransaction(transaction, {
       actor, action: "health.read", outcome: "succeeded", correlationId,

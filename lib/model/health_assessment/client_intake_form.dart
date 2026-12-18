@@ -1,5 +1,7 @@
 import 'client_intake.dart';
 
+import 'package:validators/validators.dart';
+
 enum IntakeField {
   fullName('full_name', 'Full name', 160),
   contactPhone('contact_phone', 'Phone', 32),
@@ -242,6 +244,25 @@ String? heightInCentimeters(String feet, String inches) {
       .toStringAsFixed(2);
 }
 
+String? validateHeightInFeetAndInches(
+  String centimeters,
+  String feet,
+  String inches, {
+  required bool complete,
+}) {
+  if (centimeters.isEmpty) {
+    if (feet.isNotEmpty || inches.isNotEmpty) {
+      return 'Use whole feet and inches under 12.';
+    }
+    return complete ? 'Height is required.' : null;
+  }
+  if (IntakeField.height.measurement(centimeters) == null) {
+    final (min, max) = IntakeField.height.range!;
+    return 'Height must be $min–$max cm.';
+  }
+  return null;
+}
+
 double? intakeBmi(String height, String weight) {
   final cm = IntakeField.height.measurement(height);
   final kg = IntakeField.weight.measurement(weight);
@@ -330,17 +351,11 @@ BmiAssessment bmiAssessmentFor(double bmi, {int? age}) {
 
 bool _isPhoneNumber(String value) {
   if (value.isEmpty) return false;
-  if (!RegExp(r'^\+?[0-9 ().-]+$').hasMatch(value)) return false;
-  var digits = 0;
-  for (final char in value.split('')) {
-    final code = char.codeUnitAt(0);
-    if (code >= 48 && code <= 57) digits++;
-  }
-  return digits >= 7 && digits <= 15;
+  final digitsOnly = value.replaceAll(RegExp(r'\D'), '');
+  return digitsOnly.length >= 7 && digitsOnly.length <= 15;
 }
 
-bool _isEmail(String value) =>
-    RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value);
+bool _isEmail(String value) => isEmail(value);
 
 bool _isChoice(IntakeField field, String value) {
   final choices = switch (field) {

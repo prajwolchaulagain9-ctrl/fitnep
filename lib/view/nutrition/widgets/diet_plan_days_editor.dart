@@ -10,8 +10,10 @@ import '../../../model/shared/nepal_time.dart';
 import '../../authorization/widgets/diet_plan_meal_widgets.dart'
     show dietMealTime;
 import 'diet_plan_nutrition_summary.dart';
+import 'copy_plan_day_dialog.dart';
 import 'diet_plan_portions.dart';
 import 'food_catalogue_picker.dart';
+import 'plan_day_controls.dart';
 
 /// A status line under the day-wise editor's saved-meal actions.
 typedef PlanMealFeedback = ({String message, bool error});
@@ -40,6 +42,7 @@ class DietPlanDaysEditor extends StatefulWidget {
     this.onInsertSavedMeal,
     this.onSaveMealToLibrary,
     this.onSwapFood,
+    this.conflictsFor,
     super.key,
   });
 
@@ -65,6 +68,10 @@ class DietPlanDaysEditor extends StatefulWidget {
     Map<String, DietPlanFood> planFoods,
   )?
   onSwapFood;
+
+  /// Resolves the client's allergy and dietary restriction conflicts for a
+  /// food in this plan. Null disables inline conflict warnings.
+  final Map<String, String> Function(DietPlanFood food)? conflictsFor;
 
   @override
   State<DietPlanDaysEditor> createState() => DietPlanDaysEditorState();
@@ -116,6 +123,49 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
     return null;
   }
 
+  DietPlanPortionWarning? _warningFor(int index) {
+    final food = _meal.foods[index];
+    final conflicts = widget.conflictsFor?.call(food) ?? const {};
+    if (conflicts.isEmpty) return null;
+    final pending = {
+      for (final entry in conflicts.entries)
+        if ((food.acknowledgements[entry.key] ?? '').trim().isEmpty)
+          entry.key: entry.value,
+    };
+    final title = _meal.title.text.trim();
+    final mealLabel = title.isEmpty ? 'Meal ${_mealIndex + 1}' : title;
+    final scope = 'Day ${_dayIndex + 1}, $mealLabel: ';
+    final shown = pending.isEmpty ? conflicts : pending;
+    return DietPlanPortionWarning(
+      messages: [
+        for (final label in shown.values) '$scope${food.name} - $label',
+      ],
+      acknowledged: pending.isEmpty,
+      onAcknowledge: pending.isEmpty
+          ? null
+          : () => _acknowledgeFood(index, pending),
+    );
+  }
+
+  Future<void> _acknowledgeFood(int index, Map<String, String> pending) async {
+    final meal = _meal;
+    if (index >= meal.foods.length) return;
+    final food = meal.foods[index];
+    final reason = await showDietPlanAcknowledgementDialog(
+      context,
+      foodName: food.name,
+      messages: [for (final label in pending.values) '${food.name} - $label'],
+    );
+    if (reason == null || !mounted) return;
+    setState(() {
+      final updated = {...food.acknowledgements};
+      for (final key in pending.keys) {
+        updated[key] = reason;
+      }
+      meal.foods[index] = food.withAcknowledgements(updated);
+    });
+  }
+
   Future<void> _pickMealTime(_MealDraft meal) async {
     final selected = await showTimePicker(
       context: context,
@@ -128,6 +178,46 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
     final hour = selected.hour.toString().padLeft(2, '0');
     final minute = selected.minute.toString().padLeft(2, '0');
     setState(() => meal.time = '$hour:$minute');
+  }
+
+  void _selectDay(int index) => setState(() {
+    _dayIndex = index;
+    _mealIndex = 0;
+  });
+
+  Future<void> _addDays() async {
+    final count = await showAddPlanDays(context, _maxDays - _days.length);
+    if (count == null || !mounted) return;
+    final firstAdded = _days.length;
+    setState(() {
+      _days.addAll(List.generate(count, (_) => _DayDraft.empty()));
+      _dayIndex = firstAdded;
+      _mealIndex = 0;
+    });
+  }
+
+  Future<void> _copyDay() async {
+    final source = _day;
+    final destinations = await showCopyPlanDay(
+      context,
+      sourceIndex: _dayIndex,
+      occupiedDays: [
+        for (final day in _days) day.meals.any((meal) => !meal.isBlank),
+      ],
+    );
+    if (destinations == null || !mounted) return;
+    final meals = source.meals
+        .where((meal) => !meal.isBlank)
+        .map((meal) => meal.toMeal())
+        .toList();
+    setState(() {
+      for (final destination in destinations) {
+        _days[destination].dispose();
+        _days[destination] = _DayDraft([
+          for (final meal in meals) _MealDraft.fromMeal(meal),
+        ]);
+      }
+    });
   }
 
   Future<DietPlanFood?> _pickFood({DietPlanFood? replacing}) =>
@@ -173,6 +263,10 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             amountText: portion.amountText,
             nutrition: food.nutrition,
             refreshNutrition: true,
+            allergenTags: food.allergenTags.isNotEmpty
+                ? food.allergenTags
+                : portion.allergenTags,
+            acknowledgements: portion.acknowledgements,
           );
         }
       }
@@ -307,20 +401,12 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
       children: [
         _selector(
           label: 'Plan day',
+          useDayPicker: true,
           index: _dayIndex,
           options: [for (var i = 0; i < _days.length; i++) 'Day ${i + 1}'],
-          onSelect: (index) => setState(() {
-            _dayIndex = index;
-            _mealIndex = 0;
-          }),
-          onAdd: _days.length < _maxDays
-              ? () => setState(() {
-                  _days.add(_DayDraft.empty());
-                  _dayIndex = _days.length - 1;
-                  _mealIndex = 0;
-                })
-              : null,
-          addLabel: 'Add day',
+          onSelect: _selectDay,
+          onAdd: _days.length < _maxDays ? _addDays : null,
+          addLabel: 'Add days',
           item: 'day ${_dayIndex + 1}',
           onMove: (offset) => setState(() {
             _days.insert(_dayIndex + offset, _days.removeAt(_dayIndex));
@@ -332,6 +418,20 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             _mealIndex = 0;
           }),
         ),
+        if (_days.length > 1)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ListenableBuilder(
+              listenable: Listenable.merge([meal.title, meal.note]),
+              builder: (context, child) => TextButton.icon(
+                onPressed: enabled && day.meals.any((meal) => !meal.isBlank)
+                    ? _copyDay
+                    : null,
+                icon: const Icon(Icons.copy_outlined),
+                label: const Text('Copy day'),
+              ),
+            ),
+          ),
         ValueListenableBuilder<TextEditingValue>(
           valueListenable: meal.title,
           builder: (context, _, child) => _selector(
@@ -441,6 +541,7 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             foods: meal.foods,
             enabled: enabled,
             showHeader: false,
+            warningFor: widget.conflictsFor == null ? null : _warningFor,
             onEdit: (index) => _editPortion(meal, index),
             onMove: (index, delta) => setState(
               () =>
@@ -514,6 +615,7 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
 
   Widget _selector({
     required String label,
+    bool useDayPicker = false,
     required int index,
     required List<String> options,
     required ValueChanged<int> onSelect,
@@ -525,55 +627,84 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
   }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      InputDecorator(
-        decoration: InputDecoration(labelText: label, enabled: widget.enabled),
-        child: DropdownButtonHideUnderline(
-          child: DropdownButton<int>(
-            key: ValueKey(label),
-            isExpanded: true,
-            isDense: true,
-            value: index,
-            items: [
-              for (final (i, option) in options.indexed)
-                DropdownMenuItem(
-                  value: i,
-                  child: Text(
-                    option,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+      if (useDayPicker)
+        OutlinedButton.icon(
+          key: ValueKey(label),
+          icon: const Icon(Icons.unfold_more_rounded),
+          label: Text('Plan day · ${options[index]}'),
+          onPressed: widget.enabled
+              ? () async {
+                  final selected = await showPlanDayPicker(
+                    context,
+                    dayCount: options.length,
+                    selectedIndex: index,
+                  );
+                  if (selected != null && mounted) onSelect(selected);
+                }
+              : null,
+        )
+      else
+        InputDecorator(
+          decoration: InputDecoration(
+            labelText: label,
+            enabled: widget.enabled,
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<int>(
+              key: ValueKey(label),
+              isExpanded: true,
+              isDense: true,
+              value: index,
+              items: [
+                for (final (i, option) in options.indexed)
+                  DropdownMenuItem(
+                    value: i,
+                    child: Text(
+                      option,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ),
-            ],
-            onChanged: widget.enabled ? (value) => onSelect(value!) : null,
+              ],
+              onChanged: widget.enabled ? (value) => onSelect(value!) : null,
+            ),
           ),
         ),
-      ),
       Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          TextButton.icon(
-            onPressed: widget.enabled ? onAdd : null,
-            icon: const Icon(Icons.add),
-            label: Text(addLabel),
-          ),
+          if (useDayPicker)
+            IconButton(
+              tooltip: addLabel,
+              onPressed: widget.enabled ? onAdd : null,
+              icon: const Icon(Icons.add),
+            )
+          else
+            TextButton.icon(
+              onPressed: widget.enabled ? onAdd : null,
+              icon: const Icon(Icons.add),
+              label: Text(addLabel),
+            ),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              IconButton(
-                tooltip: 'Previous ${label.toLowerCase()}',
-                icon: const Icon(Icons.chevron_left),
-                onPressed: widget.enabled && index > 0
-                    ? () => onSelect(index - 1)
-                    : null,
-              ),
-              IconButton(
-                tooltip: 'Next ${label.toLowerCase()}',
-                icon: const Icon(Icons.chevron_right),
-                onPressed: widget.enabled && index < options.length - 1
-                    ? () => onSelect(index + 1)
-                    : null,
-              ),
+              if (!useDayPicker)
+                IconButton(
+                  tooltip: 'Previous ${label.toLowerCase()}',
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: widget.enabled && index > 0
+                      ? () => onSelect(index - 1)
+                      : null,
+                ),
+              if (!useDayPicker)
+                IconButton(
+                  tooltip: 'Next ${label.toLowerCase()}',
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: widget.enabled && index < options.length - 1
+                      ? () => onSelect(index + 1)
+                      : null,
+                ),
               PopupMenuButton<int>(
                 tooltip: 'Reorder $item',
                 icon: const Icon(Icons.swap_vert),
@@ -668,7 +799,10 @@ class _MealDraft {
   String? time;
 
   bool get isBlank =>
-      title.text.trim().isEmpty && note.text.trim().isEmpty && foods.isEmpty;
+      title.text.trim().isEmpty &&
+      note.text.trim().isEmpty &&
+      foods.isEmpty &&
+      time == null;
 
   DietPlanMeal toMeal() {
     final text = note.text.trim();

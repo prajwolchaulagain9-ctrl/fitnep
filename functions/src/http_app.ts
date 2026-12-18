@@ -53,6 +53,7 @@ import {
   PrivacyPreferencesService,
 } from "./privacy_preferences_service";
 import { PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
+import { isSupportChatSharingRequired, SupportChatError, supportChatSharingRequired } from "./support_chat";
 import {
   PrivateRecordsError,
   PrivateRecordsStore,
@@ -549,6 +550,7 @@ export function createNotificationApp(
       const preferences = await privacyPreferences.updateSharing(
         currentUser(response),
         request.body,
+        response.locals.correlationId,
       );
       response.status(200).json({
         data: { preferences: toApiPrivacyPreferences(preferences) },
@@ -591,11 +593,22 @@ export function createNotificationApp(
   }));
   app.post(recordPath, express.raw(photoUploadOptions), asyncRoute(async (request, response) => {
     const target = recordTarget(request, response);
+    const uploadId = target.category === "progress-photos" ? request.get("X-FitNep-Upload-Id") : undefined;
+    let upload;
+    if (uploadId !== undefined) {
+      if (!/^[A-Za-z0-9_-]{16,128}$/.test(uploadId)) {
+        throw new PrivateRecordsError(400, "Supply a valid progress photo upload ID.");
+      }
+      const contentType = request.is(photoUploadOptions.type);
+      if (!contentType) throw new PrivateRecordsError(400, photoUploadMessage);
+      upload = { uploadId, contentType };
+    }
     const record = await privateRecords().collect(
       currentUser(response),
       target.clientId,
       target.category,
       request.body,
+      upload,
     );
     response.status(201).json({ data: { record } });
   }));
@@ -840,10 +853,14 @@ export function createNotificationApp(
           ? response.locals.healthAuditTarget
           : { targetType: "api" as const, targetId: access?.resource ?? "protected_endpoint" };
         const nutritionSharingRequired = user?.role === "dietitian" &&
-          (access?.permission === "view_own_diet_plans" || access?.permission === "manage_diet_plans") &&
+          (access?.permission === "view_own_diet_plans" || access?.permission === "manage_diet_plans" ||
+            request.route?.path === "/clients/:id/weight-history") &&
           error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareNutritionRecords";
+        const mealAdherenceSharingRequired = error instanceof PrivateRecordAuthorizationError &&
+          error.disabledSharingChoice === "shareMealAdherence";
         const mealPhotoSharingRequired = request.route?.path === scheduledMealPhotoPath &&
           error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareMealPhotos";
+        const chatSharingRequired = isSupportChatSharingRequired(user?.role, access?.permission, error);
         void Promise.all([
           dependencies.audit?.denied(attempt, !dependencies.auditWriter),
           user && dependencies.auditWriter?.append({ actor: user,
@@ -853,13 +870,22 @@ export function createNotificationApp(
           response.status(403).json(nutritionSharingRequired ? {
             code: "nutrition-sharing-required",
             error: "Ask the client to enable Share nutrition records in Privacy preferences.",
+          } : mealAdherenceSharingRequired ? {
+            code: "meal-adherence-sharing-required",
+            error: "Ask the client to enable Share meal adherence in Privacy preferences.",
           } : mealPhotoSharingRequired ? {
             code: "meal-photo-sharing-required",
             error: "Enable Share meal photos in Privacy preferences to upload a meal photo.",
-          } : { code: "permission-denied", error: "You do not have permission to access this feature." });
+          } : chatSharingRequired ? supportChatSharingRequired
+            : { code: "permission-denied", error: "You do not have permission to access this feature." });
         }).catch(() => {
           response.status(503).json({ code: "unavailable", error: "Authorization is temporarily unavailable. Try again." });
         });
+        return;
+      }
+      if (error instanceof SupportChatError) {
+        if (error.retryAfterSeconds !== undefined) response.set("Retry-After", String(error.retryAfterSeconds));
+        response.status(error.statusCode).json({ code: error.code, error: error.message });
         return;
       }
       if (error instanceof AuditUnavailableError) {
@@ -1151,8 +1177,9 @@ function toApiNotification(notification: NotificationRecord) {
 }
 
 function toApiPrivacyPreferences(preferences: PrivacyPreferences) {
-  const result: Record<string, boolean | string | null> = {
+  const result: Record<string, boolean | string | null | readonly string[]> = {
     updated_at: preferences.updatedAt,
+    meal_adherence_excluded_member_ids: preferences.mealAdherenceExcludedMemberIds,
   };
   for (const choice of sharingChoices) {
     result[sharingFields[choice]] = preferences[choice];
