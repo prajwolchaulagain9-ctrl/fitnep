@@ -10,7 +10,7 @@ import { nepalOffsetMinutes, storedTimeMillis } from "./nepal_time";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
 
 type VisiblePlan = NonNullable<ReturnType<typeof publicDietPlan>>;
-type DatedPlan = { plan: VisiblePlan; start: number };
+export type DatedPlan = { plan: VisiblePlan; start: number };
 type DailyPlan = { plan: VisiblePlan; day: number; scheduled_date: string };
 
 export type ScheduledMealIdentity = {
@@ -23,7 +23,7 @@ export type ScheduledMealIdentity = {
 const dayMillis = 86_400_000;
 const legacyDayLimit = 15;
 
-const nepalDate = (instant: number) =>
+export const nepalDate = (instant: number) =>
   new Date(instant + nepalOffsetMinutes * 60_000).toISOString().slice(0, 10);
 const planDay = (date: string, start: string) => (Date.parse(date) - Date.parse(start)) / dayMillis + 1;
 
@@ -41,7 +41,7 @@ export function parseScheduledMealIdentity(input: Record<string, unknown>): Sche
   return { plan_id: identifier(plan_id), plan_version, scheduled_date, meal_key };
 }
 
-function publishedSchedule(id: string, data: DocumentData, publicationAfter: number): DatedPlan | null {
+export function publishedSchedule(id: string, data: DocumentData, publicationAfter: number): DatedPlan | null {
   const plan = publicDietPlan(id, data, true, publicationAfter);
   if (plan?.status !== "published") return null;
   const savedAt = data.status === "published" ? data.created_at : data.published?.created_at;
@@ -66,7 +66,7 @@ async function planForDate(db: Firestore, transaction: Transaction, clientId: st
   return assigned ? dayInPlan(assigned, scheduled_date) : { daily: null, plan_period: null };
 }
 
-function dayInPlan({ plan, start: publicationTime }: DatedPlan, scheduled_date: string) {
+export function dayInPlan({ plan, start: publicationTime }: DatedPlan, scheduled_date: string) {
   const length = planLength(plan);
   if (!length) return { daily: null, plan_period: null };
   const start = nepalDate(publicationTime);
@@ -98,7 +98,7 @@ function planLength(plan: VisiblePlan): number {
   return foods.reduce<number>((length, food) => Math.max(length, food.slot?.day ?? 0), legacyLength);
 }
 
-function mealKeys({ plan, day }: DailyPlan): string[] {
+export function mealKeys({ plan, day }: DailyPlan): string[] {
   if (Array.isArray(plan.days)) {
     const selected = isCataloguePlanDays(plan.days) ? plan.days[day - 1]
       : plan.days.find(entry => entry.day === day);
@@ -120,7 +120,7 @@ function logRef(db: Firestore, clientId: string, plan: VisiblePlan, scheduledDat
   return db.doc(`client_meal_logs/${clientId}/days/${scheduledDate}/plans/${plan.id}:${plan.version}`);
 }
 
-async function mealLogForDay(db: Firestore, transaction: Transaction, clientId: string, daily: DailyPlan) {
+export async function mealLogForDay(db: Firestore, transaction: Transaction, clientId: string, daily: DailyPlan) {
   const { plan, day, scheduled_date } = daily;
   const ref = logRef(db, clientId, plan, scheduled_date);
   const saved: Record<string, string> = (await transaction.get(ref)).get("statuses") ?? {};

@@ -2,7 +2,7 @@ import { Transaction } from "firebase-admin/firestore";
 
 import { AuditEventInput, AuditWriter } from "./audit";
 import { AuthenticatedUser } from "./domain";
-import { PrivateRecordAccessService } from "./nutrition_record_access_service";
+import { PrivateRecordAccessService, PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
 import { recordSharingChoices } from "./private_records";
 
 /** Later producers use the same policy without exposing unfinished workflows. */
@@ -10,6 +10,8 @@ export const healthSharingChoices = {
   ...recordSharingChoices,
   "diet-plans": "shareNutritionRecords",
   "weight-history": "shareNutritionRecords",
+  // Daily meal-adherence counts (US 41): nutrition sharing, never admins.
+  "meal-adherence": "shareNutritionRecords",
   messages: "shareNutritionRecords",
   intakes: "shareNutritionRecords",
   // Support Chat has its own consent, independent of nutrition records.
@@ -22,6 +24,13 @@ export const healthSharingChoices = {
  */
 export const staffOnlyHealthCategories: ReadonlySet<keyof typeof healthSharingChoices> =
   new Set(["meal-photos", "support-chat"]);
+
+/**
+ * Progress-chart categories (US 41) the client, the assigned dietitian and
+ * assigned staff may read, but never an admin, even one on the care team.
+ */
+export const careTeamOnlyHealthCategories: ReadonlySet<keyof typeof healthSharingChoices> =
+  new Set(["meal-adherence", "weight-history"]);
 
 export interface HealthReadTarget {
   clientId: string;
@@ -54,6 +63,9 @@ export class AuditedHealthReadService {
     correlationId: string,
     load: () => Promise<{ data: T; recordIds?: readonly string[] }>,
   ): Promise<T> {
+    if (actor.role === "admin" && careTeamOnlyHealthCategories.has(target.category)) {
+      throw new PrivateRecordAuthorizationError();
+    }
     const team = await this.access.assertCanRead(actor, target.clientId,
       healthSharingChoices[target.category], target.ownerOnly, staffOnlyHealthCategories.has(target.category));
     const { data, recordIds } = await load();

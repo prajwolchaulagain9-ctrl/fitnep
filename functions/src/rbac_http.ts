@@ -14,6 +14,7 @@ import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
 import { isScheduledMealDate, readDailyMeals, readMealReminderPlan, saveDailyMealStatus } from "./client_daily_meals";
 import { readWeightReminderSchedule, saveWeightReminderSchedule } from "./weight_reminders";
+import { parseMealAdherenceRange, readMealAdherence } from "./meal_adherence";
 import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
   updateConsultation } from "./consultation_scheduling";
 import { NotificationWorkflowService } from "./notification_service";
@@ -390,6 +391,16 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       return { data: { records, next_cursor: rows.size === 50 ? rows.docs.at(-1)!.id : null },
         recordIds: records.map(record => record.id) };
     });
+    response.json({ data });
+  }));
+  router.get("/clients/:id/meal-adherence", wrap(async (request, response) => {
+    // Set first, so refusals and invalid requests are not cached either.
+    response.set("Cache-Control", "no-store");
+    const clientId = identifier(request.params.id);
+    const now = Date.now();
+    const range = parseMealAdherenceRange(request.query as Record<string, unknown>, now);
+    const data = await readHealth(response, { clientId, category: "meal-adherence" }, transaction =>
+      readMealAdherence(store().firestore, transaction, clientId, range, now));
     response.json({ data });
   }));
   router.put("/clients/:id/weight-reminder-schedule", wrap(async (request, response) => {
