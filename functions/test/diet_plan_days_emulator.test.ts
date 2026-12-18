@@ -335,7 +335,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const first = (await db.doc(`diet_plans/${plan}`).get()).data()!;
     assert((first.first_published_at as Timestamp).isEqual(first.published_at));
     await request(api).patch(planPath(plan)).set(bearer("dietitian")).send({ title: "Republished plan",
-      description: "General dietary guidance.", draft: true, version: 1, days: fifteenDays() }).expect(200);
+      description: "General dietary guidance.", draft: true, version: 1,
+      revision_reason: "Plan update", days: fifteenDays() }).expect(200);
     await act(plan, "dietitian", "submit", 2).expect(200);
     await act(plan, "staff", "publish", 2).expect(200);
     const again = (await db.doc(`diet_plans/${plan}`).get()).data()!;

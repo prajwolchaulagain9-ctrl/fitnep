@@ -17,7 +17,7 @@ import { nepalCalendarDate, nepalTimeZone, storedTimeMillis } from "./nepal_time
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
 
 type VisiblePlan = NonNullable<ReturnType<typeof publicDietPlan>>;
-type DatedPlan = { plan: VisiblePlan; start: number };
+export type DatedPlan = { plan: VisiblePlan; start: number };
 type DailyPlan = { plan: VisiblePlan; day: number; scheduled_date: string };
 
 export type ScheduledMealIdentity = {
@@ -115,7 +115,7 @@ export function parseScheduledMealIdentity(input: Record<string, unknown>): Sche
   return { plan_id: identifier(plan_id), plan_version, scheduled_date, meal_key };
 }
 
-function publishedSchedule(id: string, data: DocumentData, publicationAfter: number): DatedPlan | null {
+export function publishedSchedule(id: string, data: DocumentData, publicationAfter: number): DatedPlan | null {
   const plan = publicDietPlan(id, data, true, publicationAfter);
   if (plan?.status !== "published") return null;
   const savedAt = data.status === "published" ? data.created_at : data.published?.created_at;
@@ -168,11 +168,11 @@ async function planForDate(db: Firestore, transaction: Transaction, clientId: st
   if (!schedules) return { daily: null, plan_period: null };
   // A historical date keeps the exact plan version that was assigned on that Nepal day.
   const assigned = latestPublishedSchedule(schedules.filter(schedule =>
-    nepalCalendarDate(schedule.start) <= scheduled_date));
+    nepalCalendarDate(schedule.start) <= scheduled_date)) ?? latestPublishedSchedule(schedules);
   return assigned ? dayInPlan(assigned, scheduled_date) : { daily: null, plan_period: null };
 }
 
-function dayInPlan({ plan, start: publicationTime }: DatedPlan, scheduled_date: string) {
+export function dayInPlan({ plan, start: publicationTime }: DatedPlan, scheduled_date: string) {
   const length = planLength(plan);
   if (!length) return { daily: null, plan_period: null };
   const start = nepalCalendarDate(publicationTime);
@@ -269,7 +269,7 @@ function dayMeals(daily: DailyPlan): DayMeal[] {
     .map((_meal, index) => ({ key: `meal-${index}`, name: `Meal ${index + 1}`, time: null }));
 }
 
-function mealKeys(daily: DailyPlan): string[] {
+export function mealKeys(daily: DailyPlan): string[] {
   return dayMeals(daily).map(meal => meal.key);
 }
 
@@ -348,7 +348,7 @@ function logRef(db: Firestore, clientId: string, plan: VisiblePlan, scheduledDat
   return db.doc(`client_meal_logs/${clientId}/days/${scheduledDate}/plans/${plan.id}:${plan.version}`);
 }
 
-async function mealLogForDay(db: Firestore, transaction: Transaction, clientId: string, daily: DailyPlan,
+export async function mealLogForDay(db: Firestore, transaction: Transaction, clientId: string, daily: DailyPlan,
   inheritEarlierStatuses = false) {
   const { plan, scheduled_date } = daily;
   const ref = logRef(db, clientId, plan, scheduled_date);
@@ -493,7 +493,6 @@ function legacyMealAdherence(value: string | undefined): MealAdherenceStatus | n
  */
 export async function readClientMealAdherence(
   db: Firestore, transaction: Transaction, clientId: string, date: string | undefined,
-  { shareMealPhotos }: { shareMealPhotos: boolean },
 ): Promise<ClientMealAdherenceDay> {
   const scheduled_date = date ?? nepalCalendarDate(Date.now());
   const state = await readDailyMealState(db, transaction, clientId, scheduled_date);
@@ -521,10 +520,10 @@ export async function readClientMealAdherence(
         tracking_state: "logged",
         adherence_status: record.adherence_status,
         note: record.note,
-        photo_url: shareMealPhotos ? record.photo_url : null,
+        photo_url: null,
         logged_at: record.logged_at,
         updated_at: record.updated_at,
-        history: shareMealPhotos ? history : history.map(entry => ({
+        history: history.map(entry => ({
           ...entry, previous_photo_url: null, updated_photo_url: null,
         })),
       };

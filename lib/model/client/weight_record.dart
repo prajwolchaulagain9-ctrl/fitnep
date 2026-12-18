@@ -16,17 +16,17 @@ enum WeightRecordSource {
 
 extension WeightRecordSourceExtension on WeightRecordSource {
   String get value => switch (this) {
-        WeightRecordSource.intake => 'intake',
-        WeightRecordSource.client => 'client',
-        WeightRecordSource.staff => 'staff',
-      };
+    WeightRecordSource.intake => 'intake',
+    WeightRecordSource.client => 'client',
+    WeightRecordSource.staff => 'staff',
+  };
 
   static WeightRecordSource fromValue(String value) => switch (value) {
-        'intake' => WeightRecordSource.intake,
-        'client' => WeightRecordSource.client,
-        'staff' => WeightRecordSource.staff,
-        _ => throw FormatException('Invalid weight record source: $value'),
-      };
+    'intake' => WeightRecordSource.intake,
+    'client' => WeightRecordSource.client,
+    'staff' => WeightRecordSource.staff,
+    _ => throw FormatException('Invalid weight record source: $value'),
+  };
 }
 
 /// Sync status of a weight record relative to the server.
@@ -34,10 +34,7 @@ extension WeightRecordSourceExtension on WeightRecordSource {
 /// Mirrors the lightweight offline-queue approach used elsewhere in the app
 /// (for example queued meal photos). A record written directly to Firestore is
 /// `synced`; a record awaiting retry after an offline write is `pending`.
-enum WeightRecordSyncStatus {
-  synced,
-  pending,
-}
+enum WeightRecordSyncStatus { synced, pending }
 
 /// A single weight measurement for one client on one calendar day.
 ///
@@ -161,8 +158,7 @@ class WeightRecord {
           null => 'synced',
         },
       if (replacedAt != null) 'replaced_at': replacedAt!.toIso8601String(),
-      if (previousWeightKg != null)
-        'previous_weight_kg': previousWeightKg,
+      if (previousWeightKg != null) 'previous_weight_kg': previousWeightKg,
     };
   }
 
@@ -225,19 +221,19 @@ class WeightRecord {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        clientId,
-        weightKg,
-        measurementDate,
-        source,
-        createdAt,
-        updatedAt,
-        enteredBy,
-        permissionGranted,
-        syncStatus,
-        replacedAt,
-        previousWeightKg,
-      );
+    id,
+    clientId,
+    weightKg,
+    measurementDate,
+    source,
+    createdAt,
+    updatedAt,
+    enteredBy,
+    permissionGranted,
+    syncStatus,
+    replacedAt,
+    previousWeightKg,
+  );
 
   /// Firestore document id, equal to the Nepal calendar date (`yyyy-MM-dd`).
   final String id;

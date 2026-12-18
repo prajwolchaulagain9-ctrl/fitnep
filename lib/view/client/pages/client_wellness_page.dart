@@ -8,17 +8,20 @@ import '../../../model/client/weight_history_entry.dart';
 import '../../../model/client/weight_record.dart';
 import '../../../viewmodel/client/weight_history.dart';
 import '../../../viewmodel/client/weight_queue_controller.dart';
+import '../../../model/client/weight_progress.dart';
 import '../../../model/health_assessment/client_intake_form.dart';
 import '../../../model/notifications/weight_reminder_schedule.dart';
 import '../../../model/shared/nepal_time.dart';
 import '../../shared/progress_timestamp.dart';
 import '../../../repo/notifications/reminder_preferences_repository.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
+import '../../../viewmodel/client/meal_adherence_provider.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 import '../widgets/client_bmi_check_in_card.dart';
 import '../widgets/client_dashboard_cards.dart';
 import '../widgets/progress_photo_card.dart';
+import '../widgets/meal_adherence_section.dart';
 
 /// BMI, plan-based check-ins and measurements from submitted intake versions.
 class ClientWellnessPage extends ConsumerWidget {
@@ -31,15 +34,20 @@ class ClientWellnessPage extends ConsumerWidget {
     final snapshot = ref.watch(clientHealthSnapshotProvider(clientId));
     final history = ref.watch(clientMeasurementHistoryProvider(clientId));
     final dailyWeights = ref.watch(weightHistoryProvider(clientId));
+    // Kept loaded while the page is open: scrolling the section away must not
+    // send another (audited) request.
+    ref.listen(clientMealAdherenceProvider(clientId), (_, _) {});
 
     Future<void> refresh() async {
       ref.invalidate(clientMeasurementHistoryProvider(clientId));
       ref.invalidate(weightHistoryProvider(clientId));
       ref.invalidate(reminderPreferencesProvider(clientId));
       ref.invalidate(clientBmiCheckInProvider(clientId));
+      ref.invalidate(clientMealAdherenceProvider(clientId));
       await Future.wait<Object?>([
         ref.read(clientHealthSnapshotProvider(clientId).future),
         ref.read(clientBmiCheckInProvider(clientId).future),
+        ref.read(clientMealAdherenceProvider(clientId).future),
       ]).then<void>((_) {}, onError: (Object _) {});
     }
 
@@ -114,6 +122,10 @@ class ClientWellnessPage extends ConsumerWidget {
                     ),
                     data: (items) => _MeasurementHistory(entries: items),
                   ),
+                  const SizedBox(height: 20),
+                  const SectionHeader(title: 'Meal plan adherence'),
+                  const SizedBox(height: 12),
+                  MealAdherenceSection(clientId: clientId),
                   const SizedBox(height: 16),
                   _RecordWeightCard(clientId: clientId),
                   const SizedBox(height: 8),
@@ -260,21 +272,36 @@ class _NoMeasurements extends StatelessWidget {
   }
 }
 
-class _MeasurementHistory extends StatelessWidget {
+class _MeasurementHistory extends StatefulWidget {
   const _MeasurementHistory({required this.entries});
 
   final List<MeasurementEntry> entries;
 
   @override
+  State<_MeasurementHistory> createState() => _WeightHistoryState();
+}
+
+class _WeightHistoryState extends State<_MeasurementHistory> {
+  /// Chosen on the page only: changing it never reloads the history.
+  WeightPeriod _period = WeightPeriod.week;
+
+  @override
   Widget build(BuildContext context) {
+    final entries = widget.entries;
+    final weightEntries = [
+      for (final entry in entries)
+        if (entry.weightKg case final weight?)
+          WeightEntry(
+            weightKg: weight,
+            heightCm: entry.heightCm,
+            recordedAt: entry.recordedAt,
+          ),
+    ];
     final theme = Theme.of(context);
-    final localizations = MaterialLocalizations.of(context);
     final measurementFormat = NumberFormat(
       '0.##',
       Localizations.localeOf(context).toString(),
     );
-    String shortDate(DateTime at) =>
-        localizations.formatShortMonthDay(nepalWallClock(at));
     if (entries.isEmpty) {
       return FitCard(
         child: Text(
@@ -285,20 +312,15 @@ class _MeasurementHistory extends StatelessWidget {
         ),
       );
     }
-    final weights = [
-      for (final entry in entries)
-        if (entry.weightKg case final weight?)
-          TrendPoint(shortDate(entry.recordedAt), weight),
-    ];
-    final change = weights.length < 2
+    final change = weightEntries.length < 2
         ? null
-        : weights.last.value - weights.first.value;
+        : weightEntries.last.weightKg - weightEntries.first.weightKg;
     return FitCard(
       key: const Key('client_wellness_weight_history'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (weights.isNotEmpty) ...[
+          if (weightEntries.isNotEmpty) ...[
             Text('Latest recorded weight', style: theme.textTheme.labelLarge),
             Wrap(
               spacing: 8,
@@ -306,7 +328,7 @@ class _MeasurementHistory extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  '${measurementFormat.format(weights.last.value)} kg',
+                  '${measurementFormat.format(weightEntries.last.weightKg)} kg',
                   style: theme.textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -316,20 +338,20 @@ class _MeasurementHistory extends StatelessWidget {
                     label: change == 0
                         ? 'No change'
                         : '${change < 0 ? '↓' : '↑'} '
-                              '${measurementFormat.format(change.abs())} kg since first record',
+                              '${_format(change.abs())} kg since first record',
                     tone: FitTone.info,
                   ),
               ],
             ),
-            const SizedBox(height: 16),
-            TrendLineChart(
-              semanticLabel: 'Weight history',
-              unit: ' kg',
-              points: weights,
-            ),
-            const SizedBox(height: 12),
-            const Divider(height: 1),
           ],
+          const SizedBox(height: 16),
+          _WeightTrendSection(
+            entries: weightEntries,
+            period: _period,
+            onPeriod: (period) => setState(() => _period = period),
+          ),
+          const SizedBox(height: 12),
+          const Divider(height: 1),
           for (final entry in entries.reversed)
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -351,6 +373,126 @@ class _MeasurementHistory extends StatelessWidget {
     );
   }
 }
+
+/// Period chips, then the weight chart or why there is none yet.
+class _WeightTrendSection extends StatelessWidget {
+  const _WeightTrendSection({
+    required this.entries,
+    required this.period,
+    required this.onPeriod,
+  });
+
+  final List<WeightEntry> entries;
+  final WeightPeriod period;
+  final ValueChanged<WeightPeriod> onPeriod;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final localizations = MaterialLocalizations.of(context);
+    final trend = weightTrend(entries, period, now: DateTime.now());
+    final muted = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          container: true,
+          label: 'Weight chart period',
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final option in WeightPeriod.values)
+                ChoiceChip(
+                  key: ValueKey('client_wellness_period_${option.name}'),
+                  label: Text(option.label),
+                  selected: option == period,
+                  showCheckmark: false,
+                  onSelected: (_) => onPeriod(option),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (trend.hasEnoughForChart)
+          // Its own screen-reader node, not merged into the card's text.
+          Semantics(
+            container: true,
+            child: TrendLineChart(
+              key: const Key('client_wellness_weight_chart'),
+              semanticLabel: 'Weight trend, ${_periodPhrase(period)}',
+              unit: ' kg',
+              showValueAxis: true,
+              interactive: true,
+              points: [
+                for (final entry in trend.points)
+                  TrendPoint(
+                    localizations.formatShortMonthDay(
+                      nepalDate(entry.recordedAt),
+                    ),
+                    entry.weightKg,
+                    date: nepalDate(entry.recordedAt),
+                  ),
+              ],
+            ),
+          )
+        else
+          Column(
+            key: const Key('client_wellness_trend_unavailable'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.show_chart_rounded,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Add at least two weights to see a trend.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              if (trend.allTimeHasEnough) ...[
+                Text(
+                  'There are not enough weights in the '
+                  '${_periodPhrase(period)}, but your full history has '
+                  'enough for a trend.',
+                  style: muted,
+                ),
+                const SizedBox(height: 4),
+                TextButton(
+                  key: const Key('client_wellness_show_all_time'),
+                  onPressed: () => onPeriod(WeightPeriod.allTime),
+                  child: const Text('Show all time'),
+                ),
+              ] else
+                Text(
+                  'More weight updates are needed. Each health intake you '
+                  'submit on a different day adds a point.',
+                  style: muted,
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+String _periodPhrase(WeightPeriod period) => switch (period) {
+  WeightPeriod.week => 'last 7 days',
+  WeightPeriod.month => 'last 30 days',
+  WeightPeriod.allTime => 'all time',
+};
 
 class _WeightUpdateCard extends ConsumerWidget {
   const _WeightUpdateCard({required this.clientId});
@@ -444,12 +586,8 @@ class _WeightHistoryEntryTile extends StatelessWidget {
       contentPadding: EdgeInsets.zero,
       dense: true,
       leading: Icon(
-        isPending
-            ? Icons.sync_outlined
-            : Icons.monitor_weight_outlined,
-        color: isPending
-            ? const Color(0xFFD48700)
-            : theme.colorScheme.primary,
+        isPending ? Icons.sync_outlined : Icons.monitor_weight_outlined,
+        color: isPending ? const Color(0xFFD48700) : theme.colorScheme.primary,
       ),
       title: Text(
         '${_format(entry.weightKg)} kg',
@@ -462,9 +600,7 @@ class _WeightHistoryEntryTile extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            localizations.formatMediumDate(
-              nepalWallClock(entry.recordedAt),
-            ),
+            localizations.formatMediumDate(nepalWallClock(entry.recordedAt)),
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: 2),
@@ -534,9 +670,17 @@ class _DailyWeightLog extends ConsumerWidget {
     ref.watch(weightQueueControllerProvider(clientId));
     return history.when(
       loading: () => const FitLoadingState(label: 'Loading daily weights'),
-      error: (_, _) => FitErrorState(
-        title: 'Could not load daily weights',
-        onRetry: () => ref.invalidate(weightHistoryProvider(clientId)),
+      error: (_, _) => FitCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Could not load daily weights.'),
+            TextButton(
+              onPressed: () => ref.invalidate(weightHistoryProvider(clientId)),
+              child: const Text('Reload daily weights'),
+            ),
+          ],
+        ),
       ),
       data: (entries) => Column(
         children: [

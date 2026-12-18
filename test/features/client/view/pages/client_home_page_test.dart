@@ -1068,48 +1068,49 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('changing a reported meal status recalculates adherence immediately', (
-    tester,
-  ) async {
-    final repository = _MealPlanRepository(deferLoads: true);
-    await _openDailyMeals(tester, repository);
-    repository.finishLoad();
-    await tester.pumpAndSettle();
+  testWidgets(
+    'changing a reported meal status recalculates adherence immediately',
+    (tester) async {
+      final repository = _MealPlanRepository(deferLoads: true);
+      await _openDailyMeals(tester, repository);
+      repository.finishLoad();
+      await tester.pumpAndSettle();
 
-    expect(find.text('Adherence: 0%'), findsOneWidget);
-    expect(find.text('Reported meals: 0'), findsOneWidget);
-    expect(find.text('Pending meals: 3'), findsOneWidget);
+      expect(find.text('Adherence: 0%'), findsOneWidget);
+      expect(find.text('Reported meals: 0'), findsOneWidget);
+      expect(find.text('Pending meals: 3'), findsOneWidget);
 
-    await _saveMealStatus(tester, 'meal-1', 'followed');
-    expect(find.text('Adherence: 100%'), findsOneWidget);
-    expect(find.text('Reported meals: 1'), findsOneWidget);
-    expect(find.text('Pending meals: 2'), findsOneWidget);
+      await _saveMealStatus(tester, 'meal-1', 'followed');
+      expect(find.text('Adherence: 100%'), findsOneWidget);
+      expect(find.text('Reported meals: 1'), findsOneWidget);
+      expect(find.text('Pending meals: 2'), findsOneWidget);
 
-    final edit = find.byKey(const ValueKey('edit_meal_meal-1'));
-    await tester.ensureVisible(edit);
-    await tester.tap(edit);
-    await tester.pumpAndSettle();
-    final skipped = find.byKey(const ValueKey('meal_status_skipped'));
-    await tester.ensureVisible(skipped);
-    await tester.tap(skipped);
-    await tester.pump();
-    final save = find.byKey(const Key('save_meal_status_button'));
-    await tester.ensureVisible(save);
-    await tester.tap(save);
-    await tester.pumpAndSettle();
+      final edit = find.byKey(const ValueKey('edit_meal_meal-1'));
+      await tester.ensureVisible(edit);
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      final skipped = find.byKey(const ValueKey('meal_status_skipped'));
+      await tester.ensureVisible(skipped);
+      await tester.tap(skipped);
+      await tester.pump();
+      final save = find.byKey(const Key('save_meal_status_button'));
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
 
-    expect(find.text('Adherence: 0%'), findsOneWidget);
-    expect(find.text('Reported meals: 1'), findsOneWidget);
-    expect(find.text('Pending meals: 2'), findsOneWidget);
-    expect(find.text('Skipped'), findsOneWidget);
+      expect(find.text('Adherence: 0%'), findsOneWidget);
+      expect(find.text('Reported meals: 1'), findsOneWidget);
+      expect(find.text('Pending meals: 2'), findsOneWidget);
+      expect(find.text('Skipped'), findsOneWidget);
 
-    repository.finishLoad();
-    await tester.pumpAndSettle();
-    expect(find.text('Adherence: 0%'), findsOneWidget);
-    expect(find.text('Reported meals: 1'), findsOneWidget);
-    expect(find.text('Pending meals: 2'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      repository.finishLoad();
+      await tester.pumpAndSettle();
+      expect(find.text('Adherence: 0%'), findsOneWidget);
+      expect(find.text('Reported meals: 1'), findsOneWidget);
+      expect(find.text('Pending meals: 2'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('canceling meal tracking leaves the meal pending', (
     tester,
@@ -1202,39 +1203,37 @@ void main() {
     expect(find.text('Pending'), findsNWidgets(2));
   });
 
-  testWidgets('shows a clear notice after the edit window closes and keeps saved records', (
-    tester,
-  ) async {
-    final repository = _MealPlanRepository();
-    repository.statusesByDate[_mealYesterday] = {'meal-0': 'logged'};
-    await _openDailyMeals(tester, repository);
-    await tester.pumpAndSettle();
+  testWidgets(
+    'shows a clear notice after the edit window closes and keeps saved records',
+    (tester) async {
+      final repository = _MealPlanRepository();
+      repository.statusesByDate[_mealYesterday] = {'meal-0': 'logged'};
+      await _openDailyMeals(tester, repository);
+      await tester.pumpAndSettle();
 
-    final previous = _mealDateControl('Previous day');
-    await tester.ensureVisible(previous);
-    await tester.tap(previous);
-    await tester.pumpAndSettle();
+      final previous = _mealDateControl('Previous day');
+      await tester.ensureVisible(previous);
+      await tester.tap(previous);
+      await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const Key('meal_edit_window_notice')),
-      findsOneWidget,
-    );
-    expect(
-      find.textContaining('edit window has closed'),
-      findsOneWidget,
-    );
-    expect(find.text('Followed'), findsOneWidget);
-    expect(find.byKey(const ValueKey('edit_meal_meal-0')), findsNothing);
-    expect(find.byKey(const ValueKey('mark_meal_meal-1')), findsNothing);
+      expect(find.byKey(const Key('meal_edit_window_notice')), findsOneWidget);
+      expect(find.textContaining('edit window has closed'), findsOneWidget);
+      expect(find.text('Followed'), findsOneWidget);
+      expect(find.byKey(const ValueKey('edit_meal_meal-0')), findsNothing);
+      expect(find.byKey(const ValueKey('mark_meal_meal-1')), findsNothing);
 
-    final card = find.byKey(const ValueKey('meal_card_meal-0'));
-    await tester.ensureVisible(card);
-    await tester.tap(card);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('meal_sheet_read_only_notice')), findsOneWidget);
-    expect(find.byKey(const Key('edit_meal_status_button')), findsNothing);
-    expect(find.byKey(const Key('mark_meal_status_button')), findsNothing);
-  });
+      final card = find.byKey(const ValueKey('meal_card_meal-0'));
+      await tester.ensureVisible(card);
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('meal_sheet_read_only_notice')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('edit_meal_status_button')), findsNothing);
+      expect(find.byKey(const Key('mark_meal_status_button')), findsNothing);
+    },
+  );
 
   testWidgets('shows the server edit-window message when a save is rejected', (
     tester,

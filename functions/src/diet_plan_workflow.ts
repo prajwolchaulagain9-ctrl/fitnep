@@ -393,7 +393,7 @@ async function writeCatalogueDietPlan(
       throw new AccountInputError("This plan status changed. Refresh before continuing.");
     }
     const publishingSubmission = action === "publish" && priorStatus === "submitted";
-    const revisedPublication = action === "publish" && priorVersion > 1;
+    const revisedPublication = action === "publish" && (!neverPublished(previous) || snapshotRevisionReason !== undefined);
     if (publishingSubmission && (previous?.saved_by_id ?? previous?.assigned_by_id) === actor.uid) {
       throw new AccountInputError("You cannot approve a plan you authored.");
     }
@@ -968,7 +968,7 @@ async function writeStructuredDietPlan(
       audit.appendInTransaction(transaction, { actor: scopedActor, action: event, targetType: "plan",
         targetId: ref.id, clientId, dietitianId: assignment.team.dietitianId, version, status,
         outcome: "succeeded", correlationId });
-    const revisedPublication = action === "publish" && priorVersion > 1;
+    const revisedPublication = action === "publish" && (!neverPublished(previous) || snapshotRevisionReason !== undefined);
     const contentDays = checkedDays ?? checkedSelectedDays;
     const content = {
       title: transition ? previous!.title : title,
@@ -1048,11 +1048,6 @@ async function writeStructuredDietPlan(
       advanceMealReminderRevision(db, transaction, clientId);
       recordChatUnlock?.({ planId: ref.id, publishedAt: updatedAt, actor: scopedActor, correlationId, audit });
     }
-    if (transition) audit.appendWithEvent(transaction, {
-      actor: scopedActor, action: transition.event, targetType: "plan", targetId: ref.id, clientId,
-      dietitianId: assignment.team.dietitianId, version, status, outcome: "succeeded", correlationId,
-      operationId: `${status}-v${version}`,
-    }, transition.event);
   });
   return publicDietPlan(ref.id, (await ref.get()).data()!, false);
 }

@@ -21,11 +21,10 @@ class DietitianMealAdherenceDate extends Notifier<String?> {
 
 /// Keeps dates already loaded during this visit so stepping back and forth
 /// does not repeat the authenticated API/Firestore read.
-final _dietitianMealAdherenceCacheProvider =
-    Provider.autoDispose
-        .family<Map<String, DietitianMealAdherenceDay>, String>(
-          (ref, clientId) => {},
-        );
+final _dietitianMealAdherenceCacheProvider = Provider.autoDispose
+    .family<Map<String, DietitianMealAdherenceDay>, String>(
+      (ref, clientId) => {},
+    );
 
 final dietitianMealAdherenceProvider = FutureProvider.autoDispose
     .family<DietitianMealAdherenceDay, String>((ref, clientId) async {

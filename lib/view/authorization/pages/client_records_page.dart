@@ -20,6 +20,9 @@ import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/authorization/published_diet_plan_cache.dart';
 import '../../../repo/authorization/published_diet_plans.dart';
 import '../../../viewmodel/client/offline_published_plan.dart';
+import '../../../viewmodel/client/client_dashboard_providers.dart'
+    show clientMeasurementHistoryProvider;
+import '../../../viewmodel/client/meal_adherence_provider.dart';
 import '../../../viewmodel/client/meal_photo_history_controller.dart';
 import '../../../model/onboarding/onboarding_journey.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
@@ -31,6 +34,7 @@ import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../nutrition/widgets/plan_changes_requested.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/client_plan_card.dart';
+import '../widgets/client_progress_section.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../widgets/diet_plan_meal_widgets.dart';
 import 'diet_plan_editor_page.dart';
@@ -64,6 +68,7 @@ class ClientRecordsPage extends ConsumerStatefulWidget {
 
 class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   static const categories = {
+    'progress-summary': 'Progress summary',
     'nutrition-records': 'Nutrition records',
     'meal-photos': 'Meal photos',
     'progress-photos': 'Progress photos',
@@ -81,7 +86,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
 
   static Map<String, String> _categoriesFor(FitNepRole? role) => {
     for (final entry in categories.entries)
-      if ((entry.key != 'meal-photos' || _showsMealPhotos(role)) &&
+      if ((entry.key != 'progress-summary' || role == FitNepRole.dietitian) &&
+          (entry.key != 'meal-photos' || _showsMealPhotos(role)) &&
           ((entry.key != 'progress-photos' && entry.key != 'weight-history') ||
               _showsProgress(role)))
         entry.key: entry.value,
@@ -163,6 +169,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final (records, managedPlans, publishedPlans) = await (
       plansOnly ||
               (session?.role == FitNepRole.dietitian && !recordsOpen) ||
+              selectedCategory == 'progress-summary' ||
               selectedCategory == 'meal-photos' ||
               selectedCategory == 'progress-photos'
           ? Future.value(
@@ -198,6 +205,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     _refreshing = true;
     _invalidateOnboarding();
     ref.invalidate(clientConsultationsProvider(widget.clientId));
+    if (_recordsOpen && category == 'progress-summary') {
+      ref.invalidate(clientMeasurementHistoryProvider(widget.clientId));
+      ref.invalidate(clientMealAdherenceProvider(widget.clientId));
+    }
     final viewerId = ref.read(routeSessionProvider).asData?.value?.uid;
     if (category == 'meal-photos' && viewerId != null) {
       ref.invalidate(
@@ -235,9 +246,64 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     if (mounted) ref.invalidate(mealPhotoHistoryControllerProvider(target));
   }
 
-  Future<void> _editPlan(Map<String, dynamic> plan) async {
+  Future<String?> _askRevisionReason() => showDialog<String>(
+    context: context,
+    builder: (context) => const _PlanReasonDialog(
+      key: Key('revision_reason_dialog'),
+      title: 'Why are you revising this plan?',
+      label: 'Revision reason',
+      actionLabel: 'Continue',
+    ),
+  );
+
+  Future<void> _editPlan(Map<String, dynamic> selectedPlan) async {
     final viewer = ref.read(routeSessionProvider).value;
     if (viewer == null || viewer.role != FitNepRole.dietitian) return;
+    var plan = selectedPlan;
+    var status = AssignedClientPlanStatus.fromApi(plan['status']);
+    ReturnedPlanRevisionContext? revisionContext;
+    if (status == AssignedClientPlanStatus.returned) {
+      final repository = ref.read(authorizationRepositoryProvider);
+      final planId = Uri.encodeComponent(plan['id'] as String);
+      try {
+        final result = await repository.request('diet-plans/$planId');
+        if (!mounted) return;
+        if (result['diet_plan'] case final Map<String, dynamic> detail) {
+          plan = detail;
+          status = AssignedClientPlanStatus.fromApi(plan['status']);
+        }
+      } on AuthorizationFailure catch (failure) {
+        if (mounted) setState(() => error = failure.message);
+        return;
+      }
+      if (status == AssignedClientPlanStatus.returned) {
+        var clientName = plan['client_name'] as String?;
+        if (clientName == null) {
+          try {
+            final profile = await repository.request('$clientPath/profile');
+            if (profile['client'] case {'full_name': final String name}) {
+              clientName = name;
+            }
+          } on AuthorizationFailure {
+            // The client reference still identifies the plan.
+          }
+        }
+        revisionContext = ReturnedPlanRevisionContext(
+          clientId: widget.clientId,
+          clientName: clientName,
+        );
+      }
+    }
+    if (!mounted) return;
+    final requiresReason =
+        status == AssignedClientPlanStatus.returned ||
+        status == AssignedClientPlanStatus.approved ||
+        status == AssignedClientPlanStatus.published ||
+        (status == AssignedClientPlanStatus.draft &&
+            plan['revision_reason'] == null &&
+            (plan['return_reason'] != null || plan['published_at'] != null));
+    final revisionReason = requiresReason ? await _askRevisionReason() : null;
+    if (!mounted || (requiresReason && revisionReason == null)) return;
     // Stored 15-day structured plans keep their dedicated editor.
     if (plan['days'] != null &&
         !named.DietPlanDay.isCatalogueDays(plan['days'])) {
@@ -248,10 +314,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             clientId: widget.clientId,
             viewerId: viewer.uid,
             plan: plan,
+            revisionContext: revisionContext,
             onSave: (submission) => _requestPlan({
               ...submission,
               'draft': true,
               'version': plan['version'] ?? 1,
+              'revision_reason': ?revisionReason,
             }, plan: plan),
           ),
         ),
@@ -270,7 +338,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     // portion editor; the 15-day editor preserves those portions as well.
     if (plan['food_items'] != null ||
         named.DietPlanDay.isCatalogueDays(plan['days'])) {
-      await _editNutritionPlan(plan);
+      await _editNutritionPlan(
+        plan: plan,
+        revisionReason: revisionReason,
+        revisionContext: revisionContext,
+      );
       return;
     }
     await showDialog<void>(
@@ -283,21 +355,27 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           ...submission,
           'draft': true,
           'revision': plan['revision'],
+          'revision_reason': ?revisionReason,
         }, plan: plan),
       ),
     );
   }
 
-  Future<void> _editNutritionPlan([Map<String, dynamic>? plan]) async {
-    if (saving ||
-        ref.read(routeSessionProvider).value?.role != FitNepRole.dietitian) {
-      return;
-    }
+  Future<void> _editNutritionPlan({
+    Map<String, dynamic>? plan,
+    String? revisionReason,
+    ReturnedPlanRevisionContext? revisionContext,
+  }) async {
+    final viewer = ref.read(routeSessionProvider).value;
+    if (saving || viewer == null || viewer.role != FitNepRole.dietitian) return;
     final requestId = plan == null ? newPackageRequestId() : null;
     await showDialog<bool>(
       context: context,
       builder: (_) => DietPlanEditor(
+        clientId: widget.clientId,
+        viewerId: viewer.uid,
         plan: plan,
+        revisionContext: revisionContext,
         onSave: (submission) => _savePlan(
           {
             ...submission,
@@ -306,6 +384,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               'food_items': submission['food_items'] ?? const [],
             if (plan != null) 'version': plan['version'] ?? 1,
             'request_id': ?requestId,
+            'revision_reason': ?revisionReason,
           },
           plan: plan,
           showPageError: false,
@@ -708,6 +787,8 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                     const SizedBox(height: 16),
                     if (!categoryAvailable)
                       const Text('This record category is unavailable.')
+                    else if (category == 'progress-summary')
+                      ClientProgressSection(clientId: widget.clientId)
                     else if (category == 'meal-photos') ...[
                       if (photoTarget != null && _showsMealPhotos(role))
                         MealPhotoHistorySection(
@@ -1227,6 +1308,7 @@ class _PublishPlanDialog extends StatelessWidget {
 
 class _PlanReasonDialog extends StatefulWidget {
   const _PlanReasonDialog({
+    super.key,
     required this.title,
     required this.label,
     required this.actionLabel,

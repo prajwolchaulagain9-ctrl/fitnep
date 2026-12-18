@@ -350,7 +350,7 @@ suite("Meal adherence with Firestore transactions, rules and care-team access", 
     assert.equal(completeDietitian.meals[2].note, "Ate half");
     assert.equal(completeDietitian.meals[2].photo_url, null);
     assert.equal(completeDietitian.meals[3].note, "Dal and rice instead");
-    assert.equal(completeDietitian.meals[3].photo_url, "https://example.com/dinner.jpg");
+    assert.equal(completeDietitian.meals[3].photo_url, null);
 
     await writeMeal({
       meal_key: "meal-2",
@@ -471,8 +471,8 @@ suite("Meal adherence with Firestore transactions, rules and care-team access", 
     const photoMeal = withPhoto.meals.find(
       (meal: { key: string }) => meal.key === "meal-0",
     );
-    assert.equal(photoMeal.photo_url, "https://example.com/photo2.jpg");
-    assert.equal(photoMeal.history[0].updated_photo_url, "https://example.com/photo2.jpg");
+    assert.equal(photoMeal.photo_url, null);
+    assert.equal(photoMeal.history[0].updated_photo_url, null);
 
     await setSharing({ meal_adherence_excluded_member_ids: ["staff"] });
     denied(await getDietitianMeals(undefined, "staff"));

@@ -3,7 +3,8 @@ import { it } from "node:test";
 import { Transaction } from "firebase-admin/firestore";
 
 import { AuditEventInput, auditActions, AuditUnavailableError, FirestoreAuditWriter } from "../src/audit";
-import { AuditedHealthReadService, healthSharingChoices, staffOnlyHealthCategories } from "../src/audited_health_reads";
+import { AuditedHealthReadService, careTeamOnlyHealthCategories, healthSharingChoices, staffOnlyHealthCategories }
+  from "../src/audited_health_reads";
 import { AuthenticatedUser } from "../src/domain";
 import { currentAssignedTeam, PrivateRecordAccessService, PrivateRecordAuthorizationError } from "../src/nutrition_record_access_service";
 import { defaultSharingChoices } from "../src/privacy_preferences_repository";
@@ -101,7 +102,7 @@ it("lets only the client and current assigned staff read routine meal photos, no
   for (const actor of [dietitian, admin]) await assert.rejects((await read(actor, "support-chat")).result, PrivateRecordAuthorizationError);
   // Every other category keeps its earlier care-team access.
   for (const category of Object.keys(healthSharingChoices) as (keyof typeof healthSharingChoices)[]) {
-    if (staffOnlyHealthCategories.has(category) || category === "progress-photos" || category === "weight-history") continue;
+    if (staffOnlyHealthCategories.has(category) || careTeamOnlyHealthCategories.has(category) || category === "progress-photos" || category === "weight-history") continue;
     if (category === "meal-adherence") {
       for (const actor of [dietitian, staff, admin]) assert.equal(await (await read(actor, category)).result, "record");
       await assert.rejects((await read(client, category)).result, PrivateRecordAuthorizationError);

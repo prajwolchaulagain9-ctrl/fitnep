@@ -907,8 +907,7 @@ class _MealTrackingSheetState extends State<_MealTrackingSheet> {
         ),
       if (!widget.canEdit)
         Text(
-          widget.readOnlyMessage ??
-              'You can mark or edit meals only on the scheduled day in Nepal time.',
+          widget.readOnlyMessage ?? 'You can mark or edit meals only on the scheduled day in Nepal time.',
           key: const Key('meal_sheet_read_only_notice'),
           style: theme.textTheme.bodySmall?.copyWith(
             color: colors.onSurfaceVariant,

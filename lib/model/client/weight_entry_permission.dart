@@ -125,14 +125,14 @@ class WeightEntryPermission {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        clientId,
-        staffId,
-        grantedAt,
-        expiresAt,
-        isActive,
-        revokedAt,
-      );
+    id,
+    clientId,
+    staffId,
+    grantedAt,
+    expiresAt,
+    isActive,
+    revokedAt,
+  );
 
   /// Unique permission identifier.
   final String id;

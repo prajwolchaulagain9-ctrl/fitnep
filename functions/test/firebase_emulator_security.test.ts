@@ -165,6 +165,48 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
     assert.equal((await save(meal)).status, 403);
   });
 
+  it("protects daily weights and permits only valid owner writes", async () => {
+    await Promise.all([
+      firestore.doc("users/client-a").set({ role: "client", account_status: "active" }),
+      firestore.doc("users/client-b").set({ role: "client", account_status: "active" }),
+      firestore.doc("users/dietitian-1").set({ role: "dietitian", account_status: "active" }),
+    ]);
+    const [client, other, dietitian] = await Promise.all([
+      signIn("client-a@fitnep.test").then(bearer),
+      signIn("client-b@fitnep.test").then(bearer),
+      signIn("dietitian@fitnep.test").then(bearer),
+    ]);
+    const date = "2026-12-18";
+    const time = { timestampValue: "2026-12-18T10:00:00Z" };
+    const dateField = { stringValue: date };
+    const ownerField = { stringValue: "client-a" };
+    const fields = {
+      id: dateField, client_id: ownerField, entered_by: ownerField,
+      measurement_date: dateField, source: { stringValue: "client" },
+      weight_kg: { doubleValue: 72.5 }, sync_status: { stringValue: "synced" },
+      created_at: time, updated_at: time,
+    };
+    const url = `http://${firestoreEmulatorHost}/v1/projects/${projectId}/databases/(default)/documents/clients/client-a/weight_records/${date}`;
+    const save = (body: Record<string, unknown>, headers = client) => fetch(url, {
+      method: "PATCH",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: body }),
+    });
+
+    assert.equal((await save(fields, other)).status, 403);
+    assert.equal((await save({ ...fields, source: { stringValue: "staff" } })).status, 403);
+    assert.equal((await save(fields)).status, 200);
+    assert.equal((await fetch(url, { headers: client })).status, 200);
+    assert.equal((await fetch(url, { headers: dietitian })).status, 403);
+    assert.equal((await fetch(url, { headers: other })).status, 403);
+    assert.equal((await fetch(url.slice(0, -(date.length + 1)), { headers: client })).status, 200);
+    assert.equal((await save({ ...fields, weight_kg: { doubleValue: 73 } })).status, 403);
+    assert.equal((await save({ ...fields, weight_kg: { doubleValue: 73 }, replaced_at: time,
+      previous_weight_kg: fields.weight_kg })).status, 200);
+    await firestore.doc("users/client-a").update({ account_status: "inactive" });
+    assert.equal((await fetch(url, { headers: client })).status, 403);
+  });
+
   it("wires staff accounts into the shared Firebase API", async () => {
     const accounts = new FirestoreAccountService(firestore, auth);
     await accounts.provision(await auth.getUser("admin-1"));

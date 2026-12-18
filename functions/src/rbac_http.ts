@@ -19,6 +19,7 @@ import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_prefe
 import { readBmiCheckInSchedule, readCurrentBmiCheckIn } from "./client_bmi_check_ins";
 import { readWeightReminderSchedule, saveWeightReminderSchedule } from "./weight_reminders";
 import { logWaterIntake, readWaterIntake } from "./water_intake";
+import { parseMealAdherenceRange, readMealAdherence } from "./meal_adherence_summary";
 import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
   updateConsultation } from "./consultation_scheduling";
 import { NotificationWorkflowService } from "./notification_service";
@@ -361,10 +362,7 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     }
     const data = await readHealth(response, { clientId, category: "meal-adherence" }, async transaction => {
       const db = store().firestore;
-      const preferences = await new FirestorePrivacyPreferencesRepository(db).getForClient(clientId, transaction);
-      const schedule = await readClientMealAdherence(db, transaction, clientId, date, {
-        shareMealPhotos: preferences.shareMealPhotos,
-      });
+      const schedule = await readClientMealAdherence(db, transaction, clientId, date);
       return { data: schedule,
         recordIds: schedule.plan ? [`${schedule.plan.id}:${schedule.plan.version}`] : [] };
     });
@@ -440,6 +438,16 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       return { data: { records, next_cursor: rows.size === 50 ? rows.docs.at(-1)!.id : null },
         recordIds: records.map(record => record.id) };
     });
+    response.json({ data });
+  }));
+  router.get("/clients/:id/meal-adherence", wrap(async (request, response) => {
+    // Set first, so refusals and invalid requests are not cached either.
+    response.set("Cache-Control", "no-store");
+    const clientId = identifier(request.params.id);
+    const now = Date.now();
+    const range = parseMealAdherenceRange(request.query as Record<string, unknown>, now);
+    const data = await readHealth(response, { clientId, category: "meal-adherence-summary" }, transaction =>
+      readMealAdherence(store().firestore, transaction, clientId, range, now));
     response.json({ data });
   }));
   router.put("/clients/:id/weight-reminder-schedule", wrap(async (request, response) => {

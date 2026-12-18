@@ -9,6 +9,8 @@ import '../../repo/authorization/client_profile_repository.dart';
 import '../authorization/authorization_refresh.dart';
 import '../onboarding/client_onboarding_providers.dart';
 
+export '../../model/client/weight_progress.dart' show WeightEntry;
+
 /// The signed-in client's own profile (name, date of birth). Read-only here.
 final ownClientProfileProvider = FutureProvider.autoDispose
     .family<ClientProfile, String>(

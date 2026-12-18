@@ -15,7 +15,7 @@ class WeightInputValidation {
   const WeightInputValidation._({required this.isValid, required this.message});
   const WeightInputValidation.valid() : this._(isValid: true, message: '');
   const WeightInputValidation.invalid(String message)
-      : this._(isValid: false, message: message);
+    : this._(isValid: false, message: message);
 
   final bool isValid;
   final String message;

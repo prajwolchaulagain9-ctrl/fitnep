@@ -30,7 +30,7 @@ export async function buildPlanReviewNotifications(db: Firestore, tx: Transactio
   }));
 }
 
-/** Tells the assigned dietitian when a plan is returned, including the reviewer's comments. */
+/** Tells the assigned dietitian to open a returned plan for the reviewer's comments. */
 export async function buildPlanReturnedNotification(db: Firestore, tx: Transaction, event: {
   id: string; planId: string; clientId: string; version: number; dietitianId: string; createdAt: string;
 }): Promise<NewNotification[]> {
@@ -38,8 +38,6 @@ export async function buildPlanReturnedNotification(db: Firestore, tx: Transacti
   // A former dietitian is never notified, even when delivery is delayed.
   if (!context || context.assignment.client.id !== event.clientId ||
       context.assignment.team.dietitianId !== event.dietitianId) return [];
-  const rawComment = context.plan.get("return_reason");
-  const comment = typeof rawComment === "string" ? rawComment.trim() : "";
   return [{
     id: event.id,
     recipientId: event.dietitianId,
@@ -51,7 +49,7 @@ export async function buildPlanReturnedNotification(db: Firestore, tx: Transacti
       `Client: ${context.clientName}`,
       `Plan version: ${event.version}`,
       "Review status: Returned",
-      ...(comment ? [`Reviewer comments: ${comment}`] : []),
+      "Open the plan to see the requested changes.",
     ].join("\n"),
     createdAt: event.createdAt,
   }];
@@ -113,7 +111,7 @@ async function planAssignment(
     new FirestorePrivacyPreferencesRepository(db).getForClient(clientId, tx),
   ]);
   return accepted && sharing.shareNutritionRecords
-    ? { assignment, plan, clientName: assignment.client.full_name || `Client ${clientId}` }
+    ? { assignment, clientName: assignment.client.full_name || `Client ${clientId}` }
     : null;
 }
 

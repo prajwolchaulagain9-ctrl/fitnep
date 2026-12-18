@@ -124,18 +124,17 @@ class ClientMealRecord {
   }
 
   factory ClientMealRecord.fromJson(Object? json) {
-    if (json
-        case {
-          'client_id': final String clientId,
-          'plan_id': final String planId,
-          'plan_version': final int planVersion,
-          'meal_id': final String mealId,
-          'meal_name': final String mealName,
-          'tracking_state': final String rawTrackingState,
-          'local_date': final String localDate,
-          'timezone': final String timezone,
-          'updated_at': final String rawUpdatedAt,
-        }) {
+    if (json case {
+      'client_id': final String clientId,
+      'plan_id': final String planId,
+      'plan_version': final int planVersion,
+      'meal_id': final String mealId,
+      'meal_name': final String mealName,
+      'tracking_state': final String rawTrackingState,
+      'local_date': final String localDate,
+      'timezone': final String timezone,
+      'updated_at': final String rawUpdatedAt,
+    }) {
       final updatedAt = DateTime.tryParse(rawUpdatedAt);
       if (updatedAt == null) {
         throw const FormatException('Invalid meal updated time.');
@@ -232,7 +231,13 @@ class ClientMealRecord {
 
   /// Identity of the meal occurrence. Two records with the same identity
   /// describe the same meal and must not be stored twice.
-  ({String clientId, String planId, int planVersion, String mealId, String localDate})
+  ({
+    String clientId,
+    String planId,
+    int planVersion,
+    String mealId,
+    String localDate,
+  })
   get identity => (
     clientId: clientId,
     planId: planId,

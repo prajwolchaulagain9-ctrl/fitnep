@@ -19,11 +19,13 @@ final weightQueueStoreProvider = Provider<WeightQueueStore>(
 /// FlutterSecureStorage so they survive app restarts and are synced to
 /// Firestore when the connection returns.
 class WeightQueueStore {
-  WeightQueueStore([this._storage = const FlutterSecureStorage(
-    iOptions: IOSOptions(
-      accessibility: KeychainAccessibility.unlocked_this_device,
+  WeightQueueStore([
+    this._storage = const FlutterSecureStorage(
+      iOptions: IOSOptions(
+        accessibility: KeychainAccessibility.unlocked_this_device,
+      ),
     ),
-  )]);
+  ]);
 
   final FlutterSecureStorage _storage;
   Future<void> _writes = Future.value();
@@ -61,7 +63,10 @@ class WeightQueueStore {
       }
       return List<QueuedWeightRecord>.unmodifiable(next);
     });
-    _writes = operation.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    _writes = operation.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
     return operation;
   }
 

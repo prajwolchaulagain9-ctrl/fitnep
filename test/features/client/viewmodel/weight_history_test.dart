@@ -1,6 +1,7 @@
-import 'package:fitnep/model/client/client_health_measurements.dart';
-import 'package:fitnep/model/client/weight_history_entry.dart';
+import 'package:fitnep/model/client/queued_weight_record.dart';
 import 'package:fitnep/model/client/weight_record.dart';
+import 'package:fitnep/repo/client/weight_queue_store.dart';
+import 'package:fitnep/viewmodel/client/client_dashboard_providers.dart';
 import 'package:fitnep/repo/client/weight_repository.dart';
 import 'package:fitnep/viewmodel/client/weight_history.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,18 +9,17 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _MockWeightRepository implements WeightRepository {
   _MockWeightRepository();
-  Future<List<WeightRecord>> Function(String) getWeightHistoryImpl =
-      (_) async => <WeightRecord>[];
+  Future<List<WeightRecord>> Function(String) getWeightHistoryImpl = (
+    _,
+  ) async => <WeightRecord>[];
 
   @override
   Future<List<WeightRecord>> getWeightHistory(String clientId) =>
       getWeightHistoryImpl(clientId);
 
   @override
-  Future<WeightRecord?> getWeightForDate(
-    String clientId,
-    String date,
-  ) async => null;
+  Future<WeightRecord?> getWeightForDate(String clientId, String date) async =>
+      null;
 
   @override
   Future<bool> weightRecordExists(String clientId, String date) async => false;
@@ -34,16 +34,25 @@ class _MockWeightRepository implements WeightRepository {
   Future<void> replaceWeightRecord(WeightRecord record) async {}
 }
 
+class _EmptyQueueStore extends Fake implements WeightQueueStore {
+  @override
+  Future<List<QueuedWeightRecord>> read(String uid) async => [];
+}
+
+ProviderContainer _container(WeightRepository repository) => ProviderContainer(
+  overrides: [
+    weightRepositoryProvider.overrideWithValue(repository),
+    weightQueueStoreProvider.overrideWithValue(_EmptyQueueStore()),
+    clientWeightHistoryProvider.overrideWith((ref, uid) async => []),
+  ],
+);
+
 void main() {
   group('weightHistoryProvider', () {
     test('returns empty list when no records exist', () async {
       final repository = _MockWeightRepository();
       repository.getWeightHistoryImpl = (_) async => <WeightRecord>[];
-      final container = ProviderContainer(
-        overrides: [
-          weightRepositoryProvider.overrideWithValue(repository),
-        ],
-      );
+      final container = _container(repository);
       addTearDown(container.dispose);
 
       final result = await container.read(
@@ -88,11 +97,7 @@ void main() {
       ];
       final repository = _MockWeightRepository();
       repository.getWeightHistoryImpl = (_) async => records;
-      final container = ProviderContainer(
-        overrides: [
-          weightRepositoryProvider.overrideWithValue(repository),
-        ],
-      );
+      final container = _container(repository);
       addTearDown(container.dispose);
 
       final result = await container.read(
@@ -124,11 +129,7 @@ void main() {
       );
       final repository = _MockWeightRepository();
       repository.getWeightHistoryImpl = (_) async => [record];
-      final container = ProviderContainer(
-        overrides: [
-          weightRepositoryProvider.overrideWithValue(repository),
-        ],
-      );
+      final container = _container(repository);
       addTearDown(container.dispose);
 
       final result = await container.read(
@@ -143,11 +144,7 @@ void main() {
     test('latestWeightProvider returns null when no records', () async {
       final repository = _MockWeightRepository();
       repository.getWeightHistoryImpl = (_) async => <WeightRecord>[];
-      final container = ProviderContainer(
-        overrides: [
-          weightRepositoryProvider.overrideWithValue(repository),
-        ],
-      );
+      final container = _container(repository);
       addTearDown(container.dispose);
 
       final result = await container.read(
@@ -160,32 +157,28 @@ void main() {
       final now = DateTime.utc(2026, 12, 17, 8, 30);
       final repository = _MockWeightRepository();
       repository.getWeightHistoryImpl = (_) async => [
-            WeightRecord(
-              id: '2026-12-16',
-              clientId: 'client-1',
-              weightKg: 69.0,
-              measurementDate: '2026-12-16',
-              source: WeightRecordSource.client,
-              createdAt: now,
-              updatedAt: now,
-              enteredBy: 'client-1',
-            ),
-            WeightRecord(
-              id: '2026-12-17',
-              clientId: 'client-1',
-              weightKg: 70.5,
-              measurementDate: '2026-12-17',
-              source: WeightRecordSource.client,
-              createdAt: now,
-              updatedAt: now,
-              enteredBy: 'client-1',
-            ),
-          ];
-      final container = ProviderContainer(
-        overrides: [
-          weightRepositoryProvider.overrideWithValue(repository),
-        ],
-      );
+        WeightRecord(
+          id: '2026-12-16',
+          clientId: 'client-1',
+          weightKg: 69.0,
+          measurementDate: '2026-12-16',
+          source: WeightRecordSource.client,
+          createdAt: now,
+          updatedAt: now,
+          enteredBy: 'client-1',
+        ),
+        WeightRecord(
+          id: '2026-12-17',
+          clientId: 'client-1',
+          weightKg: 70.5,
+          measurementDate: '2026-12-17',
+          source: WeightRecordSource.client,
+          createdAt: now,
+          updatedAt: now,
+          enteredBy: 'client-1',
+        ),
+      ];
+      final container = _container(repository);
       addTearDown(container.dispose);
 
       final result = await container.read(

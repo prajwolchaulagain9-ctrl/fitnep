@@ -84,11 +84,12 @@ class _ClientHomePageState extends ConsumerState<ClientHomePage> {
     final fullName = ref
         .watch(ownClientProfileProvider(clientId))
         .whenOrNull(data: (profile) => profile.fields.fullName);
-    final showOnboarding =
-        ref.watch(clientOnboardingStatusProvider(clientId)).value ==
-        ClientOnboardingStatus.skipped;
     final journey = ref.watch(clientOnboardingJourneyProvider(clientId));
     final progress = journey.hasError ? null : journey.value;
+    final showOnboarding =
+        progress?.isComplete != true &&
+        ref.watch(clientOnboardingStatusProvider(clientId)).value ==
+            ClientOnboardingStatus.skipped;
     final showIntake = progress?.currentStepKey == 'intake';
     final intakeNeedsUpdate =
         progress?.currentStep?.state == OnboardingStepState.inProgress;

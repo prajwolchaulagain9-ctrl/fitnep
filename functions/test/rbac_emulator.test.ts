@@ -1,4 +1,3 @@
-import { requireClientScheduledMeal, readMealEditHistory } from "../src/client_daily_meals";
 import assert from "node:assert/strict";
 import { before, beforeEach, after, describe, it } from "node:test";
 import { getAuth, Auth } from "firebase-admin/auth";
@@ -20,7 +19,7 @@ import { listAuditEvents } from "../src/audit_reader";
 import { nepalCalendarDate, nepalOffsetMinutes } from "../src/nepal_time";
 import { buildPlanReturnedNotification } from "../src/plan_review_notifications";
 import { HostedWorkflowDelivery } from "../src/workflow_delivery";
-import { requireClientScheduledMeal } from "../src/client_daily_meals";
+import { requireClientScheduledMeal, readMealEditHistory } from "../src/client_daily_meals";
 import { PermissionDeniedError } from "../src/authorization_policy";
 import { PrivateRecordAuthorizationError } from "../src/nutrition_record_access_service";
 import { SupportChatService } from "../src/support_chat";
@@ -560,7 +559,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual(readMealEditHistory(mealOneHistory), mealOneHistory ? [mealOneHistory[0]] : []);
   });
 
-    it("rejects edits without a saved meal", async () => {
+  it("rejects edits without a saved meal", async () => {
+    const today = nepalCalendarDate(Date.now());
     const path = "/clients/client/daily-meals";
     await seedPublicationHistory();
     await db.doc("diet_plans/has-meal").set({ client_id: "client", status: "published", version: 1,
@@ -749,6 +749,329 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       completed_at: Timestamp.fromMillis(completedAt),
     });
   }
+  // US 41 meal adherence: Nepal dates, plan versions in force each day, counts only.
+  const adherenceToday = () => new Date(Date.now() + nepalOffsetMinutes * 60_000).toISOString().slice(0, 10);
+  const adherenceDate = (days: number) =>
+    new Date(Date.parse(adherenceToday()) + days * 86_400_000).toISOString().slice(0, 10);
+  /** A Nepal wall-clock time, `days` from today. */
+  const adherenceTime = (days: number, hour: number) => Timestamp.fromMillis(
+    Date.parse(adherenceToday()) - nepalOffsetMinutes * 60_000 + days * 86_400_000 + hour * 3_600_000);
+  const adherenceMeal = (type: string, time: string | null, name: string) =>
+    ({ type, ...(time === null ? {} : { time }), foods: [{ name, portion: "1 secret bowl" }] });
+  const adherencePlan = "adherence-plan";
+  /**
+   * Version 1 (two meals a day, five days) published ten days ago; version 2
+   * (three meals a day, seven days) four days ago; version 3 only submitted.
+   * Version 2's breakfast and dinner are at 00:00 (always due today) and its
+   * lunch has no time (upcoming all day), so today's counts never depend on
+   * when the test runs.
+   */
+  async function seedAdherencePlans() {
+    await seedPublicationHistory("client", adherenceTime(-15, 8).toMillis());
+    const v1Days = Array.from({ length: 5 }, (_, index) => ({ day: index + 1, meals: [
+      adherenceMeal("breakfast", "07:30", "Secret oats"), adherenceMeal("dinner", "19:00", "Secret dal")] }));
+    const v2Days = Array.from({ length: 7 }, (_, index) => ({ day: index + 1, meals: [
+      adherenceMeal("breakfast", "00:00", "Hidden chiura"), adherenceMeal("lunch", null, "Hidden rice"),
+      adherenceMeal("dinner", "00:00", "Hidden soup")] }));
+    const plan = db.doc(`diet_plans/${adherencePlan}`);
+    const content = { client_id: "client", title: "Private plan title", description: "Private plan notes",
+      dietitian_name: "Dietitian" };
+    await plan.set({ ...content, status: "published", version: 2, days: v2Days,
+      created_at: adherenceTime(-11, 8), published_at: adherenceTime(-4, 9) });
+    const versions = plan.collection("versions");
+    await versions.doc("1").set({ ...content, plan_id: plan.id, status: "published", version: 1, days: v1Days,
+      created_at: adherenceTime(-10, 8) });
+    // Day-wise versions are saved at submission and marked published later (updated_at).
+    await versions.doc("2").set({ ...content, plan_id: plan.id, status: "published", version: 2, days: v2Days,
+      created_at: adherenceTime(-5, 8), updated_at: adherenceTime(-4, 9) });
+    await versions.doc("3").set({ ...content, plan_id: plan.id, status: "submitted", version: 3,
+      days: v2Days.map(day => ({ ...day, meals: day.meals.slice(0, 1) })), created_at: adherenceTime(-1, 8) });
+    // Another client's plan and logs never count.
+    await db.doc("diet_plans/other-adherence-plan").set({ ...content, client_id: "other", status: "published",
+      version: 1, days: v2Days, created_at: adherenceTime(-12, 8), published_at: adherenceTime(-12, 8) });
+    const log = (clientId: string, date: string, planId: string, version: number, statuses: Record<string, string>) =>
+      db.doc(`client_meal_logs/${clientId}/days/${date}/plans/${planId}:${version}`).set({
+        client_id: clientId, scheduled_date: date, plan_id: planId, plan_version: version, statuses,
+        updated_at: Timestamp.now() });
+    await log("client", adherenceDate(-9), plan.id, 1, { "meal-0": "logged", "meal-1": "skipped" });
+    await log("client", adherenceDate(-8), plan.id, 1, { "meal-0": "logged" });
+    // Version 2 was not in force six days ago, so this log is ignored.
+    await log("client", adherenceDate(-6), plan.id, 2, { "meal-0": "logged", "meal-1": "logged" });
+    await log("client", adherenceDate(-3), plan.id, 2, { "meal-0": "logged", "meal-1": "logged", "meal-2": "skipped" });
+    await log("client", adherenceDate(0), plan.id, 2, { "meal-0": "logged" });
+    await log("other", adherenceDate(-2), "other-adherence-plan", 1, { "meal-0": "logged" });
+  }
+  const adherenceContent = /Secret|Hidden|Private|portion|foods|meals|title|breakfast|07:30|00:00|meal-0/;
+  const todayCounts = { date: adherenceDate(0), has_plan: true, in_progress: true, planned: 3, logged: 1,
+    skipped: 0, not_recorded: 1, upcoming: 1, adherence_percent: 50 };
+
+  it("meal-adherence counts each Nepal day against the plan version in force, with counts only", async () => {
+    await seedAdherencePlans();
+    const path = "/clients/client/meal-adherence";
+    const none = (days: number) => ({ date: adherenceDate(days), has_plan: false, in_progress: days === 0,
+      planned: 0, logged: 0, skipped: 0, not_recorded: 0, upcoming: 0, adherence_percent: null });
+    // Past days: every planned meal counts, whatever its time.
+    const day = (days: number, planned: number, logged: number, skipped: number, percent: number) => ({
+      date: adherenceDate(days), has_plan: true, in_progress: false, planned, logged, skipped,
+      not_recorded: planned - logged - skipped, upcoming: 0, adherence_percent: percent });
+    const response = await request(api).get(path).query({ from: adherenceDate(-12), to: adherenceDate(0) })
+      .set(bearer("client")).expect(200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(response.body.data, {
+      from: adherenceDate(-12), to: adherenceDate(0), today: adherenceToday(), time_zone: "Asia/Kathmandu",
+      days: [
+        // Before the first publication.
+        none(-12), none(-11),
+        // Version 1: two meals a day for five days.
+        day(-10, 2, 0, 0, 0), day(-9, 2, 1, 1, 50), day(-8, 2, 1, 0, 50), day(-7, 2, 0, 0, 0), day(-6, 2, 0, 0, 0),
+        // Version 1 ended; version 2 starts the next day.
+        none(-5),
+        day(-4, 3, 0, 0, 0), day(-3, 3, 2, 1, 67), day(-2, 3, 0, 0, 0), day(-1, 3, 0, 0, 0),
+        // Today, in progress: breakfast logged, dinner due but unrecorded, lunch (no time) upcoming.
+        todayCounts,
+      ],
+    });
+    assert.doesNotMatch(JSON.stringify(response.body), adherenceContent);
+
+    // A partial week and a single day.
+    const partial = await request(api).get(path).query({ from: adherenceDate(-5), to: adherenceDate(-3) })
+      .set(bearer("client")).expect(200);
+    assert.deepEqual(partial.body.data.days, [none(-5), day(-4, 3, 0, 0, 0), day(-3, 3, 2, 1, 67)]);
+    const single = await request(api).get(path).query({ from: adherenceDate(-9), to: adherenceDate(-9) })
+      .set(bearer("client")).expect(200);
+    assert.deepEqual(single.body.data.days, [day(-9, 2, 1, 1, 50)]);
+    // A client with no published plan gets only no-plan days.
+    await seedPublicationHistory("other", adherenceTime(-15, 8).toMillis());
+    await db.doc("diet_plans/other-adherence-plan").delete();
+    const empty = await request(api).get("/clients/other/meal-adherence")
+      .query({ from: adherenceDate(-2), to: adherenceDate(0) }).set(bearer("other")).expect(200);
+    assert.deepEqual(empty.body.data.days, [none(-2), none(-1), none(0)]);
+
+    // Invalid requests are refused before anything is read, and never cached.
+    const reads = (await db.collection("audit_events").where("action", "==", "health.read").get()).size;
+    for (const query of [
+      {}, { from: adherenceDate(-1) }, { to: adherenceDate(0) },
+      { from: "2026-02-30", to: adherenceDate(0) }, { from: `${adherenceDate(-1)}T00:00:00Z`, to: adherenceDate(0) },
+      { from: [adherenceDate(-2), adherenceDate(-1)], to: adherenceDate(0) },
+      { from: adherenceDate(0), to: adherenceDate(-1) }, { from: adherenceDate(-1), to: adherenceDate(1) },
+      { from: adherenceDate(-90), to: adherenceDate(0) },
+      { from: adherenceDate(-1), to: adherenceDate(0), client: "other" },
+    ]) {
+      const invalid = await request(api).get(path).query(query).set(bearer("client")).expect(400);
+      assert.equal(invalid.headers["cache-control"], "no-store");
+      assert.equal(invalid.body.data, undefined);
+    }
+    // Exactly 90 days is allowed.
+    const longest = await request(api).get(path).query({ from: adherenceDate(-89), to: adherenceDate(0) })
+      .set(bearer("client")).expect(200);
+    assert.equal(longest.body.data.days.length, 90);
+    assert.equal((await db.collection("audit_events").where("action", "==", "health.read").get()).size, reads + 1);
+  });
+
+  it("meal-adherence: the client, assigned staff and dietitian with sharing on; never admins", async () => {
+    await seedAdherencePlans();
+    const path = "/clients/client/meal-adherence";
+    const range = { from: adherenceDate(-6), to: adherenceDate(0) };
+    const allowed = async (uid: string) => {
+      const response = await request(api).get(path).query(range).set(bearer(uid)).expect(200);
+      assert.equal(response.headers["cache-control"], "no-store");
+      assert.equal(response.body.data.days.length, 7);
+      assert.deepEqual(response.body.data.days.at(-1), todayCounts);
+    };
+    const refused = async (uid: string, code?: string) => {
+      const response = await request(api).get(path).query(range).set(bearer(uid));
+      denied(response, code);
+      assert.equal(response.headers["cache-control"], "no-store");
+      assert.equal(response.body.data, undefined);
+      assert.doesNotMatch(JSON.stringify(response.body), adherenceContent);
+    };
+    const share = (enabled: boolean) => request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_nutrition_records: enabled, share_meal_adherence: enabled }).expect(200);
+    const assign = (dietitianId: string, staffIds: string[]) => request(api).put("/admin/clients/client/assignment")
+      .set(bearer("ceo")).send({ dietitian_id: dietitianId, staff_ids: staffIds }).expect(200);
+    // The admin is on the care team throughout, and is still refused.
+    await assign("dietitian", ["staff", "ceo"]);
+
+    await share(false);
+    await allowed("client");
+    for (const uid of ["staff", "dietitian"]) await refused(uid, "meal-adherence-sharing-required");
+    for (const uid of ["ceo", "other"]) await refused(uid);
+
+    await share(true);
+    for (const uid of ["client", "staff", "dietitian"]) await allowed(uid);
+    for (const uid of ["ceo", "other"]) await refused(uid);
+
+    // Weight history is restricted to the client and the assigned dietitian.
+    await db.doc("client_intakes/client/versions/1").set({ client_id: "client", version: 1,
+      submitted_at: adherenceTime(-3, 9), health_information: { weight_kg: 71.5 } });
+    const weight = (uid: string) => request(api).get("/clients/client/weight-history").set(bearer(uid));
+    for (const uid of ["client", "dietitian"]) {
+      assert.deepEqual((await weight(uid).expect(200)).body.data.records.map(
+        (record: { details: { weight_kg: number } }) => record.details.weight_kg), [71.5]);
+    }
+    for (const uid of ["staff", "ceo", "other"]) {
+      const response = await weight(uid);
+      denied(response);
+      assert.equal(response.body.data, undefined);
+    }
+    await share(false);
+    for (const uid of ["staff", "ceo"]) denied(await weight(uid));
+    denied(await weight("dietitian"), "nutrition-sharing-required");
+    await weight("client").expect(200);
+    await share(true);
+    const weightEvents = (await db.collection("audit_events").where("target_id", "==", "client/weight-history").get())
+      .docs.map(event => event.data());
+    const weightCount = (action: string, uid: string) =>
+      weightEvents.filter(event => event.action === action && event.actor_id === uid).length;
+    assert.deepEqual(["client", "staff", "dietitian"].map(uid => weightCount("health.read", uid)), [2, 0, 1]);
+    assert.deepEqual([weightCount("health.read", "ceo"), weightCount("access.denied", "ceo")], [0, 2]);
+    for (const event of weightEvents) assert.doesNotMatch(JSON.stringify(event), /71\.5|weight_kg/);
+    // Intake permissions are unchanged: the admin on the team still reads the intake record.
+    assert.notEqual((await request(api).get("/clients/client/intake").set(bearer("ceo"))).status, 403);
+
+    // Staff removed from the team lose access; the dietitian keeps it.
+    await assign("dietitian", ["ceo"]);
+    await refused("staff");
+    await allowed("dietitian");
+
+    // A replaced dietitian loses access at once; the new one reads.
+    await auth.createUser({ uid: "new-dietitian", email: "new-dietitian@fitnep.test", password: "Password!123",
+      emailVerified: true });
+    await auth.setCustomUserClaims("new-dietitian", { role: "dietitian" });
+    await accounts.provision(await auth.getUser("new-dietitian"));
+    const signedIn = await fetch(`http://${authHost}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "new-dietitian@fitnep.test", password: "Password!123", returnSecureToken: true }),
+    });
+    tokens["new-dietitian"] = (await signedIn.json() as { idToken: string }).idToken;
+    await assign("new-dietitian", ["staff", "ceo"]);
+    await refused("dietitian");
+    for (const uid of ["new-dietitian", "staff"]) await allowed(uid);
+
+    // Without the client's current privacy acceptance the care team is refused.
+    await db.doc("privacy_acceptances/client").update({ policy_version: "1" });
+    for (const uid of ["new-dietitian", "staff", "ceo"]) await refused(uid);
+    await allowed("client");
+    await db.doc("privacy_acceptances/client").update({ policy_version: privacyPolicyVersion });
+    await allowed("staff");
+
+    // Deactivated accounts are refused, including the client's own.
+    await db.doc("users/staff").update({ account_status: "inactive" });
+    await refused("staff");
+    await allowed("new-dietitian");
+    await db.doc("users/client").update({ account_status: "inactive" });
+    await refused("client");
+
+    // Every successful read and every refusal is audited, with identifiers only.
+    const events = (await db.collection("audit_events").where("target_id", "==", "client/meal-adherence-summary").get())
+      .docs.map(event => event.data());
+    const count = (action: string, uid?: string) => events.filter(event => event.action === action &&
+      (uid === undefined || event.actor_id === uid)).length;
+    assert.equal(count("health.read"), 10);
+    assert.equal(count("health.read", "ceo"), 0);
+    assert.equal(count("access.denied", "ceo"), 3);
+    // Deactivated accounts are refused by sign-in checks before the route runs, so their two refusals
+    // are audited against the endpoint (below) rather than this health target.
+    assert.equal(count("access.denied"), 11);
+    for (const uid of ["staff", "client"]) {
+      const logs = await db.collection("audit_logs").where("user_id", "==", uid).where("result", "==", "DENIED").get();
+      assert(logs.docs.some(log => log.get("resource") === "private_client_records" &&
+        log.get("record_id") === "client"), `${uid} refusal audited`);
+      for (const log of logs.docs) assert.doesNotMatch(JSON.stringify(log.data()), adherenceContent);
+    }
+    const read = events.find(event => event.action === "health.read" && event.actor_id === "staff")!;
+    assert.deepEqual(read.record_ids, [adherencePlan]);
+    assert.equal(read.client_id, "client");
+    for (const event of events) assert.doesNotMatch(JSON.stringify(event), adherenceContent);
+    // The other client's refused attempt names this client only as the target.
+    assert.equal(count("access.denied", "other"), 2);
+  });
+
+  it("weight-history: refused without privacy acceptance, assignment or an active account; refusals audited without weights", async () => {
+    const path = "/clients/client/weight-history";
+    const weights = /71\.5|72\.25|weight_kg/;
+    await db.doc("client_intakes/client/versions/1").set({ client_id: "client", version: 1,
+      submitted_at: Timestamp.fromMillis(Date.now() - 3 * 86_400_000), health_information: { weight_kg: 71.5 } });
+    await db.doc("client_intakes/client/versions/2").set({ client_id: "client", version: 2,
+      submitted_at: Timestamp.fromMillis(Date.now() - 86_400_000), health_information: { weight_kg: 72.25 } });
+    const allowed = async (uid: string) => {
+      const response = await request(api).get(path).set(bearer(uid)).expect(200);
+      assert.deepEqual(response.body.data.records.map((record: { details: { weight_kg: number } }) =>
+        record.details.weight_kg), [72.25, 71.5]);
+    };
+    const refused = async (uid: string) => {
+      const response = await request(api).get(path).set(bearer(uid));
+      denied(response);
+      assert.equal(response.body.data, undefined);
+      assert.doesNotMatch(JSON.stringify(response.body), weights);
+    };
+    const assign = (dietitianId: string, staffIds: string[]) => request(api).put("/admin/clients/client/assignment")
+      .set(bearer("ceo")).send({ dietitian_id: dietitianId, staff_ids: staffIds }).expect(200);
+    const signUp = async (uid: string, role: UserRole) => {
+      await auth.createUser({ uid, email: `${uid}@fitnep.test`, password: "Password!123", emailVerified: true });
+      await auth.setCustomUserClaims(uid, { role });
+      await accounts.provision(await auth.getUser(uid));
+      const signedIn = await fetch(`http://${authHost}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: `${uid}@fitnep.test`, password: "Password!123", returnSecureToken: true }),
+      });
+      tokens[uid] = (await signedIn.json() as { idToken: string }).idToken;
+    };
+    await signUp("new-dietitian", "dietitian");
+    await signUp("unassigned-staff", "staff");
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_nutrition_records: true }).expect(200);
+    await assign("dietitian", ["staff"]);
+    await allowed("dietitian");
+    await refused("staff");
+
+    // 1. Without the client's current privacy acceptance the care team is refused; the client still reads.
+    await db.doc("privacy_acceptances/client").update({ policy_version: "1" });
+    for (const uid of ["staff", "dietitian"]) await refused(uid);
+    await allowed("client");
+    await db.doc("privacy_acceptances/client").update({ policy_version: privacyPolicyVersion });
+    await allowed("dietitian");
+    await refused("staff");
+
+    // 2. Staff removed from the team, and staff never on it, are refused; the admin on the team too.
+    await assign("dietitian", ["ceo"]);
+    for (const uid of ["staff", "unassigned-staff", "ceo"]) await refused(uid);
+    await allowed("dietitian");
+
+    // 3. A replaced dietitian is refused at once, and the new one can read.
+    await assign("new-dietitian", ["staff", "ceo"]);
+    await refused("dietitian");
+    await allowed("new-dietitian");
+    await refused("staff");
+
+    // 4. Deactivated staff and dietitian are refused, while still assigned.
+    await db.doc("users/staff").update({ account_status: "inactive" });
+    await refused("staff");
+    await allowed("new-dietitian");
+    await db.doc("users/new-dietitian").update({ account_status: "inactive" });
+    await refused("new-dietitian");
+    await allowed("client");
+
+    // 5. Every read and refusal is audited, with identifiers only and never a weight.
+    const events = (await db.collection("audit_events").where("target_id", "==", "client/weight-history").get())
+      .docs.map(event => event.data());
+    const count = (action: string, uid: string) =>
+      events.filter(event => event.action === action && event.actor_id === uid).length;
+    const uids = ["staff", "dietitian", "new-dietitian", "unassigned-staff", "ceo", "client"];
+    assert.deepEqual(uids.map(uid => count("health.read", uid)), [0, 3, 2, 0, 0, 2]);
+    assert.deepEqual(uids.map(uid => count("access.denied", uid)), [5, 2, 0, 1, 1, 0]);
+    for (const event of events.filter(event => event.action === "access.denied")) {
+      assert.equal(event.outcome, "denied");
+      assert.equal(event.client_id, "client");
+    }
+    for (const event of events) assert.doesNotMatch(JSON.stringify(event), weights);
+    const logs = (await db.collection("audit_logs").where("result", "==", "DENIED").get()).docs.map(log => log.data());
+    const refusedLogs = (uid: string) => logs.filter(log => log.user_id === uid &&
+      log.resource === "private_client_records" && log.record_id === "client" && log.action === "view_client_records");
+    assert.deepEqual(uids.map(uid => refusedLogs(uid).length), [6, 2, 1, 1, 1, 0]);
+    for (const log of logs) assert.doesNotMatch(JSON.stringify(log), weights);
+  });
+
   it("registers a default client role from Firebase identity without accepting client role input", async () => {
     const identity = await auth.createUser({ uid: "new", email: "new@fitnep.test", password: "Password!123" });
     const [first, second] = await Promise.all([accounts.provision(identity), accounts.provision(identity)]);
@@ -1720,9 +2043,9 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       body: JSON.stringify({ fields: { title: { stringValue: "Overwrite version 1" } } }),
     })).status, 403);
     assert.equal((await fetch(directVersion, { method: "DELETE", headers: bearer("dietitian") })).status, 403);
-    const draft = await edit({ ...fields, title: "Next draft", draft: true, revision: published.body.data.plan.revision }).expect(200);
-    assert.equal(draft.body.data.plan.version, null);
-    assert.deepEqual((await storedVersions.get()).docs.map(doc => doc.data()), snapshotsBeforeDraft);
+    const draft = await edit({ ...fields, title: "Next draft", draft: true, revision_reason: "Plan update", revision: published.body.data.plan.revision }).expect(200);
+    assert.equal(draft.body.data.plan.version, published.body.data.plan.version + 1);
+    assert.deepEqual((await storedVersions.get()).docs.slice(0, -1).map(doc => doc.data()), snapshotsBeforeDraft);
     assert.deepEqual((await openVersion()).body.data.diet_plan, firstVersion);
     const customerPlan = await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200);
     assert.equal(customerPlan.body.data.diet_plan.title, fields.title);
@@ -1731,10 +2054,10 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const legacyHistory = "/diet-plans/legacy/versions";
     const original = await request(api).get(`${legacyHistory}/1`).set(bearer("dietitian")).expect(200);
     await request(api).patch(`${path}/legacy`).set(bearer("dietitian"))
-      .send({ ...fields, title: "Legacy draft", draft: true, revision: 1 }).expect(200);
+      .send({ ...fields, title: "Legacy draft", draft: true, revision_reason: "Plan update", revision: 1 }).expect(200);
     const preserved = await request(api).get(`${legacyHistory}/1`).set(bearer("dietitian")).expect(200);
     assert.deepEqual(preserved.body.data.diet_plan, original.body.data.diet_plan);
-    assert.equal((await legacy.collection("versions").get()).size, 1);
+    assert.equal((await legacy.collection("versions").get()).size, 2);
     for (const uid of ["other", "ceo"]) denied(await request(api).get("/diet-plans/" + id).set(bearer(uid)));
     for (const path of ["/clients/client/diet-plans", "/CLIENTS/client/DIET-PLANS/", "/DIET-PLANS/" + id + "/"]) {
       await request(api).get(path).set(bearer("staff")).expect(200);
@@ -1791,7 +2114,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   }
   async function revisePlan(layout: PlanLayout, plan: SavedPlan, title: string): Promise<SavedPlan> {
     return (await request(api).patch(`${publicationPlans}/${plan.id}`).set(bearer("dietitian"))
-      .send({ title, description: "Synthetic plan", draft: true, [layout.token]: plan.revision, ...layout.content() })
+      .send({ title, description: "Synthetic plan", draft: true, [layout.token]: plan.revision,
+        ...(plan.status === "draft" ? {} : { revision_reason: "Plan update" }), ...layout.content() })
       .expect(200)).body.data.plan;
   }
   const storedPlan = async (id: string) => (await db.doc(`diet_plans/${id}`).get()).data()!;
@@ -2003,9 +2327,9 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       assert.equal(await planNote("dietitian"), newerNote);
       await advancePlan(layout, last, "publish");
       assert.equal(await planNote("dietitian"), null);
-      await expectRecipients({ staff: 3, dietitian: 2, client: 1 });
+      await expectRecipients({ staff: 3, dietitian: 3, client: 1 });
       // Delivering the same events again adds nothing.
-      await expectRecipients({ staff: 3, dietitian: 2, client: 1 });
+      await expectRecipients({ staff: 3, dietitian: 3, client: 1 });
 
       assert.equal((await clientPlanList())[0].return_reason, undefined);
       for (const name of ["notifications", "workflow_outbox", "audit_events"]) {
@@ -2268,7 +2592,8 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert(notices.some((notice: { title: string }) => notice.title === "Diet plan returned for changes"));
     assert(!JSON.stringify(notices).includes(reason));
     assert.equal((await request(api).get("/notifications").set(client).expect(200)).body.data.notifications.length, 0);
-    await update(dietitian, { ...reviewDraft, meal_days: mealDays, revision: returned.revision }).expect(200);
+    await update(dietitian, { ...reviewDraft, meal_days: mealDays, revision: returned.revision,
+      revision_reason: "Update lunch options" }).expect(200);
 
     const publish = () => request(api).patch(structured).set(reviewer)
       .send({ action: "publish", version: structuredDraft.version });

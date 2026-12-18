@@ -196,9 +196,9 @@ service cloud.firestore {
           ])
           && data.client_id == clientId && data.measurement_date == date
           && data.source == 'client' && data.entered_by == clientId
-          && data.id is string && data.id.size() > 0
+          && data.id == date
           && data.weight_kg is number
-          && data.weight_kg >= 20 && data.weight_kg <= 500
+          && data.weight_kg >= 1 && data.weight_kg <= 500
           && data.get('sync_status', 'synced') == 'synced'
           && data.created_at is timestamp && data.updated_at is timestamp;
       }

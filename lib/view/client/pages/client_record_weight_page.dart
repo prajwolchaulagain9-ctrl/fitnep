@@ -40,7 +40,8 @@ class ClientRecordWeightPage extends ConsumerStatefulWidget {
       _ClientRecordWeightPageState();
 }
 
-class _ClientRecordWeightPageState extends ConsumerState<ClientRecordWeightPage> {
+class _ClientRecordWeightPageState
+    extends ConsumerState<ClientRecordWeightPage> {
   final _weightController = TextEditingController();
   String _selectedDate = weightRecordDateId(DateTime.now());
   bool _saving = false;
@@ -84,7 +85,8 @@ class _ClientRecordWeightPageState extends ConsumerState<ClientRecordWeightPage>
           enteredBy: widget.clientId,
           syncStatus: WeightRecordSyncStatus.pending,
         );
-        await ref.read(weightQueueControllerProvider(widget.clientId).notifier)
+        await ref
+            .read(weightQueueControllerProvider(widget.clientId).notifier)
             .queue(record);
         if (!mounted) return;
         _weightController.clear();
@@ -308,10 +310,7 @@ class _ClientRecordWeightPageState extends ConsumerState<ClientRecordWeightPage>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 12,
               children: [
-                Text(
-                  'Record your weight',
-                  style: theme.textTheme.titleMedium,
-                ),
+                Text('Record your weight', style: theme.textTheme.titleMedium),
                 const SizedBox(height: 4),
                 Text(
                   'Enter your weight in kilograms and the date it was measured.',

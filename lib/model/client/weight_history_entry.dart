@@ -26,11 +26,13 @@ class WeightHistoryEntry {
   });
 
   /// Builds an entry from a [WeightRecord] (Firestore).
-  factory WeightHistoryEntry.fromRecord(WeightRecord record,
-      {String? lastError}) {
-    final recordedAt = DateTime.tryParse(
-      '${record.measurementDate}T00:00:00Z',
-    ) ?? record.updatedAt;
+  factory WeightHistoryEntry.fromRecord(
+    WeightRecord record, {
+    String? lastError,
+  }) {
+    final recordedAt =
+        DateTime.tryParse('${record.measurementDate}T00:00:00Z') ??
+        record.updatedAt;
     return WeightHistoryEntry(
       id: record.id,
       clientId: record.clientId,

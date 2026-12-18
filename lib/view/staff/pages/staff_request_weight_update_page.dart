@@ -149,13 +149,9 @@ class _StaffRequestWeightUpdatePageState
                   Text(
                     'The client will receive a notification and can record '
                     'their weight in response.',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodyMedium
-                        ?.copyWith(
-                          color:
-                              Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Expanded(
@@ -175,12 +171,12 @@ class _StaffRequestWeightUpdatePageState
                                   .colorScheme
                                   .primaryContainer,
                               child: Text(
-                                _initials(client.fullName.isEmpty
-                                    ? client.email
-                                    : client.fullName),
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleSmall
+                                _initials(
+                                  client.fullName.isEmpty
+                                      ? client.email
+                                      : client.fullName,
+                                ),
+                                style: Theme.of(context).textTheme.titleSmall
                                     ?.copyWith(
                                       color: Theme.of(context)
                                           .colorScheme
@@ -224,8 +220,7 @@ class _StaffRequestWeightUpdatePageState
                             controller: _messageController,
                             maxLines: 3,
                             decoration: const InputDecoration(
-                              hintText:
-                                  'For example: Please record your weight this morning.',
+                              hintText: 'For example: Please record your weight this morning.',
                               border: OutlineInputBorder(),
                             ),
                           ),
@@ -265,8 +260,7 @@ class _StaffRequestWeightUpdatePageState
   }
 
   static String _initials(String name) {
-    final words =
-        name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
     final letters = words.take(2).map((word) => word[0].toUpperCase()).join();
     return letters.isEmpty ? '?' : letters;
   }

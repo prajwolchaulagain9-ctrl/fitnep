@@ -65,11 +65,10 @@ class WeightEntryController {
   /// Checks whether [staffId] has an active, valid permission to enter
   /// [clientId]'s weight.
   Future<bool> hasActivePermission(WeightEntryParams params) async {
-    final permissions =
-        await params.repository.getWeightEntryPermissions(params.clientId);
-    return permissions.any(
-      (p) => p.staffId == params.staffId && p.isValid,
+    final permissions = await params.repository.getWeightEntryPermissions(
+      params.clientId,
     );
+    return permissions.any((p) => p.staffId == params.staffId && p.isValid);
   }
 }
 

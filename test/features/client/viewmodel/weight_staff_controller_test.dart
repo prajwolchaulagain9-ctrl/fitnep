@@ -79,12 +79,14 @@ void main() {
       final repository = FakeAuthorizationRepository();
       final controller = WeightRequestController();
 
-      final request = await controller.requestUpdate(WeightRequestParams(
-        clientId: 'client-1',
-        repository: repository,
-        staffId: 'staff-1',
-        message: 'Please record your weight.',
-      ));
+      final request = await controller.requestUpdate(
+        WeightRequestParams(
+          clientId: 'client-1',
+          repository: repository,
+          staffId: 'staff-1',
+          message: 'Please record your weight.',
+        ),
+      );
 
       expect(request.id, 'req-001');
       expect(request.status, WeightUpdateRequestStatus.pending);
@@ -100,12 +102,14 @@ void main() {
       final repository = FakeAuthorizationRepository();
       final controller = WeightRequestController();
 
-      await controller.completeRequest(WeightRequestParams(
-        clientId: 'client-1',
-        repository: repository,
-        staffId: 'staff-1',
-        requestId: 'req-001',
-      ));
+      await controller.completeRequest(
+        WeightRequestParams(
+          clientId: 'client-1',
+          repository: repository,
+          staffId: 'staff-1',
+          requestId: 'req-001',
+        ),
+      );
 
       // Should not throw
       expect(true, isTrue);
@@ -113,48 +117,52 @@ void main() {
   });
 
   group('WeightEntryController', () {
-    test('hasActivePermission returns true when active permission exists',
-        () async {
-      final repository = FakeAuthorizationRepository();
-      repository.permissions = [
-        WeightEntryPermission(
-          id: 'perm-001',
-          clientId: 'client-1',
-          staffId: 'staff-1',
-          grantedAt: DateTime.utc(2026, 12, 18, 8, 0),
-          expiresAt: DateTime.utc(2027, 12, 18, 8, 0),
-          isActive: true,
-        ),
-      ];
+    test(
+      'hasActivePermission returns true when active permission exists',
+      () async {
+        final repository = FakeAuthorizationRepository();
+        repository.permissions = [
+          WeightEntryPermission(
+            id: 'perm-001',
+            clientId: 'client-1',
+            staffId: 'staff-1',
+            grantedAt: DateTime.utc(2026, 12, 18, 8, 0),
+            expiresAt: DateTime.utc(2027, 12, 18, 8, 0),
+            isActive: true,
+          ),
+        ];
 
-      final controller = WeightEntryController();
-      final hasPermission = await controller.hasActivePermission(
-        WeightEntryParams(
-          clientId: 'client-1',
-          repository: repository,
-          staffId: 'staff-1',
-        ),
-      );
+        final controller = WeightEntryController();
+        final hasPermission = await controller.hasActivePermission(
+          WeightEntryParams(
+            clientId: 'client-1',
+            repository: repository,
+            staffId: 'staff-1',
+          ),
+        );
 
-      expect(hasPermission, isTrue);
-    });
+        expect(hasPermission, isTrue);
+      },
+    );
 
-    test('hasActivePermission returns false when no active permission exists',
-        () async {
-      final repository = FakeAuthorizationRepository();
-      repository.permissions = [];
+    test(
+      'hasActivePermission returns false when no active permission exists',
+      () async {
+        final repository = FakeAuthorizationRepository();
+        repository.permissions = [];
 
-      final controller = WeightEntryController();
-      final hasPermission = await controller.hasActivePermission(
-        WeightEntryParams(
-          clientId: 'client-1',
-          repository: repository,
-          staffId: 'staff-1',
-        ),
-      );
+        final controller = WeightEntryController();
+        final hasPermission = await controller.hasActivePermission(
+          WeightEntryParams(
+            clientId: 'client-1',
+            repository: repository,
+            staffId: 'staff-1',
+          ),
+        );
 
-      expect(hasPermission, isFalse);
-    });
+        expect(hasPermission, isFalse);
+      },
+    );
 
     test('grantPermission creates a weight entry permission', () async {
       final repository = FakeAuthorizationRepository();
@@ -173,23 +181,25 @@ void main() {
       expect(repository.permissions.length, 1);
     });
 
-    test('enterWeight calls repository with staff source and permission reference',
-        () async {
-      final repository = FakeAuthorizationRepository();
-      final controller = WeightEntryController();
+    test(
+      'enterWeight calls repository with staff source and permission reference',
+      () async {
+        final repository = FakeAuthorizationRepository();
+        final controller = WeightEntryController();
 
-      await controller.enterWeight(
-        params: WeightEntryParams(
-          clientId: 'client-1',
-          repository: repository,
-          staffId: 'staff-1',
-        ),
-        weightKg: 70.5,
-        measurementDate: '2026-12-18',
-        permissionReference: 'perm-001',
-      );
+        await controller.enterWeight(
+          params: WeightEntryParams(
+            clientId: 'client-1',
+            repository: repository,
+            staffId: 'staff-1',
+          ),
+          weightKg: 70.5,
+          measurementDate: '2026-12-18',
+          permissionReference: 'perm-001',
+        );
 
-      expect(repository.enterStaffWeightCalled, isTrue);
-    });
+        expect(repository.enterStaffWeightCalled, isTrue);
+      },
+    );
   });
 }

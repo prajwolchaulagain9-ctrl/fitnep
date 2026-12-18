@@ -23,9 +23,9 @@ typedef WeightQueueState = ({
 /// replacement to prevent race conditions.
 final weightQueueControllerProvider = AsyncNotifierProvider.autoDispose
     .family<WeightQueueController, WeightQueueState, String>(
-  WeightQueueController.new,
-  retry: (_, _) => null,
-);
+      WeightQueueController.new,
+      retry: (_, _) => null,
+    );
 
 class WeightQueueController extends AsyncNotifier<WeightQueueState> {
   WeightQueueController(this._uid);
@@ -67,9 +67,7 @@ class WeightQueueController extends AsyncNotifier<WeightQueueState> {
       return [
         ...entries,
         QueuedWeightRecord(
-          record: record.copyWith(
-            syncStatus: WeightRecordSyncStatus.pending,
-          ),
+          record: record.copyWith(syncStatus: WeightRecordSyncStatus.pending),
           queuedAt: DateTime.now().toUtc(),
         ),
       ];
@@ -142,7 +140,9 @@ class WeightQueueController extends AsyncNotifier<WeightQueueState> {
   }
 
   Future<void> _doSync(String date, QueuedWeightRecord entry) async {
-    final record = entry.record;
+    final record = entry.record.copyWith(
+      syncStatus: WeightRecordSyncStatus.synced,
+    );
     final repository = ref.read(weightRepositoryProvider);
 
     // Check whether the server already has a record for this date.
@@ -177,8 +177,10 @@ class WeightQueueController extends AsyncNotifier<WeightQueueState> {
   }
 
   Future<void> _removeEntry(String date) async {
-    await _change((entries) =>
-        entries.where((e) => e.record.measurementDate != date).toList());
+    await _change(
+      (entries) =>
+          entries.where((e) => e.record.measurementDate != date).toList(),
+    );
   }
 
   /// Retries a specific failed queue entry.
@@ -190,13 +192,15 @@ class WeightQueueController extends AsyncNotifier<WeightQueueState> {
         'Queued weight record not found.',
       );
     }
-    await _change((list) => [
-      for (final e in list)
-        if (e.record.measurementDate == date)
-          e.copyWith(retryCount: 0, clearLastError: true)
-        else
-          e,
-    ]);
+    await _change(
+      (list) => [
+        for (final e in list)
+          if (e.record.measurementDate == date)
+            e.copyWith(retryCount: 0, clearLastError: true)
+          else
+            e,
+      ],
+    );
     await flush();
   }
 
@@ -240,8 +244,7 @@ final weightQueueSyncProvider = Provider.autoDispose.family<void, String>((
 
   void updateTimer(AsyncValue<WeightQueueState> value) {
     final pending =
-        value.value?.entries.any((entry) => entry.lastError == null) ==
-        true;
+        value.value?.entries.any((entry) => entry.lastError == null) == true;
     if (active && pending) {
       timer ??= Timer.periodic(const Duration(seconds: 30), (_) => sync());
     } else {

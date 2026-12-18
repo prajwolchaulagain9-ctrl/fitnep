@@ -140,8 +140,9 @@ class _StaffEnterWeightPageState extends ConsumerState<StaffEnterWeightPage> {
       return;
     }
     if (_activePermission == null || !_activePermission!.isValid) {
-      setState(() => _error =
-          'Client consent is required before entering a weight.');
+      setState(
+        () => _error = 'Client consent is required before entering a weight.',
+      );
       return;
     }
     final weightValidation = validateWeight(_weightController.text);
@@ -219,11 +220,7 @@ class _StaffEnterWeightPageState extends ConsumerState<StaffEnterWeightPage> {
           else if (_clients.isEmpty)
             const Padding(
               padding: EdgeInsets.all(24),
-              child: Center(
-                child: Text(
-                  'No assigned clients available.',
-                ),
-              ),
+              child: Center(child: Text('No assigned clients available.')),
             )
           else
             Expanded(
@@ -239,13 +236,9 @@ class _StaffEnterWeightPageState extends ConsumerState<StaffEnterWeightPage> {
                     'Explicit client consent is required before a staff member '
                     'can enter a weight. Consent is recorded with a timestamp '
                     'and permission reference.',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodyMedium
-                        ?.copyWith(
-                          color:
-                              Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Expanded(
@@ -268,12 +261,12 @@ class _StaffEnterWeightPageState extends ConsumerState<StaffEnterWeightPage> {
                                   .colorScheme
                                   .primaryContainer,
                               child: Text(
-                                _initials(client.fullName.isEmpty
-                                    ? client.email
-                                    : client.fullName),
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleSmall
+                                _initials(
+                                  client.fullName.isEmpty
+                                      ? client.email
+                                      : client.fullName,
+                                ),
+                                style: Theme.of(context).textTheme.titleSmall
                                     ?.copyWith(
                                       color: Theme.of(context)
                                           .colorScheme
@@ -290,20 +283,20 @@ class _StaffEnterWeightPageState extends ConsumerState<StaffEnterWeightPage> {
                             subtitle: Text(client.email),
                             trailing: isSelected
                                 ? (_activePermission == null
-                                    ? Icon(
-                                        Icons.error_outline,
-                                        color: fitToneColors(
-                                          context,
-                                          FitTone.warning,
-                                        ).foreground,
-                                      )
-                                    : Icon(
-                                        Icons.check_circle,
-                                        color: fitToneColors(
-                                          context,
-                                          FitTone.success,
-                                        ).foreground,
-                                      ))
+                                      ? Icon(
+                                          Icons.error_outline,
+                                          color: fitToneColors(
+                                            context,
+                                            FitTone.warning,
+                                          ).foreground,
+                                        )
+                                      : Icon(
+                                          Icons.check_circle,
+                                          color: fitToneColors(
+                                            context,
+                                            FitTone.success,
+                                          ).foreground,
+                                        ))
                                 : const Icon(Icons.chevron_right_rounded),
                           ),
                         );
@@ -332,18 +325,18 @@ class _StaffEnterWeightPageState extends ConsumerState<StaffEnterWeightPage> {
                               'You need explicit consent from this client '
                               'before entering their weight. Request consent '
                               'to proceed.',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyMedium
+                              style: Theme.of(context).textTheme.bodyMedium
                                   ?.copyWith(
                                     color: Theme.of(context)
-                                        .colorScheme.onSurfaceVariant,
+                                        .colorScheme
+                                        .onSurfaceVariant,
                                   ),
                             ),
                             const SizedBox(height: 16),
                             FilledButton(
-                              onPressed:
-                                  _checkingPermission ? null : _requestConsent,
+                              onPressed: _checkingPermission
+                                  ? null
+                                  : _requestConsent,
                               child: _checkingPermission
                                   ? const SizedBox(
                                       height: 20,
@@ -357,8 +350,7 @@ class _StaffEnterWeightPageState extends ConsumerState<StaffEnterWeightPage> {
                           ],
                         ),
                       ),
-                    ]
-                    else ...[
+                    ] else ...[
                       FitCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -385,12 +377,11 @@ class _StaffEnterWeightPageState extends ConsumerState<StaffEnterWeightPage> {
                             Text(
                               'Consent recorded on '
                               '${_formatDate(_activePermission!.grantedAt)}.',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
+                              style: Theme.of(context).textTheme.bodySmall
                                   ?.copyWith(
                                     color: Theme.of(context)
-                                        .colorScheme.onSurfaceVariant,
+                                        .colorScheme
+                                        .onSurfaceVariant,
                                   ),
                             ),
                             const SizedBox(height: 16),
@@ -405,13 +396,16 @@ class _StaffEnterWeightPageState extends ConsumerState<StaffEnterWeightPage> {
                                 suffixText: 'kg',
                                 border: OutlineInputBorder(),
                               ),
-                              keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true,
-                              ),
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
                             ),
                             const SizedBox(height: 16),
                             ListTile(
-                              leading: const Icon(Icons.calendar_today_outlined),
+                              leading: const Icon(
+                                Icons.calendar_today_outlined,
+                              ),
                               title: const Text('Measurement date'),
                               subtitle: Text(_selectedDate),
                               trailing: const Icon(Icons.chevron_right_rounded),
@@ -460,8 +454,7 @@ class _StaffEnterWeightPageState extends ConsumerState<StaffEnterWeightPage> {
   }
 
   static String _initials(String name) {
-    final words =
-        name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
     final letters = words.take(2).map((word) => word[0].toUpperCase()).join();
     return letters.isEmpty ? '?' : letters;
   }

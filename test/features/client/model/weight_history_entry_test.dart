@@ -19,31 +19,29 @@ void main() {
     WeightRecordSyncStatus? syncStatus,
     DateTime? replacedAt,
     double? previousWeightKg,
-  }) =>
-      WeightRecord(
-        id: id,
-        clientId: clientId,
-        weightKg: weightKg,
-        measurementDate: measurementDate,
-        source: source,
-        createdAt: createdAt ?? now,
-        updatedAt: updatedAt ?? now,
-        enteredBy: enteredBy,
-        permissionGranted: permissionGranted,
-        syncStatus: syncStatus,
-        replacedAt: replacedAt,
-        previousWeightKg: previousWeightKg,
-      );
+  }) => WeightRecord(
+    id: id,
+    clientId: clientId,
+    weightKg: weightKg,
+    measurementDate: measurementDate,
+    source: source,
+    createdAt: createdAt ?? now,
+    updatedAt: updatedAt ?? now,
+    enteredBy: enteredBy,
+    permissionGranted: permissionGranted,
+    syncStatus: syncStatus,
+    replacedAt: replacedAt,
+    previousWeightKg: previousWeightKg,
+  );
 
   WeightEntry buildIntakeEntry({
     double weightKg = 68.0,
     DateTime? recordedAt,
-  }) =>
-      WeightEntry(
-        weightKg: weightKg,
-        recordedAt: recordedAt ?? now,
-        heightCm: 170.0,
-      );
+  }) => WeightEntry(
+    weightKg: weightKg,
+    recordedAt: recordedAt ?? now,
+    heightCm: 170.0,
+  );
 
   test('fromRecord creates entry with correct fields', () {
     final record = buildRecord(

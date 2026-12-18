@@ -1,3 +1,6 @@
+// These SDK fakes supply snapshots without a Firebase installation.
+// ignore_for_file: subtype_of_sealed_class
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/model/client/weight_record.dart';
@@ -31,13 +34,17 @@ class _FakeDocSnapshot extends Fake
   Map<String, dynamic> data() => _data ?? const {};
 }
 
-class _FakeDocRef extends Fake implements DocumentReference<Map<String, dynamic>> {
+class _FakeDocRef extends Fake
+    implements DocumentReference<Map<String, dynamic>> {
   _FakeDocRef(this.path, this._docs);
+  @override
   final String path;
   final Map<String, Map<String, dynamic>> _docs;
 
   @override
-  Future<DocumentSnapshot<Map<String, dynamic>>> get([GetOptions? options]) async {
+  Future<DocumentSnapshot<Map<String, dynamic>>> get([
+    GetOptions? options,
+  ]) async {
     final data = _docs[path];
     return _FakeDocSnapshot(data, reference: this);
   }
@@ -68,6 +75,7 @@ class _FakeCollectionRef extends Fake
     implements CollectionReference<Map<String, dynamic>> {
   _FakeCollectionRef(this._store, this.path);
   final _FakeStore _store;
+  @override
   final String path;
 
   @override
@@ -81,8 +89,7 @@ class _FakeCollectionRef extends Fake
   Query<Map<String, dynamic>> orderBy(
     Object field, {
     bool descending = false,
-  }) =>
-      this;
+  }) => this;
 
   @override
   Future<QuerySnapshot<Map<String, dynamic>>> get([GetOptions? options]) async {
@@ -126,8 +133,10 @@ class _FakeTx extends Fake implements Transaction {
   ) async {
     final ref = document as _FakeDocRef;
     final data = _store._docs[ref.path];
-    return _FakeDocSnapshot(data, reference: document as DocumentReference<Map<String, dynamic>>)
-        as DocumentSnapshot<T>;
+    return _FakeDocSnapshot(
+      data,
+      reference: document as DocumentReference<Map<String, dynamic>>,
+    ) as DocumentSnapshot<T>;
   }
 
   @override
@@ -208,13 +217,19 @@ void main() {
   }
 
   test('weightRecordExists returns false when no record exists', () async {
-    final exists = await repository.weightRecordExists('client-1', '2026-12-17');
+    final exists = await repository.weightRecordExists(
+      'client-1',
+      '2026-12-17',
+    );
     expect(exists, isFalse);
   });
 
   test('weightRecordExists returns true after a record is saved', () async {
     await saveInitialRecord();
-    final exists = await repository.weightRecordExists('client-1', '2026-12-17');
+    final exists = await repository.weightRecordExists(
+      'client-1',
+      '2026-12-17',
+    );
     expect(exists, isTrue);
   });
 
@@ -244,38 +259,43 @@ void main() {
     expect(doc.containsKey('previous_weight_kg'), isFalse);
   });
 
-  test('replaceWeightRecord preserves createdAt and updates updatedAt',
-      () async {
-    final saved = await saveInitialRecord();
-    final originalCreatedAt = saved.createdAt;
+  test(
+    'replaceWeightRecord preserves createdAt and updates updatedAt',
+    () async {
+      final saved = await saveInitialRecord();
+      final originalCreatedAt = saved.createdAt;
 
-    final replacement = WeightRecord(
-      id: '2026-12-17',
-      clientId: 'client-1',
-      weightKg: 72.0,
-      measurementDate: '2026-12-17',
-      source: WeightRecordSource.client,
-      createdAt: DateTime.utc(2026, 12, 17, 10, 0),
-      updatedAt: DateTime.utc(2026, 12, 17, 10, 0),
-      enteredBy: 'client-1',
-      syncStatus: WeightRecordSyncStatus.synced,
-    );
-    await repository.replaceWeightRecord(replacement);
+      final replacement = WeightRecord(
+        id: '2026-12-17',
+        clientId: 'client-1',
+        weightKg: 72.0,
+        measurementDate: '2026-12-17',
+        source: WeightRecordSource.client,
+        createdAt: DateTime.utc(2026, 12, 17, 10, 0),
+        updatedAt: DateTime.utc(2026, 12, 17, 10, 0),
+        enteredBy: 'client-1',
+        syncStatus: WeightRecordSyncStatus.synced,
+      );
+      await repository.replaceWeightRecord(replacement);
 
-    final fullPath = 'clients/client-1/weight_records/2026-12-17';
-    final doc = firestore._store._docs[fullPath];
-    expect(doc, isNotNull);
-    expect(doc!['weight_kg'], 72.0);
-    // createdAt preserved from original
-    expect((doc['created_at'] as Timestamp).toDate().toUtc(), originalCreatedAt);
-    // updatedAt and replacedAt are set to the replacement time (approximately now)
-    final updatedAt = (doc['updated_at'] as Timestamp).toDate().toUtc();
-    final replacedAt = (doc['replaced_at'] as Timestamp).toDate().toUtc();
-    expect(updatedAt.isAfter(originalCreatedAt), isTrue);
-    expect(replacedAt, updatedAt);
-    // previousWeightKg recorded
-    expect(doc['previous_weight_kg'], 70.0);
-  });
+      final fullPath = 'clients/client-1/weight_records/2026-12-17';
+      final doc = firestore._store._docs[fullPath];
+      expect(doc, isNotNull);
+      expect(doc!['weight_kg'], 72.0);
+      // createdAt preserved from original
+      expect(
+        (doc['created_at'] as Timestamp).toDate().toUtc(),
+        originalCreatedAt,
+      );
+      // updatedAt and replacedAt are set to the replacement time (approximately now)
+      final updatedAt = (doc['updated_at'] as Timestamp).toDate().toUtc();
+      final replacedAt = (doc['replaced_at'] as Timestamp).toDate().toUtc();
+      expect(updatedAt.isAfter(originalCreatedAt), isTrue);
+      expect(replacedAt, updatedAt);
+      // previousWeightKg recorded
+      expect(doc['previous_weight_kg'], 70.0);
+    },
+  );
 
   test('replaceWeightRecord throws when no record exists', () async {
     final now = DateTime.utc(2026, 12, 17, 8, 30);
@@ -309,8 +329,14 @@ void main() {
   test('records for different dates are independent', () async {
     await saveInitialRecord(date: '2026-12-17', weightKg: 70.0);
     await saveInitialRecord(date: '2026-12-18', weightKg: 71.0);
-    final exists17 = await repository.weightRecordExists('client-1', '2026-12-17');
-    final exists18 = await repository.weightRecordExists('client-1', '2026-12-18');
+    final exists17 = await repository.weightRecordExists(
+      'client-1',
+      '2026-12-17',
+    );
+    final exists18 = await repository.weightRecordExists(
+      'client-1',
+      '2026-12-18',
+    );
     expect(exists17, isTrue);
     expect(exists18, isTrue);
     final history = await repository.getWeightHistory('client-1');

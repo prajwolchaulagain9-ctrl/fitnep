@@ -25,6 +25,7 @@ import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
 import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
 import 'package:fitnep/model/health_assessment/client_intake.dart';
 import 'package:fitnep/model/health_assessment/client_intake_form.dart';
+import 'package:fitnep/model/shared/nepal_time.dart';
 import 'package:fitnep/model/notifications/notification_destination_record_model.dart';
 import 'package:fitnep/model/notifications/notification_entity.dart';
 import 'package:fitnep/repo/notifications/notification_destination_repository.dart';
@@ -34,6 +35,7 @@ import 'package:fitnep/viewmodel/notifications/notification_destination_controll
 import 'package:fitnep/view/nutrition/widgets/plan_changes_requested.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -102,6 +104,14 @@ Map<String, dynamic> _nutritionPlan(String status) => {
   ],
 };
 
+Map<String, dynamic> _structuredDraft() => {
+  'id': 'plan',
+  'title': 'Existing 15-day draft',
+  'status': 'draft',
+  'version': 1,
+  'days': List.generate(15, (index) => {'day': index + 1, 'meals': []}),
+};
+
 const _submittedAt = '2026-11-30T12:34:00Z';
 const _submissionConfirmation =
     'Diet Plan Successfully Submitted for Staff Review.';
@@ -141,9 +151,11 @@ class _Repository extends AuthorizationRepository {
   bool includeAssignedClients = false;
   bool includeRecordClient = false;
   bool includeClientMeasurements = false;
+  String? bmiFirstDueDate;
   final auditQueries = <Map<String, dynamic>>[];
   bool denyRecords = false;
   bool failPlanSave = false;
+  bool omitSavedPlanFromListing = false;
   Map<String, dynamic>? savedPlan;
   int recordRequests = 0;
   List<Map<String, dynamic>> foodOptions = [];
@@ -359,12 +371,20 @@ class _Repository extends AuthorizationRepository {
         'next_cursor': null,
       };
     }
+    if (path == 'clients/account/bmi-check-in-schedule') {
+      return {
+        'schedule': bmiFirstDueDate == null
+            ? null
+            : {'every_days': 15, 'first_due_date': bmiFirstDueDate},
+        'current_check_in': null,
+      };
+    }
     if (path.endsWith('/diet-plans/food-options') && method == 'GET') {
       return {'foods': foodOptions, 'next_cursor': null};
     }
     if (path.endsWith('/diet-plans') && method == 'GET') {
       final listed = [...(plansByClient[path.split('/')[1]] ?? plans)];
-      if (savedPlan case final plan?) {
+      if (savedPlan case final plan? when !omitSavedPlanFromListing) {
         listed.removeWhere((entry) => entry['id'] == plan['id']);
         listed.add(plan);
       }
@@ -504,7 +524,11 @@ void main() {
   testWidgets('the dashboard opens the intake form directly', (tester) async {
     await _open(tester, _Repository(FitNepRole.client), AppRoutes.clientHome);
     final intake = find.text('Health intake');
-    await tester.scrollUntilVisible(intake.hitTestable(), 200);
+    await tester.scrollUntilVisible(
+      intake.hitTestable(),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(intake);
     await tester.pumpAndSettle();
@@ -836,7 +860,8 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final repository = _Repository(FitNepRole.dietitian)
         ..denyRecords = true
-        ..includeRecordClient = true;
+        ..includeRecordClient = true
+        ..plans = [_structuredDraft()];
       final container = await _open(
         tester,
         repository,
@@ -890,9 +915,11 @@ void main() {
       await tester.pumpAndSettle();
       final editPlan = find.text('Edit plan');
       await tester.scrollUntilVisible(editPlan, 150);
+      await tester.pump();
       await tester.tap(editPlan);
       await tester.pumpAndSettle();
       final title = find.widgetWithText(TextFormField, 'Plan title');
+      await tester.enterText(title, '');
       expect(find.text('Peanuts'), findsOneWidget);
       expect(find.text('Vegetarian'), findsOneWidget);
       expect(find.text('Dal bhat'), findsOneWidget);
@@ -990,7 +1017,7 @@ void main() {
         allOf(
           containsPair('title', 'Training nutrition'),
           containsPair('draft', true),
-          contains('request_id'),
+          containsPair('version', 1),
         ),
       );
       final days = request['days'] as List;
@@ -1044,6 +1071,14 @@ void main() {
     await tester.ensureVisible(find.text('Revise plan'));
     await tester.tap(find.text('Revise plan'));
     await tester.pumpAndSettle();
+    final reasonDialog = find.byKey(const Key('revision_reason_dialog'));
+    await tester.enterText(
+      find.descendant(of: reasonDialog, matching: find.byType(TextField)),
+      'Update the meal plan',
+    );
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+    await tester.pumpAndSettle();
     expect(find.text('Revise diet plan'), findsOneWidget);
     expect(
       find.textContaining('Saved versions stay unchanged.'),
@@ -1063,6 +1098,7 @@ void main() {
       'meal_days': List.generate(15, (_) => {'meals': []}),
       'draft': true,
       'revision': 7,
+      'revision_reason': 'Update the meal plan',
     });
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -1108,6 +1144,7 @@ void main() {
             'version': 1,
             'revision': 1,
             'return_reason': hasNote ? note : null,
+            if (hasNote) 'revision_reason': 'An earlier revision reason',
             ...content,
           },
         ];
@@ -1322,7 +1359,8 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final repository = _Repository(FitNepRole.dietitian)
-        ..includeRecordClient = true;
+        ..includeRecordClient = true
+        ..plans = [_structuredDraft()];
       await _open(
         tester,
         repository,
@@ -1346,9 +1384,9 @@ void main() {
           updatedAt: null,
         ),
       );
-      await tester.tap(find.text('15 Day Plan'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue to editor'));
+      final editPlan = find.text('Edit plan');
+      await tester.scrollUntilVisible(editPlan, 150);
+      await tester.tap(editPlan);
       await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Plan title'),
@@ -1419,47 +1457,42 @@ void main() {
     },
   );
 
-  testWidgets(
-    'the client dashboard nutrition action opens their records and diet plans',
-    (tester) async {
-      final repository = _Repository(FitNepRole.client);
-      await _open(tester, repository, AppRoutes.dashboard);
+  testWidgets('the client My Plan tab opens their records and diet plans', (
+    tester,
+  ) async {
+    final repository = _Repository(FitNepRole.client);
+    await _open(tester, repository, AppRoutes.dashboard);
 
-      final nutrition = find.text('View nutrition');
-      await tester.scrollUntilVisible(nutrition.hitTestable(), 180);
-      await tester.pumpAndSettle();
-      await tester.tap(nutrition);
-      await tester.pumpAndSettle();
+    // Nutrition is no longer repeated on Home; My Plan holds it.
+    expect(find.text('View nutrition'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('client_tab_plan')));
+    await tester.pumpAndSettle();
 
-      expect(find.widgetWithText(AppBar, 'My Plan'), findsOneWidget);
-      expect(find.text('Published diet plans'), findsOneWidget);
-      expect(
-        find.textContaining('No published diet plans yet.'),
-        findsOneWidget,
-      );
-      await tester.scrollUntilVisible(
-        find.text('No entries yet for nutrition records.'),
-        200,
-      );
-      expect(
-        find.text('No entries yet for nutrition records.'),
-        findsOneWidget,
-      );
-      expect(find.text('Create New Plan'), findsNothing);
-      expect(find.text('Approve and publish'), findsNothing);
-      expect(repository.recordRequests, 1);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+    expect(find.widgetWithText(AppBar, 'My Plan'), findsOneWidget);
+    expect(find.text('Published diet plans'), findsOneWidget);
+    expect(find.textContaining('No published diet plans yet.'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('No entries yet for nutrition records.'),
+      200,
+    );
+    expect(find.text('No entries yet for nutrition records.'), findsOneWidget);
+    expect(find.text('Create New Plan'), findsNothing);
+    expect(find.text('Approve and publish'), findsNothing);
+    expect(repository.recordRequests, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets(
     'client opens their profile and reaches weight history from Home',
     (tester) async {
       final repository = _Repository(FitNepRole.client)
-        ..includeClientMeasurements = true;
+        ..includeClientMeasurements = true
+        ..bmiFirstDueDate = nepalWallClock(DateTime.now())
+            .toIso8601String()
+            .substring(0, 10);
       final container = await _open(tester, repository, AppRoutes.clientHome);
-      // Profile is a bottom tab; the Home app bar has no profile shortcut.
-      expect(find.byTooltip('My profile'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('client_tab_profile')));
+      // Profile opens from the avatar beside the bell; it is not a tab.
+      expect(find.byKey(const ValueKey('client_tab_profile')), findsNothing);
+      await tester.tap(find.byTooltip('Profile'));
       await tester.pumpAndSettle();
       expect(find.text('My profile'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('client_tab_home')));
@@ -1475,7 +1508,21 @@ void main() {
         repository.requestedPaths,
         contains('clients/account/weight-history'),
       );
-      expect(find.text('Weight history'), findsOneWidget);
+      final checkIn = find.text('Record check-in');
+      await tester.scrollUntilVisible(
+        checkIn.hitTestable(),
+        140,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(checkIn);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, 'BMI check-in'), findsOneWidget);
+      expect(
+        find.textContaining('Confirm or update your height'),
+        findsOneWidget,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
 
       final entry = find.widgetWithText(ListTile, 'Weight · 68.4 kg');
       await tester.scrollUntilVisible(entry, 200);
@@ -1505,10 +1552,27 @@ void main() {
   testWidgets('dietitian can create a nutrition draft from the records page', (
     tester,
   ) async {
-    final repository = _Repository(FitNepRole.dietitian);
-    await _open(tester, repository, '/care/clients/client/records');
+    final repository = _Repository(FitNepRole.dietitian)
+      ..includeRecordClient = true
+      ..omitSavedPlanFromListing = true;
+    repository.planStatusResponse = () async => {
+      'diet_plan': repository.savedPlan,
+    };
+    await _open(
+      tester,
+      repository,
+      '/care/clients/client/records',
+      assignedIntake: const ClientIntake(
+        clientId: 'client',
+        allergies: [],
+        medicalConditions: [],
+        sections: [],
+        submittedAt: null,
+        updatedAt: null,
+      ),
+    );
     expect(find.text('New nutrition plan'), findsNothing);
-    expect(find.text('15 Day Plan'), findsOneWidget);
+    expect(find.text('Previous Plans'), findsOneWidget);
     final create = find.text('Create New Plan');
     await tester.ensureVisible(create);
     await tester.tap(create);
@@ -1543,33 +1607,59 @@ void main() {
         containsPair('reminder_id', matches(r'^meal-[A-Za-z0-9_-]{1,64}$')),
       ),
     );
+    final historyButton = find.text('Previous Plans');
+    await tester.scrollUntilVisible(historyButton.hitTestable(), -150);
+    await tester.tap(historyButton);
+    await tester.pumpAndSettle();
+    final draft = find.widgetWithText(ListTile, 'Nutrition draft');
+    expect(draft, findsOneWidget);
+    expect(
+      find.descendant(of: draft, matching: find.text('Draft')),
+      findsOneWidget,
+    );
+    expect(find.text('No plans for this client yet.'), findsNothing);
+    expect(repository.requestedPaths, contains('diet-plans/plan'));
+
+    repository.savedPlan!['status'] = 'published';
+    await tester.tap(find.byTooltip('Refresh plan history'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: draft, matching: find.text('Active plan')),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('15-day creation lists each assigned client and their plans', (
+  testWidgets('Previous Plans lists each assigned client and their plans', (
     tester,
   ) async {
     Map<String, dynamic> previousPlan(String id, String title) => {
       'id': id,
       'title': title,
-      'description': 'Previous 15-day plan notes',
+      'description': 'Previous plan notes',
       'status': 'published',
       'version': 1,
       'created_at': '2026-11-20T00:00:00Z',
       'days': List.generate(15, (index) => {'day': index + 1, 'meals': []}),
     };
-    final hariPlan = previousPlan('hari-plan', 'Hari’s previous schedule');
+    final hariPlan = {
+      ...previousPlan('hari-plan', 'Hari’s published one-day plan'),
+      'days': [
+        {'day': 1, 'meals': []},
+      ],
+    };
     final repository = _Repository(FitNepRole.dietitian)
       ..includeAssignedClients = true
       ..plansByClient['asha'] = [
         previousPlan('asha-plan', 'Asha’s previous schedule'),
         {
           ...previousPlan('asha-recent', 'Asha’s latest schedule'),
-          'created_at': '2026-11-25T00:00:00Z',
+          'created_at': '2026-11-18T00:00:00Z',
+          'published_at': '2026-11-25T00:00:00Z',
         },
         _nutritionPlan('published'),
       ]
-      ..plansByClient['hari'] = [hariPlan];
+      ..plansByClient['hari'] = [];
     final planDetails = _SubmittedPlanDetails(hariPlan);
     final container = await _open(
       tester,
@@ -1585,16 +1675,29 @@ void main() {
         updatedAt: null,
       ),
     );
-    await tester.tap(find.text('15 Day Plan'));
+    await tester.tap(find.text('Previous Plans'));
     await tester.pumpAndSettle();
-    expect(repository.assignedQueries, hasLength(2));
+    expect(find.widgetWithText(AppBar, 'Previous Plans'), findsOneWidget);
+    expect(find.text('Plan history'), findsOneWidget);
+    expect(repository.assignedQueries.map((query) => query['after']), [
+      null,
+      'asha',
+    ]);
     expect(find.text('Asha Sharma'), findsOneWidget);
     expect(find.text('Asha’s previous schedule'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Asha’s latest schedule'),
+        matching: find.textContaining('Active plan'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Active plan'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('Asha’s latest schedule')).dy,
       lessThan(tester.getTopLeft(find.text('Asha’s previous schedule')).dy),
     );
-    expect(find.text('Lunch plan'), findsNothing);
+    expect(find.text('Lunch plan'), findsOneWidget);
 
     await tester.tap(find.byType(DropdownButton<String>));
     await tester.pumpAndSettle();
@@ -1602,41 +1705,87 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Asha’s previous schedule'), findsNothing);
     expect(find.text('Asha’s latest schedule'), findsNothing);
-    expect(find.text('Hari’s previous schedule'), findsOneWidget);
+    expect(find.text('Lunch plan'), findsNothing);
+    expect(find.text('No plans for this client yet.'), findsOneWidget);
+    repository.plansByClient['hari'] = [hariPlan];
+    await tester.tap(find.byTooltip('Refresh plan history'));
+    await tester.pumpAndSettle();
+    expect(find.text('No plans for this client yet.'), findsNothing);
+    expect(find.text('Hari’s published one-day plan'), findsOneWidget);
+    expect(find.text('Shared meal photos'), findsNothing);
     expect(repository.requestedPaths, contains('clients/hari/diet-plans'));
-    await tester.tap(find.text('Hari’s previous schedule'));
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    repository.plansByClient['hari']!.add(
+      previousPlan('hari-follow-up', 'Hari’s follow-up plan'),
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Hari’s follow-up plan'), findsOneWidget);
+
+    await tester.tap(find.text('Hari’s published one-day plan'));
     await tester.pumpAndSettle();
     expect(planDetails.requestedId, 'hari-plan');
-    expect(find.text('Previous 15-day plan notes'), findsOneWidget);
+    expect(find.text('Previous plan notes'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue to editor'));
     await tester.pumpAndSettle();
-    expect(find.text('New 15-day diet plan'), findsOneWidget);
+    expect(find.text('Create New Plan'), findsOneWidget);
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Plan title'),
       'Hari’s new plan',
     );
-    await tester.ensureVisible(find.text('Add meal'));
-    await tester.tap(find.text('Add meal'));
-    await tester.pumpAndSettle();
-    // Meal times are not part of a FitNep plan (barsha rule).
-    expect(find.text('Set meal time'), findsNothing);
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'Food name'),
-      'Oats',
+      find.widgetWithText(TextFormField, 'Diet plan'),
+      'Focus on breakfast consistency.',
     );
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'Portion'),
-      '1 cup',
+      find.widgetWithText(TextFormField, 'Meal name'),
+      'Breakfast',
     );
-    await tester.tap(find.text('Save meal'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Save draft'));
+    final addDays = find.byTooltip('Add days');
+    await tester.ensureVisible(addDays);
+    await tester.tap(addDays);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Number of days'),
+      '14',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Add days'));
+    await tester.pumpAndSettle();
+    final dayPicker = find.byKey(const ValueKey('Plan day'));
+    expect(find.text('Plan day · Day 2'), findsOneWidget);
+    await tester.ensureVisible(dayPicker);
+    await tester.tap(dayPicker);
+    await tester.pumpAndSettle();
+    final roller = tester.widget<CupertinoPicker>(find.byType(CupertinoPicker));
+    roller.scrollController!.jumpToItem(0);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select day'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Copy day'));
+    await tester.tap(find.text('Copy day'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select empty days'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy meals'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save plan'));
     await tester.pumpAndSettle();
     expect(repository.planWritePaths, ['clients/hari/diet-plans']);
+    expect(
+      repository.requestedPaths.where((path) => path.contains('meal-photos')),
+      isEmpty,
+    );
     expect(repository.updates.single['title'], 'Hari’s new plan');
-    expect(repository.updates.single['days'], hasLength(15));
+    final days = repository.updates.single['days'] as List;
+    expect(days, hasLength(15));
+    expect(
+      days.map((day) => day['meals'].single['title']),
+      everyElement('Breakfast'),
+    );
     expect(
       container.read(appRouterProvider).routeInformationProvider.value.uri.path,
       '/care/clients/hari/records',

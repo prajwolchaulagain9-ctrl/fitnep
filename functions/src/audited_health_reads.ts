@@ -9,6 +9,7 @@ import { recordSharingChoices } from "./private_records";
 export const healthSharingChoices = {
   ...recordSharingChoices,
   "meal-adherence": "shareMealAdherence",
+  "meal-adherence-summary": "shareMealAdherence",
   "diet-plans": "shareNutritionRecords",
   "weight-history": "shareNutritionRecords",
   "water-intake": "shareNutritionRecords",
@@ -25,6 +26,10 @@ export const healthSharingChoices = {
  */
 export const staffOnlyHealthCategories: ReadonlySet<keyof typeof healthSharingChoices> =
   new Set(["meal-photos", "support-chat"]);
+
+/** These progress categories are private even for admins assigned to the team. */
+export const careTeamOnlyHealthCategories: ReadonlySet<keyof typeof healthSharingChoices> =
+  new Set(["meal-adherence-summary", "weight-history"]);
 
 export interface HealthReadTarget {
   clientId: string;
@@ -60,7 +65,11 @@ export class AuditedHealthReadService {
     if (target.category === "weight-history" && actor.role !== "client" && actor.role !== "dietitian") {
       throw new PrivateRecordAuthorizationError();
     }
-    const team = target.category === "meal-adherence"
+    if (actor.role === "admin" && careTeamOnlyHealthCategories.has(target.category)) {
+      throw new PrivateRecordAuthorizationError();
+    }
+    const team = (target.category === "meal-adherence" ||
+      (target.category === "meal-adherence-summary" && actor.role !== "client"))
       ? await this.access.assertCanReadMealAdherence(actor, target.clientId)
       : await this.access.assertCanRead(actor, target.clientId,
         healthSharingChoices[target.category], target.ownerOnly, staffOnlyHealthCategories.has(target.category));

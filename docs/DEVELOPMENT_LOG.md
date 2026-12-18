@@ -2,6 +2,25 @@
 
 Newest entries first.
 
+## 2026-12-18 — US41 progress charts, Tasks 1–7 (completed)
+
+Details in `docs/PROJECT_CONTEXT.md` (US41 progress charts).
+
+- Client weight chart on `/client/wellness`: 7 days, 30 days and All time;
+  latest valid weight per Nepal day from submitted intakes; setup weight
+  excluded; at least two dates for a trend. `TrendLineChart` gained date
+  spacing, a value axis and touch values.
+- New `GET /clients/:id/meal-adherence` (counts only, up to 90 days,
+  audited, `no-store`). Today counts only due or recorded meals and reports
+  `upcoming` separately; admins are refused it and weight history.
+- Client "Meal plan adherence" section and a read-only staff/dietitian
+  "Progress" section on the client records page.
+- Tests: new model, chart, page, section and backend tests; three RBAC
+  emulator tests. Results: `flutter analyze` clean; 838 Flutter tests pass
+  (two known hanging files excluded); backend 301 unit, 113 RBAC emulator
+  and 110 other emulator tests pass. Tested by the owner on an Android
+  phone. Task 7: documentation only.
+
 ## 2026-12-13 — D2a: dietitian Home redesign (`c776d92`)
 
 Details in `docs/PROJECT_CONTEXT.md` (Dietitian D2).

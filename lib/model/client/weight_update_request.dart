@@ -14,25 +14,23 @@ enum WeightUpdateRequestStatus {
 
 extension WeightUpdateRequestStatusExtension on WeightUpdateRequestStatus {
   String get value => switch (this) {
-        WeightUpdateRequestStatus.pending => 'pending',
-        WeightUpdateRequestStatus.completed => 'completed',
-        WeightUpdateRequestStatus.cancelled => 'cancelled',
-      };
+    WeightUpdateRequestStatus.pending => 'pending',
+    WeightUpdateRequestStatus.completed => 'completed',
+    WeightUpdateRequestStatus.cancelled => 'cancelled',
+  };
 
   static WeightUpdateRequestStatus fromValue(String value) => switch (value) {
-        'pending' => WeightUpdateRequestStatus.pending,
-        'completed' => WeightUpdateRequestStatus.completed,
-        'cancelled' => WeightUpdateRequestStatus.cancelled,
-        _ => throw FormatException(
-          'Invalid weight update request status: $value',
-        ),
-      };
+    'pending' => WeightUpdateRequestStatus.pending,
+    'completed' => WeightUpdateRequestStatus.completed,
+    'cancelled' => WeightUpdateRequestStatus.cancelled,
+    _ => throw FormatException('Invalid weight update request status: $value'),
+  };
 
   String get label => switch (this) {
-        WeightUpdateRequestStatus.pending => 'Pending',
-        WeightUpdateRequestStatus.completed => 'Completed',
-        WeightUpdateRequestStatus.cancelled => 'Cancelled',
-      };
+    WeightUpdateRequestStatus.pending => 'Pending',
+    WeightUpdateRequestStatus.completed => 'Completed',
+    WeightUpdateRequestStatus.cancelled => 'Cancelled',
+  };
 }
 
 /// A request from staff for a client to record their weight.
@@ -169,15 +167,15 @@ class WeightUpdateRequest {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        clientId,
-        staffId,
-        requestDate,
-        status,
-        message,
-        createdAt,
-        updatedAt,
-      );
+    id,
+    clientId,
+    staffId,
+    requestDate,
+    status,
+    message,
+    createdAt,
+    updatedAt,
+  );
 
   /// Unique request identifier.
   final String id;

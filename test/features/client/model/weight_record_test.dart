@@ -19,21 +19,20 @@ void main() {
     WeightRecordSyncStatus? syncStatus = WeightRecordSyncStatus.synced,
     DateTime? replacedAt,
     double? previousWeightKg,
-  }) =>
-      WeightRecord(
-        id: id,
-        clientId: clientId,
-        weightKg: weightKg,
-        measurementDate: measurementDate,
-        source: source,
-        createdAt: createdAt ?? now,
-        updatedAt: updatedAt ?? now,
-        enteredBy: enteredBy,
-        permissionGranted: permissionGranted,
-        syncStatus: syncStatus,
-        replacedAt: replacedAt,
-        previousWeightKg: previousWeightKg,
-      );
+  }) => WeightRecord(
+    id: id,
+    clientId: clientId,
+    weightKg: weightKg,
+    measurementDate: measurementDate,
+    source: source,
+    createdAt: createdAt ?? now,
+    updatedAt: updatedAt ?? now,
+    enteredBy: enteredBy,
+    permissionGranted: permissionGranted,
+    syncStatus: syncStatus,
+    replacedAt: replacedAt,
+    previousWeightKg: previousWeightKg,
+  );
 
   Map<String, dynamic> jsonRecord({
     String source = 'client',
@@ -43,22 +42,20 @@ void main() {
     String? syncStatus,
     String? replacedAt,
     double? previousWeightKg,
-  }) =>
-      {
-        'id': id,
-        'client_id': 'client-1',
-        'weight_kg': 70.5,
-        'measurement_date': '2026-12-17',
-        'source': source,
-        'created_at': createdAt ?? now.toIso8601String(),
-        'updated_at': updatedAt ?? now.toIso8601String(),
-        'entered_by': 'client-1',
-        if (permissionGranted case final granted?) 'permission_granted': granted,
-        if (syncStatus case final status?) 'sync_status': status,
-        if (replacedAt case final replaced?) 'replaced_at': replaced,
-        if (previousWeightKg case final previous?)
-          'previous_weight_kg': previous,
-      };
+  }) => {
+    'id': id,
+    'client_id': 'client-1',
+    'weight_kg': 70.5,
+    'measurement_date': '2026-12-17',
+    'source': source,
+    'created_at': createdAt ?? now.toIso8601String(),
+    'updated_at': updatedAt ?? now.toIso8601String(),
+    'entered_by': 'client-1',
+    'permission_granted': ?permissionGranted,
+    'sync_status': ?syncStatus,
+    'replaced_at': ?replacedAt,
+    'previous_weight_kg': ?previousWeightKg,
+  };
 
   test('toJson and fromJson round-trip', () {
     final record = buildRecord();
@@ -128,10 +125,7 @@ void main() {
   });
 
   test('toFirestore includes replacement fields when set', () {
-    final record = buildRecord(
-      replacedAt: replacedAt,
-      previousWeightKg: 68.0,
-    );
+    final record = buildRecord(replacedAt: replacedAt, previousWeightKg: 68.0);
     final firestore = record.toFirestore();
     expect(firestore['replaced_at'], replacedAt);
     expect(firestore['previous_weight_kg'], 68.0);
@@ -151,10 +145,7 @@ void main() {
   });
 
   test('fromJson parses staff source with permission', () {
-    final json = jsonRecord(
-      source: 'staff',
-      permissionGranted: true,
-    );
+    final json = jsonRecord(source: 'staff', permissionGranted: true);
     final record = WeightRecord.fromJson(json);
     expect(record.source, WeightRecordSource.staff);
     expect(record.enteredBy, 'client-1');
@@ -229,12 +220,18 @@ void main() {
     expect(WeightRecordSource.intake.value, 'intake');
     expect(WeightRecordSource.client.value, 'client');
     expect(WeightRecordSource.staff.value, 'staff');
-    expect(WeightRecordSourceExtension.fromValue('intake'),
-        WeightRecordSource.intake);
-    expect(WeightRecordSourceExtension.fromValue('client'),
-        WeightRecordSource.client);
-    expect(WeightRecordSourceExtension.fromValue('staff'),
-        WeightRecordSource.staff);
+    expect(
+      WeightRecordSourceExtension.fromValue('intake'),
+      WeightRecordSource.intake,
+    );
+    expect(
+      WeightRecordSourceExtension.fromValue('client'),
+      WeightRecordSource.client,
+    );
+    expect(
+      WeightRecordSourceExtension.fromValue('staff'),
+      WeightRecordSource.staff,
+    );
     expect(
       () => WeightRecordSourceExtension.fromValue('unknown'),
       throwsFormatException,

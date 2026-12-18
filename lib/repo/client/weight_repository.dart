@@ -59,10 +59,9 @@ class DefaultWeightRepository implements WeightRepository {
   DocumentReference<Map<String, dynamic>> _document(
     String clientId,
     String date,
-  ) =>
-      _firestore
-          .collection(_collectionPath(clientId))
-          .doc(Uri.encodeComponent(date));
+  ) => _firestore
+      .collection(_collectionPath(clientId))
+      .doc(Uri.encodeComponent(date));
 
   String? _currentUid() => _auth.currentUser?.uid;
 
@@ -89,20 +88,22 @@ class DefaultWeightRepository implements WeightRepository {
 
     // A transaction guarantees at most one record per calendar day even when
     // several attempts run at the same time.
-    await _firestore.runTransaction<void>(
-      (transaction) async {
-        final snapshot = await transaction
-            .get(_document(record.clientId, record.measurementDate));
-        if (snapshot.exists) {
-          throw const FormatException(
-            'A weight record already exists for this day. '
-            'Use updateWeightRecord to replace it.',
-          );
-        }
-        final payload = record.toFirestore()..['id'] = record.id;
-        transaction.set(_document(record.clientId, record.measurementDate), payload);
-      },
-    );
+    await _firestore.runTransaction<void>((transaction) async {
+      final snapshot = await transaction.get(
+        _document(record.clientId, record.measurementDate),
+      );
+      if (snapshot.exists) {
+        throw const FormatException(
+          'A weight record already exists for this day. '
+          'Use updateWeightRecord to replace it.',
+        );
+      }
+      final payload = record.toFirestore()..['id'] = record.id;
+      transaction.set(
+        _document(record.clientId, record.measurementDate),
+        payload,
+      );
+    });
   }
 
   @override
@@ -161,27 +162,25 @@ class DefaultWeightRepository implements WeightRepository {
     // A transaction guarantees the replacement is atomic: the existing
     // document is read and overwritten in a single operation, preventing
     // race conditions when two saves for the same day happen close together.
-    await _firestore.runTransaction<void>(
-      (transaction) async {
-        final ref = _document(record.clientId, record.measurementDate);
-        final snapshot = await transaction.get(ref);
-        if (!snapshot.exists) {
-          throw const FormatException(
-            'No weight record exists for this day. '
-            'Use addWeightRecord to create one.',
-          );
-        }
-        final previous = WeightRecord.fromFirestore(snapshot);
-        final now = DateTime.now().toUtc();
-        final payload = record.toFirestore()
-          ..['id'] = record.id
-          ..['created_at'] = previous.createdAt
-          ..['updated_at'] = now
-          ..['replaced_at'] = now
-          ..['previous_weight_kg'] = previous.weightKg;
-        transaction.set(ref, payload);
-      },
-    );
+    await _firestore.runTransaction<void>((transaction) async {
+      final ref = _document(record.clientId, record.measurementDate);
+      final snapshot = await transaction.get(ref);
+      if (!snapshot.exists) {
+        throw const FormatException(
+          'No weight record exists for this day. '
+          'Use addWeightRecord to create one.',
+        );
+      }
+      final previous = WeightRecord.fromFirestore(snapshot);
+      final now = DateTime.now().toUtc();
+      final payload = record.toFirestore()
+        ..['id'] = record.id
+        ..['created_at'] = previous.createdAt
+        ..['updated_at'] = now
+        ..['replaced_at'] = now
+        ..['previous_weight_kg'] = previous.weightKg;
+      transaction.set(ref, payload);
+    });
   }
 
   @override

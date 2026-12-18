@@ -288,9 +288,7 @@ class AuthorizationRepository {
         ...?message != null ? {'message': message} : null,
       },
     );
-    return WeightUpdateRequest.fromJson(
-      Map<String, dynamic>.from(data as Map),
-    );
+    return WeightUpdateRequest.fromJson(Map<String, dynamic>.from(data as Map));
   }
 
   /// Returns all weight update requests for [clientId].

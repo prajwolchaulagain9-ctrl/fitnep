@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../model/client/client_health_measurements.dart';
 import '../../model/client/weight_history_entry.dart';
 import '../../model/client/weight_record.dart';
 import '../../repo/client/weight_queue_store.dart';
@@ -17,30 +16,18 @@ import 'client_dashboard_providers.dart';
 /// When multiple sources have a record for the same Nepal calendar day, the
 /// Firestore record takes precedence, then the locally queued record, then
 /// the intake record, to avoid duplication.
-final weightHistoryProvider = FutureProvider.family
-    <List<WeightHistoryEntry>, String>((ref, uid) async {
-      // Intake entries from the existing API-backed provider.
-      //
-      // We read [clientWeightHistoryProvider] directly rather than calling
-      // [authorizationRepositoryProvider.all()] ourselves, so that the intake
-      // request is shared with [clientHealthSnapshotProvider] and only
-      // happens once.
-      final intakeAsync = ref.watch(clientWeightHistoryProvider(uid));
-      final intakeEntries = intakeAsync.when(
-        data: (data) => data,
-        error: (_, _) => const <WeightEntry>[],
-        loading: () => const <WeightEntry>[],
-      );
-
-      // Firestore records from the weight repository.
-      final firestoreRecords = await ref
-          .read(weightRepositoryProvider)
-          .getWeightHistory(uid);
-
-      // Locally queued records awaiting synchronization.
-      final queuedRecords = await ref
-          .read(weightQueueStoreProvider)
-          .read(uid);
+final weightHistoryProvider =
+    FutureProvider.family<List<WeightHistoryEntry>, String>((ref, uid) async {
+      final repository = ref.watch(weightRepositoryProvider);
+      final queue = ref.watch(weightQueueStoreProvider);
+      final (intake, firestoreRecords, queuedRecords) = await (
+        AsyncValue.guard(
+          () => ref.watch(clientWeightHistoryProvider(uid).future),
+        ),
+        repository.getWeightHistory(uid),
+        queue.read(uid),
+      ).wait;
+      final intakeEntries = intake.value ?? const <WeightEntry>[];
 
       // Index Firestore records by measurement date for dedup lookup.
       final byDate = <String, WeightRecord>{};
@@ -59,12 +46,14 @@ final weightHistoryProvider = FutureProvider.family
       // for that day. Queued records are marked as pending sync.
       for (final queued in queuedRecords) {
         if (!byDate.containsKey(queued.record.measurementDate)) {
-          merged.add(WeightHistoryEntry.fromRecord(
-            queued.record.copyWith(
-              syncStatus: WeightRecordSyncStatus.pending,
+          merged.add(
+            WeightHistoryEntry.fromRecord(
+              queued.record.copyWith(
+                syncStatus: WeightRecordSyncStatus.pending,
+              ),
+              lastError: queued.lastError,
             ),
-            lastError: queued.lastError,
-          ));
+          );
         }
       }
 
@@ -72,10 +61,7 @@ final weightHistoryProvider = FutureProvider.family
       for (final entry in intakeEntries) {
         final date = weightRecordDateId(entry.recordedAt);
         if (!byDate.containsKey(date)) {
-          merged.add(WeightHistoryEntry.fromIntakeEntry(
-            entry,
-            clientId: uid,
-          ));
+          merged.add(WeightHistoryEntry.fromIntakeEntry(entry, clientId: uid));
         }
       }
 
@@ -86,9 +72,11 @@ final weightHistoryProvider = FutureProvider.family
     }, retry: (_, _) => null);
 
 /// Returns the latest weight entry, or null when no history exists.
-final latestWeightProvider = FutureProvider.autoDispose
-    .family<double?, String>((ref, uid) async {
-      final history = await ref.watch(weightHistoryProvider(uid).future);
-      if (history.isEmpty) return null;
-      return history.first.weightKg;
-    }, retry: (_, _) => null);
+final latestWeightProvider = FutureProvider.autoDispose.family<double?, String>(
+  (ref, uid) async {
+    final history = await ref.watch(weightHistoryProvider(uid).future);
+    if (history.isEmpty) return null;
+    return history.first.weightKg;
+  },
+  retry: (_, _) => null,
+);

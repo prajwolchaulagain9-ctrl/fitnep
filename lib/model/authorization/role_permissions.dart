@@ -51,8 +51,6 @@ abstract final class FitNepPermissions {
       'view_own_diet_plans',
       'discuss_diet_plans',
       'use_support_chat',
-      'request_client_weight_update',
-      'enter_client_weight',
     },
     FitNepRole.dietitian: {
       ...own,
@@ -148,8 +146,6 @@ String? permissionForRoute(String path) {
     return 'view_assigned_client_records';
   }
   if (path.startsWith('/care/clients/')) return 'view_assigned_clients';
-  if (path.contains('/weight-request')) return 'request_client_weight_update';
-  if (path.contains('/weight-entry')) return 'enter_client_weight';
   if (path == '/client/records') return 'view_own_client_records';
   if (path == '/client/meals/photos' ||
       path.startsWith('/client/meals/photos/')) {

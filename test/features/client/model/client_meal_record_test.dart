@@ -25,7 +25,9 @@ void main() {
     photoUrl: photoUrl,
     localDate: localDate,
     timezone: nepalTimezone,
-    loggedAt: loggedAt ?? (trackingState == MealTrackingState.logged ? loggedAtValue : null),
+    loggedAt:
+        loggedAt ??
+        (trackingState == MealTrackingState.logged ? loggedAtValue : null),
     updatedAt: updatedAt,
   );
 
@@ -104,18 +106,16 @@ void main() {
   });
 
   test('rejects invalid record values', () {
+    expect(() => build(adherenceStatus: null), throwsFormatException);
     expect(
-      () => build(adherenceStatus: null),
+      () => build(
+        trackingState: MealTrackingState.pending,
+        adherenceStatus: MealAdherenceStatus.followed,
+        loggedAt: null,
+      ),
       throwsFormatException,
     );
-    expect(
-      () => build(trackingState: MealTrackingState.pending, adherenceStatus: MealAdherenceStatus.followed, loggedAt: null),
-      throwsFormatException,
-    );
-    expect(
-      () => build(localDate: '2026-02-30'),
-      throwsFormatException,
-    );
+    expect(() => build(localDate: '2026-02-30'), throwsFormatException);
     expect(
       () => build(photoUrl: 'ftp://example.com/meal.jpg'),
       throwsFormatException,
@@ -207,46 +207,51 @@ void main() {
     expect(newStatus, ClientMealStatus.logged);
   });
 
-  test('daily meal response reads detailed records and falls back to statuses', () {
-    final day = (
-      planId: 'plan-1',
-      version: 2,
-      date: '2026-12-17',
-      meals: <ClientMeal>[
-        (
-          key: 'meal-0',
-          reminderKey: null,
-          name: 'Breakfast',
-          time: '07:30',
-          foods: [],
-        ),
-        (
-          key: 'meal-1',
-          reminderKey: null,
-          name: 'Lunch',
-          time: null,
-          foods: [],
-        ),
-      ],
-      statuses: {
-        'meal-0': ClientMealStatus.logged,
-        'meal-1': ClientMealStatus.skipped,
-      },
-      records: const <String, ClientMealRecord>{},
-    );
-    final detailed = build(adherenceStatus: MealAdherenceStatus.partlyFollowed);
-    final records = clientMealRecordsFromJson(
-      {
-        'statuses': {'meal-0': 'logged', 'meal-1': 'skipped'},
-        'records': {'meal-0': detailed.toJson()},
-      },
-      clientId: 'client-1',
-      day: day,
-    );
-    expect(records['meal-0'], detailed);
-    expect(records['meal-1']?.adherenceStatus, MealAdherenceStatus.skipped);
-    expect(records['meal-1']?.trackingState, MealTrackingState.logged);
-  });
+  test(
+    'daily meal response reads detailed records and falls back to statuses',
+    () {
+      final day = (
+        planId: 'plan-1',
+        version: 2,
+        date: '2026-12-17',
+        meals: <ClientMeal>[
+          (
+            key: 'meal-0',
+            reminderKey: null,
+            name: 'Breakfast',
+            time: '07:30',
+            foods: [],
+          ),
+          (
+            key: 'meal-1',
+            reminderKey: null,
+            name: 'Lunch',
+            time: null,
+            foods: [],
+          ),
+        ],
+        statuses: {
+          'meal-0': ClientMealStatus.logged,
+          'meal-1': ClientMealStatus.skipped,
+        },
+        records: const <String, ClientMealRecord>{},
+      );
+      final detailed = build(
+        adherenceStatus: MealAdherenceStatus.partlyFollowed,
+      );
+      final records = clientMealRecordsFromJson(
+        {
+          'statuses': {'meal-0': 'logged', 'meal-1': 'skipped'},
+          'records': {'meal-0': detailed.toJson()},
+        },
+        clientId: 'client-1',
+        day: day,
+      );
+      expect(records['meal-0'], detailed);
+      expect(records['meal-1']?.adherenceStatus, MealAdherenceStatus.skipped);
+      expect(records['meal-1']?.trackingState, MealTrackingState.logged);
+    },
+  );
 
   test('identity detects the same meal occurrence', () {
     final first = build();

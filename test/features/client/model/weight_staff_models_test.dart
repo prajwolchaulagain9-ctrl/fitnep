@@ -65,7 +65,10 @@ void main() {
       expect(updated.id, request.id);
       expect(updated.status, WeightUpdateRequestStatus.completed);
       expect(updated.updatedAt, DateTime.utc(2026, 12, 18, 10, 0));
-      expect(request.status, WeightUpdateRequestStatus.pending); // original unchanged
+      expect(
+        request.status,
+        WeightUpdateRequestStatus.pending,
+      ); // original unchanged
     });
 
     test('status label returns correct label', () {
