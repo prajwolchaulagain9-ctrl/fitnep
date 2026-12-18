@@ -22,12 +22,15 @@ class DietitianMealAdherenceDate extends Notifier<String?> {
 /// Keeps dates already loaded during this visit so stepping back and forth
 /// does not repeat the authenticated API/Firestore read.
 final _dietitianMealAdherenceCacheProvider =
-    Provider.autoDispose<Map<String, DietitianMealAdherenceDay>>((ref) => {});
+    Provider.autoDispose
+        .family<Map<String, DietitianMealAdherenceDay>, String>(
+          (ref, clientId) => {},
+        );
 
 final dietitianMealAdherenceProvider = FutureProvider.autoDispose
     .family<DietitianMealAdherenceDay, String>((ref, clientId) async {
       final selected = ref.watch(dietitianMealAdherenceDateProvider(clientId));
-      final cache = ref.watch(_dietitianMealAdherenceCacheProvider);
+      final cache = ref.watch(_dietitianMealAdherenceCacheProvider(clientId));
       final requestedDate = selected ?? nepalCalendarDateString();
       final cached = cache[requestedDate];
       if (cached != null) return cached;
@@ -52,7 +55,7 @@ final dietitianMealAdherenceProvider = FutureProvider.autoDispose
 
 /// Invalidates every cached date for one client after a pull-to-refresh.
 void refreshDietitianMealAdherence(WidgetRef ref, String clientId) {
-  ref.invalidate(_dietitianMealAdherenceCacheProvider);
+  ref.invalidate(_dietitianMealAdherenceCacheProvider(clientId));
   ref.invalidate(dietitianMealAdherenceProvider(clientId));
 }
 

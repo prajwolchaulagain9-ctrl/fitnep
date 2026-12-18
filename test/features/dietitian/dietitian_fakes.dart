@@ -24,6 +24,7 @@ class DietitianApi extends Fake implements AuthorizationRepository {
     this.failedSummaryLoads = 0,
     this.summaryGate,
     this.mealAdherenceByDate = const {},
+    this.mealAdherenceByClient = const {},
     this.failedMealAdherenceLoads = 0,
     this.mealAdherenceGate,
     this.mealAdherenceError,
@@ -47,6 +48,10 @@ class DietitianApi extends Fake implements AuthorizationRepository {
 
   /// Meal adherence responses keyed by Nepal calendar date (YYYY-MM-DD).
   final Map<String, Map<String, dynamic>> mealAdherenceByDate;
+
+  /// Meal adherence responses keyed by client ID, then date. When a client is
+  /// present here it takes precedence over [mealAdherenceByDate].
+  final Map<String, Map<String, Map<String, dynamic>>> mealAdherenceByClient;
 
   /// The first N meal-adherence requests fail, as a lost connection would.
   int failedMealAdherenceLoads;
@@ -89,8 +94,14 @@ class DietitianApi extends Fake implements AuthorizationRepository {
       if (mealAdherenceError case final error?) throw error;
       final today = nepalCalendarDateString();
       final date = requestedDate ?? today;
-      return mealAdherenceByDate[date] ??
-          mealAdherenceByDate[today] ??
+      final clientId = RegExp(
+        r'^dietitian/assigned-clients/([^/]+)/meal-adherence$',
+      ).firstMatch(path)?.group(1);
+      final byDate =
+          (clientId == null ? null : mealAdherenceByClient[clientId]) ??
+          mealAdherenceByDate;
+      return byDate[date] ??
+          byDate[today] ??
           emptyMealAdherenceJson(date: date, today: today);
     }
     if (path == 'dietitian/consultations' && failedAgendaLoads > 0) {

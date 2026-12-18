@@ -679,7 +679,15 @@ export async function saveDailyMealStatus(db: Firestore, actor: AuthenticatedUse
     const { ref, saved, records } = await mealLogForDay(db, transaction, clientId, daily);
     const existing = saved[meal_key];
     const previous = storedMealRecord(records[meal_key]);
-    if (edit && !previous) {
+    const timestamp = new Date(now).toISOString();
+    const legacyPrevious = legacyMealAdherence(existing);
+    const prior: MealRecord | null = previous ?? (legacyPrevious ? {
+      client_id: clientId, plan_id, plan_version, meal_id: meal_key, meal_name: mealName,
+      tracking_state: "logged" as const, adherence_status: legacyPrevious,
+      note: null, photo_url: null, local_date: scheduled_date, timezone: nepalTimeZone,
+      logged_at: timestamp, updated_at: timestamp,
+    } : null);
+    if (edit && !prior) {
       throw new AccountInputError("No saved meal found for this edit request.");
     }
     const rawPrevious = records[meal_key];
@@ -687,28 +695,21 @@ export async function saveDailyMealStatus(db: Firestore, actor: AuthenticatedUse
       !Array.isArray(rawPrevious) && Array.isArray((rawPrevious as Record<string, unknown>).history)
       ? ((rawPrevious as Record<string, unknown>).history as MealEditHistoryEntry[]).slice(-99)
       : [];
-    const timestamp = new Date(now).toISOString();
     if ((existing === "logged" || existing === "skipped") && !edit) {
-      const stored = previous ?? {
-        client_id: clientId, plan_id, plan_version, meal_id: meal_key, meal_name: mealName,
-        tracking_state: "logged" as const,
-        adherence_status: (existing === "skipped" ? "skipped" : "followed") as MealAdherenceStatus,
-        note: null, photo_url: null, local_date: scheduled_date, timezone: nepalTimeZone,
-        logged_at: timestamp, updated_at: timestamp,
-      };
+      const stored = prior!;
       return { status: existing, already_recorded: true,
         ...(extended ? { tracking_state: "logged", adherence_status: stored.adherence_status,
           record: stored } : {}) };
     }
-    const updatedPhotoUrl = photoUrl ?? previous?.photo_url ?? null;
-    const historyEntry: MealEditHistoryEntry | null = edit && (existing !== undefined || previous)
+    const updatedPhotoUrl = photoUrl ?? prior?.photo_url ?? null;
+    const historyEntry: MealEditHistoryEntry | null = edit && (existing !== undefined || prior)
       ? {
-          previous_status: previous?.adherence_status ??
+          previous_status: prior?.adherence_status ??
             (existing === "skipped" ? "skipped" : existing === "logged" ? "followed" : null),
           updated_status: adherence,
-          previous_note: previous?.note ?? null,
+          previous_note: prior?.note ?? null,
           updated_note: note ?? null,
-          previous_photo_url: previous?.photo_url ?? null,
+          previous_photo_url: prior?.photo_url ?? null,
           updated_photo_url: updatedPhotoUrl,
           edited_at: Timestamp.fromMillis(now),
         }
@@ -720,12 +721,12 @@ export async function saveDailyMealStatus(db: Firestore, actor: AuthenticatedUse
       note: note ?? null,
       photo_url: updatedPhotoUrl,
       local_date: scheduled_date, timezone: nepalTimeZone,
-      logged_at: previous?.logged_at ?? timestamp, updated_at: timestamp,
+      logged_at: prior?.logged_at ?? timestamp, updated_at: timestamp,
     };
     const record: WrittenMealRecord = {
       ...publicRecord,
-      logged_at: previous
-        ? Timestamp.fromMillis(Date.parse(previous.logged_at))
+      logged_at: prior
+        ? Timestamp.fromMillis(Date.parse(prior.logged_at))
         : FieldValue.serverTimestamp(),
       updated_at: FieldValue.serverTimestamp(),
       ...(history.length ? { history } : {}),

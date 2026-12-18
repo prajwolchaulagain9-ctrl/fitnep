@@ -106,6 +106,89 @@ void main() {
     },
   );
 
+  test('keeps meal adherence cache and selected dates isolated per client', () async {
+    final api = DietitianApi(
+      mealAdherenceByClient: {
+        'client-1': {
+          today: dayJson(
+            date: today,
+            reported: 1,
+            percentage: 100,
+            meals: [_loggedMealJson('meal-0', 'Breakfast', 'followed')],
+          ),
+        },
+        'client-2': {
+          today: dayJson(
+            date: today,
+            selectedPlan: const {
+              'id': 'plan-2',
+              'version': 7,
+              'title': 'Other plan',
+              'status': 'published',
+            },
+            reported: 1,
+            percentage: 0,
+            meals: [
+              mealAdherenceItemJson(
+                key: 'meal-0',
+                name: 'Dinner',
+                planId: 'plan-2',
+                planVersion: 7,
+                trackingState: 'logged',
+                adherenceStatus: 'skipped',
+                loggedAt: '2026-12-17T02:00:00Z',
+                updatedAt: '2026-12-17T03:15:00Z',
+              ),
+            ],
+          ),
+        },
+      },
+    );
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [authorizationRepositoryProvider.overrideWithValue(api)],
+    );
+    addTearDown(container.dispose);
+    final firstSub = container.listen(
+      dietitianMealAdherenceProvider('client-1'),
+      (_, _) {},
+    );
+    addTearDown(firstSub.close);
+    final secondSub = container.listen(
+      dietitianMealAdherenceProvider('client-2'),
+      (_, _) {},
+    );
+    addTearDown(secondSub.close);
+
+    final first = await container.read(
+      dietitianMealAdherenceProvider('client-1').future,
+    );
+    final second = await container.read(
+      dietitianMealAdherenceProvider('client-2').future,
+    );
+
+    expect(first.plan?.id, 'plan-1');
+    expect(first.adherence.percentage, 100);
+    expect(second.plan?.id, 'plan-2');
+    expect(second.plan?.version, 7);
+    expect(second.adherence.percentage, 0);
+    expect(api.mealAdherenceDates, [null, null]);
+    expect(
+      container.read(dietitianMealAdherenceDateProvider('client-1')),
+      isNull,
+    );
+    expect(
+      container.read(dietitianMealAdherenceDateProvider('client-2')),
+      isNull,
+    );
+
+    final cached = await container.read(
+      dietitianMealAdherenceProvider('client-1').future,
+    );
+    expect(cached.plan?.id, 'plan-1');
+    expect(api.mealAdherenceDates.length, 2);
+  });
+
   testWidgets(
     'shows scoring, pending vs skipped, notes, photos, version and edit history',
     (tester) async {
