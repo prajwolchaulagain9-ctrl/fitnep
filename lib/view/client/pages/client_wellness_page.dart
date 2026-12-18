@@ -63,6 +63,10 @@ class ClientWellnessPage extends ConsumerWidget {
                   const SizedBox(height: 16),
                   _WeightUpdateCard(clientId: clientId),
                   const SizedBox(height: 20),
+                  const SectionHeader(title: 'Record weight'),
+                  const SizedBox(height: 12),
+                  _RecordWeightCard(clientId: clientId),
+                  const SizedBox(height: 20),
                   const SectionHeader(title: 'Weight history'),
                   const SizedBox(height: 12),
                   history.when(
@@ -419,3 +423,26 @@ class _HowWeightUpdates extends StatelessWidget {
 String _format(double value) => value == value.roundToDouble()
     ? value.toStringAsFixed(0)
     : value.toStringAsFixed(1);
+
+/// A card that opens the Record Weight screen so clients can log a new
+/// weight measurement.
+class _RecordWeightCard extends StatelessWidget {
+  const _RecordWeightCard({required this.clientId});
+
+  final String clientId;
+
+  @override
+  Widget build(BuildContext context) {
+    return FitCard(
+      child: ListTile(
+        leading: IconBadge(icon: Icons.monitor_weight_outlined),
+        title: const Text('Record weight'),
+        subtitle: const Text(
+          'Log a new weight measurement for today or a past date.',
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => context.pushNamed(AppRoutes.clientRecordWeightName),
+      ),
+    );
+  }
+}

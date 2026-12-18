@@ -446,7 +446,9 @@ class _HealthSnapshot extends ConsumerWidget {
             ? 'Tap for details'
             : 'Height ${_trim(height)} cm',
         tone: weight == null ? FitTone.neutral : FitTone.info,
-        onTap: weight == null ? null : openWellness,
+        onTap: weight == null
+            ? () => context.pushNamed(AppRoutes.clientRecordWeightName)
+            : openWellness,
       ),
       const StatTile(
         key: sleepKey,

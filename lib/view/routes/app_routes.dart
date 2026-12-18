@@ -77,6 +77,9 @@ abstract final class AppRoutes {
   static const clientWaterIntake = '/client/water-intake';
   static const clientWaterIntakeName = 'client-water-intake';
 
+  static const clientRecordWeight = '/client/record-weight';
+  static const clientRecordWeightName = 'client-record-weight';
+
   /// Client Support Chat tab: a UI-only placeholder until Phase C.
   static const clientSupportChat = '/client/support-chat';
   static const clientConsultationsName = 'client-consultations';

@@ -151,6 +151,7 @@ class WeightRecord {
     };
   }
 
+  /// Creates a copy with the given fields replaced.
   WeightRecord copyWith({
     String? id,
     String? clientId,
@@ -180,6 +181,36 @@ class WeightRecord {
       syncStatus: clearSyncStatus ? null : (syncStatus ?? this.syncStatus),
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WeightRecord &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          clientId == other.clientId &&
+          weightKg == other.weightKg &&
+          measurementDate == other.measurementDate &&
+          source == other.source &&
+          createdAt == other.createdAt &&
+          updatedAt == other.updatedAt &&
+          enteredBy == other.enteredBy &&
+          permissionGranted == other.permissionGranted &&
+          syncStatus == other.syncStatus;
+
+  @override
+  int get hashCode => Object.hash(
+        id,
+        clientId,
+        weightKg,
+        measurementDate,
+        source,
+        createdAt,
+        updatedAt,
+        enteredBy,
+        permissionGranted,
+        syncStatus,
+      );
 
   /// Firestore document id, equal to the Nepal calendar date (`yyyy-MM-dd`).
   final String id;

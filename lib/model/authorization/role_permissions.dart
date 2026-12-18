@@ -154,6 +154,7 @@ String? permissionForRoute(String path) {
   if (path == '/client/wellness') return 'view_own_client_records';
   if (path == '/client/consultations') return 'view_own_consultations';
   if (path == '/client/water-intake') return 'view_own_water_intake';
+  if (path == '/client/record-weight') return 'view_own_client_records';
   if (path == '/client/intake' || path.startsWith('/client/intake/')) {
     return 'view_own_client_records';
   }
