@@ -877,7 +877,8 @@ void main() {
       container.read(authorizationRefreshProvider.notifier).refresh();
       await tester.pumpAndSettle();
       expect(repository.recordRequests, 1);
-      await tester.ensureVisible(find.text('New 15-day plan'));
+      // The Progress section lengthens the page: scroll back up to the plans.
+      await tester.scrollUntilVisible(find.text('New 15-day plan'), -200);
       await tester.pump();
       await tester.tap(find.text('New 15-day plan'));
       await tester.pumpAndSettle();

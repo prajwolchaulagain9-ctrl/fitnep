@@ -1010,6 +1010,85 @@ date, and clients see all their published plans.
   follow the most recently published one.
 - Not yet tested on a device.
 
+## US41 progress charts (2026-12-18) summary
+
+User story: as a client, I want to see charts of my weight and meal
+adherence so I can understand my progress. Tasks 1–6 approved and tested by
+the owner on an Android phone; completed.
+
+Where:
+- Client: `/client/wellness` (`ClientWellnessPage`): the weight chart, then
+  "Meal plan adherence" (`MealAdherenceSection`).
+- Assigned staff and dietitian: a read-only "Progress" section
+  (`ClientProgressSection`) on the full `ClientRecordsPage`
+  (`/care/clients/:id/records`), not on the plans-only page. Admins and
+  clients never get it, and it sends no request for them.
+
+Weight chart (`lib/model/client/weight_progress.dart`, `TrendLineChart`):
+- Periods 7 days, 30 days and All time; a period of N days is today and the
+  N − 1 Nepal calendar days before it. Changing the period never reloads.
+- Weights come only from submitted intake versions
+  (`GET /clients/:id/weight-history`). The undated setup weight is left out,
+  as are weights outside 1–500 kg and weights dated after today (Nepal).
+- One point per Nepal calendar day: the latest valid weight that day.
+- A trend needs weights on at least two different days in the period;
+  otherwise a message, with "Show all time" when All time has enough.
+- No new way to enter weight: intake-based weight updates are unchanged.
+
+Meal adherence (`GET /clients/:id/meal-adherence?from=&to=`,
+`functions/src/meal_adherence.ts`):
+- Per Nepal day, counted against the published plan version in force that
+  day: `planned`, `logged`, `skipped`, `not_recorded`, `upcoming`,
+  `adherence_percent`, `has_plan`, `in_progress`. Counts only: no meal names,
+  foods or plan content.
+- `adherence_percent` = round(logged / (logged + skipped + not_recorded) ×
+  100); `null` when that sum is 0 or there is no plan (never shown as 0%).
+  Skipped counts as not followed. The app shows the server's value and never
+  calculates it.
+- Today is `in_progress` and labelled "So far today". A meal is due at its
+  scheduled Nepal time; until then it is `upcoming`, shown apart from not
+  recorded and not counted. Logged or skipped meals count at once. A meal
+  without a valid time stays upcoming all day unless recorded. Past days
+  have no upcoming meals.
+- `from`/`to` are Nepal dates, `from` ≤ `to`, `to` not after today, at most
+  90 days (else 400). The app asks for the last 7 days. `Cache-Control:
+  no-store`, also on refusals.
+
+Access (server-authorized; the app only decides where the section appears):
+- Both endpoints use `readHealth` (`audited_health_reads.ts`), category
+  `meal-adherence` or `weight-history`, governed by `shareNutritionRecords`.
+- The client always reads their own progress, whatever the sharing
+  setting, while their account is active.
+- Assigned staff and the currently assigned dietitian read only with Share
+  nutrition records on, the client's current privacy acceptance and a
+  current assignment, from an active account. Removed, replaced or never
+  assigned members are refused. `share_support_chat` is not consent here.
+- Admins are refused both endpoints, even on the care team
+  (`careTeamOnlyHealthCategories`). Their other permissions are unchanged.
+- Each read is audited (`health.read`, identifiers only); refusals write
+  `access.denied`. Deactivated accounts are refused by the sign-in check and
+  audited in `audit_logs`. No audit record contains weights or meal content.
+- Staff and dietitian progress is read-only: no edit, save or record action.
+
+Known limitations:
+- A due meal has no grace period.
+- If a plan with a different ID is published mid-day, that day counts only
+  the new plan's meal log.
+- Admins on a care team can still read intake versions, which include the
+  weight (owner's decision).
+- The adherence card covers the last 7 days by day; there is no weekly view
+  or longer range.
+- Data loads once per page visit; pull to refresh (client) or Refresh
+  (records page) reloads it. A phone dated ahead of the server's Nepal date
+  gets the error card (400).
+
+Verification (2026-12-18): `flutter analyze` clean; 838 Flutter tests pass
+in all files but `authentication_flow_test` and `saved_plan_startup_test`
+(known hangs). Backend: 301 unit tests, 113 RBAC emulator tests (three for
+US41: adherence counting, adherence access, weight-history access and audit)
+and 110 other emulator tests pass. `dart format` and `git diff --check`
+clean.
+
 ## Phase 5D (staff workspace) summary
 
 - `StaffTab`, `StaffTabScaffold` and `StaffBottomNavigation` in

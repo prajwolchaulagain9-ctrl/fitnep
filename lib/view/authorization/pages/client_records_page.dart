@@ -21,6 +21,9 @@ import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/authorization/published_diet_plan_cache.dart';
 import '../../../repo/authorization/published_diet_plans.dart';
 import '../../../viewmodel/client/offline_published_plan.dart';
+import '../../../viewmodel/client/client_dashboard_providers.dart'
+    show clientWeightHistoryProvider;
+import '../../../viewmodel/client/meal_adherence_provider.dart';
 import '../../../viewmodel/client/meal_photo_history_controller.dart';
 import '../../../model/onboarding/onboarding_journey.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
@@ -32,6 +35,7 @@ import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../nutrition/widgets/plan_changes_requested.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/client_plan_card.dart';
+import '../widgets/client_progress_section.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../widgets/diet_plan_meal_widgets.dart';
 import 'diet_plan_editor_page.dart';
@@ -175,6 +179,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     _refreshing = true;
     _invalidateOnboarding();
     ref.invalidate(clientConsultationsProvider(widget.clientId));
+    if (_showsProgress(ref.read(routeSessionProvider).value?.role)) {
+      ref.invalidate(clientWeightHistoryProvider(widget.clientId));
+      ref.invalidate(clientMealAdherenceProvider(widget.clientId));
+    }
     final viewerId = ref.read(routeSessionProvider).asData?.value?.uid;
     if (category == 'meal-photos' && viewerId != null) {
       ref.invalidate(
@@ -538,11 +546,24 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     await _replacePlan(current);
   }
 
+  /// The read-only Progress section is for assigned staff and the assigned
+  /// dietitian; the server still checks every read and refuses admins.
+  bool _showsProgress(FitNepRole? role) =>
+      !widget.plansOnly &&
+      (role == FitNepRole.staff || role == FitNepRole.dietitian);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final viewer = ref.watch(routeSessionProvider).value;
     final role = viewer?.role;
+    final showsProgress = _showsProgress(role);
+    if (showsProgress) {
+      // Kept loaded while the page is open, so scrolling the section away
+      // does not send another audited read.
+      ref.listen(clientWeightHistoryProvider(widget.clientId), (_, _) {});
+      ref.listen(clientMealAdherenceProvider(widget.clientId), (_, _) {});
+    }
     final photoTarget = viewer == null
         ? null
         : (clientId: widget.clientId, viewerId: viewer.uid);
@@ -780,6 +801,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                             ],
                           ),
                         ),
+                      if (showsProgress) ...[
+                        const SizedBox(height: 24),
+                        ClientProgressSection(clientId: widget.clientId),
+                      ],
                       if (!widget.plansOnly) ...[
                         const SizedBox(height: 24),
                         Text(
