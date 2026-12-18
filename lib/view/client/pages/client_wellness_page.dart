@@ -2,13 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../model/client/weight_progress.dart';
 import '../../../model/health_assessment/client_intake_form.dart';
 import '../../../model/notifications/weight_reminder_schedule.dart';
 import '../../../model/shared/nepal_time.dart';
 import '../../../repo/notifications/reminder_preferences_repository.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
+import '../../../viewmodel/client/meal_adherence_provider.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../widgets/meal_adherence_section.dart';
 
 /// BMI and weight history. Read-only: weights come from submitted health
 /// intake versions, so there is deliberately no "update weight" action here.
@@ -21,14 +24,19 @@ class ClientWellnessPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = ref.watch(clientHealthSnapshotProvider(clientId));
     final history = ref.watch(clientWeightHistoryProvider(clientId));
+    // Kept loaded while the page is open: scrolling the section away must not
+    // send another (audited) request.
+    ref.listen(clientMealAdherenceProvider(clientId), (_, _) {});
 
     Future<void> refresh() async {
       ref.invalidate(clientHealthSnapshotProvider(clientId));
       ref.invalidate(clientWeightHistoryProvider(clientId));
       ref.invalidate(reminderPreferencesProvider(clientId));
+      ref.invalidate(clientMealAdherenceProvider(clientId));
       await Future.wait<Object?>([
         ref.read(clientHealthSnapshotProvider(clientId).future),
         ref.read(clientWeightHistoryProvider(clientId).future),
+        ref.read(clientMealAdherenceProvider(clientId).future),
       ]).then<void>((_) {}, onError: (Object _) {});
     }
 
@@ -92,6 +100,10 @@ class ClientWellnessPage extends ConsumerWidget {
                     ),
                     data: (items) => _WeightHistory(entries: items),
                   ),
+                  const SizedBox(height: 20),
+                  const SectionHeader(title: 'Meal plan adherence'),
+                  const SizedBox(height: 12),
+                  MealAdherenceSection(clientId: clientId),
                   const SizedBox(height: 16),
                   const _HowWeightUpdates(),
                 ],
@@ -232,17 +244,24 @@ class _NoMeasurements extends StatelessWidget {
   }
 }
 
-class _WeightHistory extends StatelessWidget {
+class _WeightHistory extends StatefulWidget {
   const _WeightHistory({required this.entries});
 
   final List<WeightEntry> entries;
 
   @override
+  State<_WeightHistory> createState() => _WeightHistoryState();
+}
+
+class _WeightHistoryState extends State<_WeightHistory> {
+  /// Chosen on the page only: changing it never reloads the history.
+  WeightPeriod _period = WeightPeriod.week;
+
+  @override
   Widget build(BuildContext context) {
+    final entries = widget.entries;
     final theme = Theme.of(context);
     final localizations = MaterialLocalizations.of(context);
-    String shortDate(DateTime at) =>
-        localizations.formatShortMonthDay(nepalWallClock(at));
     if (entries.isEmpty) {
       return FitCard(
         child: Text(
@@ -285,13 +304,10 @@ class _WeightHistory extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          TrendLineChart(
-            semanticLabel: 'Weight history',
-            unit: ' kg',
-            points: [
-              for (final entry in entries)
-                TrendPoint(shortDate(entry.recordedAt), entry.weightKg),
-            ],
+          _WeightTrendSection(
+            entries: entries,
+            period: _period,
+            onPeriod: (period) => setState(() => _period = period),
           ),
           const SizedBox(height: 12),
           const Divider(height: 1),
@@ -312,6 +328,126 @@ class _WeightHistory extends StatelessWidget {
     );
   }
 }
+
+/// Period chips, then the weight chart or why there is none yet.
+class _WeightTrendSection extends StatelessWidget {
+  const _WeightTrendSection({
+    required this.entries,
+    required this.period,
+    required this.onPeriod,
+  });
+
+  final List<WeightEntry> entries;
+  final WeightPeriod period;
+  final ValueChanged<WeightPeriod> onPeriod;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final localizations = MaterialLocalizations.of(context);
+    final trend = weightTrend(entries, period, now: DateTime.now());
+    final muted = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          container: true,
+          label: 'Weight chart period',
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final option in WeightPeriod.values)
+                ChoiceChip(
+                  key: ValueKey('client_wellness_period_${option.name}'),
+                  label: Text(option.label),
+                  selected: option == period,
+                  showCheckmark: false,
+                  onSelected: (_) => onPeriod(option),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (trend.hasEnoughForChart)
+          // Its own screen-reader node, not merged into the card's text.
+          Semantics(
+            container: true,
+            child: TrendLineChart(
+              key: const Key('client_wellness_weight_chart'),
+              semanticLabel: 'Weight trend, ${_periodPhrase(period)}',
+              unit: ' kg',
+              showValueAxis: true,
+              interactive: true,
+              points: [
+                for (final entry in trend.points)
+                  TrendPoint(
+                    localizations.formatShortMonthDay(
+                      nepalDate(entry.recordedAt),
+                    ),
+                    entry.weightKg,
+                    date: nepalDate(entry.recordedAt),
+                  ),
+              ],
+            ),
+          )
+        else
+          Column(
+            key: const Key('client_wellness_trend_unavailable'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.show_chart_rounded,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Add at least two weights to see a trend.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              if (trend.allTimeHasEnough) ...[
+                Text(
+                  'There are not enough weights in the '
+                  '${_periodPhrase(period)}, but your full history has '
+                  'enough for a trend.',
+                  style: muted,
+                ),
+                const SizedBox(height: 4),
+                TextButton(
+                  key: const Key('client_wellness_show_all_time'),
+                  onPressed: () => onPeriod(WeightPeriod.allTime),
+                  child: const Text('Show all time'),
+                ),
+              ] else
+                Text(
+                  'More weight updates are needed. Each health intake you '
+                  'submit on a different day adds a point.',
+                  style: muted,
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+String _periodPhrase(WeightPeriod period) => switch (period) {
+  WeightPeriod.week => 'last 7 days',
+  WeightPeriod.month => 'last 30 days',
+  WeightPeriod.allTime => 'all time',
+};
 
 class _WeightUpdateCard extends ConsumerWidget {
   const _WeightUpdateCard({required this.clientId});
