@@ -58,8 +58,8 @@ final clientHealthSnapshotProvider = FutureProvider.autoDispose
 
 /// The client's weight history, oldest first. Each submitted intake version
 /// with a weight contributes one entry; nothing here writes data.
-final clientWeightHistoryProvider = FutureProvider.autoDispose
-    .family<List<WeightEntry>, String>((ref, uid) async {
+final clientWeightHistoryProvider = FutureProvider.family
+    <List<WeightEntry>, String>((ref, uid) async {
       ref.watch(authorizationEpochProvider);
       final rows = await ref
           .watch(authorizationRepositoryProvider)

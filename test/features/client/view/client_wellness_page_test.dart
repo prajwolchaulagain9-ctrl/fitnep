@@ -2,10 +2,15 @@ import 'dart:async';
 
 import 'package:fitnep/model/client/client_bmi_check_in.dart';
 import 'package:fitnep/model/client/client_health_measurements.dart';
+import 'package:fitnep/model/client/queued_weight_record.dart';
+import 'package:fitnep/model/client/weight_history_entry.dart';
+import 'package:fitnep/model/client/weight_record.dart';
 import 'package:fitnep/model/notifications/weight_reminder_schedule.dart';
 import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
 import 'package:fitnep/model/shared/nepal_time.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/repo/client/weight_queue_store.dart';
+import 'package:fitnep/repo/client/weight_repository.dart';
 import 'package:fitnep/repo/notifications/reminder_preferences_repository.dart';
 import 'package:fitnep/view/client/pages/client_wellness_page.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
@@ -14,6 +19,43 @@ import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _MockWeightStore extends WeightQueueStore {
+  @override
+  Future<List<QueuedWeightRecord>> read(String uid) async =>
+      <QueuedWeightRecord>[];
+
+  @override
+  Future<List<QueuedWeightRecord>> update(
+    String uid,
+    List<QueuedWeightRecord> Function(List<QueuedWeightRecord>) change,
+  ) async =>
+      change(<QueuedWeightRecord>[]);
+}
+
+class _MockWeightRepository extends WeightRepository {
+  @override
+  Future<List<WeightRecord>> getWeightHistory(String clientId) async =>
+      <WeightRecord>[];
+
+  @override
+  Future<WeightRecord?> getWeightForDate(
+    String clientId,
+    String date,
+  ) async => null;
+
+  @override
+  Future<bool> weightRecordExists(String clientId, String date) async => false;
+
+  @override
+  Future<void> addWeightRecord(WeightRecord record) async {}
+
+  @override
+  Future<void> updateWeightRecord(WeightRecord record) async {}
+
+  @override
+  Future<void> replaceWeightRecord(WeightRecord record) async {}
+}
 
 void main() {
   test('weight updates follow the configured cadence and Nepal dates', () {
@@ -273,6 +315,8 @@ Widget _app(
         weightKg: weightKg,
       ),
     ),
+    weightQueueStoreProvider.overrideWithValue(_MockWeightStore()),
+    weightRepositoryProvider.overrideWithValue(_MockWeightRepository()),
   ],
   child: MaterialApp(
     theme: AppTheme.light,

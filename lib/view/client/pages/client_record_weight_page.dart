@@ -1,13 +1,18 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../model/client/weight_record.dart';
 import '../../../model/shared/nepal_time.dart';
+import '../../../view/theme/app_theme.dart';
 import '../../../repo/client/weight_repository.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
+import '../../../viewmodel/client/weight_history.dart';
+import '../../../viewmodel/client/weight_queue_controller.dart';
 import '../../../viewmodel/client/weight_record.dart';
+import '../../../viewmodel/shared/connection_status.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 
@@ -16,6 +21,9 @@ import '../../../widgets/ui/fitnep_ui.dart';
 /// Follows the existing FitNep design system ([AppPage], [FitCard],
 /// [FilledButton], themed [InputDecoration]) and reuses the existing
 /// [weightRepositoryProvider] to persist to Firestore.
+///
+/// When the device is offline, the record is saved to a local queue and
+/// synchronized to Firestore when the connection returns.
 ///
 /// Before saving, the page checks whether a weight record already exists for
 /// the selected date. If one exists, a confirmation dialog is shown so the
@@ -58,12 +66,41 @@ class _ClientRecordWeightPageState extends ConsumerState<ClientRecordWeightPage>
     }
 
     final newWeight = double.parse(_weightController.text.trim());
+    final now = DateTime.now().toUtc();
+    final connection = ref.read(connectionStatusProvider);
 
     setState(() => _saving = true);
     try {
-      // Check whether a record already exists for the selected date. The
-      // repository transaction in addWeightRecord / replaceWeightRecord
-      // provides the atomic guard against concurrent saves.
+      // When offline, queue the record locally for later synchronization.
+      if (connection != ConnectionStatus.online) {
+        final record = WeightRecord(
+          id: weightRecordDateId(DateTime.parse(_selectedDate)),
+          clientId: widget.clientId,
+          weightKg: newWeight,
+          measurementDate: _selectedDate,
+          source: WeightRecordSource.client,
+          createdAt: now,
+          updatedAt: now,
+          enteredBy: widget.clientId,
+          syncStatus: WeightRecordSyncStatus.pending,
+        );
+        await ref.read(weightQueueControllerProvider(widget.clientId).notifier)
+            .queue(record);
+        if (!mounted) return;
+        _weightController.clear();
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Saved locally. Will sync when online.'),
+            ),
+          );
+        _refreshWeightHistory();
+        context.pop(true);
+        return;
+      }
+
+      // Online: check whether a record already exists for the selected date.
       final exists = await ref
           .read(weightRepositoryProvider)
           .weightRecordExists(widget.clientId, _selectedDate);
@@ -119,6 +156,36 @@ class _ClientRecordWeightPageState extends ConsumerState<ClientRecordWeightPage>
       context.pop(true);
     } catch (error) {
       if (!mounted) return;
+      // If the failure is a connection problem, queue the record locally
+      // instead of showing a hard error.
+      if (_isConnectionError(error)) {
+        final record = WeightRecord(
+          id: weightRecordDateId(DateTime.parse(_selectedDate)),
+          clientId: widget.clientId,
+          weightKg: newWeight,
+          measurementDate: _selectedDate,
+          source: WeightRecordSource.client,
+          createdAt: now,
+          updatedAt: now,
+          enteredBy: widget.clientId,
+          syncStatus: WeightRecordSyncStatus.pending,
+        );
+        await ref
+            .read(weightQueueControllerProvider(widget.clientId).notifier)
+            .queue(record);
+        if (!mounted) return;
+        _weightController.clear();
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Saved locally. Will sync when online.'),
+            ),
+          );
+        _refreshWeightHistory();
+        context.pop(true);
+        return;
+      }
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -129,6 +196,11 @@ class _ClientRecordWeightPageState extends ConsumerState<ClientRecordWeightPage>
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  bool _isConnectionError(Object error) {
+    return error is FirebaseAuthException &&
+        error.code == 'network-request-failed';
   }
 
   /// Shows a confirmation dialog when a weight record already exists for the
@@ -192,6 +264,8 @@ class _ClientRecordWeightPageState extends ConsumerState<ClientRecordWeightPage>
 
   void _refreshWeightHistory() {
     ref.invalidate(clientWeightHistoryProvider(widget.clientId));
+    ref.invalidate(weightHistoryProvider(widget.clientId));
+    ref.invalidate(latestWeightProvider(widget.clientId));
   }
 
   void _showMessage(String message) {
@@ -222,6 +296,8 @@ class _ClientRecordWeightPageState extends ConsumerState<ClientRecordWeightPage>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final connection = ref.watch(connectionStatusProvider);
+    final isOffline = connection != ConnectionStatus.online;
     return AppPage(
       title: 'Record weight',
       child: Column(
@@ -264,6 +340,24 @@ class _ClientRecordWeightPageState extends ConsumerState<ClientRecordWeightPage>
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: _pickDate,
                 ),
+                if (isOffline) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Icon(Icons.cloud_off, size: 16),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'You are offline. This weight will be saved '
+                          'locally and synced when you reconnect.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AppColors.warning,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 24),
                 FilledButton(
                   onPressed: _saving ? null : _save,

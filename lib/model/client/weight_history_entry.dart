@@ -21,11 +21,13 @@ class WeightHistoryEntry {
     this.syncStatus,
     this.replacedAt,
     this.previousWeightKg,
+    this.lastError,
     required this.isFromIntake,
   });
 
   /// Builds an entry from a [WeightRecord] (Firestore).
-  factory WeightHistoryEntry.fromRecord(WeightRecord record) {
+  factory WeightHistoryEntry.fromRecord(WeightRecord record,
+      {String? lastError}) {
     final recordedAt = DateTime.tryParse(
       '${record.measurementDate}T00:00:00Z',
     ) ?? record.updatedAt;
@@ -42,6 +44,7 @@ class WeightHistoryEntry {
       syncStatus: record.syncStatus,
       replacedAt: record.replacedAt,
       previousWeightKg: record.previousWeightKg,
+      lastError: lastError,
       isFromIntake: false,
     );
   }
@@ -98,6 +101,9 @@ class WeightHistoryEntry {
 
   /// Sync status for Firestore records.
   final WeightRecordSyncStatus? syncStatus;
+
+  /// Last synchronization error, if any (for queued records that failed).
+  final String? lastError;
 
   /// When this record replaced a previous weight for the same day.
   final DateTime? replacedAt;
