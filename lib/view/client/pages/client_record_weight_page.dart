@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../model/client/weight_record.dart';
 import '../../../model/shared/nepal_time.dart';
+import '../../../repo/client/weight_repository.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../../viewmodel/client/client_dashboard_providers.dart';
 import '../../../viewmodel/client/weight_record.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -13,7 +15,11 @@ import '../../../widgets/ui/fitnep_ui.dart';
 ///
 /// Follows the existing FitNep design system ([AppPage], [FitCard],
 /// [FilledButton], themed [InputDecoration]) and reuses the existing
-/// [weightRecordControllerProvider] to persist to Firestore.
+/// [weightRepositoryProvider] to persist to Firestore.
+///
+/// Before saving, the page checks whether a weight record already exists for
+/// the selected date. If one exists, a confirmation dialog is shown so the
+/// client can choose to replace it or cancel.
 class ClientRecordWeightPage extends ConsumerStatefulWidget {
   const ClientRecordWeightPage({required this.clientId, super.key});
 
@@ -51,21 +57,65 @@ class _ClientRecordWeightPageState extends ConsumerState<ClientRecordWeightPage>
       return;
     }
 
+    final newWeight = double.parse(_weightController.text.trim());
+
     setState(() => _saving = true);
     try {
-      await ref.read(weightRecordControllerProvider)(
+      // Check whether a record already exists for the selected date. The
+      // repository transaction in addWeightRecord / replaceWeightRecord
+      // provides the atomic guard against concurrent saves.
+      final exists = await ref
+          .read(weightRepositoryProvider)
+          .weightRecordExists(widget.clientId, _selectedDate);
+
+      if (!exists) {
+        await ref.read(weightRecordControllerProvider)(
+          clientId: widget.clientId,
+          weightKg: newWeight,
+          measurementDate: _selectedDate,
+          enteredBy: widget.clientId,
+        );
+        if (!mounted) return;
+        _weightController.clear();
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(content: Text('Weight saved successfully.')),
+          );
+        _refreshWeightHistory();
+        context.pop(true);
+        return;
+      }
+
+      // A record already exists: fetch it so the confirmation dialog can show
+      // the existing weight alongside the new one.
+      final existing = await ref
+          .read(weightRepositoryProvider)
+          .getWeightForDate(widget.clientId, _selectedDate);
+      if (!mounted) return;
+
+      final shouldReplace = await _showReplaceConfirmation(
+        existingWeight: existing?.weightKg ?? 0.0,
+        newWeight: newWeight,
+        date: _selectedDate,
+      );
+      if (!mounted || shouldReplace != true) return;
+
+      await ref.read(replaceWeightRecordControllerProvider)(
         clientId: widget.clientId,
-        weightKg: double.parse(_weightController.text.trim()),
+        weightKg: newWeight,
         measurementDate: _selectedDate,
         enteredBy: widget.clientId,
+        previousRecord: existing!,
       );
       if (!mounted) return;
       _weightController.clear();
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          const SnackBar(content: Text('Weight saved successfully.')),
+          const SnackBar(content: Text('Weight replaced successfully.')),
         );
+      _refreshWeightHistory();
       context.pop(true);
     } catch (error) {
       if (!mounted) return;
@@ -79,6 +129,69 @@ class _ClientRecordWeightPageState extends ConsumerState<ClientRecordWeightPage>
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  /// Shows a confirmation dialog when a weight record already exists for the
+  /// date. Returns `true` when the client taps Replace, `false` when they tap
+  /// Cancel or dismiss the dialog.
+  Future<bool?> _showReplaceConfirmation({
+    required double existingWeight,
+    required double newWeight,
+    required String date,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Replace existing weight?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'A weight of ${_formatWeight(existingWeight)} kg is already '
+                'recorded for $date.',
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Text('Existing: '),
+                  Text(
+                    '${_formatWeight(existingWeight)} kg',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  const Text('New: '),
+                  Text(
+                    '${_formatWeight(newWeight)} kg',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Replace'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _refreshWeightHistory() {
+    ref.invalidate(clientWeightHistoryProvider(widget.clientId));
   }
 
   void _showMessage(String message) {
@@ -98,6 +211,12 @@ class _ClientRecordWeightPageState extends ConsumerState<ClientRecordWeightPage>
     if (picked != null && mounted) {
       setState(() => _selectedDate = weightRecordDateId(picked));
     }
+  }
+
+  String _formatWeight(double weight) {
+    return weight == weight.roundToDouble()
+        ? weight.toStringAsFixed(0)
+        : weight.toStringAsFixed(1);
   }
 
   @override

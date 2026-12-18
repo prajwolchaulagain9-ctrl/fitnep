@@ -24,6 +24,13 @@ abstract class WeightRepository {
 
   /// Replaces the existing daily record for [record]'s calendar day. Fails
   /// when no record exists for that day.
+  ///
+  /// The original [WeightRecord.createdAt] is preserved; [updatedAt],
+  /// [replacedAt], and [previousWeightKg] are set on the replacement.
+  Future<void> replaceWeightRecord(WeightRecord record);
+
+  /// Updates the existing daily record without preserving creation timestamp.
+  /// Use [replaceWeightRecord] when the original createdAt must be kept.
   Future<void> updateWeightRecord(WeightRecord record);
 
   /// Returns `true` when [clientId] already has a weight record for [date]
@@ -131,8 +138,50 @@ class DefaultWeightRepository implements WeightRepository {
         'No weight record exists for this day. Use addWeightRecord to create one.',
       );
     }
-    final payload = record.toFirestore()..['id'] = record.id;
+    final previous = WeightRecord.fromFirestore(snapshot);
+    final now = DateTime.now().toUtc();
+    final payload = record.toFirestore()
+      ..['id'] = record.id
+      ..['created_at'] = previous.createdAt
+      ..['updated_at'] = now
+      ..['replaced_at'] = now
+      ..['previous_weight_kg'] = previous.weightKg;
     await ref.set(payload, SetOptions(merge: true));
+  }
+
+  @override
+  Future<void> replaceWeightRecord(WeightRecord record) async {
+    final clientId = await _clientUid();
+    if (clientId != record.clientId) {
+      throw const FormatException(
+        'The record client id does not match the authenticated client.',
+      );
+    }
+
+    // A transaction guarantees the replacement is atomic: the existing
+    // document is read and overwritten in a single operation, preventing
+    // race conditions when two saves for the same day happen close together.
+    await _firestore.runTransaction<void>(
+      (transaction) async {
+        final ref = _document(record.clientId, record.measurementDate);
+        final snapshot = await transaction.get(ref);
+        if (!snapshot.exists) {
+          throw const FormatException(
+            'No weight record exists for this day. '
+            'Use addWeightRecord to create one.',
+          );
+        }
+        final previous = WeightRecord.fromFirestore(snapshot);
+        final now = DateTime.now().toUtc();
+        final payload = record.toFirestore()
+          ..['id'] = record.id
+          ..['created_at'] = previous.createdAt
+          ..['updated_at'] = now
+          ..['replaced_at'] = now
+          ..['previous_weight_kg'] = previous.weightKg;
+        transaction.set(ref, payload);
+      },
+    );
   }
 
   @override

@@ -56,6 +56,8 @@ class WeightRecord {
     required this.enteredBy,
     this.permissionGranted,
     this.syncStatus,
+    this.replacedAt,
+    this.previousWeightKg,
   });
 
   /// Builds a record from a Firestore document snapshot.
@@ -96,6 +98,8 @@ class WeightRecord {
         null || 'synced' => WeightRecordSyncStatus.synced,
         _ => throw const FormatException('Invalid sync status.'),
       },
+      replacedAt: _parseInstantIfPresent(json['replaced_at']),
+      previousWeightKg: (json['previous_weight_kg'] as num?)?.toDouble(),
     );
   }
 
@@ -108,6 +112,12 @@ class WeightRecord {
       if (parsed != null) return parsed.toUtc();
     }
     throw const FormatException('Invalid timestamp.');
+  }
+
+  /// Parses an optional instant, returning `null` when absent.
+  static DateTime? _parseInstantIfPresent(Object? value) {
+    if (value == null) return null;
+    return _parseInstant(value);
   }
 
   /// Firestore document representation.
@@ -127,6 +137,8 @@ class WeightRecord {
           WeightRecordSyncStatus.synced => 'synced',
           null => 'synced',
         },
+      if (replacedAt != null) 'replaced_at': replacedAt,
+      if (previousWeightKg != null) 'previous_weight_kg': previousWeightKg,
     };
   }
 
@@ -148,6 +160,9 @@ class WeightRecord {
           WeightRecordSyncStatus.synced => 'synced',
           null => 'synced',
         },
+      if (replacedAt != null) 'replaced_at': replacedAt!.toIso8601String(),
+      if (previousWeightKg != null)
+        'previous_weight_kg': previousWeightKg,
     };
   }
 
@@ -163,8 +178,12 @@ class WeightRecord {
     String? enteredBy,
     bool? permissionGranted,
     WeightRecordSyncStatus? syncStatus,
+    DateTime? replacedAt,
+    double? previousWeightKg,
     bool clearPermissionGranted = false,
     bool clearSyncStatus = false,
+    bool clearReplacedAt = false,
+    bool clearPreviousWeightKg = false,
   }) {
     return WeightRecord(
       id: id ?? this.id,
@@ -179,6 +198,10 @@ class WeightRecord {
           ? null
           : (permissionGranted ?? this.permissionGranted),
       syncStatus: clearSyncStatus ? null : (syncStatus ?? this.syncStatus),
+      replacedAt: clearReplacedAt ? null : (replacedAt ?? this.replacedAt),
+      previousWeightKg: clearPreviousWeightKg
+          ? null
+          : (previousWeightKg ?? this.previousWeightKg),
     );
   }
 
@@ -196,7 +219,9 @@ class WeightRecord {
           updatedAt == other.updatedAt &&
           enteredBy == other.enteredBy &&
           permissionGranted == other.permissionGranted &&
-          syncStatus == other.syncStatus;
+          syncStatus == other.syncStatus &&
+          replacedAt == other.replacedAt &&
+          previousWeightKg == other.previousWeightKg;
 
   @override
   int get hashCode => Object.hash(
@@ -210,6 +235,8 @@ class WeightRecord {
         enteredBy,
         permissionGranted,
         syncStatus,
+        replacedAt,
+        previousWeightKg,
       );
 
   /// Firestore document id, equal to the Nepal calendar date (`yyyy-MM-dd`).
@@ -242,6 +269,12 @@ class WeightRecord {
 
   /// Offline sync status. `null` when not tracked (default `synced`).
   final WeightRecordSyncStatus? syncStatus;
+
+  /// When this record replaced a previous weight for the same day.
+  final DateTime? replacedAt;
+
+  /// The weight that was replaced, if this record is a replacement.
+  final double? previousWeightKg;
 }
 
 /// The Nepal calendar date (`yyyy-MM-dd`) for an instant, used as the daily
