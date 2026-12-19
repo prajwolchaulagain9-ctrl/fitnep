@@ -2,6 +2,82 @@
 
 Newest entries first.
 
+## 2026-12-19 — Development sync and allergy Fixes 1–3 (uncommitted)
+
+Details in `docs/PROJECT_CONTEXT.md` (Development sync and allergy fixes).
+
+Completed:
+
+- Sync (2026-12-18): `barsha` fast-forwarded from `27045ad` to `77fb75c`
+  and the uncommitted work re-applied. Conflicts were resolved by combining
+  both sides. Development's written-acknowledgement workflow replaced the
+  outright refusal of allergy conflicts in day-wise plans, and its Previous
+  Plans page and dashboard Sign out icon were kept. Manual foods and
+  preparation notes are checked through the same workflow.
+- Two notification-recipient emulator tests failed after the sync because the
+  compiled `functions/lib` was older than the source. `npm --prefix functions
+  run build` fixed them; no code or test changed.
+- Fix 1: the builder and `DietPlanEditor` use the server's conflict IDs for
+  Nepali and romanised allergy names, so those conflicts can be acknowledged.
+  Backend matching rules unchanged; one fixture is shared by both test suites.
+- Fix 2: Previous Plans → Continue to editor starts a new draft for the
+  selected client in the Diet Plan Builder, with that client's intake checks.
+- Fix 3: the builder uses current catalogue tags, by exact food ID, and shows
+  a notice when it cannot confirm them. Corrected after review: current tags
+  now also replace saved ones, as on the server; saved tags are the fallback
+  for foods the catalogue no longer lists. The editor for older flat plans
+  (`DietPlanEditor`) follows the same order and shows a failed catalogue load
+  with Try again.
+- Fix 4: documentation only.
+- Fix 5: in the builder, one written reason covers every use of the same food
+  ID with the same conflict, as the server already did. No backend change.
+- Fix 7: the same in the editor for older flat plans, including foods added
+  back after their last use was removed, which now need a new reason.
+- Fix 8 (backend, `planFoodReasons`): reasons sent with the foods are the
+  complete set, so omitted ones are dropped. The revised-plan emulator test
+  expected them to be restored and was updated with the owner's approval.
+- Fix 9 (app): the same removal rule in the editor for the earliest plans,
+  which now blocks saving until a re-added food has a new reason.
+- Acknowledgement consolidation (app): one set of reason rules for the day-wise
+  and flat editors (`PlanFoodReasons`), applied only to confirmed checks and
+  never during a build; reasons end with their conflict; pickers bring no
+  copied reasons; the dialog no longer claims to cover unconfirmed uses; the
+  earliest editor stays open when a save is refused. No backend change.
+- Tests after the consolidation: `flutter analyze` clean; 1144
+  Flutter tests pass (two known hanging files excluded); 333 backend unit
+  tests; emulator suite 388 pass, 2 skipped by design, on isolated ports. Some
+  `dietitian_workspace_test.dart` tests use "now + 30 minutes" and fail
+  between 23:30 and midnight Nepal time; they pass otherwise.
+
+Known limitations:
+
+- The stored 15-day plan editor still matches English allergy names only.
+- Accepted reasons in day-wise plans are visible to staff only on the Plan
+  reviews page.
+
+Remaining (not started, each needs approval):
+
+- The limitations above.
+
+## 2026-12-18 — Diet Plan Builder, account menu and back navigation (uncommitted)
+
+Details in `docs/PROJECT_CONTEXT.md` (Diet Plan Builder, account menu and
+back navigation).
+
+- One Diet Plan Builder for new plans (blank or from a shared template;
+  15 days by default, also 7, 30 or custom; meal categories; duplicate day;
+  copy meals; replace a meal). Existing plans keep their editors. Removed
+  the 15-day creation page and its providers (recoverable from Git).
+- Shared plan templates: new backend (`plan_templates.ts`, permission
+  `manage_plan_templates`) with owner-only edit and delete enforced on the
+  server; template list and details screens.
+- Account menu on the avatar (Profile, Sign out); Profile always shows
+  Sign out. This fixes Sign out disappearing once the profile loaded.
+- Top-right back button on deeper pages, never on tabs.
+- Tests: 871 Flutter pass, 310 backend unit, 345 emulator (2 skipped by
+  design) and 113 RBAC emulator. Nine existing tests were updated to the
+  new behaviour without weakening their checks.
+
 ## 2026-12-18 — US41 progress charts, Tasks 1–7 (completed)
 
 Details in `docs/PROJECT_CONTEXT.md` (US41 progress charts).
@@ -20,6 +96,57 @@ Details in `docs/PROJECT_CONTEXT.md` (US41 progress charts).
   (two known hanging files excluded); backend 301 unit, 113 RBAC emulator
   and 110 other emulator tests pass. Tested by the owner on an Android
   phone. Task 7: documentation only.
+
+## 2026-12-16 — Photo upload 500 under contention (uncommitted)
+
+Details in `docs/PROJECT_CONTEXT.md` (Staff S1 audit).
+
+- Cause, traced at double load: `collectRecord` let Firestore's `ABORTED`
+  through as a 500. It is now 503, as for texts and Cloudinary photos. Retry
+  counts, sequences and access checks are unchanged.
+- Tests: one new deterministic test (fails without the fix); the concurrent
+  test now also resends everything and checks for lost messages and order.
+- Results: double load 8/8 (2 of 3 failed before); normal test 10/10 with
+  triggers; trigger suite twice, 337 pass and 2 skipped each; RBAC 110/110;
+  other emulator files 110/110; `npm test` 294 pass.
+
+## 2026-12-16 — Staff S1 audit and client Support Chat (uncommitted)
+
+Details in `docs/PROJECT_CONTEXT.md` (Staff S1 audit).
+
+- Clients now have a real Support Chat screen, shared with staff
+  (`SupportChatThreadView`), with the owner-approved wording. The staff
+  notice that clients could not read replies is gone.
+- Fixed: overlapping chat requests, chat and photo lists left on screen when
+  staff return to the app without access, message length counting, meal photo
+  order, and the client's name on the staff photo page.
+- Backend code unchanged; one emulator authorization test added.
+- Results: `flutter analyze` clean; 761 Flutter tests pass in all files but
+  two. Run one by one, `authentication_flow_test` has 1 failure and 1
+  timeout, and `saved_plan_startup_test` has 5 timeouts, as on `5610028`.
+  Backend: 294 unit tests and 109 RBAC emulator tests pass, plus 110 in other
+  emulator files. Trigger suite: 335 pass, 2 skipped, 1 failed: "keeps
+  sequences unique and gapless when photos and texts arrive together" got a
+  500 for a photo; it then passed 6 of 6 repeats alone. Probably the known
+  photo contention problem (500 instead of 503), still open. Not yet tested on
+  a device.
+
+## 2026-12-16 — S1: staff dashboard redesign (uncommitted)
+
+Details in `docs/PROJECT_CONTEXT.md` (Staff S1). Frontend only.
+
+- Staff tabs are now Home, Clients, Plans, Chat, Shifts; bell and avatar
+  top bar; payment links removed from the staff workspace.
+- New Plans, Chat (read and reply on the existing Support Chat API), Meal
+  photos and Shifts pages. Home figures and Shifts show "not available
+  yet" because the backend has no source for them.
+- Tests: staff workspace tests rewritten for the new navigation, new
+  `staff_chat_test.dart`, two other tests updated. Results: `flutter analyze`
+  clean; 738 tests pass in all files but two. `authentication_flow_test`
+  (2 tests) and `saved_plan_startup_test` (client tests that hang) fail the
+  same way on the unchanged commit `5610028`. `dart format` is clean for all
+  changed files; five older files on `5610028` still fail it. Not yet
+  tested on a device.
 
 ## 2026-12-13 — D2a: dietitian Home redesign (`c776d92`)
 
