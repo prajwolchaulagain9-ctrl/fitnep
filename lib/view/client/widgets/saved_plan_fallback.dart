@@ -14,6 +14,7 @@ import 'client_bottom_navigation.dart';
 import 'client_dashboard_cards.dart';
 import 'client_plan_content.dart';
 import 'meal_photo_queue_card.dart';
+import '../../shared/top_back_button.dart';
 
 class SavedPlanFallback extends ConsumerWidget {
   const SavedPlanFallback({
@@ -45,7 +46,11 @@ class SavedPlanFallback extends ConsumerWidget {
     );
     if (embedded) return content;
     final screen = Scaffold(
-      appBar: AppBar(title: Text(ClientTab.plan.label)),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: Text(ClientTab.plan.label),
+        actions: const [TopBackButton()],
+      ),
       body: content,
     );
     if (Navigator.maybeOf(context) != null) return screen;

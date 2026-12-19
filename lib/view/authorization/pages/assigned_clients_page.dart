@@ -12,6 +12,7 @@ import '../../../model/authorization/account.dart';
 import '../../../model/authorization/assigned_client.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../shared/status_badges.dart';
+import '../../shared/top_back_button.dart';
 
 class AssignedClientsPage extends ConsumerStatefulWidget {
   const AssignedClientsPage({super.key});
@@ -139,6 +140,7 @@ class _AssignedClientsPageState extends ConsumerState<AssignedClientsPage> {
     final isDietitian = role == FitNepRole.dietitian;
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: const Text('Assigned clients'),
         actions: [
           IconButton(
@@ -146,6 +148,7 @@ class _AssignedClientsPageState extends ConsumerState<AssignedClientsPage> {
             tooltip: 'Refresh',
             icon: const Icon(Icons.refresh),
           ),
+          const TopBackButton(),
         ],
       ),
       body: SafeArea(

@@ -14,6 +14,7 @@ import '../../../model/admin/staff_account_entity.dart';
 import '../widgets/staff_records_list.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../shared/status_badges.dart';
+import '../../shared/top_back_button.dart';
 
 class StaffAccountsPage extends ConsumerStatefulWidget {
   const StaffAccountsPage({super.key});
@@ -106,6 +107,7 @@ class _StaffAccountsPageState extends ConsumerState<StaffAccountsPage> {
     final repository = ref.watch(staffAccountRepositoryProvider(adminUid));
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: const Text('Staff accounts'),
         actions: [
           IconButton(
@@ -118,6 +120,7 @@ class _StaffAccountsPageState extends ConsumerState<StaffAccountsPage> {
             icon: const Icon(Icons.history_rounded),
             tooltip: 'Staff account history',
           ),
+          const TopBackButton(),
         ],
       ),
       body: SafeArea(

@@ -10,6 +10,7 @@ import '../../../widgets/ui/fitnep_ui.dart';
 import '../../shared/status_badges.dart';
 import 'library_meal_details_page.dart';
 import 'library_meal_form_page.dart';
+import '../../shared/top_back_button.dart';
 
 /// The signed-in dietitian's own reusable meals (US21). Meals hold meal
 /// content only; the backend keeps each library private to its owner.
@@ -64,7 +65,11 @@ class _MealLibraryPageState extends ConsumerState<MealLibraryPage> {
         library != null &&
         !library.activeFull;
     return Scaffold(
-      appBar: AppBar(title: const Text('Meal library')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Meal library'),
+        actions: const [TopBackButton()],
+      ),
       floatingActionButton: canCreate
           ? FloatingActionButton.extended(
               key: const Key('meal_library_new'),

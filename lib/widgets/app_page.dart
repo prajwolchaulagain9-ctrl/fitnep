@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../view/shared/top_back_button.dart';
+
 class AppPage extends StatelessWidget {
   const AppPage({
     super.key,
@@ -22,7 +24,13 @@ class AppPage extends StatelessWidget {
           Theme.of(context).appBarTheme.systemOverlayStyle ??
           SystemUiOverlayStyle.dark,
       child: Scaffold(
-        appBar: title == null ? null : AppBar(title: Text(title!)),
+        appBar: title == null
+            ? null
+            : AppBar(
+                automaticallyImplyLeading: false,
+                title: Text(title!),
+                actions: const [TopBackButton()],
+              ),
         body: SafeArea(
           child: Align(
             alignment: alignment,

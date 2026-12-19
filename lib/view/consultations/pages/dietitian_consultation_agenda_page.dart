@@ -7,6 +7,7 @@ import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../widgets/consultation_details_view.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../shared/top_back_button.dart';
 
 /// Every consultation for the clients currently assigned to the dietitian,
 /// grouped by upcoming, completed and cancelled. The backend scopes the list to
@@ -19,7 +20,11 @@ class DietitianConsultationAgendaPage extends ConsumerWidget {
     final provider = dietitianConsultationsProvider;
     final state = ref.watch(provider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Consultation agenda')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Consultation agenda'),
+        actions: const [TopBackButton()],
+      ),
       body: SafeArea(
         top: false,
         child: state.when(

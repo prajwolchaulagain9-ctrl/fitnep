@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../viewmodel/admin/package_management_controller.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../shared/top_back_button.dart';
 
 class CreatePackagePage extends ConsumerStatefulWidget {
   const CreatePackagePage({super.key});
@@ -48,7 +49,11 @@ class _CreatePackagePageState extends ConsumerState<CreatePackagePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text('Create Package')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Create Package'),
+        actions: const [TopBackButton()],
+      ),
       body: SafeArea(
         top: false,
         child: Form(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/top_back_button.dart';
 
 /// Explore: success stories, results and feedback that FitNep clients chose
 /// to share. Stories need staff review, the client's confirmation and
@@ -13,7 +14,11 @@ class ClientExplorePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Explore')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Explore'),
+        actions: const [TopBackButton()],
+      ),
       body: const SafeArea(
         top: false,
         child: FitEmptyState(

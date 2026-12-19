@@ -8,6 +8,7 @@ import '../../../repo/authorization/diet_plan_versions.dart';
 import '../../../widgets/loading_message.dart';
 import '../../routes/route_access_gate.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/top_back_button.dart';
 
 String dietPlanVersionDateLabel(Map<String, dynamic> version) {
   final date = dietPlanVersionSavedAt(version);
@@ -72,7 +73,11 @@ class PlanComparisonPage extends ConsumerWidget {
     final allowed =
         ref.watch(routeSessionProvider).value?.role == FitNepRole.dietitian;
     return Scaffold(
-      appBar: AppBar(title: const Text('Plan Comparison')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Plan Comparison'),
+        actions: const [TopBackButton()],
+      ),
       body: SafeArea(
         top: false,
         child: !allowed

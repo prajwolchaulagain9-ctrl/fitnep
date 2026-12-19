@@ -642,6 +642,13 @@ class _Tools extends StatelessWidget {
           subtitle: 'Food alternatives you choose',
           onTap: () => context.push(AppRoutes.dietitianExchangeLists),
         ),
+        tool(
+          key: const Key('dietitian_home_plan_templates_shortcut'),
+          icon: Icons.library_books_outlined,
+          title: 'Plan templates',
+          subtitle: 'Shared diet plan templates',
+          onTap: () => context.push(AppRoutes.dietitianPlanTemplates),
+        ),
       ],
     );
   }

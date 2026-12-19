@@ -11,6 +11,7 @@ import '../../../viewmodel/health_assessment/client_intake_controller.dart';
 import '../widgets/intake_priority_card.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../shared/top_back_button.dart';
 
 class ClientIntakePage extends ConsumerStatefulWidget {
   const ClientIntakePage({
@@ -67,6 +68,7 @@ class _ClientIntakePageState extends ConsumerState<ClientIntakePage> {
     final version = widget.version;
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: Text(
           version != null
               ? 'Intake version $version'
@@ -94,6 +96,7 @@ class _ClientIntakePageState extends ConsumerState<ClientIntakePage> {
             tooltip: 'Refresh intake',
             icon: const Icon(Icons.refresh),
           ),
+          const TopBackButton(),
         ],
       ),
       body: SafeArea(

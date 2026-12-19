@@ -7,10 +7,13 @@ import 'package:fitnep/repo/notifications/notification_repository.dart';
 import 'package:fitnep/repo/packages/package_purchase_repository.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/pages/profile_page.dart';
+import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
+import 'package:fitnep/view/shared/top_back_button.dart';
 import 'package:fitnep/view/client/pages/client_explore_page.dart';
 import 'package:fitnep/view/client/pages/client_home_page.dart';
 import 'package:fitnep/view/client/pages/client_meals_page.dart';
 import 'package:fitnep/view/client/widgets/client_dashboard_cards.dart';
+import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
 import 'package:fitnep/view/consultations/widgets/consultation_card.dart';
 import 'package:fitnep/view/onboarding/widgets/onboarding_progress_panel.dart';
 import 'package:fitnep/view/client/pages/client_support_chat_page.dart';
@@ -35,6 +38,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../support/offline_hosted_session.dart';
+import '../../../support/support_chat_server.dart';
 
 void main() {
   testWidgets('all four client tabs open their pages and keep the bar', (
@@ -145,6 +149,8 @@ void main() {
     await tester.tap(find.byKey(ClientHomePage.notificationButtonKey));
     await tester.pumpAndSettle();
     expect(find.byType(NotificationsPage), findsOneWidget);
+    // A deeper page: the back arrow at the top right returns to Home.
+    expect(find.byKey(TopBackButton.buttonKey), findsOneWidget);
     // Not a tab: the bar stays for moving on, with no tab highlighted.
     expect(
       tester
@@ -163,11 +169,30 @@ void main() {
       find.descendant(of: avatar, matching: find.text('TC')),
       findsOneWidget,
     );
+    // The avatar opens the account menu; tapping it again, or anywhere
+    // outside, closes it.
     await tester.tap(avatar);
     await tester.pumpAndSettle();
+    expect(find.byKey(ProfileAvatarButton.profileItemKey), findsOneWidget);
+    expect(find.byKey(ProfileAvatarButton.signOutItemKey), findsOneWidget);
+    await tester.tap(avatar);
+    await tester.pumpAndSettle();
+    expect(find.byKey(ProfileAvatarButton.profileItemKey), findsNothing);
+    await tester.tap(avatar);
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(20, 300));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ProfileAvatarButton.signOutItemKey), findsNothing);
+    expect(find.byType(ClientHomePage), findsOneWidget);
+    await tester.tap(avatar);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
+    await tester.pumpAndSettle();
     expect(find.byType(ProfilePage), findsOneWidget);
-    // Loaded: sign-out is the hub's own button, not an extra app bar icon.
-    expect(find.byTooltip('Sign out'), findsNothing);
+    // Sign out stays at the top right once the profile has loaded, beside
+    // the back button to Home.
+    expect(find.byTooltip('Sign out'), findsOneWidget);
+    expect(find.byKey(TopBackButton.buttonKey), findsOneWidget);
     expect(
       tester
           .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
@@ -688,7 +713,7 @@ void main() {
     expect(find.text('Synthetic Dietitian'), findsOneWidget);
   });
 
-  group('Support Chat tab (UI-only placeholder)', () {
+  group('Support Chat tab', () {
     Future<GoRouter> pumpAt(
       WidgetTester tester,
       String location, {
@@ -739,9 +764,33 @@ void main() {
       expect(ClientTab.supportChat.icon, Icons.chat_bubble_outline_rounded);
     });
 
-    testWidgets('the tab opens the placeholder, with no pretend chat', (
+    testWidgets('no tab shows a back arrow, however it was reached', (
       tester,
     ) async {
+      final router = await pumpAt(tester, AppRoutes.clientHome);
+      for (final tab in [...ClientTab.values.skip(1), ClientTab.home]) {
+        await tester.tap(find.byKey(ValueKey('client_tab_${tab.name}')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(TopBackButton.buttonKey),
+          findsNothing,
+          reason: tab.label,
+        );
+      }
+      // Explore is pushed from Home's Quick access, so it has one.
+      router.push(AppRoutes.clientExplore);
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientExplorePage), findsOneWidget);
+      expect(find.byKey(TopBackButton.buttonKey), findsOneWidget);
+      await tester.tap(find.byKey(TopBackButton.buttonKey));
+      await tester.pumpAndSettle();
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        AppRoutes.clientHome,
+      );
+    });
+
+    testWidgets('the tab opens the client’s own chat', (tester) async {
       final router = await pumpAt(tester, AppRoutes.clientHome);
       await tester.tap(find.byKey(const ValueKey('client_tab_supportChat')));
       await tester.pumpAndSettle();
@@ -750,11 +799,15 @@ void main() {
         '/client/support-chat',
       );
       expect(find.byType(ClientSupportChatPage), findsOneWidget);
-      expect(find.byKey(ClientSupportChatPage.placeholderKey), findsOneWidget);
-      expect(find.text('Support Chat is coming soon'), findsOneWidget);
-      // No pretend chat: no composer, send button or messages.
-      expect(find.byType(TextField), findsNothing);
-      expect(find.byTooltip('Send'), findsNothing);
+      expect(
+        tester
+            .widget<ClientSupportChatPage>(find.byType(ClientSupportChatPage))
+            .clientId,
+        'tab-client',
+      );
+      expect(find.text('Support Chat is coming soon'), findsNothing);
+      expect(find.byKey(const Key('client_chat_empty')), findsOneWidget);
+      expect(find.byKey(const Key('client_chat_input')), findsOneWidget);
       expect(
         tester
             .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
@@ -768,7 +821,7 @@ void main() {
     });
 
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('placeholder and bar fit 320px at 2x text (${mode.name})', (
+      testWidgets('chat and bar fit 320px at 2x text (${mode.name})', (
         tester,
       ) async {
         tester.view.physicalSize = const Size(320, 720);
@@ -784,9 +837,8 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.byType(ClientSupportChatPage), findsOneWidget);
         expect(
-          Theme.of(
-            tester.element(find.byKey(ClientSupportChatPage.placeholderKey)),
-          ).brightness,
+          Theme.of(tester.element(find.byKey(const Key('client_chat_input'))))
+              .brightness,
           mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
         );
         for (final tab in ClientTab.values) {
@@ -1097,6 +1149,9 @@ ProviderContainer _container(_ClientApi api, {bool measured = true}) {
       ),
       authorizationRepositoryProvider.overrideWithValue(api),
       notificationRepositoryProvider.overrideWithValue(_NoNotifications()),
+      supportChatRepositoryProvider.overrideWithValue(
+        FakeSupportChatServer().repository,
+      ),
       packagePurchaseRepositoryProvider.overrideWithValue(_NoPurchase()),
     ],
   );

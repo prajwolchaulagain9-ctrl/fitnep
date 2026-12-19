@@ -8,6 +8,7 @@ import '../../../model/shared/privacy_policy.dart';
 import '../../../model/shared/support_chat_text.dart';
 import '../../../model/authentication/privacy_preferences.dart';
 import '../../../viewmodel/authentication/privacy_preferences_controller.dart';
+import '../../shared/top_back_button.dart';
 
 class PrivacyPreferencesPage extends ConsumerStatefulWidget {
   const PrivacyPreferencesPage({super.key});
@@ -87,6 +88,7 @@ class _PrivacyPreferencesPageState
 
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: const Text('Privacy preferences'),
         actions: [
           // An icon keeps the title readable at 320 px with large text; the
@@ -96,6 +98,7 @@ class _PrivacyPreferencesPageState
             onPressed: () => context.pushNamed(AppRoutes.privacyPolicy),
             icon: const Icon(Icons.policy_outlined),
           ),
+          const TopBackButton(),
         ],
       ),
       body: SafeArea(

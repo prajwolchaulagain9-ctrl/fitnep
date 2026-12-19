@@ -23,6 +23,7 @@ import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
 import '../widgets/intake_form_fields.dart';
 import '../widgets/intake_birth_date_dialog.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/top_back_button.dart';
 
 class IntakeEditorPage extends ConsumerStatefulWidget {
   const IntakeEditorPage({
@@ -668,6 +669,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      automaticallyImplyLeading: false,
       title: Text(widget.bmiCheckIn ? 'BMI check-in' : 'Health intake'),
       actions: [
         if (_workspace?.latest != null &&
@@ -682,6 +684,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
             },
             icon: const Icon(Icons.history),
           ),
+        const TopBackButton(),
       ],
     ),
     body: SafeArea(top: false, child: _buildBody(context)),

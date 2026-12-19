@@ -21,6 +21,7 @@ import '../../../viewmodel/notifications/notification_destination_controller.dar
 import '../../../widgets/loading_message.dart';
 import 'plan_comparison_page.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../shared/top_back_button.dart';
 
 final _planHistoryProvider = FutureProvider.autoDispose.family((
   ref,
@@ -93,6 +94,7 @@ class NotificationDestinationPage extends ConsumerWidget {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: Text(
           version == null
               ? _pageTitle
@@ -109,6 +111,7 @@ class NotificationDestinationPage extends ConsumerWidget {
                 ),
               ),
             ),
+          const TopBackButton(),
         ],
       ),
       bottomNavigationBar:
@@ -378,7 +381,11 @@ class _PlanHistoryPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = _planHistoryProvider(planId);
     return Scaffold(
-      appBar: AppBar(title: const Text('Plan Version History')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Plan Version History'),
+        actions: const [TopBackButton()],
+      ),
       body: SafeArea(
         child: ref
             .watch(provider)

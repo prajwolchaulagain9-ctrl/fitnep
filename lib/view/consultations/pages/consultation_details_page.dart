@@ -5,6 +5,7 @@ import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../widgets/consultation_details_view.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../shared/top_back_button.dart';
 
 /// Opened from a consultation notification. Access is enforced by the backend:
 /// clients only see their own consultation and dietitians only assigned ones.
@@ -18,7 +19,11 @@ class ConsultationDetailsPage extends ConsumerWidget {
     final provider = consultationProvider(consultationId);
     final state = ref.watch(provider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Consultation')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Consultation'),
+        actions: const [TopBackButton()],
+      ),
       body: SafeArea(
         top: false,
         child: state.when(

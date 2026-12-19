@@ -56,6 +56,15 @@ Future<PlanMealFeedback?> savePlanMealToLibrary(
   DietPlanMeal meal,
 ) async {
   final draft = LibraryMealDraft.fromPlanMeal(meal);
+  final manualFoods = meal.foods.where((food) => food.isManual).length;
+  if (draft.foods.isEmpty && manualFoods > 0) {
+    return (
+      message:
+          'Manually added foods cannot be saved to the meal library. Add '
+          'catalogue foods to this meal first.',
+      error: true,
+    );
+  }
   final LibraryMealList library;
   try {
     library = await ref.read(mealLibraryRepositoryProvider).list();
@@ -107,7 +116,13 @@ Future<PlanMealFeedback?> savePlanMealToLibrary(
   if (saved == null || !context.mounted) return null;
   ref.invalidate(mealLibraryProvider);
   return (
-    message: 'Saved “${saved.title}” to your meal library.',
+    message:
+        'Saved “${saved.title}” to your meal library.'
+        '${switch (manualFoods) {
+          0 => '',
+          1 => ' 1 manually added food was left out.',
+          _ => ' $manualFoods manually added foods were left out.',
+        }}',
     error: false,
   );
 }

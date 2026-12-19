@@ -62,12 +62,21 @@ class _MealPhotoList extends StatelessWidget {
   final ValueChanged<String> onOpenPhoto;
   final VoidCallback onLoadMore;
 
+  /// The server pages photos by record ID, not by time, so newest first holds
+  /// for the photos loaded so far.
+  List<MealPhoto> get _newestFirst => [...history.photos]
+    ..sort((first, second) => second.recordedAt.compareTo(first.recordedAt));
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     spacing: 8,
     children: [
-      for (final photo in history.photos)
+      if (history.nextCursor != null)
+        const Text(
+          'Not every photo is loaded yet, so a newer one may be missing.',
+        ),
+      for (final photo in _newestFirst)
         _MealPhotoRow(
           key: ValueKey(photo.id),
           photo: photo,

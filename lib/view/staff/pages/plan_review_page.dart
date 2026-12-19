@@ -18,6 +18,7 @@ import '../../nutrition/widgets/plan_comments_section.dart';
 import '../../routes/route_access_gate.dart';
 import '../../shared/status_badges.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/top_back_button.dart';
 
 /// Reviewer view of one submitted plan. It shows every plan day, the nutrition
 /// totals that were stored with the plan, the client's allergies and every
@@ -128,6 +129,7 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
     final detail = ref.watch(planReviewDetailProvider(widget.planId));
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: const Text('Review plan'),
         actions: [
           IconButton(
@@ -140,6 +142,7 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
                   },
             icon: const Icon(Icons.refresh),
           ),
+          const TopBackButton(),
         ],
       ),
       body: SafeArea(
@@ -289,6 +292,7 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
       final days = named.DietPlanDay.readList(plan['days']);
       return [
         DietPlanDaysView(
+          showFoodSource: true,
           days: [
             ...days,
             for (var index = days.length; index < DietPlanDay.count; index++)

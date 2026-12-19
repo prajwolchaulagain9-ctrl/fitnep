@@ -9,6 +9,7 @@ import '../../../viewmodel/nutrition/exchange_lists.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../shared/status_badges.dart';
 import 'exchange_list_form_page.dart';
+import '../../shared/top_back_button.dart';
 
 /// Shown wherever alternatives are listed: FitNEP stores the dietitian's
 /// choices and never compares them.
@@ -115,6 +116,7 @@ class _ExchangeListDetailsPageState
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: const Text('Exchange list'),
         actions: [
           if (!list.isArchived)
@@ -124,6 +126,7 @@ class _ExchangeListDetailsPageState
               onPressed: _busy ? null : _edit,
               icon: const Icon(Icons.edit_outlined),
             ),
+          const TopBackButton(),
         ],
       ),
       body: SafeArea(

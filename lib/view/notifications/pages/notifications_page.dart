@@ -13,6 +13,7 @@ import '../../../viewmodel/notifications/notification_controller.dart';
 import '../../../viewmodel/notifications/notification_navigation.dart';
 import '../widgets/notification_tile.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../shared/top_back_button.dart';
 
 class NotificationsPage extends ConsumerStatefulWidget {
   const NotificationsPage({this.isCustomer = false, super.key});
@@ -65,6 +66,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: Text(
           widget.isCustomer ? 'Notification History' : 'Notifications',
         ),
@@ -74,6 +76,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
               padding: const EdgeInsets.only(right: 16),
               child: Center(child: _UnreadCounter(count: unreadCount)),
             ),
+          const TopBackButton(),
         ],
       ),
       body: SafeArea(

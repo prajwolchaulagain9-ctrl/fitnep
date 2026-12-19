@@ -15,6 +15,7 @@ import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../routes/app_routes.dart';
 import '../widgets/dietitian_meal_adherence_section.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../shared/top_back_button.dart';
 
 /// A dietitian's overview of one assigned client: who they are, where they
 /// are in onboarding, their consultation, and links to the intake and to
@@ -56,7 +57,11 @@ class DietitianClientPage extends ConsumerWidget {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Assigned Client')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Assigned Client'),
+        actions: const [TopBackButton()],
+      ),
       body: SafeArea(
         top: false,
         child: state.when(

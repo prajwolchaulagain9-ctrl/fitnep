@@ -15,6 +15,7 @@ import '../../model/onboarding/client_onboarding_status.dart';
 import '../../viewmodel/onboarding/client_onboarding_providers.dart';
 export '../../model/authorization/role_permissions.dart';
 import 'app_routes.dart';
+import '../shared/top_back_button.dart';
 
 typedef RouteSession = ({
   String uid,
@@ -188,7 +189,11 @@ class _AccessMessage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: AppBar(title: const Text('FitNep')),
+    appBar: AppBar(
+      automaticallyImplyLeading: false,
+      title: const Text('FitNep'),
+      actions: const [TopBackButton()],
+    ),
     body: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),

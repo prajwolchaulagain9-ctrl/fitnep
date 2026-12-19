@@ -16,6 +16,7 @@ class FoodCataloguePicker extends ConsumerStatefulWidget {
     this.initialSlot,
     this.replacing,
     this.allowScheduling = true,
+    this.allowPreparation = false,
     this.hideNutrition = false,
     super.key,
   });
@@ -24,6 +25,9 @@ class FoodCataloguePicker extends ConsumerStatefulWidget {
   final DietPlanMealSlot? initialSlot;
   final DietPlanFood? replacing;
   final bool allowScheduling;
+
+  /// Offers an optional preparation note in the amount dialog.
+  final bool allowPreparation;
 
   /// Hides calories, protein, carbohydrates and fat in the search results
   /// (US21 exchange lists, which never show nutrition). Off everywhere else.
@@ -98,8 +102,12 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
         slot: widget.initialSlot,
         allergenTags: food.allergenTags,
         acknowledgements: saved?.acknowledgements ?? const {},
+        preparation: replacing?.foodId == food.id
+            ? replacing?.preparation
+            : null,
       ),
       allowScheduling: widget.allowScheduling,
+      allowPreparation: widget.allowPreparation,
     );
     if (item != null && mounted) Navigator.of(context).pop(item);
   }
@@ -348,12 +356,14 @@ Future<DietPlanFood?> showFoodAmountDialog(
   BuildContext context,
   DietPlanFood food, {
   bool allowScheduling = true,
+  bool allowPreparation = false,
   Future<DietPlanFood?> Function(DietPlanMealSlot?)? pickReplacement,
 }) => showDialog<DietPlanFood>(
   context: context,
   builder: (_) => _FoodAmountDialog(
     food: food,
     allowScheduling: allowScheduling,
+    allowPreparation: allowPreparation,
     pickReplacement: pickReplacement,
   ),
 );
@@ -362,11 +372,15 @@ class _FoodAmountDialog extends StatefulWidget {
   const _FoodAmountDialog({
     required this.food,
     required this.allowScheduling,
+    this.allowPreparation = false,
     this.pickReplacement,
   });
 
   final DietPlanFood food;
   final bool allowScheduling;
+
+  /// Shows an optional preparation field (day-wise client plans).
+  final bool allowPreparation;
   final Future<DietPlanFood?> Function(DietPlanMealSlot?)? pickReplacement;
 
   @override
@@ -383,6 +397,9 @@ class _FoodAmountDialogState extends State<_FoodAmountDialog> {
   late final _quantity = TextEditingController(
     text: widget.food.amountText ?? '',
   );
+  late final _preparation = TextEditingController(
+    text: widget.food.preparation ?? '',
+  );
   late bool _textMode = widget.food.amountText != null;
   late int _day = widget.food.slot?.day ?? 0;
   late DietPlanMeal? _meal = widget.food.slot?.meal;
@@ -393,6 +410,7 @@ class _FoodAmountDialogState extends State<_FoodAmountDialog> {
   void dispose() {
     _amount.dispose();
     _quantity.dispose();
+    _preparation.dispose();
     super.dispose();
   }
 
@@ -418,17 +436,14 @@ class _FoodAmountDialogState extends State<_FoodAmountDialog> {
 
   void _submit() {
     if (!_form.currentState!.validate()) return;
-    final quantity = DietPlanFood(
-      foodId: widget.food.foodId,
-      name: widget.food.name,
-      unit: widget.food.unit,
+    final preparation = _preparation.text.trim();
+    final quantity = widget.food.withPortion(
       amount: _textMode ? null : double.parse(_amount.text.trim()),
       amountText: _textMode ? _quantity.text.trim() : null,
       slot: _slot,
-      nutrition: widget.food.nutrition,
-      refreshNutrition: widget.food.refreshNutrition,
-      allergenTags: widget.food.allergenTags,
-      acknowledgements: widget.food.acknowledgements,
+      preparation: widget.allowPreparation
+          ? (preparation.isEmpty ? null : preparation)
+          : widget.food.preparation,
     );
     Navigator.of(context).pop(quantity);
   }
@@ -480,6 +495,24 @@ class _FoodAmountDialogState extends State<_FoodAmountDialog> {
                   suffixText: widget.food.unit,
                 ),
                 validator: _validateAmount,
+              ),
+            if (widget.allowPreparation)
+              TextFormField(
+                key: const Key('food_amount_preparation'),
+                controller: _preparation,
+                maxLength: DietPlanFood.maxPreparationLength,
+                minLines: 1,
+                maxLines: 3,
+                keyboardType: TextInputType.text,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Preparation instructions (optional)',
+                  hintText: 'e.g. Soaked for 10 minutes',
+                ),
+                validator: (value) =>
+                    RegExp(r'[\x00-\x1F\x7F]').hasMatch(value ?? '')
+                    ? 'Remove line breaks or control characters.'
+                    : null,
               ),
             if (widget.allowScheduling)
               DropdownButtonFormField<int>(

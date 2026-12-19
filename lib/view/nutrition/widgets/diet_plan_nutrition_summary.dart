@@ -28,6 +28,7 @@ class DietPlanNutritionSummary extends StatelessWidget {
     ).format;
     final values = total.values;
     final excluded = total.excludedPortions;
+    final manual = total.manualPortions;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: isDaily ? colors.primaryContainer : colors.surfaceContainerLow,
@@ -55,7 +56,12 @@ class DietPlanNutritionSummary extends StatelessWidget {
               DefaultTextStyle.merge(
                 style: theme.textTheme.bodySmall?.copyWith(color: foreground),
                 child: values == null
-                    ? const Text('Nutrition totals unavailable')
+                    ? Text(
+                        manual > 0 && excluded == 0
+                            ? 'No calculated totals: manually added foods are '
+                                  'not calculated'
+                            : 'Nutrition totals unavailable',
+                      )
                     : Wrap(
                         spacing: 12,
                         runSpacing: 4,
@@ -72,6 +78,16 @@ class DietPlanNutritionSummary extends StatelessWidget {
                   excluded == 1
                       ? '1 portion excluded'
                       : '$excluded portions excluded',
+                  style: theme.textTheme.bodySmall?.copyWith(color: foreground),
+                ),
+              if (values != null && manual > 0)
+                Text(
+                  manual == 1
+                      ? 'Calculated from catalogue foods. 1 manually added '
+                            'food is not included.'
+                      : 'Calculated from catalogue foods. $manual manually '
+                            'added foods are not included.',
+                  key: const Key('nutrition_summary_manual_note'),
                   style: theme.textTheme.bodySmall?.copyWith(color: foreground),
                 ),
             ],

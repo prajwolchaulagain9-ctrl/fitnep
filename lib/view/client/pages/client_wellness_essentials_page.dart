@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/top_back_button.dart';
 
 /// Wellness Essentials has no approved product information yet, so the page
 /// explains that it is coming. It lists no products and offers no buying.
@@ -10,7 +11,11 @@ class ClientWellnessEssentialsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Wellness Essentials')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Wellness Essentials'),
+        actions: const [TopBackButton()],
+      ),
       body: const SafeArea(
         top: false,
         child: FitEmptyState(

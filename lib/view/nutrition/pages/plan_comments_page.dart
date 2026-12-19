@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/plan_comments_section.dart';
+import '../../shared/top_back_button.dart';
 
 class PlanCommentsPage extends StatelessWidget {
   const PlanCommentsPage({required this.planId, super.key});
@@ -10,7 +11,11 @@ class PlanCommentsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Plan discussion')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Plan discussion'),
+        actions: const [TopBackButton()],
+      ),
       body: SafeArea(
         top: false,
         child: Center(

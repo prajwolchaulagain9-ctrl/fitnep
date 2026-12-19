@@ -12,6 +12,7 @@ import '../sign_out_to_welcome.dart';
 import '../../../widgets/legal_links.dart';
 import '../../../widgets/wellness_illustration.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
+import '../../shared/top_back_button.dart';
 
 class RegistrationPrivacyGate extends ConsumerWidget {
   const RegistrationPrivacyGate({required this.child, this.uid, super.key});
@@ -159,8 +160,9 @@ class _ConsentFormState extends ConsumerState<_ConsentForm> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      automaticallyImplyLeading: false,
       title: const Text('Complete registration'),
-      actions: const [ThemeModeButton()],
+      actions: const [ThemeModeButton(), TopBackButton()],
     ),
     body: SafeArea(
       child: ListView(

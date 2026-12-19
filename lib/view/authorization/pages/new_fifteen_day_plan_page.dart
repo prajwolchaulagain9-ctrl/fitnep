@@ -8,7 +8,8 @@ import '../../../model/shared/nepal_time.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/authorization/diet_plan_creation.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../nutrition/widgets/diet_plan_editor.dart';
+import '../../nutrition/pages/diet_plan_builder_page.dart';
+import '../../nutrition/widgets/plan_start_chooser.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/diet_plan_client_context.dart';
@@ -66,19 +67,43 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
     super.dispose();
   }
 
+  /// Starts a new draft for the chosen client in the Diet Plan Builder,
+  /// blank or from a shared template, like "New diet plan" on the records
+  /// page. The builder checks foods against this client's intake.
   Future<void> _openEditor(String clientId) async {
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (_) => DietPlanEditor(
-        plan: null,
-        onSave: (plan) async {
-          try {
-            await widget.onSave(clientId, plan);
-            return null;
-          } catch (error) {
-            return friendlyErrorMessage(error, action: 'save the diet plan');
-          }
-        },
+    final start = await choosePlanStart(
+      context,
+      templatesAllowed: AuthorizationService(FitNepRole.dietitian)
+          .hasPermission('manage_plan_templates'),
+    );
+    if (start == null || !mounted) return;
+    final template = start.template;
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => DietPlanBuilderPage(
+          clientId: clientId,
+          viewerId: widget.viewerId,
+          title: template?.title ?? '',
+          description: template?.description ?? '',
+          initialDays: template?.days,
+          sourceTemplateTitle: template?.title,
+          onSave: (result) async {
+            final acknowledgements = planFoodAcknowledgements(result.days);
+            try {
+              await widget.onSave(clientId, {
+                'title': result.title,
+                'description': result.description,
+                'days': [for (final day in result.days) day.toJson()],
+                if (acknowledgements.isNotEmpty)
+                  'food_acknowledgements': acknowledgements,
+              });
+              return null;
+            } catch (error) {
+              return friendlyErrorMessage(error, action: 'save the diet plan');
+            }
+          },
+        ),
       ),
     );
     if (mounted && saved == true) Navigator.of(context).pop(clientId);

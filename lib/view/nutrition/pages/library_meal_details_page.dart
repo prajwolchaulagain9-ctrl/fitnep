@@ -11,6 +11,7 @@ import '../../shared/status_badges.dart';
 import '../widgets/diet_plan_nutrition_summary.dart';
 import '../widgets/diet_plan_portions.dart';
 import 'library_meal_form_page.dart';
+import '../../shared/top_back_button.dart';
 
 /// One saved meal: type, status, note, foods with quantities and units, and
 /// its nutrition. Active meals can be edited or archived; archived meals can
@@ -111,6 +112,7 @@ class _LibraryMealDetailsPageState
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: const Text('Saved meal'),
         actions: [
           if (!meal.isArchived)
@@ -120,6 +122,7 @@ class _LibraryMealDetailsPageState
               onPressed: _busy ? null : _edit,
               icon: const Icon(Icons.edit_outlined),
             ),
+          const TopBackButton(),
         ],
       ),
       body: SafeArea(

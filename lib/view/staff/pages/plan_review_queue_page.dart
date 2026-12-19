@@ -10,6 +10,7 @@ import '../../authorization/pages/role_home_page.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/top_back_button.dart';
 
 /// Every submitted plan the signed-in reviewer may see, oldest first.
 class PlanReviewQueuePage extends ConsumerWidget {
@@ -24,16 +25,16 @@ class PlanReviewQueuePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(routeSessionProvider).value;
     final allowed =
-        ref
-            .watch(routeSessionProvider)
-            .value
-            ?.authorization
-            .hasPermission('review_plans') ??
-        false;
+        session?.authorization.hasPermission('review_plans') ?? false;
     if (!allowed) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Plan reviews')),
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          title: const Text('Plan reviews'),
+          actions: const [TopBackButton()],
+        ),
         body: const Center(
           child: Text('You do not have permission to access this feature.'),
         ),
@@ -42,6 +43,7 @@ class PlanReviewQueuePage extends ConsumerWidget {
     final reviews = ref.watch(planReviewQueueProvider);
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: const Text('Plan reviews'),
         actions: [
           IconButton(
@@ -49,9 +51,13 @@ class PlanReviewQueuePage extends ConsumerWidget {
             onPressed: () => _refresh(ref),
             icon: const Icon(Icons.refresh),
           ),
+          const TopBackButton(),
         ],
       ),
-      drawer: const RoleNavigationDrawer(),
+      // Staff come here from Plans or Home and get a back button instead.
+      drawer: session?.role == FitNepRole.staff
+          ? null
+          : const RoleNavigationDrawer(),
       body: SafeArea(
         top: false,
         child: Center(

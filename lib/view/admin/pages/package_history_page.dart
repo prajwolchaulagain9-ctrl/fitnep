@@ -7,6 +7,7 @@ import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../model/admin/package_history_entity.dart';
 import '../../../viewmodel/admin/package_history_controller.dart';
 import '../../../widgets/empty_state_widget.dart';
+import '../../shared/top_back_button.dart';
 
 class PackageHistoryPage extends ConsumerWidget {
   const PackageHistoryPage({super.key});
@@ -18,6 +19,7 @@ class PackageHistoryPage extends ConsumerWidget {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -34,6 +36,7 @@ class PackageHistoryPage extends ConsumerWidget {
             onPressed: state.isLoading ? null : controller.refresh,
             icon: const Icon(Icons.refresh_rounded),
           ),
+          const TopBackButton(),
         ],
       ),
       body: _PackageHistoryBody(state: state, onRefresh: controller.refresh),

@@ -19,25 +19,57 @@ class DietPlanPortionWarning {
 }
 
 /// Asks the dietitian for the written reason required to keep a food that
-/// conflicts with the client's allergies or dietary restrictions.
+/// conflicts with the client's allergies or dietary restrictions. [uses] is
+/// how many uses of the food the reason covers now, this one included, and
+/// [unconfirmedUses] how many others wait for their food checks.
 Future<String?> showDietPlanAcknowledgementDialog(
   BuildContext context, {
   required String foodName,
   required List<String> messages,
+  int uses = 1,
+  int unconfirmedUses = 0,
 }) => showDialog<String>(
   context: context,
-  builder: (_) =>
-      _DietPlanAcknowledgementDialog(foodName: foodName, messages: messages),
+  builder: (_) => _DietPlanAcknowledgementDialog(
+    foodName: foodName,
+    messages: messages,
+    uses: uses,
+    unconfirmedUses: unconfirmedUses,
+  ),
 );
 
 class _DietPlanAcknowledgementDialog extends StatefulWidget {
   const _DietPlanAcknowledgementDialog({
     required this.foodName,
     required this.messages,
+    required this.uses,
+    required this.unconfirmedUses,
   });
 
   final String foodName;
   final List<String> messages;
+  final int uses;
+  final int unconfirmedUses;
+
+  /// Says "all" only when no other use still waits for its checks.
+  String? get coverage {
+    if (unconfirmedUses == 0) {
+      return uses == 1
+          ? null
+          : 'Your reason covers all $uses places in this plan where '
+                '$foodName has the same warning.';
+    }
+    final covered = uses == 1
+        ? 'For now your reason covers only this place.'
+        : 'For now your reason covers $uses places.';
+    final waiting = unconfirmedUses == 1
+        ? '1 other place'
+        : '$unconfirmedUses other places';
+    return '$covered The food checks for $foodName are not confirmed yet in '
+        '$waiting, which may still ask for a reason. Yours is used there too '
+        'if the same warning is confirmed, at the latest when the plan is '
+        'saved.';
+  }
 
   @override
   State<_DietPlanAcknowledgementDialog> createState() =>
@@ -81,6 +113,12 @@ class _DietPlanAcknowledgementDialogState
                       color: theme.colorScheme.error,
                     ),
                   ),
+                ),
+              if (widget.coverage case final coverage?)
+                Text(
+                  coverage,
+                  key: const Key('plan_acknowledgement_uses'),
+                  style: theme.textTheme.bodySmall,
                 ),
               const SizedBox(height: 8),
               TextFormField(
@@ -153,6 +191,7 @@ class DietPlanPortions extends StatelessWidget {
     this.showDailyNutrition = true,
     this.showEmptyDays = false,
     this.warningFor,
+    this.showFoodSource = false,
     super.key,
   });
 
@@ -174,6 +213,11 @@ class DietPlanPortions extends StatelessWidget {
 
   /// Resolves the warning (and acknowledgement state) for a portion index.
   final DietPlanPortionWarning? Function(int index)? warningFor;
+
+  /// For dietitians and staff: says where each food's nutrition comes from
+  /// (calculated from the catalogue, entered by the dietitian, or
+  /// unavailable) and marks manually added foods.
+  final bool showFoodSource;
 
   @override
   Widget build(BuildContext context) {
@@ -266,11 +310,36 @@ class DietPlanPortions extends StatelessWidget {
             Text(
               food.isCustom
                   ? '${food.portionLabel} · Custom'
+                  : food.isManual && showFoodSource
+                  ? '${food.portionLabel} · Added manually'
                   : food.portionLabel,
               style: theme.textTheme.bodySmall,
             ),
-            if (missingNutrition && food.amount != null)
-              Text('Nutrition unavailable', style: theme.textTheme.bodySmall),
+            if (food.preparation case final preparation?)
+              Text(
+                'Preparation: $preparation',
+                style: theme.textTheme.bodySmall,
+              ),
+            if (food.isManual) ...[
+              if (showFoodSource)
+                Text(switch (food.enteredNutrition) {
+                  final entered? => 'Entered nutrition: ${entered.label}',
+                  null => 'Nutrition not entered',
+                }, style: theme.textTheme.bodySmall),
+            ] else if (missingNutrition && food.amount != null)
+              Text('Nutrition unavailable', style: theme.textTheme.bodySmall)
+            else if (showFoodSource)
+              if (DietPlanNutrition.forPortion(
+                    food,
+                    draftCatalogue[food.foodId],
+                  )
+                  case final values?)
+                Text(
+                  'Calculated: ${formatFoodNumber(double.parse(values.caloriesKcal.toStringAsFixed(1)))} kcal',
+                  style: theme.textTheme.bodySmall,
+                )
+              else
+                Text('Nutrition unavailable', style: theme.textTheme.bodySmall),
             if (warning != null && warning.messages.isNotEmpty) ...[
               const SizedBox(height: 4),
               if (warning.acknowledged)

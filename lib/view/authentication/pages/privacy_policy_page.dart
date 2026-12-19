@@ -6,6 +6,7 @@ import '../../../widgets/app_page.dart';
 import '../../../widgets/legal_document.dart';
 import '../../routes/app_routes.dart';
 import '../../../model/authentication/registration_consent.dart';
+import '../../shared/top_back_button.dart';
 
 class PrivacyPolicyPage extends StatelessWidget {
   const PrivacyPolicyPage({this.anchor = '', super.key});
@@ -68,7 +69,11 @@ class _PrivacyPolicyAcceptanceState extends State<_PrivacyPolicyAcceptance> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Privacy Policy')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Privacy Policy'),
+        actions: const [TopBackButton()],
+      ),
       body: SafeArea(
         child: Column(
           children: [

@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../../../model/admin/package_entity.dart';
 import '../../../viewmodel/admin/package_management_controller.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../shared/top_back_button.dart';
 
 class EditPackagePage extends ConsumerStatefulWidget {
   /// The package to edit, passed as route extra.
@@ -83,7 +84,11 @@ class _EditPackagePageState extends ConsumerState<EditPackagePage> {
       },
       child: Scaffold(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        appBar: AppBar(title: const Text('Edit Package')),
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          title: const Text('Edit Package'),
+          actions: const [TopBackButton()],
+        ),
         body: SafeArea(
           top: false,
           child: Form(

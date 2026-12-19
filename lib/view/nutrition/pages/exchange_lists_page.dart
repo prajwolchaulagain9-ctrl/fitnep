@@ -8,6 +8,7 @@ import '../../../widgets/ui/fitnep_ui.dart';
 import '../../shared/status_badges.dart';
 import 'exchange_list_details_page.dart';
 import 'exchange_list_form_page.dart';
+import '../../shared/top_back_button.dart';
 
 /// The group filter: every list, lists without a group, or one group.
 sealed class _GroupFilter {
@@ -87,7 +88,11 @@ class _ExchangeListsPageState extends ConsumerState<ExchangeListsPage> {
         collection != null &&
         !collection.activeFull;
     return Scaffold(
-      appBar: AppBar(title: const Text('Exchange lists')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Exchange lists'),
+        actions: const [TopBackButton()],
+      ),
       floatingActionButton: canCreate
           ? FloatingActionButton.extended(
               key: const Key('exchange_lists_new'),

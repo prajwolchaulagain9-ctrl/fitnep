@@ -7,6 +7,7 @@ import '../../../widgets/ui/fitnep_ui.dart';
 
 import '../../../repo/health_assessment/client_intake_remote_datasource.dart';
 import '../../../repo/health_assessment/intake_history_repository.dart';
+import '../../shared/top_back_button.dart';
 
 class IntakeHistoryPage extends ConsumerStatefulWidget {
   const IntakeHistoryPage({
@@ -86,7 +87,11 @@ class _IntakeHistoryPageState extends ConsumerState<IntakeHistoryPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Intake history')),
+    appBar: AppBar(
+      automaticallyImplyLeading: false,
+      title: const Text('Intake history'),
+      actions: const [TopBackButton()],
+    ),
     body: SafeArea(top: false, child: _buildResults(context)),
   );
 

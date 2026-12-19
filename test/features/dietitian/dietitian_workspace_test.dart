@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:fitnep/view/shared/top_back_button.dart';
+import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/model/consultations/consultation.dart';
 import 'package:fitnep/model/notifications/notification_destination_record.dart';
 import 'package:fitnep/model/shared/nepal_time.dart';
@@ -119,6 +121,12 @@ void main() {
           find.byType(DietitianBottomNavigation),
         );
         expect(bar.current, tab);
+        // Tabs are not deeper pages: no back arrow.
+        expect(
+          find.byKey(TopBackButton.buttonKey),
+          findsNothing,
+          reason: tab.label,
+        );
         expect(tester.takeException(), isNull);
       }
 
@@ -223,12 +231,27 @@ void main() {
         DietitianApi(),
         AppRoutes.dietitianHome,
       );
+      // The avatar opens the account menu. Its Sign out asks first, like
+      // the one in Profile.
       await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ProfileAvatarButton.signOutItemKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sign_out_dialog')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sign_out_cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ProfileAvatarButton.signOutItemKey), findsNothing);
+      expect(router.routeInformationProvider.value.uri.path, '/dietitian/home');
+      await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       expect(
         router.routeInformationProvider.value.uri.path,
         '/account/profile',
       );
+      // Sign out also stays in Profile's top bar.
+      expect(find.byTooltip('Sign out'), findsOneWidget);
       expect(find.byType(ProfilePage), findsOneWidget);
       expect(
         tester

@@ -7,6 +7,7 @@ import '../../../model/authorization/account.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../shared/status_badges.dart';
+import '../../shared/top_back_button.dart';
 
 class UserManagementPage extends ConsumerStatefulWidget {
   const UserManagementPage({super.key});
@@ -239,6 +240,7 @@ class _UserManagementPageState extends ConsumerState<UserManagementPage> {
     final ownId = ref.watch(routeSessionProvider).value?.uid;
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: const Text('Users and roles'),
         actions: [
           IconButton(
@@ -246,6 +248,7 @@ class _UserManagementPageState extends ConsumerState<UserManagementPage> {
             tooltip: 'Refresh',
             icon: const Icon(Icons.refresh),
           ),
+          const TopBackButton(),
         ],
       ),
       body: Column(

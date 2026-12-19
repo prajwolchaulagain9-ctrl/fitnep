@@ -12,6 +12,7 @@ import '../widgets/diet_plan_meal_dialog.dart';
 import '../widgets/diet_plan_meal_widgets.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../shared/top_back_button.dart';
 
 class DietPlanEditorPage extends ConsumerStatefulWidget {
   const DietPlanEditorPage({
@@ -154,7 +155,11 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
         !AuthorizationService(session?.role)
             .hasPermission('manage_diet_plans')) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Diet plan')),
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          title: const Text('Diet plan'),
+          actions: const [TopBackButton()],
+        ),
         body: const Center(
           child: Text('You do not have permission to access this feature.'),
         ),
@@ -171,9 +176,11 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
       canPop: !_saving,
       child: Scaffold(
         appBar: AppBar(
+          automaticallyImplyLeading: false,
           title: Text(
             widget.plan == null ? 'New 15-day diet plan' : 'Edit diet plan',
           ),
+          actions: const [TopBackButton()],
         ),
         body: SafeArea(
           top: false,

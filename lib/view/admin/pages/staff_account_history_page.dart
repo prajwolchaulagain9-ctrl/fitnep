@@ -8,6 +8,7 @@ import '../../routes/route_access_gate.dart';
 import '../../../repo/admin/staff_account_repository.dart';
 import '../../../model/admin/staff_account_entity.dart';
 import '../widgets/staff_records_list.dart';
+import '../../shared/top_back_button.dart';
 
 class StaffAccountHistoryPage extends ConsumerWidget {
   const StaffAccountHistoryPage({super.key});
@@ -18,7 +19,11 @@ class StaffAccountHistoryPage extends ConsumerWidget {
     final repository = ref.watch(staffAccountRepositoryProvider(adminUid));
     final locale = MaterialLocalizations.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Staff account history')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Staff account history'),
+        actions: const [TopBackButton()],
+      ),
       body: SafeArea(
         child: StaffRecordsList<StaffAccountHistoryEntry>(
           load: repository.history,

@@ -13,6 +13,7 @@ import '../../../model/client/published_diet_plan.dart';
 import '../../../model/nutrition/diet_plan_day.dart' as named;
 import '../../../model/nutrition/diet_plan_food.dart' as nutrition;
 import '../../shared/progress_timestamp.dart';
+import '../../../model/nutrition/plan_template.dart';
 import '../../routes/app_routes.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../consultations/widgets/consultation_card.dart';
@@ -29,7 +30,9 @@ import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
 import '../../nutrition/widgets/diet_plan_days_view.dart';
+import '../../nutrition/pages/diet_plan_builder_page.dart';
 import '../../nutrition/widgets/diet_plan_editor.dart';
+import '../../nutrition/widgets/plan_start_chooser.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../nutrition/widgets/plan_changes_requested.dart';
 import '../../routes/route_access_gate.dart';
@@ -47,6 +50,7 @@ import '../../client/widgets/client_plan_content.dart';
 import '../../client/widgets/meal_photo_history_section.dart';
 import '../../client/widgets/client_dashboard_cards.dart';
 import '../../client/widgets/saved_plan_fallback.dart';
+import '../../shared/top_back_button.dart';
 
 class ClientRecordsPage extends ConsumerStatefulWidget {
   const ClientRecordsPage({
@@ -334,10 +338,17 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           .showSnackBar(const SnackBar(content: Text('Draft saved.')));
       return;
     }
-    // Plans saved with food portions but no catalog schedule keep the
-    // portion editor; the 15-day editor preserves those portions as well.
-    if (plan['food_items'] != null ||
-        named.DietPlanDay.isCatalogueDays(plan['days'])) {
+    // Day-wise plans open the Diet Plan Builder. Plans saved as a flat food
+    // list keep the portion editor (a plan keeps one layout for its life).
+    if (named.DietPlanDay.isCatalogueDays(plan['days'])) {
+      await _openPlanBuilder(
+        plan: plan,
+        revisionReason: revisionReason,
+        revisionContext: revisionContext,
+      );
+      return;
+    }
+    if (plan['food_items'] != null) {
       await _editNutritionPlan(
         plan: plan,
         revisionReason: revisionReason,
@@ -351,12 +362,20 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       builder: (context) => _DietPlanEditor(
         plan: plan,
         foodsPath: '$clientPath/diet-plans/food-options',
-        onSave: (submission) => _savePlan({
-          ...submission,
-          'draft': true,
-          'revision': plan['revision'],
-          'revision_reason': ?revisionReason,
-        }, plan: plan),
+        // A refused save keeps the editor open with its written reasons.
+        onSave: (submission) async {
+          final failure = await _savePlan(
+            {
+              ...submission,
+              'draft': true,
+              'revision': plan['revision'],
+              'revision_reason': ?revisionReason,
+            },
+            plan: plan,
+            showPageError: false,
+          );
+          if (failure != null) throw AuthorizationFailure(failure);
+        },
       ),
     );
   }
@@ -391,6 +410,72 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         ),
       ),
     );
+  }
+
+  /// Starts a new plan: blank or from a shared template. Both open the same
+  /// Diet Plan Builder and save a draft through the existing workflow.
+  Future<void> _startNewPlan() async {
+    final viewer = ref.read(routeSessionProvider).value;
+    if (viewer == null || viewer.role != FitNepRole.dietitian || saving) {
+      return;
+    }
+    final start = await choosePlanStart(
+      context,
+      templatesAllowed: AuthorizationService(viewer.role)
+          .hasPermission('manage_plan_templates'),
+    );
+    if (start == null || !mounted) return;
+    await _openPlanBuilder(template: start.template);
+  }
+
+  Future<void> _openPlanBuilder({
+    Map<String, dynamic>? plan,
+    PlanTemplate? template,
+    String? revisionReason,
+    ReturnedPlanRevisionContext? revisionContext,
+  }) async {
+    final viewer = ref.read(routeSessionProvider).value;
+    if (viewer == null || viewer.role != FitNepRole.dietitian) return;
+    // One request ID per new draft, so a retried save never makes a second
+    // plan.
+    final requestId = plan == null ? newPackageRequestId() : null;
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => DietPlanBuilderPage(
+          clientId: widget.clientId,
+          viewerId: viewer.uid,
+          plan: plan,
+          revisionContext: revisionContext,
+          title: plan?['title'] as String? ?? template?.title ?? '',
+          description:
+              plan?['description'] as String? ?? template?.description ?? '',
+          initialDays: plan != null
+              ? named.DietPlanDay.readList(plan['days'])
+              : template?.days,
+          sourceTemplateTitle: template?.title,
+          onSave: (result) {
+            final acknowledgements = planFoodAcknowledgements(result.days);
+            return _savePlan(
+              {
+                'title': result.title,
+                'description': result.description,
+                'days': [for (final day in result.days) day.toJson()],
+                if (acknowledgements.isNotEmpty)
+                  'food_acknowledgements': acknowledgements,
+                'draft': true,
+                if (plan != null) 'version': plan['version'] ?? 1,
+                'request_id': ?requestId,
+                'revision_reason': ?revisionReason,
+              },
+              plan: plan,
+              showPageError: false,
+            );
+          },
+        ),
+      ),
+    );
+    if (saved == true && mounted) _invalidateOnboarding();
   }
 
   Future<void> _openFifteenDayWorkspace() async {
@@ -679,6 +764,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         .hasPermission('manage_consultations');
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: Text(
           isClient
               ? ClientTab.plan.label
@@ -702,6 +788,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
             onPressed: saving ? null : _refresh,
             icon: const Icon(Icons.refresh),
           ),
+          const TopBackButton(),
         ],
       ),
       body: Column(
@@ -886,9 +973,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                                   : _openFifteenDayWorkspace,
                               child: const Text(NewFifteenDayPlanPage.title),
                             ),
-                            FilledButton(
-                              onPressed: saving ? null : _editNutritionPlan,
-                              child: const Text(createNewPlanTitle),
+                            FilledButton.icon(
+                              key: const Key('records_new_diet_plan'),
+                              onPressed: saving ? null : _startNewPlan,
+                              icon: const Icon(Icons.add),
+                              label: const Text('New diet plan'),
                             ),
                           ],
                         ],
@@ -1163,7 +1252,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           Text(description),
           if (portions.isNotEmpty) DietPlanPortions(foods: portions),
           if (hasCatalogueDays)
-            DietPlanDaysView(days: named.DietPlanDay.readList(plan['days'])),
+            DietPlanDaysView(
+              days: named.DietPlanDay.readList(plan['days']),
+              showFoodSource: role != FitNepRole.client,
+            ),
           if (structuredDays.isNotEmpty)
             ExpansionTile(
               title: const Text('15-day meal schedule'),
@@ -1370,6 +1462,11 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
       if (food['acknowledgement'] case final Map acknowledgement)
         food['id'] as String: acknowledgement,
   };
+
+  /// Foods whose saved acknowledgement was cleared with their last use or
+  /// with its conflict. The server still holds it, so saving waits for a new
+  /// reason if they need one again.
+  final clearedAcknowledgements = <String>{};
   late final foodNames = <String, String>{
     for (final food in widget.plan?['foods'] as List? ?? [])
       food['id'] as String: food['name'] as String,
@@ -1392,13 +1489,74 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
     text: widget.plan?['description'] as String?,
   );
 
-  Future<List<Map<String, dynamic>>> _loadFoodOptions() =>
-      ref.read(authorizationRepositoryProvider).all(widget.foodsPath, 'foods');
+  Future<List<Map<String, dynamic>>> _loadFoodOptions() async {
+    final foods = await ref
+        .read(authorizationRepositoryProvider)
+        .all(widget.foodsPath, 'foods');
+    if (mounted) _clearEndedAcknowledgements(foods);
+    return foods;
+  }
+
+  /// Clears acknowledgements of a conflict the server no longer reports, so
+  /// one that returns needs a new reason. Foods missing from the list are
+  /// unknown and keep theirs.
+  void _clearEndedAcknowledgements(List<Map<String, dynamic>> foods) {
+    final options = {for (final food in foods) food['id']: food};
+    bool ended(String id, Map acknowledgement) {
+      final food = options[id];
+      if (food == null) return false;
+      bool missing(String accepted, String current) {
+        final tags = food[current] as List? ?? const [];
+        return (acknowledgement[accepted] as List? ?? const []).any(
+          (tag) => !tags.contains(tag),
+        );
+      }
+
+      return missing('allergens', 'conflicts') ||
+          missing('restrictions', 'restriction_conflicts');
+    }
+
+    pendingAcknowledgements.removeWhere(ended);
+    savedAcknowledgements.removeWhere((id, acknowledgement) {
+      if (!ended(id, acknowledgement)) return false;
+      clearedAcknowledgements.add(id);
+      return true;
+    });
+  }
 
   void _removeFood(Set<String> foods, String id) => setState(() {
     foods.remove(id);
+    _clearUnusedAcknowledgements();
     warning = null;
   });
+
+  Set<String> get _usedFoods => {...unscheduledFoods, ..._ingredients};
+
+  void _clearUnusedAcknowledgements() {
+    final used = _usedFoods;
+    pendingAcknowledgements.removeWhere((id, _) => !used.contains(id));
+    savedAcknowledgements.removeWhere((id, _) {
+      if (used.contains(id)) return false;
+      clearedAcknowledgements.add(id);
+      return true;
+    });
+  }
+
+  /// Names of foods that were added back and still need a new reason.
+  Future<List<String>> _foodsNeedingReason() async {
+    final ids = _usedFoods
+        .where(clearedAcknowledgements.contains)
+        .where((id) => !pendingAcknowledgements.containsKey(id))
+        .toSet();
+    if (ids.isEmpty) return const [];
+    return [
+      for (final food in await foodOptions)
+        if (ids.contains(food['id']) &&
+            ((food['conflicts'] as List).isNotEmpty ||
+                (food['restriction_conflicts'] as List? ?? []).isNotEmpty))
+          food['name'] as String,
+    ];
+  }
 
   Future<void> _acknowledge(
     String id,
@@ -1488,7 +1646,19 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
     if (!formKey.currentState!.validate()) return;
     setState(() => saving = true);
     try {
-      final foodIds = {...unscheduledFoods, ..._ingredients};
+      final needReason = await _foodsNeedingReason();
+      if (!mounted) return;
+      if (needReason.isNotEmpty) {
+        setState(() {
+          saving = false;
+          warning =
+              'Write a new reason before saving: ${needReason.join(', ')}. '
+              'A food that was removed and added back, or whose warning '
+              'changed, needs a new acknowledgement.';
+        });
+        return;
+      }
+      final foodIds = _usedFoods;
       final acknowledgements = pendingAcknowledgements.entries
           .where((entry) => foodIds.contains(entry.key))
           .map((entry) => entry.value)
@@ -1580,6 +1750,7 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
                   ? null
                   : () => setState(() {
                       dayMeals.removeAt(mealIndex);
+                      _clearUnusedAcknowledgements();
                       mealIndex = 0;
                       warning = null;
                     }),

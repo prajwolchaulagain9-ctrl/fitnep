@@ -17,6 +17,7 @@ import '../../../repo/admin/client_assignment_repository.dart';
 import '../../../repo/admin/staff_account_repository.dart';
 import '../../routes/app_routes.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/top_back_button.dart';
 
 class ClientProfilePage extends ConsumerWidget {
   final String clientId;
@@ -189,6 +190,7 @@ class ClientProfilePage extends ConsumerWidget {
   ) {
     final client = state.client!;
     return SliverAppBar(
+      automaticallyImplyLeading: false,
       // Taller with large text so the name and status still fit.
       expandedHeight:
           136 + 64 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 2.5),
@@ -205,6 +207,7 @@ class ClientProfilePage extends ConsumerWidget {
           icon: const Icon(Icons.refresh_rounded),
           onPressed: controller.refresh,
         ),
+        const TopBackButton(),
       ],
     );
   }

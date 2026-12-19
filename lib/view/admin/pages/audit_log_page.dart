@@ -11,6 +11,7 @@ import '../../../viewmodel/admin/audit_log_controller.dart';
 import '../widgets/audit_log_tile.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../shared/top_back_button.dart';
 
 const _nepalOffset = Duration(hours: 5, minutes: 45);
 const _filterLabels = {
@@ -189,6 +190,7 @@ class _AuditLogPageState extends ConsumerState<AuditLogPage> {
     final plan = _filters['plan_id'];
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: Text(plan == null ? 'Audit log' : 'Plan timeline'),
         actions: [
           IconButton(
@@ -216,6 +218,7 @@ class _AuditLogPageState extends ConsumerState<AuditLogPage> {
                 ),
               ],
             ),
+          const TopBackButton(),
         ],
       ),
       body: SafeArea(
@@ -372,6 +375,7 @@ class LegacyAuditLogPage extends ConsumerWidget {
     final state = ref.watch(auditLogControllerProvider);
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: const Text('Legacy authorization log'),
         actions: [
           IconButton(
@@ -379,6 +383,7 @@ class LegacyAuditLogPage extends ConsumerWidget {
             tooltip: 'Refresh',
             onPressed: () => ref.invalidate(auditLogControllerProvider),
           ),
+          const TopBackButton(),
         ],
       ),
       body: state.when(

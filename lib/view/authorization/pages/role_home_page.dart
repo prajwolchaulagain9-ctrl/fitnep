@@ -9,6 +9,7 @@ import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
 import '../../authentication/confirm_sign_out.dart';
 import '../../authentication/widgets/dashboard_sign_out_button.dart';
+import '../../shared/top_back_button.dart';
 
 typedef RoleMenuItem = ({
   String label,
@@ -133,7 +134,14 @@ List<RoleMenuItem> menusForRole(
     plansReview: plansReview,
   );
   return roleMenuItems
-      .where((item) => authorization.hasPermission(item.permission))
+      .where(
+        (item) =>
+            authorization.hasPermission(item.permission) &&
+            // Payments are verified from the Admin dashboard only, so staff
+            // get no link to them even with a payment grant.
+            !(role == FitNepRole.staff &&
+                item.path == AppRoutes.adminPackageApprovals),
+      )
       .toList();
 }
 
@@ -143,8 +151,9 @@ class RoleHomePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
     appBar: AppBar(
+      automaticallyImplyLeading: false,
       title: Text('${role.label} dashboard'),
-      actions: const [DashboardSignOutButton()],
+      actions: const [DashboardSignOutButton(), TopBackButton()],
     ),
     drawer: const RoleNavigationDrawer(),
     body: ListView(

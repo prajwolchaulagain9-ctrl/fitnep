@@ -12,6 +12,7 @@ import '../../../widgets/loading_message.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../shared/status_badges.dart';
+import '../../shared/top_back_button.dart';
 
 class PackageManagementPage extends ConsumerWidget {
   const PackageManagementPage({super.key});
@@ -24,6 +25,7 @@ class PackageManagementPage extends ConsumerWidget {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: const Text('Package Management'),
         actions: [
           IconButton(
@@ -42,6 +44,7 @@ class PackageManagementPage extends ConsumerWidget {
             onPressed: state.isLoading ? null : controller.refresh,
             icon: const Icon(Icons.refresh_rounded),
           ),
+          const TopBackButton(),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(

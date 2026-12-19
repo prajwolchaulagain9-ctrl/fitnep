@@ -24,6 +24,7 @@ import '../../account/widgets/account_header.dart';
 import '../../authentication/confirm_sign_out.dart';
 import '../../authentication/widgets/dashboard_sign_out_button.dart';
 import '../../notifications/widgets/notification_settings.dart';
+import '../../shared/top_back_button.dart';
 
 /// How the signed-in person signs in ("Google", "Email and password"), or
 /// null when it cannot be read (for example before Firebase is ready).
@@ -83,6 +84,14 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   @override
   void initState() {
     super.initState();
+    // Show the profile already loaded this session at once, then refresh it.
+    // Starting from an empty page every time made the page (and its top bar)
+    // jump from a loading state to the profile on each visit.
+    final cached = ref.read(ownProfileProvider).value;
+    if (cached != null) {
+      _applyAccount(cached.data);
+      loading = false;
+    }
     _load();
   }
 
@@ -101,7 +110,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       final profile = await ref.read(ownProfileProvider.notifier).refresh();
       if (mounted) {
         setState(() {
-          _applyAccount(profile.data);
+          // Never overwrite details the person started editing meanwhile.
+          if (account == null || !_dirty) _applyAccount(profile.data);
           loading = false;
           loadError = null;
           error = null;
@@ -242,11 +252,12 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     final current = account;
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: const Text('My profile'),
-        // The account hub is the client's only sign-out, so it stays
-        // available while the profile is loading or could not be loaded
-        // (for example offline).
-        actions: [if (current == null) const DashboardSignOutButton()],
+        // Sign out stays at the top right in every state (loading, loaded,
+        // offline). It used to show only until the profile loaded, so it
+        // appeared briefly and then disappeared.
+        actions: const [DashboardSignOutButton(), TopBackButton()],
       ),
       body: switch ((loading, current)) {
         (true, null) => const FitLoadingState(label: 'Loading your profile'),

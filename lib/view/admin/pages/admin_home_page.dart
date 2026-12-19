@@ -16,6 +16,7 @@ import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/admin_bottom_navigation.dart';
 import '../../../viewmodel/account/own_profile_controller.dart';
+import '../../shared/top_back_button.dart';
 
 /// The admin's home screen. It only shows figures the backend returns in
 /// full: the pending payment queue and the packages on sale. It never loads
@@ -58,8 +59,9 @@ class _AdminHomePageState extends ConsumerState<AdminHomePage> {
     return Scaffold(
       drawer: const RoleNavigationDrawer(),
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         titleSpacing: 16,
-        actions: const [DashboardSignOutButton()],
+        actions: const [DashboardSignOutButton(), TopBackButton()],
         title: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [

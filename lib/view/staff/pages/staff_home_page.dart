@@ -2,32 +2,38 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../model/packages/payment_models.dart';
-import '../../../repo/packages/package_repository.dart';
 import '../../../viewmodel/account/own_profile_controller.dart';
-import '../../../viewmodel/admin/admin_dashboard_summary.dart';
+import '../../../viewmodel/admin/admin_dashboard_summary.dart'
+    show greetingName;
 import '../../../viewmodel/notifications/notification_controller.dart';
-import '../../../widgets/fitnep_wordmark.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../widgets/wellness_illustration.dart';
-import '../../authentication/widgets/dashboard_sign_out_button.dart';
-import '../../authorization/pages/role_home_page.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
+import '../../shared/role_dashboard_app_bar.dart';
 import '../widgets/staff_bottom_navigation.dart';
 
-/// The staff member's home screen. It shows only complete figures: the
-/// unread count from the notification list loaded for this session and,
-/// for staff who may verify payments, the unpaged pending payment queue.
-/// It never loads the paged assigned-client list or audit records.
+/// The staff member's home screen: greeting, three summary cards and the
+/// tools their access allows.
+///
+/// It never loads the paged assigned-client list, diet plans (one audited
+/// read per client) or payments. Payment verification belongs to the Admin
+/// dashboard, so nothing here refers to it.
 class StaffHomePage extends ConsumerStatefulWidget {
   const StaffHomePage({super.key});
+
+  /// Prefix of the top bar keys: `staff_home_notifications`,
+  /// `staff_home_notifications_badge` and `staff_home_profile`.
+  static const keyPrefix = 'staff_home';
 
   @override
   ConsumerState<StaffHomePage> createState() => _StaffHomePageState();
 }
 
 class _StaffHomePageState extends ConsumerState<StaffHomePage> {
+  /// Space above each Home section header.
+  static const _sectionGap = 24.0;
+
   final _scrollController = ScrollController();
 
   @override
@@ -51,45 +57,24 @@ class _StaffHomePageState extends ConsumerState<StaffHomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final session = ref.watch(routeSessionProvider).value;
-    final canVerifyPayments =
-        session?.authorization.hasPermission('verify_payments') ?? false;
     final name = greetingName(ownDisplayName(ref));
     return Scaffold(
-      drawer: const RoleNavigationDrawer(),
-      appBar: AppBar(
-        titleSpacing: 16,
-        actions: const [DashboardSignOutButton()],
-        title: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FitNepWordmark(width: 32),
-            SizedBox(width: 9),
-            Flexible(
-              child: Text(
-                'Staff dashboard',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
+      // Appearance and sign-out (with its confirmation) are in Profile.
+      appBar: RoleDashboardAppBar(
+        title: 'Staff dashboard',
+        keyPrefix: StaffHomePage.keyPrefix,
+        onNotifications: () => context.push(AppRoutes.notifications),
+        onProfile: () => context.push(AppRoutes.ownProfile),
       ),
-      bottomNavigationBar: StaffBottomNavigation(onReselect: _scrollToTop),
+      bottomNavigationBar: StaffBottomNavigation(
+        current: StaffTab.home,
+        onReselect: _scrollToTop,
+      ),
       body: SafeArea(
         top: false,
         child: RefreshIndicator(
-          onRefresh: () async {
-            final pending = paymentReviewQueueProvider(PaymentStatus.pending);
-            if (canVerifyPayments) ref.invalidate(pending);
-            await Future.wait([
+          onRefresh: () =>
               ref.read(notificationControllerProvider.notifier).refresh(),
-              if (canVerifyPayments)
-                ref
-                    .read(pending.future)
-                    .then<void>((_) {}, onError: (Object _) {}),
-            ]);
-          },
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
@@ -101,11 +86,11 @@ class _StaffHomePageState extends ConsumerState<StaffHomePage> {
                 children: [
                   _Greeting(name: name),
                   const SizedBox(height: 16),
-                  _Tiles(showPayments: canVerifyPayments),
-                  const SizedBox(height: 20),
-                  const SectionHeader(title: 'Shortcuts'),
+                  const _SummaryCards(),
+                  const SizedBox(height: _sectionGap),
+                  const SectionHeader(title: 'Tools'),
                   const SizedBox(height: 12),
-                  const _Shortcuts(),
+                  const _Tools(),
                 ],
               ),
             ),
@@ -150,8 +135,8 @@ class _Greeting extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Assigned clients, notifications and the tasks your '
-                  'access allows.',
+                  'Clients, diet plans, messages and meal photos for your '
+                  'assigned clients.',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colors.onSurfaceVariant,
                     height: 1.45,
@@ -170,141 +155,134 @@ class _Greeting extends StatelessWidget {
   }
 }
 
-/// Summary tiles. The pending-payment tile, and therefore its request, only
-/// exists while the staff member may verify payments.
-class _Tiles extends ConsumerWidget {
-  const _Tiles({required this.showPayments});
+/// Total clients, Published plans and Today's shift in one horizontally
+/// scrolling row of fixed-width cards (wider with large text).
+///
+/// The backend has no source for these figures yet: there is no staff count
+/// endpoint, no cross-client plan count and no shift data. Each card shows
+/// "—" and "Not available yet" and still opens its tab. Never put a partial
+/// count or a sample value here; a staff summary endpoint (like
+/// `GET /dietitian/dashboard-summary`) needs the owner's approval first.
+class _SummaryCards extends StatelessWidget {
+  const _SummaryCards();
 
-  final bool showPayments;
+  static const _cardWidth = 160.0;
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final notifications = ref.watch(notificationControllerProvider);
-    final unread = ref.watch(unreadNotificationCountProvider);
-    final tiles = [
-      StatTile(
-        key: const Key('staff_home_unread_tile'),
-        icon: Icons.notifications_none_rounded,
-        label: 'Unread notifications',
-        value: notifications.hasValue ? '$unread' : '–',
-        caption: switch (notifications) {
-          AsyncValue(hasValue: true) when unread > 0 => 'Open notifications',
-          AsyncValue(hasValue: true) => 'All caught up',
-          AsyncValue(hasError: true) => 'Could not load',
-          _ => 'Loading',
-        },
-        tone: unread > 0 ? FitTone.info : FitTone.brand,
-        onTap: () => context.go(AppRoutes.notifications),
-      ),
-      if (showPayments) const _PendingPaymentsTile(),
-    ];
-    if (tiles.length == 1) return tiles.single;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final textScale = MediaQuery.textScalerOf(context).scale(1);
-        if (constraints.maxWidth < 360 * textScale.clamp(1, 1.6)) {
-          return Column(
-            children: [tiles[0], const SizedBox(height: 12), tiles[1]],
-          );
-        }
-        return IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: tiles[0]),
-              const SizedBox(width: 12),
-              Expanded(child: tiles[1]),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _PendingPaymentsTile extends ConsumerWidget {
-  const _PendingPaymentsTile();
+  static const _cards = [
+    (
+      key: Key('staff_home_clients_tile'),
+      icon: Icons.people_alt_outlined,
+      label: 'Total clients',
+      tab: StaffTab.clients,
+    ),
+    (
+      key: Key('staff_home_plans_tile'),
+      icon: Icons.restaurant_menu_rounded,
+      label: 'Published plans',
+      tab: StaffTab.plans,
+    ),
+    (
+      key: Key('staff_home_shift_tile'),
+      icon: Icons.schedule_rounded,
+      label: "Today's shift",
+      tab: StaffTab.shifts,
+    ),
+  ];
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final pending = ref
-        .watch(paymentReviewQueueProvider(PaymentStatus.pending))
-        .whenData(summarizePendingPayments);
-    final summary = pending.value;
-    final localizations = MaterialLocalizations.of(context);
-    return StatTile(
-      key: const Key('staff_home_pending_tile'),
-      icon: Icons.payments_outlined,
-      label: 'Pending payments',
-      value: summary == null ? '–' : '${summary.pendingCount}',
-      caption: switch (summary?.oldestWaitingSince) {
-        final since? => 'Oldest from ${localizations.formatShortDate(since)}',
-        _ when pending.hasError => 'Could not load',
-        _ when summary != null => 'Nothing to verify',
-        _ => 'Loading',
-      },
-      tone: (summary?.pendingCount ?? 0) > 0 ? FitTone.warning : FitTone.brand,
-      onTap: () => context.go(AppRoutes.adminPackageApprovals),
-    );
-  }
-}
-
-/// Shortcuts filtered by the same permission rules as the drawer, so Home
-/// never offers a page the staff member cannot open.
-class _Shortcuts extends ConsumerWidget {
-  const _Shortcuts();
-
-  /// Shown in this order; paths not listed here are not shortcuts.
-  static const _subtitles = {
-    AppRoutes.assignedClients: 'Contact details and onboarding progress',
-    AppRoutes.planReviews: 'Submitted plans waiting for review',
-    AppRoutes.adminPackageApprovals: 'Verify or reject payment proof',
-    AppRoutes.auditLog: 'Sign-ins, changes and plan timelines',
-    AppRoutes.notifications: 'Assignments, reviews and updates',
-    AppRoutes.ownProfile: 'Personal details and account',
-  };
-
-  /// Pages that have their own bottom tab are opened with `go`.
-  static const _tabPaths = {
-    AppRoutes.assignedClients,
-    AppRoutes.adminPackageApprovals,
-    AppRoutes.notifications,
-    AppRoutes.ownProfile,
-  };
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final session = ref.watch(routeSessionProvider).value;
-    final items = {
-      for (final item in menusForRole(
-        session?.role,
-        auditRead: session?.auditRead ?? false,
-        paymentsVerify: session?.paymentsVerify ?? false,
-        plansReview: session?.plansReview ?? false,
-      ))
-        item.path: item,
-    };
-    return Column(
-      children: [
-        for (final path in _subtitles.keys)
-          if (items[path] case final item?)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: FitCard(
-                key: ValueKey('staff_home_shortcut_$path'),
-                padding: EdgeInsets.zero,
-                child: ListTile(
-                  leading: IconBadge(icon: item.icon),
-                  title: Text(item.label),
-                  subtitle: Text(_subtitles[path]!),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => _tabPaths.contains(path)
-                      ? context.go(path)
-                      : context.push(path),
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
+    return SingleChildScrollView(
+      key: const Key('staff_home_stats'),
+      scrollDirection: Axis.horizontal,
+      clipBehavior: Clip.none,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            for (final card in _cards)
+              SizedBox(
+                width: _cardWidth * scale,
+                child: StatTile(
+                  key: card.key,
+                  icon: card.icon,
+                  label: card.label,
+                  value: '—',
+                  caption: 'Not available yet',
+                  onTap: () => context.go(card.tab.path),
                 ),
               ),
-            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Pages without their own tab, filtered by the same permission rules as
+/// their routes, so Home never offers a page the staff member cannot open.
+class _Tools extends ConsumerWidget {
+  const _Tools();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final authorization = ref.watch(routeSessionProvider).value?.authorization;
+    bool allowed(String permission) =>
+        authorization?.hasPermission(permission) ?? false;
+    return Column(
+      children: [
+        const _Tool(
+          path: AppRoutes.staffMealPhotos,
+          icon: Icons.photo_library_outlined,
+          title: 'Meal photos',
+          subtitle: 'Follow the meals your clients share',
+        ),
+        if (allowed('review_plans'))
+          const _Tool(
+            path: AppRoutes.planReviews,
+            icon: Icons.fact_check_outlined,
+            title: 'Plan reviews',
+            subtitle: 'Submitted plans waiting for review',
+          ),
+        if (allowed('view_audit_logs'))
+          const _Tool(
+            path: AppRoutes.auditLog,
+            icon: Icons.policy_outlined,
+            title: 'Audit logs',
+            subtitle: 'Sign-ins, changes and plan timelines',
+          ),
       ],
     );
   }
+}
+
+class _Tool extends StatelessWidget {
+  const _Tool({
+    required this.path,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final String path;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: FitCard(
+      key: ValueKey('staff_home_shortcut_$path'),
+      padding: EdgeInsets.zero,
+      child: ListTile(
+        leading: IconBadge(icon: icon),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => context.push(path),
+      ),
+    ),
+  );
 }

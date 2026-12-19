@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:fitnep/model/authorization/account.dart';
 import 'package:fitnep/model/health_assessment/client_intake.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/nutrition/food_catalogue_repository.dart';
@@ -18,6 +21,10 @@ class _CatalogueApi extends Fake implements AuthorizationRepository {
   final queries = <String>[];
   Map<String, dynamic>? customFood;
 
+  /// Further catalogue foods, as ID to current allergen tags.
+  Map<String, List<String>> tagged = const {};
+  bool fail = false;
+
   @override
   Future<Map<String, dynamic>> request(
     String path, {
@@ -33,8 +40,24 @@ class _CatalogueApi extends Fake implements AuthorizationRepository {
     expect(path, 'food-catalogue');
     final search = query!['search'] as String;
     queries.add(search);
+    if (fail) {
+      throw const AuthorizationFailure('Could not read the food catalogue.');
+    }
     return {
       'foods': [
+        for (final MapEntry(key: id, value: tags) in tagged.entries)
+          {
+            'id': id,
+            'name': id,
+            'standard_portion_size': 100,
+            'standard_portion_unit': 'g',
+            'calories_kcal': 100,
+            'protein_g': 1,
+            'carbohydrates_g': 1,
+            'fat_g': 1,
+            'allergen_tags': tags,
+            'is_custom': id.startsWith('custom-'),
+          },
         if (customFood case final food? when food['name'] == search) food,
         if (search == '' || search == 'चिउरा')
           {
@@ -90,6 +113,7 @@ Future<void> _openEditor(
   String? clientId,
   String? viewerId,
   ClientIntake? intake,
+  Future<void>? intakeReady,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -114,6 +138,7 @@ Future<void> _openEditor(
           clientIntakeProvider.overrideWith((ref, access) async {
             expect(access.clientId, clientId);
             expect(access.viewerId, viewerId);
+            await intakeReady;
             return intake;
           }),
       ],
@@ -1389,4 +1414,679 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  group('catalogue allergen tags', () {
+    // The server's order (`planFoodAllergenTags`): current catalogue tags for
+    // the exact food ID, then the saved tags. Fictional foods only.
+    Map<String, dynamic> food(
+      String id,
+      String name, {
+      List<String>? tags,
+      List<Map<String, String>>? acknowledgements,
+      (int, String)? slot,
+      String? preparation,
+    }) => {
+      'food_id': id,
+      'name': name,
+      'unit': 'g',
+      'amount': 50,
+      'allergen_tags': ?tags,
+      'acknowledgements': ?acknowledgements,
+      if (slot != null) 'slot': {'day': slot.$1, 'meal': slot.$2},
+      'preparation': ?preparation,
+      // With nutrition, only the allergen check needs the catalogue.
+      'nutrition': {
+        'standard_portion_size': 100,
+        'calories_kcal': 100,
+        'protein_g': 1,
+        'carbohydrates_g': 1,
+        'fat_g': 1,
+      },
+    };
+    final notice = find.byKey(const Key('plan_editor_tags_unconfirmed'));
+    final anyConflict = find.textContaining('Allergy conflict');
+
+    Future<List<Map<String, dynamic>>> open(
+      WidgetTester tester,
+      _CatalogueApi api,
+      List<Map<String, dynamic>> foods, {
+      List<String> allergies = const ['Milk'],
+      String restrictions = 'None',
+      bool dayWise = false,
+      Size size = const Size(900, 900),
+      Future<void>? intakeReady,
+    }) async {
+      final submissions = <Map<String, dynamic>>[];
+      await _openEditor(
+        tester,
+        theme: AppTheme.light,
+        size: size,
+        api: api,
+        clientId: 'client',
+        viewerId: 'dietitian',
+        intakeReady: intakeReady,
+        intake: ClientIntake(
+          clientId: 'client',
+          allergies: allergies,
+          medicalConditions: const [],
+          sections: [
+            ClientIntakeSection(
+              title: 'Restrictions',
+              fields: [
+                ClientIntakeField(
+                  label: 'Dietary restrictions',
+                  value: restrictions,
+                ),
+              ],
+            ),
+          ],
+          submittedAt: null,
+          updatedAt: null,
+        ),
+        plan: {
+          'title': 'Older plan',
+          'description': 'Test plan.',
+          if (dayWise)
+            'days': [
+              {
+                'meals': [
+                  {'title': 'Lunch', 'items': foods},
+                ],
+              },
+            ]
+          else
+            'food_items': foods,
+        },
+        onSave: (data) async {
+          submissions.add(data);
+          return null;
+        },
+      );
+      return submissions;
+    }
+
+    Future<void> save(WidgetTester tester) async {
+      await tester.ensureVisible(find.text('Save plan'));
+      await tester.tap(find.text('Save plan'));
+      await tester.pumpAndSettle();
+    }
+
+    for (final dayWise in [false, true]) {
+      final layout = dayWise ? 'day-wise' : 'flat';
+      final scope = dayWise ? 'Day 1, Lunch: ' : '';
+
+      testWidgets('current tags replace outdated saved tags ($layout)', (
+        tester,
+      ) async {
+        final api = _CatalogueApi()
+          ..tagged = {
+            'old-dessert': [],
+            'trail-mix': ['peanut'],
+          };
+        await open(
+          tester,
+          api,
+          [
+            food('old-dessert', 'Old dessert', tags: ['milk']),
+            food('trail-mix', 'Trail mix', tags: ['soy']),
+          ],
+          allergies: ['Milk', 'Peanuts', 'Soy'],
+          dayWise: dayWise,
+        );
+        expect(api.queries, ['']);
+        expect(anyConflict, findsOneWidget);
+        expect(
+          find.text('${scope}Trail mix - Allergy conflict: peanut'),
+          findsOneWidget,
+        );
+        expect(notice, findsNothing);
+      });
+    }
+
+    testWidgets('missing saved tags use the current catalogue tags', (
+      tester,
+    ) async {
+      final api = _CatalogueApi()
+        ..tagged = {
+          'paneer-plain': ['milk'],
+        };
+      // Reported in Nepali: the conflict ID is still allergy:milk.
+      await open(
+        tester,
+        api,
+        [food('paneer-plain', 'Paneer')],
+        allergies: ['दूध'],
+      );
+      expect(find.text('Paneer - Allergy conflict: milk'), findsOneWidget);
+      expect(notice, findsNothing);
+    });
+
+    testWidgets('a food no longer listed falls back to its saved tags', (
+      tester,
+    ) async {
+      await open(tester, _CatalogueApi(), [
+        food('retired-dessert', 'Retired dessert', tags: ['milk']),
+      ]);
+      expect(
+        find.text('Retired dessert - Allergy conflict: milk'),
+        findsOneWidget,
+      );
+      expect(notice, findsNothing);
+    });
+
+    testWidgets('an unlisted food without tags is flagged, not cleared', (
+      tester,
+    ) async {
+      await open(tester, _CatalogueApi(), [
+        food('retired-dessert', 'Retired dessert'),
+      ]);
+      expect(anyConflict, findsNothing);
+      expect(
+        find.descendant(
+          of: notice,
+          matching: find.textContaining(
+            'may be incomplete for Retired dessert: the FitNep catalogue no '
+            'longer lists this food',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('plan_editor_tags_retry')), findsNothing);
+    });
+
+    testWidgets('custom and manual foods only use their own tags', (
+      tester,
+    ) async {
+      final tagged = 'custom-${'a' * 64}';
+      final untagged = 'custom-${'b' * 64}';
+      final api = _CatalogueApi()
+        ..tagged = {
+          tagged: [],
+          untagged: ['milk'],
+        };
+      await open(tester, api, [
+        food(tagged, 'House shake', tags: ['milk']),
+        food(untagged, 'House mix'),
+        food('manual-typedmix1', 'Typed mix', tags: ['milk']),
+      ]);
+      expect(api.queries, isEmpty);
+      expect(anyConflict, findsNWidgets(2));
+      expect(find.text('House shake - Allergy conflict: milk'), findsOneWidget);
+      expect(find.text('Typed mix - Allergy conflict: milk'), findsOneWidget);
+      expect(notice, findsNothing);
+    });
+
+    testWidgets('custom foods keep their tags once the catalogue is loaded', (
+      tester,
+    ) async {
+      final custom = 'custom-${'a' * 64}';
+      final api = _CatalogueApi()..tagged = {custom: [], 'plain-rice': []};
+      await open(tester, api, [
+        food(custom, 'House shake', tags: ['milk']),
+        food('plain-rice', 'Plain rice'),
+      ]);
+      expect(api.queries, ['']);
+      expect(anyConflict, findsOneWidget);
+      expect(find.text('House shake - Allergy conflict: milk'), findsOneWidget);
+    });
+
+    testWidgets('a failed load is shown, invents nothing and can be retried', (
+      tester,
+    ) async {
+      final api = _CatalogueApi()
+        ..fail = true
+        ..tagged = {
+          'old-dessert': [],
+          'paneer-plain': ['milk'],
+        };
+      await open(tester, api, [
+        food('old-dessert', 'Old dessert', tags: ['milk']),
+        food('paneer-plain', 'Paneer'),
+      ], size: const Size(320, 700));
+      expect(
+        find.textContaining(
+          'may be incomplete for Old dessert, Paneer: the food catalogue '
+          'could not be loaded, so their current allergens are not known.',
+        ),
+        findsOneWidget,
+      );
+      // Saved tags still warn; nothing is claimed for the untagged food.
+      expect(anyConflict, findsOneWidget);
+      expect(find.text('Old dessert - Allergy conflict: milk'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      api.fail = false;
+      final retry = find.byKey(const Key('plan_editor_tags_retry'));
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(api.queries, ['', '']);
+      expect(notice, findsNothing);
+      expect(anyConflict, findsOneWidget);
+      expect(find.text('Paneer - Allergy conflict: milk'), findsOneWidget);
+    });
+
+    testWidgets('a failed load is also shown for dietary restrictions only', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        _CatalogueApi()..fail = true,
+        [food('old-dessert', 'Old dessert')],
+        allergies: const [],
+        restrictions: 'Vegan',
+      );
+      expect(notice, findsOneWidget);
+    });
+
+    testWidgets('a conflict from current tags is acknowledged and saved', (
+      tester,
+    ) async {
+      final api = _CatalogueApi()
+        ..tagged = {
+          'trail-mix': ['peanut'],
+          'paneer-plain': ['milk'],
+        };
+      final submissions = await open(
+        tester,
+        api,
+        [
+          food('trail-mix', 'Trail mix', tags: ['soy']),
+          food(
+            'paneer-plain',
+            'Paneer',
+            tags: ['milk'],
+            acknowledgements: [
+              {'conflict': 'allergy:milk', 'reason': 'Agreed earlier.'},
+            ],
+          ),
+        ],
+        allergies: ['Milk', 'Peanuts'],
+      );
+      // The saved reason still covers the same conflict.
+      expect(find.text('Food warning acknowledged.'), findsOneWidget);
+      final acknowledge = find.text('Acknowledge');
+      await tester.ensureVisible(acknowledge);
+      await tester.tap(acknowledge);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(
+          TextFormField,
+          'Reason for keeping this food (required)',
+        ),
+        'Confirmed by the doctor.',
+      );
+      await tester.tap(find.text('Confirm acknowledgement'));
+      await tester.pumpAndSettle();
+      expect(find.text('Food warning acknowledged.'), findsNWidgets(2));
+      await save(tester);
+      expect(submissions.single['food_acknowledgements'], [
+        {
+          'food_id': 'trail-mix',
+          'conflict': 'allergy:peanut',
+          'reason': 'Confirmed by the doctor.',
+        },
+        {
+          'food_id': 'paneer-plain',
+          'conflict': 'allergy:milk',
+          'reason': 'Agreed earlier.',
+        },
+      ]);
+      // Tags are never sent: the server resolves them.
+      expect(submissions.single['food_items'], [
+        {'food_id': 'trail-mix', 'amount': 50.0},
+        {'food_id': 'paneer-plain', 'amount': 50.0},
+      ]);
+    });
+
+    // Fix 7: as on the server, one reason covers every use of the same food
+    // ID with the same conflict.
+    group('repeated foods', () {
+      const reason = 'Confirmed by the doctor.';
+      const saved = [
+        {'conflict': 'allergy:milk', 'reason': 'Agreed earlier.'},
+      ];
+      final acknowledged = find.text('Food warning acknowledged.');
+      final acknowledgeButton = find.text('Acknowledge');
+      final uses = find.byKey(const Key('plan_acknowledgement_uses'));
+      _CatalogueApi catalogue() => _CatalogueApi()
+        ..tagged = {
+          'paneer-plain': ['milk'],
+          'paneer-other': ['milk'],
+        };
+      Map<String, dynamic> paneer({
+        (int, String)? slot,
+        String? preparation,
+        List<Map<String, String>>? acknowledgements,
+      }) => food(
+        'paneer-plain',
+        'Paneer',
+        tags: ['milk'],
+        slot: slot,
+        preparation: preparation,
+        acknowledgements: acknowledgements,
+      );
+      Map<String, String> entry(
+        String id, {
+        String conflict = 'allergy:milk',
+        String text = reason,
+      }) => {'food_id': id, 'conflict': conflict, 'reason': text};
+
+      Future<void> tap(WidgetTester tester, Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> acknowledgeFirst(
+        WidgetTester tester, {
+        int covers = 1,
+        String text = reason,
+      }) async {
+        await tap(tester, acknowledgeButton.first);
+        if (covers == 1) {
+          expect(uses, findsNothing);
+        } else {
+          expect(
+            tester.widget<Text>(uses).data,
+            contains('covers all $covers places'),
+          );
+        }
+        await tester.enterText(
+          find.widgetWithText(
+            TextFormField,
+            'Reason for keeping this food (required)',
+          ),
+          text,
+        );
+        await tap(tester, find.text('Confirm acknowledgement'));
+      }
+
+      Future<void> addPaneer(WidgetTester tester) async {
+        await tap(tester, find.text('Add food'));
+        await tap(tester, find.text('paneer-plain'));
+        await tap(tester, find.text('Use amount'));
+      }
+
+      testWidgets('one reason covers other meals, days and unscheduled uses', (
+        tester,
+      ) async {
+        final submissions = await open(tester, catalogue(), [
+          paneer(slot: (1, 'breakfast')),
+          paneer(slot: (1, 'dinner')),
+          paneer(slot: (3, 'lunch')),
+          paneer(),
+        ]);
+        expect(acknowledgeButton, findsNWidgets(4));
+        await acknowledgeFirst(tester, covers: 4);
+        expect(acknowledgeButton, findsNothing);
+        expect(acknowledged, findsNWidgets(4));
+        await save(tester);
+        expect(submissions.single['food_acknowledgements'], [
+          entry('paneer-plain'),
+        ]);
+      });
+
+      testWidgets('other food IDs with the same name stay separate', (
+        tester,
+      ) async {
+        final custom = 'custom-${'a' * 64}';
+        final submissions = await open(tester, catalogue(), [
+          paneer(),
+          food('paneer-other', 'Paneer', tags: ['milk']),
+          food(custom, 'Paneer', tags: ['milk']),
+          food('manual-paneer01', 'Paneer', tags: ['milk']),
+        ]);
+        await acknowledgeFirst(tester);
+        expect(acknowledged, findsOneWidget);
+        expect(acknowledgeButton, findsNWidgets(3));
+        await save(tester);
+        expect(submissions.single['food_acknowledgements'], [
+          entry('paneer-plain'),
+        ]);
+      });
+
+      testWidgets('another conflict on the same food needs its own reason', (
+        tester,
+      ) async {
+        final submissions = await open(
+          tester,
+          catalogue(),
+          [paneer(), paneer(preparation: 'Fried in peanut oil')],
+          allergies: ['Milk', 'Peanuts'],
+        );
+        await acknowledgeFirst(tester, covers: 2);
+        expect(acknowledged, findsOneWidget);
+        expect(find.text('Paneer - Allergy conflict: milk'), findsNothing);
+        expect(find.text('Paneer - Allergy conflict: peanut'), findsOneWidget);
+        await acknowledgeFirst(tester, text: 'Oil is peanut-free.');
+        expect(acknowledged, findsNWidgets(2));
+        await save(tester);
+        expect(submissions.single['food_acknowledgements'], [
+          entry('paneer-plain'),
+          entry(
+            'paneer-plain',
+            conflict: 'allergy:peanut',
+            text: 'Oil is peanut-free.',
+          ),
+        ]);
+      });
+
+      testWidgets('removing the acknowledged row keeps the other covered', (
+        tester,
+      ) async {
+        final submissions = await open(tester, catalogue(), [
+          paneer(slot: (1, 'breakfast')),
+          paneer(slot: (2, 'dinner')),
+        ]);
+        await acknowledgeFirst(tester, covers: 2);
+        await tap(tester, find.byTooltip('Remove Paneer').first);
+        expect(acknowledged, findsOneWidget);
+        expect(acknowledgeButton, findsNothing);
+
+        // Added again while a use remains: still covered.
+        await addPaneer(tester);
+        expect(acknowledged, findsNWidgets(2));
+        await save(tester);
+        expect(submissions.single['food_acknowledgements'], [
+          entry('paneer-plain'),
+        ]);
+      });
+
+      testWidgets('a food added back after its last use needs a new reason', (
+        tester,
+      ) async {
+        // Also for a reason saved with the plan, which the picker copies.
+        final submissions = await open(tester, catalogue(), [
+          paneer(acknowledgements: saved),
+        ]);
+        expect(acknowledged, findsOneWidget);
+        await tap(tester, find.byTooltip('Remove Paneer'));
+        await addPaneer(tester);
+        expect(acknowledged, findsNothing);
+        expect(acknowledgeButton, findsOneWidget);
+        await acknowledgeFirst(tester);
+        await save(tester);
+        expect(submissions.single['food_acknowledgements'], [
+          entry('paneer-plain'),
+        ]);
+      });
+
+      testWidgets('custom and manual foods share by their own exact ID', (
+        tester,
+      ) async {
+        final custom = 'custom-${'a' * 64}';
+        const manual = 'manual-typedmix1';
+        final submissions = await open(tester, _CatalogueApi(), [
+          food(custom, 'House shake', tags: ['milk']),
+          food(custom, 'House shake', tags: ['milk'], slot: (2, 'lunch')),
+          food(manual, 'Typed mix', tags: ['milk']),
+          food(manual, 'Typed mix', tags: ['milk'], slot: (2, 'lunch')),
+        ]);
+        expect(acknowledgeButton, findsNWidgets(4));
+        await acknowledgeFirst(tester, covers: 2);
+        expect(acknowledged, findsNWidgets(2));
+        expect(acknowledgeButton, findsNWidgets(2));
+        await acknowledgeFirst(tester, covers: 2);
+        expect(acknowledged, findsNWidgets(4));
+        await save(tester);
+        expect(
+          submissions.single['food_acknowledgements'],
+          unorderedEquals([entry(custom), entry(manual)]),
+        );
+      });
+
+      testWidgets('saved reasons survive an amount change and saving again', (
+        tester,
+      ) async {
+        final submissions = await open(tester, catalogue(), [
+          paneer(acknowledgements: saved, slot: (1, 'lunch')),
+          paneer(acknowledgements: saved, slot: (2, 'lunch')),
+        ]);
+        expect(acknowledged, findsNWidgets(2));
+        await tap(tester, find.text('Paneer').first);
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Assigned amount'),
+          '75',
+        );
+        await tap(tester, find.text('Use amount'));
+        expect(find.text('75 g'), findsOneWidget);
+        expect(acknowledged, findsNWidgets(2));
+        await save(tester);
+        expect(submissions.single['food_acknowledgements'], [
+          entry('paneer-plain', text: 'Agreed earlier.'),
+        ]);
+      });
+
+      testWidgets('a failed catalogue leaves the other uses to confirm', (
+        tester,
+      ) async {
+        final api = catalogue()..fail = true;
+        final submissions = await open(tester, api, [
+          paneer(slot: (1, 'lunch')),
+          paneer(slot: (2, 'lunch')),
+        ]);
+        await tap(tester, acknowledgeButton.first);
+        expect(
+          tester.widget<Text>(uses).data,
+          allOf(contains('only this place'), contains('1 other place,')),
+        );
+        await tester.enterText(
+          find.widgetWithText(
+            TextFormField,
+            'Reason for keeping this food (required)',
+          ),
+          reason,
+        );
+        await tap(tester, find.text('Confirm acknowledgement'));
+        expect(acknowledged, findsOneWidget);
+        expect(acknowledgeButton, findsOneWidget);
+
+        api.fail = false;
+        await tap(tester, find.byKey(const Key('plan_editor_tags_retry')));
+        expect(acknowledged, findsNWidgets(2));
+        expect(acknowledgeButton, findsNothing);
+        await save(tester);
+        expect(submissions.single['food_acknowledgements'], [
+          entry('paneer-plain'),
+        ]);
+      });
+
+      testWidgets('an ended reason in a flat plan reaches no other food', (
+        tester,
+      ) async {
+        final custom = 'custom-${'a' * 64}';
+        final submissions = await open(
+          tester,
+          catalogue(),
+          [
+            paneer(
+              acknowledgements: [
+                ...saved,
+                {'conflict': 'allergy:peanut', 'reason': 'Old oil.'},
+              ],
+            ),
+            food(custom, 'Peanut mix', tags: ['peanut']),
+          ],
+          allergies: ['Milk', 'Peanuts'],
+        );
+        // The ended peanut reason reaches neither this food nor the other ID.
+        expect(acknowledged, findsOneWidget);
+        expect(acknowledgeButton, findsOneWidget);
+        await save(tester);
+        expect(submissions.single['food_acknowledgements'], [
+          entry('paneer-plain', text: 'Agreed earlier.'),
+        ]);
+      });
+
+      // The server keeps only the reasons sent with the foods (Fix 8), so a
+      // plan sends those it cannot confirm have ended.
+      for (final dayWise in [false, true]) {
+        testWidgets('a plan keeps its reasons while the intake loads '
+            '(${dayWise ? 'day-wise' : 'flat'})', (tester) async {
+          final submissions = await open(
+            tester,
+            catalogue(),
+            [paneer(acknowledgements: saved)],
+            allergies: const [],
+            dayWise: dayWise,
+            intakeReady: Completer<void>().future,
+          );
+          await save(tester);
+          expect(submissions.single['food_acknowledgements'], [
+            entry('paneer-plain', text: 'Agreed earlier.'),
+          ]);
+        });
+
+        testWidgets('every saved reason is sent even when no check finds its '
+            'conflict (${dayWise ? 'day-wise' : 'flat'})', (tester) async {
+          final submissions = await open(
+            tester,
+            catalogue()..fail = true,
+            [
+              paneer(
+                acknowledgements: [
+                  ...saved,
+                  {'conflict': 'restriction:vegan', 'reason': reason},
+                ],
+              ),
+              food(
+                'paneer-other',
+                'Paneer',
+                tags: ['milk'],
+                acknowledgements: saved,
+              ),
+            ],
+            allergies: const [],
+            dayWise: dayWise,
+          );
+          expect(acknowledged, findsNothing);
+          await save(tester);
+          expect(submissions.single['food_acknowledgements'], [
+            entry('paneer-plain', text: 'Agreed earlier.'),
+            entry('paneer-plain', conflict: 'restriction:vegan'),
+            entry('paneer-other', text: 'Agreed earlier.'),
+          ]);
+        });
+
+        testWidgets('a plan drops the reasons for ended conflicts '
+            '(${dayWise ? 'day-wise' : 'flat'})', (tester) async {
+          final submissions = await open(tester, catalogue(), [
+            paneer(
+              acknowledgements: [
+                ...saved,
+                {'conflict': 'restriction:vegan', 'reason': reason},
+              ],
+            ),
+          ], dayWise: dayWise);
+          expect(acknowledged, findsOneWidget);
+          await save(tester);
+          expect(submissions.single['food_acknowledgements'], [
+            entry('paneer-plain', text: 'Agreed earlier.'),
+          ]);
+        });
+      }
+    });
+  });
 }

@@ -6,6 +6,7 @@ import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../widgets/consultation_details_view.dart';
+import '../../shared/top_back_button.dart';
 
 /// The client's consultations: upcoming first, then past ones. Consultations
 /// are scheduled by the care team, so the client cannot book here.
@@ -27,7 +28,11 @@ class ClientConsultationsPage extends ConsumerWidget {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Consultations')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Consultations'),
+        actions: const [TopBackButton()],
+      ),
       body: SafeArea(
         top: false,
         child: RefreshIndicator(
