@@ -1,6 +1,9 @@
 import { normalizeFoodName, PlanFoodItem, planFoodAllergenTags } from "./food_catalogue";
 
 // Ingredient names from catalogue tags and common wording in intake answers.
+// Parity requirement: the Flutter builder mirrors this table, `categories` and
+// the matching below in lib/model/nutrition/day_plan_food_checks.dart, so its
+// conflict IDs equal the server's. Change both together.
 // https://www.fda.gov/food/buy-store-serve-safe-food/food-allergies-what-you-need-know
 const names = [
   ["milk", "dairy", "whey", "casein", "dudh", "दूध", "dahi", "दही", "curd", "yogurt", "yoghurt"],
@@ -45,15 +48,54 @@ export function foodsMatchingReportedAllergies(foods: readonly PlanFoodItem[], r
   const hasReportedNut = [...allergens].some(allergen => allergen === "peanut" ||
     allergen === "tree nut" || categories.get(allergen) === "tree nut");
 
-  const matches = foods.filter(food => planFoodAllergenTags(food).some(tag => {
-    const normalized = normalizeFoodName(tag);
-    if (!normalized) return false;
-    const allergen = aliases.get(normalized);
-    if (!allergen) return answers.some(answer => answer.includes(` ${normalized} `));
-    const category = categories.get(allergen) ?? allergen;
-    return allergens.has(allergen) || allergens.has(category) ||
-      (allergens.has("nut") && (category === "tree nut" || allergen === "peanut")) ||
-      (allergen === "nut" && hasReportedNut);
-  }));
+  const matches = foods.filter(food => typedText(food).some(text => answers.some(answer => text.includes(answer))) ||
+    allergyTerms(food).some(tag => {
+      const normalized = normalizeFoodName(tag);
+      if (!normalized) return false;
+      const allergen = aliases.get(normalized);
+      if (!allergen) return answers.some(answer => answer.includes(` ${normalized} `));
+      const category = categories.get(allergen) ?? allergen;
+      return allergens.has(allergen) || allergens.has(category) ||
+        (allergens.has("nut") && (category === "tree nut" || allergen === "peanut")) ||
+        (allergen === "nut" && hasReportedNut);
+    }));
   return [...new Set(matches.map(food => food.name))];
+}
+
+/**
+ * What a food is checked against: its allergen tags, plus any allergen named
+ * in a manually typed food's name or in a preparation note ("cooked with
+ * milk"). A catalogue food without a preparation note is checked exactly as
+ * before: by its catalogue tags only.
+ */
+function allergyTerms(food: TypedFood): string[] {
+  return [...planFoodAllergenTags(food), ...typedAllergenMentions(food)];
+}
+
+type TypedFood = PlanFoodItem & { source?: unknown; preparation?: unknown };
+
+/**
+ * Allergen names written in a manual food's name or a preparation note
+ * ("cooked with milk"), as typed. Catalogue tags are not included.
+ */
+export function typedAllergenMentions(food: TypedFood): string[] {
+  return typedText(food).flatMap(text => [...text.matchAll(mentions)].map(match => match[0].trim()));
+}
+
+/**
+ * True when the typed text alone (a manual food's name or a preparation
+ * note) matches a reported allergy, including a whole written answer such
+ * as "mushroom" in "Mushroom soup".
+ */
+export function typedTextMatchesReportedAllergies(food: TypedFood, reported: unknown): boolean {
+  if (!typedText(food).length) return false;
+  return foodsMatchingReportedAllergies([{ ...food, food_id: "typed-text-check", allergen_tags: [] }], reported).length > 0;
+}
+
+/** Typed text, normalized and padded: a manual food's name and any preparation note. */
+function typedText(food: TypedFood): string[] {
+  return [
+    ...(food.source === "manual" ? [food.name] : []),
+    ...(typeof food.preparation === "string" ? [food.preparation] : []),
+  ].map(text => ` ${normalizeFoodName(text)} `);
 }

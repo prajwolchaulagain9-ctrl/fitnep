@@ -74,6 +74,9 @@ export async function listAssignedDietitianClients(
       return { entry, row: {
         id, full_name: entry.client.full_name, email: entry.client.email,
         package_status: packageStatus, plan_status: entry.planStatus,
+        // A count only, from the plans already read for the status; no plan
+        // content. Null when the client does not share nutrition records.
+        plan_count: entry.shared ? entry.plans.length : null,
         intake_status: facts.intakeStatus, onboarding,
         last_activity_at: latestDate(
           entry.lastActivityAt, entry.data.assigned_at, entry.data.updated_at,

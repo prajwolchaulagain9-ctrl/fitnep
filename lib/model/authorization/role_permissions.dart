@@ -66,6 +66,7 @@ abstract final class FitNepPermissions {
       'view_consultation_agenda',
       'manage_meal_library',
       'manage_exchange_lists',
+      'manage_plan_templates',
       'discuss_diet_plans',
     },
     FitNepRole.admin: {
@@ -120,13 +121,15 @@ String? permissionForRoute(String path) {
   if (path == '/client/home' ||
       path == '/client/meals' ||
       path == '/client/explore' ||
-      // UI-only Support Chat placeholder: no chat data, so the dashboard
-      // permission; the real chat uses use_support_chat on its API calls.
+      // The client's own chat page. Staff hold use_support_chat too, so this
+      // stays client only; the server checks use_support_chat on each call.
       path == '/client/support-chat' ||
       path.startsWith('/client/explore/')) {
     return 'view_client_dashboard';
   }
-  if (path == '/staff/home') return 'view_staff_dashboard';
+  // Every staff workspace page is staff only. The client data inside still
+  // needs its own permission, assignment and consent on each API call.
+  if (path.startsWith('/staff/')) return 'view_staff_dashboard';
   if (path == '/dietitian/home') return 'view_dietitian_dashboard';
   if (path == '/admin/home') return 'view_admin_dashboard';
   if (path == '/account/profile') return 'view_own_profile';
@@ -142,6 +145,7 @@ String? permissionForRoute(String path) {
   if (path == '/dietitian/consultations') return 'view_consultation_agenda';
   if (path == '/dietitian/meal-library') return 'manage_meal_library';
   if (path == '/dietitian/exchange-lists') return 'manage_exchange_lists';
+  if (path == '/dietitian/plan-templates') return 'manage_plan_templates';
   if (path.startsWith('/dietitian/assigned-clients/')) {
     return 'view_assigned_client_records';
   }

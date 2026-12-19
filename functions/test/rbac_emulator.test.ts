@@ -1634,6 +1634,49 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     denied(await get(preview, "staff").expect("Content-Type", /json/));
     assert.equal(downloads, 5);
   });
+  it("pages meal photos without gaps and refuses everyone else on every photo URL form", async () => {
+    await extraStaff("never-assigned");
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff", "ceo"] }).expect(200);
+    await request(api).patch("/privacy/preferences").set(bearer("client")).send({ share_meal_photos: true }).expect(200);
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=", "base64");
+    const ids = Array.from({ length: 53 }, (_, index) => `photo-${String(index).padStart(3, "0")}`);
+    const batch = db.batch();
+    for (const id of ids) {
+      batch.set(db.doc(`client_records/client/meal-photos/${id}`),
+        { details: { content_type: "image/png" }, recorded_at: Timestamp.now(), photo: png });
+    }
+    await batch.commit();
+
+    const path = "/clients/client/records/meal-photos";
+    const first = (await request(api).get(path).set(bearer("staff")).expect(200)).body.data;
+    const second = (await request(api).get(path).query({ after: first.next_cursor }).set(bearer("staff")).expect(200)).body.data;
+    assert.deepEqual([...first.records, ...second.records].map((record: { id: string }) => record.id), ids);
+    assert.equal(second.next_cursor, null);
+
+    const urls = [path, `${path}?after=${first.next_cursor}`, `${path}/photo-000`, `${path}/photo-000/photo`,
+      "/CLIENTS/client/RECORDS/meal-photos/photo-000/PHOTO/"];
+    const refusedAll = async (uid: string) => {
+      for (const url of urls) {
+        const response = await request(api).get(url).set(bearer(uid));
+        denied(response);
+        // The refusal says nothing about the photos, the client's choices or the server.
+        assert.deepEqual(Object.keys(response.body).sort(), ["code", "error"]);
+        assert.equal(response.body.error, "You do not have permission to access this feature.");
+        await request(api).head(url).set(bearer(uid)).expect(403);
+      }
+    };
+    for (const url of urls) await request(api).get(url).expect(401);
+    for (const uid of ["never-assigned", "other", "dietitian", "ceo"]) await refusedAll(uid);
+    // Consent withdrawn between two pages: the next page is already refused.
+    await request(api).patch("/privacy/preferences").set(bearer("client")).send({ share_meal_photos: false }).expect(200);
+    await refusedAll("staff");
+    await request(api).patch("/privacy/preferences").set(bearer("client")).send({ share_meal_photos: true }).expect(200);
+    await request(api).get(urls[1]!).set(bearer("staff")).expect(200);
+    await db.doc("users/staff").update({ account_status: "inactive" });
+    await refusedAll("staff");
+  });
+
   it("rejects clients, staff and dietitians at administrative endpoints and logs all attempts", async () => {
     for (const uid of ["client", "staff", "dietitian"]) {
       denied(await request(api).get("/admin/users").set(bearer(uid)));
@@ -3092,6 +3135,68 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const history = await request(api).get(`${historyPath}/1`).set(bearer("dietitian")).expect(200);
     assert.deepEqual(history.body.data.diet_plan.foods, revised.body.data.plan.foods);
   });
+  it("keeps an untouched early plan's acknowledgement and audits a new written reason", async () => {
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_nutrition_records: true }).expect(200);
+    await db.doc("client_intakes/client").set({ client_id: "client", status: "submitted", allergies: ["Peanuts"],
+      restrictions: { dietary_restrictions: "None" } });
+    await db.doc("food_catalog/peanut-bar").set({ name: "Peanut bar", allergens: ["Peanuts"], restriction_conflicts: [] });
+    const path = "/clients/client/diet-plans";
+    // The payload of the app's earliest editor (_DietPlanEditor).
+    const draft = { title: "Early plan", description: "Lunch plan.", draft: true, food_ids: [],
+      meal_days: scheduled("peanut-bar") };
+    const written = (reason: string) =>
+      ({ food_acknowledgements: [{ food_id: "peanut-bar", allergens: ["Peanuts"], reason }] });
+    const created = (await request(api).post(path).set(bearer("dietitian"))
+      .send({ ...draft, ...written("First reason") }).expect(201)).body.data.plan;
+    const audited = async () => (await db.collection("audit_events")
+      .where("action", "==", "plan.allergy_acknowledged").get()).docs
+      .map(doc => ({ plan: doc.get("target_id"), food: doc.get("food_id"), actor: doc.get("actor_id"),
+        revision: doc.get("revision"), reason: doc.get("acknowledgement_reason") }))
+      .sort((a, b) => a.revision - b.revision);
+    const save = async (revision: number, extra = {}) => (await request(api).patch(`${path}/${created.id}`)
+      .set(bearer("dietitian")).send({ ...draft, revision, ...extra }).expect(200)).body.data.plan;
+
+    const untouched = await save(created.revision);
+    assert.deepEqual(untouched.foods, created.foods);
+    assert.deepEqual(untouched.foods[0].acknowledgement, { dietitian_id: "dietitian", allergens: ["Peanuts"] });
+    const first = { plan: created.id, food: "peanut-bar", actor: "dietitian", revision: created.revision,
+      reason: "First reason" };
+    assert.deepEqual(await audited(), [first]);
+
+    // Removed and added back in the app: the new reason is sent and audited once.
+    const renewed = await save(untouched.revision, written("New reason"));
+    assert.deepEqual(renewed.foods, created.foods);
+    assert.deepEqual(await audited(), [first, { ...first, revision: renewed.revision, reason: "New reason" }]);
+    await request(api).patch(`${path}/${created.id}`).set(bearer("dietitian"))
+      .send({ action: "submit", revision: renewed.revision }).expect(200);
+  });
+  it("drops an early plan's acknowledgement once its conflict ends", async () => {
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_nutrition_records: true }).expect(200);
+    const intake = db.doc("client_intakes/client");
+    await intake.set({ client_id: "client", status: "submitted", allergies: ["Peanuts"],
+      restrictions: { dietary_restrictions: "None" } });
+    await db.doc("food_catalog/peanut-bar").set({ name: "Peanut bar", allergens: ["Peanuts"], restriction_conflicts: [] });
+    const path = "/clients/client/diet-plans";
+    const draft = { title: "Early plan", description: "Lunch plan.", draft: true, food_ids: [],
+      meal_days: scheduled("peanut-bar") };
+    const written = { food_acknowledgements: [{ food_id: "peanut-bar", allergens: ["Peanuts"], reason: "Doctor agreed" }] };
+    const created = (await request(api).post(path).set(bearer("dietitian"))
+      .send({ ...draft, ...written }).expect(201)).body.data.plan;
+    const save = (revision: number, extra = {}) => request(api).patch(`${path}/${created.id}`)
+      .set(bearer("dietitian")).send({ ...draft, revision, ...extra });
+    await intake.update({ allergies: [] });
+    const ended = (await save(created.revision).expect(200)).body.data.plan;
+    assert.deepEqual(ended.foods, [{ id: "peanut-bar", name: "Peanut bar" }]);
+    await intake.update({ allergies: ["Peanuts"] });
+    assert.match((await save(ended.revision).expect(400)).body.error, /Allergy conflict detected: Peanut bar contains Peanuts/);
+    await save(ended.revision, written).expect(200);
+  });
   it("checks vegetarian and vegan meal plan food tags before adding and submitting", async () => {
     await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
       .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
@@ -4146,21 +4251,105 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     denied(await media().get(`/clients/client/records/meal-photos/${finished.id}/photo`).set(bearer("dietitian")));
   });
 
+  it("answers 503 and saves nothing when transaction contention outlasts a photo upload, then saves a retry once", async () => {
+    await openChat();
+    await shareMealPhotos();
+    const meal = await seedMealPhotoPlan();
+    await sendChat("client", "Opening message").expect(201);
+    const { deps } = cloudinaryFake();
+    let failure: object | undefined;
+    // Each transaction runs completely, then fails as Firestore does when its own retries run out.
+    const contended = new Proxy(db, {
+      get(target, key) {
+        if (key === "runTransaction") {
+          return (update: (transaction: FirebaseFirestore.Transaction) => Promise<unknown>) =>
+            target.runTransaction(async transaction => {
+              const result = await update(transaction);
+              if (failure) throw failure;
+              return result;
+            }, { maxAttempts: 1 });
+        }
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const contendedApi = (storage?: ConstructorParameters<typeof FirestorePrivateRecordsStore>[3]) =>
+      request(createNotificationApp({
+        ...deps,
+        privateRecordsStore: new FirestorePrivateRecordsStore(
+          contended, deps.privacyPreferencesRepository, new FirestoreAuditWriter(db), storage),
+      }));
+    const assets = new Map<string, Buffer>();
+    const storage = {
+      async write(id: string, photo: Buffer) { assets.set(id, photo); },
+      async read(id: string) { return assets.get(id)!; },
+    };
+    const targets = [contendedApi(), contendedApi(storage)];   // stored in Firestore, and in Cloudinary
+    let saved = 1;
+    for (const [index, target] of targets.entries()) {
+      const key = `chat-contended-000${index}`;
+      const upload = () => scheduledPhoto(key, meal, otherPng(40 + index), target);
+      failure = Object.assign(new Error("10 ABORTED: Transaction lock timeout."), { code: 10 });
+      for (const send of [upload, () => plainPhoto(otherPng(50 + index), target)]) {
+        const refused = await send().expect(503);
+        assert.deepEqual(refused.body, { error: "Photo storage is temporarily unavailable." });
+      }
+      assert.equal(assets.size, 0);
+      assert.equal((await db.collection("private_photo_uploads").get()).size, 0);
+      assert.equal((await photoRecords()).length, saved - 1);
+      assert.equal((await storedMessages()).length, saved);
+      assert.equal((await sentAudits()).length, saved);
+
+      // Only contention is reported this way: other failures stay server errors.
+      failure = new Error("Synthetic defect.");
+      const logged = console.error;
+      console.error = () => {};
+      try {
+        await upload().expect(500);
+      } finally {
+        console.error = logged;
+      }
+      failure = undefined;
+      await upload().expect(201);
+      await upload().expect(201);
+      saved += 1;
+      assert.deepEqual((await storedMessages()).map(doc => doc.get("sequence")),
+        Array.from({ length: saved }, (_, position) => position + 1));
+    }
+    await assertOneMessagePerPhoto();
+  });
+
   it("keeps sequences unique and gapless when photos and texts arrive together, with content-free audits", async () => {
     await openChat();
     await shareMealPhotos();
     const meal = await seedMealPhotoPlan();
     await sendChat("client", "Opening message").expect(201);
     const { media } = cloudinaryFake();
-    const responses = await Promise.all([
-      ...Array.from({ length: 4 }, (_, index) => scheduledPhoto(`chat-mixed-inline-${String(index).padStart(5, "0")}`,
+    // Fixed upload and request IDs, so a refused request can be sent again as a client would.
+    const sends = [
+      ...Array.from({ length: 4 }, (_, index) => () => scheduledPhoto(`chat-mixed-inline-${String(index).padStart(5, "0")}`,
         meal, otherPng(10 + index))),
-      ...Array.from({ length: 4 }, (_, index) => scheduledPhoto(`chat-mixed-cloud-${String(index).padStart(6, "0")}`,
+      ...Array.from({ length: 4 }, (_, index) => () => scheduledPhoto(`chat-mixed-cloud-${String(index).padStart(6, "0")}`,
         meal, otherPng(20 + index), media())),
-      ...Array.from({ length: 6 }, (_, index) => sendChat(index % 2 ? "staff" : "client", `Mixed text ${index}`)),
-    ]);
+      ...Array.from({ length: 6 }, (_, index) => () => sendChat(index % 2 ? "staff" : "client", `Mixed text ${index}`,
+        `mixed-text-request-${index}`)),
+    ];
+    const responses = await Promise.all(sends.map(send => send()));
     for (const response of responses) assert([201, 503].includes(response.status), `${response.status} ${JSON.stringify(response.body)}`);
+    // Accepted ones are all stored, and a refused text stored nothing.
+    const accepted = responses.filter(response => response.status === 201).length;
+    const burst = await storedMessages();
+    assert.equal(burst.length, accepted + 1);
+    // Sending every request again, one at a time, saves the refused ones and repeats none.
+    for (const send of sends) assert([200, 201].includes((await send()).status));
     const stored = await storedMessages();
+    assert.equal(stored.length, sends.length + 1);
+    assert.equal((await photoMessages()).length, 8);
+    // Messages saved in the burst keep their place; the later ones follow them.
+    assert.deepEqual(stored.slice(0, burst.length).map(doc => doc.id), burst.map(doc => doc.id));
+    // Sequence order is also the order in which the server saved them.
+    const savedAt = stored.map(doc => doc.createTime.toMillis());
+    assert.deepEqual(savedAt, [...savedAt].sort((first, second) => first - second));
     assert.deepEqual(stored.map(doc => doc.get("sequence")), Array.from({ length: stored.length }, (_, index) => index + 1));
     assert.equal(new Set(stored.map(doc => doc.id)).size, stored.length);
     assert.equal((await db.doc("conversations/client").get()).get("message_count"), stored.length);

@@ -19,6 +19,8 @@ import {
   firstValidPublication, intakeHistoryFields, planHistoryFields, planVersionHistoryFields,
 } from "../src/support_chat_unlock";
 import { FirestoreAuditWriter } from "../src/audit";
+import { createCustomFood } from "../src/custom_foods";
+import { AuthenticatedUser } from "../src/domain";
 
 function catalogueDetails(foodId: string) {
   return planFoodDetails(foodCatalogueSeed.find(food => food.id === foodId)!);
@@ -1218,8 +1220,19 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual(findItem(acknowledgedDraft, "rohu-raw").acknowledgements,
       [{ conflict: "restriction:vegetarian", reason: "Temporary vegetarian exception" }]);
 
+    // Foods sent without their reasons: the saved reasons are dropped, not restored.
+    const omitted = (await revise(2, revisedDays).expect(200)).body.data.plan;
+    assert.equal(findItem(omitted, "dudh-cow").acknowledgements, undefined);
+    assert.equal(findItem(omitted, "rohu-raw").acknowledgements, undefined);
+    const omittedBlocked = await act(id, "dietitian", "submit", 2);
+    assert.equal(omittedBlocked.status, 400);
+    assert.match(omittedBlocked.body.error, /Allergy conflict: milk\./);
+
+    // Like the app, later saves send every reason the plan still holds.
+    const milkReason = { food_id: "dudh-cow", conflict: "allergy:milk", reason: acknowledgementReason };
     const savedLater = (await revise(2, revisedDays, {
-      description: "Still editing later.",
+      description: "Still editing later.", food_acknowledgements: [milkReason,
+        { food_id: "rohu-raw", conflict: "restriction:vegetarian", reason: "Temporary vegetarian exception" }],
     }).expect(200)).body.data.plan;
     assert.equal(savedLater.version, 2);
     assert.deepEqual(findItem(savedLater, "dudh-cow").acknowledgements,
@@ -1235,6 +1248,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
     const veganDraft = (await revise(2, revisedDays, {
       food_acknowledgements: [
+        milkReason,
         { food_id: "dudh-cow", conflict: "restriction:vegan", reason: "Vegan exception documented" },
         { food_id: "rohu-raw", conflict: "restriction:vegan", reason: "Vegan exception documented" },
       ],
@@ -1352,5 +1366,468 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(retrieved.body.data.diet_plan.days[0].meals[0].items[0].amount, 175);
     assert.equal(retrieved.body.data.diet_plan.days[1].meals[0].items[0].amount_text, "1–2 tbsp");
     assert(!("amount" in retrieved.body.data.diet_plan.days[1].meals[0].items[0]));
+  });
+
+  it("stores, edits and publishes manually added foods beside catalogue foods", async () => {
+    const porridge = { food_id: "manual-porridge01", source: "manual", name: "Homemade millet porridge",
+      unit: "bowl", amount: 1, preparation: "Cooked with water, without added sugar.",
+      allergen_tags: ["Millet"], entered_nutrition: { calories_kcal: 210 } };
+    const tea = { food_id: "manual-gingertea1", name: "Ginger tea", unit: "cup", amount_text: "1 small cup" };
+    const chiura = { food_id: "chiura-taichin", amount_text: "50–60 gms", preparation: "Soaked for 10 minutes" };
+    const plan = (items: unknown[]) => [{ meals: [{ title: "Breakfast", time: "08:00", items }] },
+      { meals: [{ title: "Dinner", items: [{ food_id: "dal-cooked", amount_text: "1 bowl" }] }] }];
+    const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+      .send({ title: "Typed foods", description: "Manual entry.", draft: true,
+        request_id: "typed-foods-1", days: plan([porridge, tea, chiura]) }).expect(201);
+    const id = created.body.data.plan.id as string;
+    const breakfast = created.body.data.plan.days[0].meals[0];
+    assert.deepEqual(breakfast.items, [
+      porridge,
+      { ...tea, source: "manual" },
+      { food_id: "chiura-taichin", amount_text: "50–60 gms", ...catalogueDetails("chiura-taichin"),
+        preparation: "Soaked for 10 minutes" },
+    ]);
+    // Typed foods are never added to the catalogue or the dietitian's custom foods.
+    assert.equal((await db.collection("users/dietitian/custom_foods").get()).size, 0);
+    const search = await request(api).get("/food-catalogue").set(bearer("dietitian"))
+      .query({ search: "millet porridge" }).expect(200);
+    assert(!JSON.stringify(search.body).includes("Homemade millet porridge"));
+
+    // An editor that sends only IDs and quantities keeps the typed details;
+    // full details change them, and leaving a food out removes it.
+    const edited = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Typed foods", description: "Manual entry.", draft: true, version: 1, days: plan([
+        { food_id: "manual-porridge01", amount: 2 },
+        { food_id: "chiura-taichin", amount_text: "50–60 gms" },
+        { food_id: "manual-boiledegg1", name: "Boiled egg", unit: "piece", amount: 2,
+          allergen_tags: ["Egg"] },
+      ]) }).expect(200);
+    assert.equal(edited.body.data.plan.version, 2);
+    assert.deepEqual(edited.body.data.plan.days[0].meals[0].items, [
+      { ...porridge, amount: 2 },
+      { food_id: "chiura-taichin", amount_text: "50–60 gms", ...catalogueDetails("chiura-taichin") },
+      { food_id: "manual-boiledegg1", source: "manual", name: "Boiled egg", unit: "piece", amount: 2,
+        allergen_tags: ["Egg"] },
+    ]);
+    const unknown = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Typed foods", description: "Manual entry.", draft: true, version: 2,
+        days: plan([{ food_id: "manual-neverseen1", amount: 1 }]) });
+    assert.equal(unknown.status, 400);
+    assert.match(unknown.body.error, /Enter the name and unit/);
+
+    // Versions keep each saved state.
+    const first = (await db.doc(`diet_plans/${id}/versions/1`).get()).data()!;
+    assert.deepEqual(first.days[0].meals[0].items[1], { ...tea, source: "manual" });
+
+    // The workflow is unchanged: submit, then staff publish; the client sees the typed foods.
+    await act(id, "dietitian", "submit", 2).expect(200);
+    await act(id, "staff", "publish", 2).expect(200);
+    const published = await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200);
+    assert.deepEqual(published.body.data.diet_plan.days, edited.body.data.plan.days);
+  });
+
+  it("checks manually added foods for allergy conflicts by tag, name and preparation", async () => {
+    await db.doc("client_intakes/client").update({ allergies: ["Peanuts", "Strawberry"] });
+    const days = (items: unknown[]) => [{ meals: [{ title: "Breakfast", items }] }];
+    const attempt = async (requestId: string, items: unknown[]) => {
+      const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+        .send({ title: requestId, description: "Allergy check.", draft: true, request_id: requestId,
+          days: days(items) }).expect(201);
+      const id = created.body.data.plan.id as string;
+      return { id, response: await act(id, "dietitian", "submit", 1) };
+    };
+    const typed = (food_id: string, name: string, extra: Record<string, unknown> = {}) =>
+      ({ food_id, name, unit: "serving", amount: 1, ...extra });
+    for (const [requestId, item, shown, conflict] of [
+      ["by-name", typed("manual-peanuttoast", "Peanut butter toast"), "Peanut butter toast", "allergy:peanut"],
+      ["by-tag", typed("manual-plaintoast1", "Toast", { allergen_tags: ["Groundnut"] }), "Toast", "allergy:peanut"],
+      ["by-prep", typed("manual-plaintoast2", "Toast", { preparation: "Spread with peanut butter" }), "Toast",
+        "allergy:peanut"],
+      ["free-text", typed("manual-smoothie01", "Strawberry smoothie"), "Strawberry smoothie", "allergy:reported"],
+      ["catalogue-prep", { food_id: "chiura-taichin", amount: 50, preparation: "Fried in groundnut oil" },
+        catalogueDetails("chiura-taichin").name, "allergy:peanut"],
+    ] as const) {
+      const { id, response } = await attempt(requestId, [item]);
+      assert.equal(response.status, 400, requestId);
+      assert.match(response.body.error, /acknowledge the warning with a written reason/, requestId);
+      assert(response.body.error.includes(shown), requestId);
+      assert.equal((await db.doc(`diet_plans/${id}`).get()).get("status"), "draft");
+      // A written reason for that conflict lets the dietitian keep the food.
+      const saved = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+        .send({ title: requestId, description: "Allergy check.", draft: true, version: 1, days: days([item]),
+          food_acknowledgements: [{ food_id: item.food_id, conflict,
+            reason: "Confirmed with the client's doctor." }] });
+      assert.equal(saved.status, 200, requestId);
+      assert.deepEqual(saved.body.data.plan.days[0].meals[0].items[0].acknowledgements,
+        [{ conflict, reason: "Confirmed with the client's doctor." }], requestId);
+      await act(id, "dietitian", "submit", saved.body.data.plan.version).expect(200);
+    }
+    // A safe typed food submits as before; publishing checks again.
+    const safe = await attempt("safe", [typed("manual-plaintoast3", "Toast", { allergen_tags: ["Wheat"] })]);
+    assert.equal(safe.response.status, 200);
+    await db.doc("client_intakes/client").update({ allergies: ["Wheat"] });
+    const blocked = await act(safe.id, "staff", "publish", 1);
+    assert.equal(blocked.status, 400);
+    assert.match(blocked.body.error, /Toast\. Allergy conflict: wheat\./);
+  });
+
+  it("checks an older saved catalogue food without stored tags against the current catalogue", async () => {
+    await db.doc("client_intakes/client").update({ allergies: ["दूध"] });
+    const days = [{ meals: [{ title: "Snack", items: [{ food_id: "paneer-plain", amount: 50 }] }] }];
+    const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+      .send({ title: "Older paneer snack", description: "Allergy check.", draft: true, request_id: "older-paneer",
+        days }).expect(201);
+    const id = created.body.data.plan.id as string;
+    // An older plan: its stored food has no allergen tags.
+    const stripTags = (stored: unknown) => (stored as { meals: { items: Record<string, unknown>[] }[] }[])
+      .map(day => ({ ...day, meals: day.meals.map(meal => ({ ...meal, items: meal.items.map(item => {
+        const { allergen_tags: _tags, ...rest } = item;
+        return rest;
+      }) })) }));
+    const plan = db.doc(`diet_plans/${id}`);
+    await plan.update({ days: stripTags((await plan.get()).get("days")) });
+    const stored = (await plan.get()).get("days")[0].meals[0].items[0];
+    assert.equal(stored.food_id, "paneer-plain");
+    assert.equal(stored.allergen_tags, undefined);
+
+    // The server still finds the conflict from the catalogue's current tags,
+    // with the ID the builder shows (DietPlanBuilderPage's catalogue fallback).
+    const blocked = await act(id, "dietitian", "submit", 1);
+    assert.equal(blocked.status, 400);
+    assert.match(blocked.body.error, /Allergy conflict: milk\./);
+    const reason = "Client tolerates paneer; confirmed with their doctor.";
+    const saved = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Older paneer snack", description: "Allergy check.", draft: true, version: 1, days,
+        food_acknowledgements: [{ food_id: "paneer-plain", conflict: "allergy:milk", reason }] }).expect(200);
+    await act(id, "dietitian", "submit", saved.body.data.plan.version as number).expect(200);
+  });
+
+  it("prefers the catalogue's current tags over outdated saved tags", async () => {
+    await db.doc("client_intakes/client").update({ allergies: ["Milk"] });
+    // Reference for the builder's tag priority (DietPlanBuilderPage).
+    for (const [food_id, savedTags, status] of [
+      ["chiura-taichin", ["milk"], 200],
+      ["paneer-plain", ["soy"], 400],
+    ] as const) {
+      const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+        .send({ title: food_id, description: "Allergy check.", draft: true, request_id: `outdated-${food_id}`,
+          days: [{ meals: [{ title: "Snack", items: [{ food_id, amount: 50 }] }] }] }).expect(201);
+      const id = created.body.data.plan.id as string;
+      const plan = db.doc(`diet_plans/${id}`);
+      const days = (await plan.get()).get("days");
+      days[0].meals[0].items[0].allergen_tags = [...savedTags];
+      await plan.update({ days });
+      const submitted = await act(id, "dietitian", "submit", 1);
+      assert.equal(submitted.status, status, food_id);
+      if (status === 400) assert.match(submitted.body.error, /Allergy conflict: milk\./);
+    }
+  });
+
+  it("prefers the catalogue's current tags in flat plans too", async () => {
+    await db.doc("client_intakes/client").update({ allergies: ["Milk"] });
+    // Reference for the older flat editor's tag priority (DietPlanEditor).
+    const food_items = [{ food_id: "chiura-taichin", amount: 50 }, { food_id: "paneer-plain", amount: 50 }];
+    const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+      .send({ title: "Older flat plan", description: "Allergy check.", draft: true, request_id: "outdated-flat",
+        food_items }).expect(201);
+    const id = created.body.data.plan.id as string;
+    const plan = db.doc(`diet_plans/${id}`);
+    const stored = (await plan.get()).get("food_items");
+    stored[0].allergen_tags = ["milk"];
+    stored[1].allergen_tags = ["soy"];
+    await plan.update({ food_items: stored });
+    const blocked = await act(id, "dietitian", "submit", 1);
+    assert.equal(blocked.status, 400);
+    assert.equal(blocked.body.error.match(/Allergy conflict: milk\./g)?.length, 1);
+    assert(blocked.body.error.includes(catalogueDetails("paneer-plain").name));
+
+    const saved = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Older flat plan", description: "Allergy check.", draft: true, version: 1, food_items,
+        food_acknowledgements: [{ food_id: "paneer-plain", conflict: "allergy:milk",
+          reason: "Confirmed with their doctor." }] }).expect(200);
+    await act(id, "dietitian", "submit", saved.body.data.plan.version as number).expect(200);
+  });
+
+  it("applies one written reason to every use of a food in a flat plan", async () => {
+    await db.doc("client_intakes/client").update({ allergies: ["Milk"] });
+    // Reference for the older flat editor (DietPlanEditor).
+    const paneer = (day: number, meal: string) => ({ food_id: "paneer-plain", amount: 50, slot: { day, meal } });
+    const milk = { conflict: "allergy:milk", reason: "Confirmed with their doctor." };
+    const save = (id: string, version: number, food_items: unknown[], food_acknowledgements?: unknown[]) =>
+      request(api).patch(planPath(id)).set(bearer("dietitian")).send({ title: "Repeated flat",
+        description: "Allergy check.", draft: true, version, food_items,
+        ...(food_acknowledgements === undefined ? {} : { food_acknowledgements }) }).expect(200);
+    const all = [paneer(1, "breakfast"), paneer(1, "dinner"), paneer(3, "lunch")];
+    const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+      .send({ title: "Repeated flat", description: "Allergy check.", draft: true, request_id: "repeated-flat",
+        food_items: all }).expect(201);
+    const id = created.body.data.plan.id as string;
+    await act(id, "dietitian", "submit", 1).expect(400);
+    let saved = await save(id, 1, all, [{ food_id: "paneer-plain", ...milk }]);
+    const reasons = () => saved.body.data.plan.food_items
+      .map((item: { acknowledgements?: unknown }) => item.acknowledgements);
+    assert.deepEqual(reasons(), [[milk], [milk], [milk]]);
+    saved = await save(id, saved.body.data.plan.version, all.slice(1), [{ food_id: "paneer-plain", ...milk }]);
+    assert.deepEqual(reasons(), [[milk], [milk]]);
+    await act(id, "dietitian", "submit", saved.body.data.plan.version as number).expect(200);
+  });
+
+  it("applies one written reason to every use of the same food and conflict", async () => {
+    await db.doc("client_intakes/client").update({ allergies: ["Milk", "Peanuts"] });
+    const paneer = { food_id: "paneer-plain", amount: 50 };
+    const fried = { ...paneer, preparation: "Fried in peanut oil" };
+    const twin = { food_id: "manual-paneertwin1", name: catalogueDetails("paneer-plain").name, unit: "g", amount: 50,
+      allergen_tags: ["Milk"] };
+    const milk = { conflict: "allergy:milk", reason: "Client tolerates paneer; confirmed with their doctor." };
+    const peanut = { conflict: "allergy:peanut", reason: "The oil used is peanut-free." };
+    const save = (id: string, version: number, days: unknown, food_acknowledgements?: unknown) =>
+      request(api).patch(planPath(id)).set(bearer("dietitian")).send({ title: "Repeated paneer",
+        description: "Allergy check.", draft: true, version, days,
+        ...(food_acknowledgements === undefined ? {} : { food_acknowledgements }) });
+    const reasons = (response: { body: { data: { plan: { days: { meals: { items:
+      { acknowledgements?: unknown }[] }[] }[] } } } }) => response.body.data.plan.days
+      .flatMap(day => day.meals.flatMap(meal => meal.items.map(item => item.acknowledgements)));
+
+    // Two meals on day 1 and one on day 2, plus a same-named food with another ID.
+    const days = [
+      { meals: [{ title: "Lunch", items: [paneer] }, { title: "Dinner", items: [fried, twin] }] },
+      { meals: [{ title: "Lunch", items: [paneer] }] },
+    ];
+    const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+      .send({ title: "Repeated paneer", description: "Allergy check.", draft: true, request_id: "repeated-paneer",
+        days }).expect(201);
+    const id = created.body.data.plan.id as string;
+    let saved = await save(id, created.body.data.plan.version, days, [{ food_id: "paneer-plain", ...milk }])
+      .expect(200);
+    // Every use is covered, but not the other food or the other conflict.
+    assert.deepEqual(reasons(saved), [[milk], [milk], undefined, [milk]]);
+    const blocked = await act(id, "dietitian", "submit", saved.body.data.plan.version);
+    assert.equal(blocked.status, 400);
+    assert.match(blocked.body.error, /Allergy conflict: peanut\./);
+    assert.match(blocked.body.error, /Allergy conflict: milk\./);
+
+    // Removing the first use keeps the saved reason for the others.
+    const fewer = [{ meals: [{ title: "Dinner", items: [fried] }] }, days[1]];
+    saved = await save(id, saved.body.data.plan.version, fewer, [
+      { food_id: "paneer-plain", ...milk }, { food_id: "paneer-plain", ...peanut }]).expect(200);
+    const kept = reasons(saved) as { conflict: string }[][];
+    assert.deepEqual(kept.map(list => list.map(entry => entry.conflict).sort()),
+      [["allergy:milk", "allergy:peanut"], ["allergy:milk"]]);
+    const version = saved.body.data.plan.version as number;
+    await act(id, "dietitian", "submit", version).expect(200);
+    await act(id, "staff", "publish", version).expect(200);
+  });
+
+  it("needs a new reason when a food is removed everywhere and added back, in both layouts", async () => {
+    await db.doc("client_intakes/client").update({ allergies: ["Milk", "Peanuts"] });
+    type Item = Record<string, unknown>;
+    // Two more foods with the catalogue food's name but their own IDs. The custom one has two conflicts.
+    const name = catalogueDetails("paneer-plain").name;
+    const mix = await createCustomFood(db, { uid: "dietitian", role: "dietitian" } as AuthenticatedUser, {
+      name, standard_portion_size: 200, standard_portion_unit: "ml", calories_kcal: 150,
+      protein_g: 5, carbohydrates_g: 20, fat_g: 5, allergen_tags: ["Milk", "Peanuts"] });
+    const custom = { food_id: mix.id, amount: 200 };
+    const paneer = { food_id: "paneer-plain", amount: 50 };
+    const manual: Item = { food_id: "manual-paneertwin2", name, unit: "g", amount: 50, allergen_tags: ["Milk"] };
+    const milkGlass: Item = { food_id: "dudh-cow", amount: 150 };
+    const rice = { food_id: "chiura-taichin", amount: 50 };
+    type Saved = Item & { food_id: string; acknowledgements?: { conflict: string; reason: string }[] };
+    const layouts = [
+      { key: "days", twin: manual, content: (first: Item[], second: Item[]) => ({ days: [first, second]
+        .filter(items => items.length).map(items => ({ meals: [{ title: "Lunch", items }] })) }) },
+      // Flat plans cannot hold manual foods, so a second catalogue food stands in.
+      { key: "flat", twin: milkGlass, content: (first: Item[], second: Item[]) => ({ food_items: [first, second].flatMap(
+        (items, day) => items.map(item => ({ ...item, slot: { day: day + 1, meal: "lunch" } }))) }) },
+    ];
+    for (const { key, twin, content } of layouts) {
+      const base = { title: `Removal ${key}`, description: "Allergy check.", draft: true };
+      const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+        .send({ ...base, request_id: `removal-${key}`, ...content([custom, twin, paneer], [custom]) });
+      assert.equal(created.status, 201, `${key}: ${created.text}`);
+      const id = created.body.data.plan.id as string;
+      let version = created.body.data.plan.version as number;
+      // Each saved food's reasons as "ID: conflict, conflict".
+      const save = async (foods: Record<string, unknown>, reasons?: unknown[]) => {
+        const response = await request(api).patch(planPath(id)).set(bearer("dietitian")).send({ ...base, version,
+          ...foods, ...(reasons === undefined ? {} : { food_acknowledgements: reasons }) });
+        assert.equal(response.status, 200, `${key}: ${response.text}`);
+        const plan = response.body.data.plan;
+        version = plan.version;
+        const items: Saved[] = plan.food_items ?? plan.days.flatMap((day: { meals: { items: Saved[] }[] }) =>
+          day.meals.flatMap(meal => meal.items));
+        return items.map(item => `${item.food_id}: ${(item.acknowledgements ?? [])
+          .map(entry => entry.conflict).sort().join(", ")}`);
+      };
+      const reason = (food_id: string, conflict = "allergy:milk") =>
+        ({ food_id, conflict, reason: "Confirmed with their doctor." });
+      const others = [reason(twin.food_id as string), reason("paneer-plain")];
+      const all = [reason(mix.id), reason(mix.id, "allergy:peanut"), ...others];
+      const both = `${mix.id}: allergy:milk, allergy:peanut`;
+      const everything = content([custom, twin, paneer], [custom]);
+      const covered = [both, `${twin.food_id}: allergy:milk`, "paneer-plain: allergy:milk", both];
+      assert.deepEqual(await save(everything, all), covered, key);
+
+      // Nothing about the foods changed: a title-only save keeps every reason.
+      assert.deepEqual(await save({}), covered, key);
+      // One use removed: the remaining use keeps its reasons.
+      assert.deepEqual(await save(content([twin, paneer], [custom]), all), [covered[1], covered[2], both], key);
+
+      // Every use of the custom food was removed and added back before saving, so the app no
+      // longer holds its reasons. The saved ones must not return; others stay.
+      const dropped = [`${mix.id}: `, covered[1], covered[2], `${mix.id}: `];
+      assert.deepEqual(await save(everything, others), dropped, key);
+      const blocked = await act(id, "dietitian", "submit", version);
+      assert.equal(blocked.status, 400, key);
+      assert.match(blocked.body.error, /Allergy conflict: milk\./, key);
+      assert.match(blocked.body.error, /Allergy conflict: peanut\./, key);
+
+      // A new milk reason does not cover the peanut conflict.
+      assert.deepEqual(await save(everything, [...others, reason(mix.id)]),
+        [`${mix.id}: allergy:milk`, covered[1], covered[2], `${mix.id}: allergy:milk`], key);
+      const peanutOnly = await act(id, "dietitian", "submit", version);
+      assert.equal(peanutOnly.status, 400, key);
+      assert.match(peanutOnly.body.error, /Allergy conflict: peanut\./, key);
+      assert.doesNotMatch(peanutOnly.body.error, /Allergy conflict: milk\./, key);
+
+      // Manual and catalogue foods added back follow the same rule. With no
+      // reason left at all, the app omits the field.
+      assert.deepEqual(await save(everything), [`${mix.id}: `, `${twin.food_id}: `, "paneer-plain: ",
+        `${mix.id}: `], key);
+      assert.equal((await act(id, "dietitian", "submit", version)).status, 400, key);
+
+      // Removed in one save and added back in a later one.
+      assert.deepEqual(await save(everything, all), covered, key);
+      await save(content([rice], []));
+      assert.deepEqual(await save(content([paneer], [])), ["paneer-plain: "], key);
+      assert.equal((await act(id, "dietitian", "submit", version)).status, 400, key);
+
+      // New reasons are stored, and submitting and publishing reuse them.
+      assert.deepEqual(await save(everything, all), covered, key);
+      await act(id, "dietitian", "submit", version).expect(200);
+      await act(id, "staff", "publish", version).expect(200);
+
+      // Revising the published plan follows the same rule.
+      const revision = { ...everything, revision_reason: "Client follow-up." };
+      assert.deepEqual(await save(revision, others), dropped, key);
+    }
+  });
+
+  it("drops a reason once its conflict ends, so a returning conflict needs a new one", async () => {
+    const intake = db.doc("client_intakes/client");
+    const reason = { food_id: "paneer-plain", conflict: "allergy:milk", reason: "Confirmed with their doctor." };
+    const item = { food_id: "paneer-plain", amount: 50 };
+    for (const [key, foods] of Object.entries({
+      days: { days: [{ meals: [{ title: "Lunch", items: [item] }] }] },
+      flat: { food_items: [{ ...item, slot: { day: 1, meal: "lunch" } }] },
+    })) {
+      await intake.update({ allergies: ["Milk"] });
+      const base = { title: `Ended ${key}`, description: "Allergy check.", draft: true };
+      const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+        .send({ ...base, request_id: `ended-${key}`, ...foods, food_acknowledgements: [reason] }).expect(201);
+      const id = created.body.data.plan.id as string;
+      let version = created.body.data.plan.version as number;
+      const save = async (content = {}) => {
+        const { plan } = (await request(api).patch(planPath(id)).set(bearer("dietitian"))
+          .send({ ...base, version, ...content }).expect(200)).body.data;
+        version = plan.version;
+        return (plan.food_items ?? plan.days[0].meals[0].items)[0].acknowledgements;
+      };
+      const kept = [{ conflict: reason.conflict, reason: reason.reason }];
+      assert.deepEqual(await save(), kept, key);
+
+      // The allergy is gone: even a reason the app still sends is not stored.
+      await intake.update({ allergies: [] });
+      assert.equal(await save({ ...foods, food_acknowledgements: [reason] }), undefined, key);
+      await intake.update({ allergies: ["Milk"] });
+      assert.equal(await save(), undefined, key);
+      const blocked = await act(id, "dietitian", "submit", version);
+      assert.equal(blocked.status, 400, key);
+      assert.match(blocked.body.error, /Allergy conflict: milk\./, key);
+      assert.deepEqual(await save({ ...foods, food_acknowledgements: [reason] }), kept, key);
+      await act(id, "dietitian", "submit", version).expect(200);
+    }
+  });
+
+  it("needs each timed 15-day food to carry its own reason after it is added back", async () => {
+    await db.doc("client_intakes/client").update({ allergies: ["Milk"] });
+    const milk = { conflict: "allergy:milk", reason: "Confirmed with their doctor." };
+    const paneer = { name: "Paneer", portion: "50 g", allergen_tags: ["Milk"] };
+    const days = (food: Record<string, unknown>) => Array.from({ length: 15 }, (_, index) => ({ day: index + 1,
+      meals: [{ type: "breakfast", time: "07:00", foods: [food] }] }));
+    const base = { title: "Timed removal", description: "Allergy check.", draft: true };
+    const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+      .send({ ...base, request_id: "timed-removal", days: days({ ...paneer, acknowledgements: [milk] }) })
+      .expect(201);
+    const id = created.body.data.plan.id as string;
+    const save = (version: number, food: Record<string, unknown>) => request(api).patch(planPath(id))
+      .set(bearer("dietitian")).send({ ...base, version, days: days(food) }).expect(200);
+    let saved = await save(created.body.data.plan.version, paneer);
+    assert.equal(saved.body.data.plan.days[0].meals[0].foods[0].acknowledgements, undefined);
+    const blocked = await act(id, "dietitian", "submit", saved.body.data.plan.version);
+    assert.equal(blocked.status, 400);
+    assert.match(blocked.body.error, /Allergy conflict: milk\./);
+    saved = await save(saved.body.data.plan.version, { ...paneer, acknowledgements: [milk] });
+    await act(id, "dietitian", "submit", saved.body.data.plan.version).expect(200);
+  });
+
+  it("accepts a written reason for a Nepali-reported allergy against an English-tagged catalogue food", async () => {
+    // The client wrote their allergy in Nepali; the catalogue tags paneer "milk".
+    await db.doc("client_intakes/client").update({ allergies: ["दूध"] });
+    const days = [{ meals: [{ title: "Snack", items: [{ food_id: "paneer-plain", amount: 50 }] }] }];
+    const created = await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+      .send({ title: "Paneer snack", description: "Allergy check.", draft: true, request_id: "nepali-milk",
+        days }).expect(201);
+    const id = created.body.data.plan.id as string;
+    const blocked = await act(id, "dietitian", "submit", 1);
+    assert.equal(blocked.status, 400);
+    assert.match(blocked.body.error, /Allergy conflict: milk\. .*acknowledge the warning with a written reason/);
+    assert.equal((await db.doc(`diet_plans/${id}`).get()).get("status"), "draft");
+
+    // The app names the same conflict ID as the server (DayPlanFoodChecks.conflicts).
+    const reason = "Client tolerates paneer; confirmed with their doctor.";
+    const saved = await request(api).patch(planPath(id)).set(bearer("dietitian"))
+      .send({ title: "Paneer snack", description: "Allergy check.", draft: true, version: 1, days,
+        food_acknowledgements: [{ food_id: "paneer-plain", conflict: "allergy:milk", reason }] }).expect(200);
+    assert.deepEqual(saved.body.data.plan.days[0].meals[0].items[0].acknowledgements,
+      [{ conflict: "allergy:milk", reason }]);
+    const version = saved.body.data.plan.version as number;
+    await act(id, "dietitian", "submit", version).expect(200);
+    await act(id, "staff", "publish", version).expect(200);
+
+    // The client never sees the written reason.
+    const published = await request(api).get(`/diet-plans/${id}`).set(bearer("client")).expect(200);
+    assert(!JSON.stringify(published.body).includes(reason));
+    assert.equal(published.body.data.diet_plan.days[0].meals[0].items[0].acknowledgements, undefined);
+  });
+
+  it("lists assigned clients with a plan count only, hidden without nutrition sharing", async () => {
+    await db.doc("client_assignments/client").update({ staff_ids: ["staff"] });
+    for (const requestId of ["count-1", "count-2"]) {
+      await request(api).post("/clients/client/diet-plans").set(bearer("dietitian"))
+        .send({ title: `Private title ${requestId}`, description: "Private notes.", draft: true,
+          request_id: requestId, days: [{ meals: [{ title: "Breakfast", items: [
+            { food_id: "manual-porridge01", name: "Private typed food", unit: "bowl", amount: 1 }] }] }] })
+        .expect(201);
+    }
+    // Another client's plans are never counted or listed.
+    await db.doc("diet_plans/other-plan").set({ client_id: "other-client", status: "draft", title: "Other" });
+    const rows = async (uid: string) =>
+      (await request(api).get("/clients/assigned").set(bearer(uid)).expect(200)).body.data.clients;
+    for (const uid of ["dietitian", "staff"]) {
+      const listed = await rows(uid);
+      assert.deepEqual(listed.map((row: { id: string }) => row.id), ["client"], uid);
+      assert.equal(listed[0].plan_count, 2, uid);
+      const text = JSON.stringify(listed);
+      for (const secret of ["Private title", "Private notes", "Private typed food", "porridge"]) {
+        assert(!text.includes(secret), `${uid} ${secret}`);
+      }
+    }
+    await request(api).get("/clients/assigned").set(bearer("client")).expect(403);
+
+    await new FirestorePrivacyPreferencesRepository(db).updateSharing("client", { shareNutritionRecords: false });
+    for (const uid of ["dietitian", "staff"]) {
+      const [row] = await rows(uid);
+      assert.equal(row.plan_count, null, uid);
+    }
   });
 });

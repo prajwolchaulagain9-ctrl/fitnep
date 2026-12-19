@@ -22,7 +22,7 @@ import { prepareSupportChatUnlock } from "./support_chat_unlock";
 import { hasStaffReviewer } from "./plan_review_notifications";
 import { PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
 import { hasVerifiedPackage } from "./package_membership_service";
-import { foodsMatchingReportedAllergies } from "./plan_food_allergies";
+import { foodsMatchingReportedAllergies, typedAllergenMentions, typedTextMatchesReportedAllergies } from "./plan_food_allergies";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
 import { storedTimeMillis } from "./nepal_time";
@@ -885,20 +885,17 @@ async function writeStructuredDietPlan(
     if ([...requestedAcknowledgements.keys()].some(id => !selectedIds.has(id))) {
       throw new AccountInputError("Only selected foods can have warnings acknowledged.");
     }
-    const previousAcknowledgements = foodAcknowledgementsByFood(
+    const foodReason = planFoodReasons(requestedAcknowledgements,
       selectedFoods !== undefined ? previousFoods ?? [] : previousNamedFoods,
-    );
+      selections !== undefined || daySelections !== undefined);
     const issues: string[] = [];
     let acknowledged = false;
     const validateCatalogueItem = (item: PlanFoodItem, day: number | null, meal: string | null): PlanFoodItem => {
       const conflicts = catalogueFoodConflicts(item, checks, rawAllergies);
       const supplied = requestedAcknowledgements.get(item.food_id) ?? [];
-      const prior = previousAcknowledgements.get(item.food_id) ?? [];
       const accepted: { conflict: string; reason: string }[] = [];
       for (const [conflictKey, label] of conflicts) {
-        const suppliedReason = supplied.find(entry => dietPlanConflictMatches(conflictKey, entry.tags))?.reason;
-        const reason = suppliedReason ??
-          prior.find(entry => entry.conflict === conflictKey && entry.reason.trim())?.reason;
+        const reason = foodReason(item.food_id, conflictKey);
         if (reason?.trim()) accepted.push({ conflict: conflictKey, reason: reason.trim() });
         else if (blocking) issues.push(catalogueConflictMessage(day, meal, item.name, label, action));
       }
@@ -1169,7 +1166,7 @@ function planText(value: unknown, field: string, max: number, optional = false):
 
 type StructuredFoodAcknowledgement = { tags: string[]; reason: string };
 
-function structuredFoodAcknowledgements(value: unknown): Map<string, StructuredFoodAcknowledgement[]> {
+export function structuredFoodAcknowledgements(value: unknown): Map<string, StructuredFoodAcknowledgement[]> {
   const acknowledgements = new Map<string, StructuredFoodAcknowledgement[]>();
   if (value === undefined) return acknowledgements;
   const invalid = () => new AccountInputError(
@@ -1209,6 +1206,21 @@ function structuredFoodAcknowledgements(value: unknown): Map<string, StructuredF
   return acknowledgements;
 }
 
+/**
+ * The written reason for a food's conflict, by exact food ID. A save that
+ * sends the food list ([foodsSent]) must send every reason it keeps: a food
+ * removed and added back looks the same as one that stayed, so a saved reason
+ * is never filled in for it. Saved reasons count only while the foods are
+ * untouched (submitting, publishing, or editing just the title or notes).
+ */
+export function planFoodReasons(supplied: ReadonlyMap<string, StructuredFoodAcknowledgement[]>,
+  saved: readonly PlanFoodItem[], foodsSent: boolean) {
+  const kept = foodsSent ? undefined : foodAcknowledgementsByFood(saved);
+  return (foodId: string, conflict: string): string | undefined =>
+    supplied.get(foodId)?.find(entry => dietPlanConflictMatches(conflict, entry.tags))?.reason ??
+    kept?.get(foodId)?.find(entry => entry.conflict === conflict)?.reason;
+}
+
 function foodAcknowledgementsByFood(items: readonly PlanFoodItem[]) {
   const byFood = new Map<string, { conflict: string; reason: string }[]>();
   for (const item of items) {
@@ -1237,14 +1249,28 @@ function addLocalizedAllergyConflicts(conflicts: Map<string, string>, tags: read
   }
 }
 
-function catalogueFoodConflicts(item: PlanFoodItem, checks: ReturnType<typeof dietPlanChecks>,
+/** Conflict key for typed text that matches a reported allergy without a known allergen name. */
+export const reportedAllergyConflict = "allergy:reported";
+
+/**
+ * A plan food's conflict IDs. The Flutter editors build the same IDs
+ * (DayPlanFoodChecks.conflicts); test/fixtures/allergy_conflict_ids.json
+ * holds the shared expectations.
+ */
+export function catalogueFoodConflicts(item: PlanFoodItem, checks: ReturnType<typeof dietPlanChecks>,
   rawAllergies: unknown) {
-  const tags = planFoodAllergenTags(item);
+  // Allergens named in a manual food's name or a preparation note are
+  // checked like tags. They do not change the food's dietary tag.
+  const tags = [...planFoodAllergenTags(item), ...typedAllergenMentions(item)];
   const portion = item.amount === undefined ? item.amount_text ?? "" : String(item.amount);
   const conflicts = checks({
-    name: item.name, portion, allergen_tags: [...tags], dietary_tag: planFoodDietaryTag(item),
+    name: item.name, portion, allergen_tags: tags, dietary_tag: planFoodDietaryTag(item),
   });
   addLocalizedAllergyConflicts(conflicts, tags, item.name, rawAllergies);
+  if (![...conflicts.keys()].some(key => key.startsWith("allergy:")) &&
+      typedTextMatchesReportedAllergies(item, rawAllergies)) {
+    conflicts.set(reportedAllergyConflict, "Allergy conflict: matches a reported allergy");
+  }
   return conflicts;
 }
 

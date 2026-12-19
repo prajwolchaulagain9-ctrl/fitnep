@@ -4,7 +4,13 @@ import { Timestamp } from "firebase-admin/firestore";
 import { AccountInputError } from "../src/account_service";
 import { parsePlanFoodSelections, PlanFoodItem, resolvePlanFoodItems } from "../src/food_catalogue";
 import { parsePlanDays, PlanDaySelection, planDayFoodItems, planDaySelections, resolvePlanDays } from "../src/diet_plan_days";
-import { publicDietPlan } from "../src/diet_plan_workflow";
+import { foodsMatchingReportedAllergies, typedAllergenMentions, typedTextMatchesReportedAllergies } from "../src/plan_food_allergies";
+import { parseTemplateContent } from "../src/plan_templates";
+import { catalogueFoodConflicts, planFoodReasons, publicDietPlan, structuredFoodAcknowledgements } from "../src/diet_plan_workflow";
+import { dietPlanChecks } from "../src/diet_plan_conflicts";
+import { ClientIntakeRecord } from "../src/client_intake_service";
+import { foodCatalogueSeed } from "../src/food_catalogue_seed";
+import { readFileSync } from "node:fs";
 
 it("gives clients the publication date of the visible plan, not the draft", () => {
   const createdAt = Timestamp.fromDate(new Date("2026-12-01T00:00:00Z"));
@@ -199,5 +205,187 @@ describe("day-wise plan content", () => {
     assert.equal(parsed.length, 15);
     assert.equal(planDaySelectionFoodIds(parsed).length, 120);
     assert.equal(resolvePlanDays(parsed).length, 15);
+  });
+});
+
+describe("manually added foods (Phase 1, 2026-12-18)", () => {
+  const manual = {
+    food_id: "manual-porridge01", source: "manual", name: "  Homemade millet porridge ", unit: "bowl", amount: 1,
+    preparation: " Cooked with water, no added sugar. ", allergen_tags: ["Millet", "millet", " Oats "],
+    entered_nutrition: { calories_kcal: 210, protein_g: 6 },
+  };
+  const day = (items: unknown[]) => [{ meals: [{ title: "Breakfast", items }] }];
+
+  it("stores a typed food as a food in the meal with only the details entered", () => {
+    const days = resolvePlanDays(parsePlanDays(day([
+      manual,
+      { food_id: "manual-tea0000001", name: "Ginger tea", unit: "cup", amount_text: "1 small cup" },
+      { food_id: "chiura-taichin", amount_text: "50–60 gms", preparation: "Soaked for 10 minutes" },
+    ])));
+    const [porridge, tea, chiura] = days[0]!.meals[0]!.items;
+    assert.deepEqual(porridge, {
+      food_id: "manual-porridge01", source: "manual", name: "Homemade millet porridge", unit: "bowl", amount: 1,
+      preparation: "Cooked with water, no added sugar.", allergen_tags: ["Millet", "Oats"],
+      entered_nutrition: { calories_kcal: 210, protein_g: 6 },
+    });
+    // Nothing is estimated: no catalogue nutrition and no tags or values the dietitian did not enter.
+    assert.deepEqual(tea, { food_id: "manual-tea0000001", source: "manual", name: "Ginger tea", unit: "cup",
+      amount_text: "1 small cup" });
+    assert.equal(chiura!.preparation, "Soaked for 10 minutes");
+    assert.equal(chiura!.name, resolvePlanDays(parsePlanDays(day([
+      { food_id: "chiura-taichin", amount_text: "50–60 gms" }])))[0]!.meals[0]!.items[0]!.name);
+    // Manual foods never reach the catalogue or custom-food lookup.
+    assert.deepEqual(planDaySelections(parsePlanDays(day([manual,
+      { food_id: "chiura-taichin", amount: 50, preparation: "Soaked" }]))), [{ food_id: "chiura-taichin", amount: 50 }]);
+  });
+
+  it("leaves catalogue foods exactly as before when no preparation is given", () => {
+    const selection = { food_id: "dudh-cow", amount: 150 };
+    const [before] = resolvePlanFoodItems(parsePlanFoodSelections([selection]));
+    assert.deepEqual(resolvePlanDays(parsePlanDays(day([selection])))[0]!.meals[0]!.items[0], before);
+    assert(!("preparation" in before!));
+  });
+
+  it("keeps saved details when an editor sends only the ID and quantity", () => {
+    const saved = resolvePlanDays(parsePlanDays(day([manual])));
+    const previous = planDayFoodItems(saved);
+    const [kept] = resolvePlanDays(parsePlanDays(day([{ food_id: "manual-porridge01", amount: 2 }])),
+      new Map(), previous)[0]!.meals[0]!.items;
+    assert.deepEqual(kept, { ...saved[0]!.meals[0]!.items[0], amount: 2 });
+    // An unknown reference is refused rather than stored without a name.
+    assert.throws(() => resolvePlanDays(parsePlanDays(day([{ food_id: "manual-unknown01", amount: 1 }]))),
+      /Enter the name and unit for each manually added food/);
+    // Full details replace the saved ones, so tags and nutrition can be removed.
+    const [edited] = resolvePlanDays(parsePlanDays(day([{ food_id: "manual-porridge01", name: "Porridge",
+      unit: "bowl", amount: 1 }])), new Map(), previous)[0]!.meals[0]!.items;
+    assert.deepEqual(edited, { food_id: "manual-porridge01", source: "manual", name: "Porridge", unit: "bowl", amount: 1 });
+  });
+
+  it("rejects malformed manual foods and preparation notes", () => {
+    for (const [item, message] of [
+      [{ ...manual, food_id: "manual-x" }, /invalid identifier/],
+      [{ ...manual, food_id: "manual-UPPERCASE1" }, /invalid identifier/],
+      [{ ...manual, calories: 3 }, /unsupported field/],
+      [{ ...manual, source: "catalogue" }, /invalid source/],
+      [{ ...manual, name: " " }, /food name of up to 80/],
+      [{ ...manual, name: "x".repeat(81) }, /food name of up to 80/],
+      [{ ...manual, unit: undefined }, /unit of up to 30/],
+      [{ ...manual, amount: 0 }, /positive amount/],
+      [{ ...manual, amount_text: "1 bowl" }, /either an amount or a quantity description/],
+      [{ ...manual, preparation: "x".repeat(201) }, /preparation must be up to 200/],
+      [{ ...manual, allergen_tags: "Millet" }, /up to 12 ingredient/],
+      [{ ...manual, allergen_tags: Array.from({ length: 13 }, (_, i) => `tag ${i}`) }, /up to 12 ingredient/],
+      [{ ...manual, allergen_tags: [""] }, /up to 40 characters/],
+      [{ ...manual, entered_nutrition: {} }, /calories, protein, carbohydrates and fat only/],
+      [{ ...manual, entered_nutrition: { fibre_g: 2 } }, /calories, protein, carbohydrates and fat only/],
+      [{ ...manual, entered_nutrition: { calories_kcal: -1 } }, /from 0 to 10000/],
+      [{ ...manual, entered_nutrition: { fat_g: 1001 } }, /from 0 to 1000/],
+      [{ food_id: "dudh-cow", amount: 1, preparation: 7 }, /preparation must be up to 200/],
+      [{ food_id: "dudh-cow", amount: 1, name: "Milk" }, /catalogue ID and an amount/],
+    ] as const) {
+      assert.throws(() => parsePlanDays(day([item])), (error: unknown) =>
+        error instanceof AccountInputError && (message as RegExp).test(error.message), JSON.stringify(item));
+    }
+  });
+
+  it("checks typed foods against the client's allergies by tag, name and preparation", () => {
+    const foods = (items: unknown[]) => planDayFoodItems(resolvePlanDays(parsePlanDays(day(items))));
+    const typed = (name: string, extra: Record<string, unknown> = {}) =>
+      ({ food_id: "manual-check0001", name, unit: "serving", amount: 1, ...extra });
+    assert.deepEqual(foodsMatchingReportedAllergies(foods([typed("Peanut butter toast")]), ["Peanuts"]),
+      ["Peanut butter toast"]);
+    assert.deepEqual(foodsMatchingReportedAllergies(foods([typed("Toast", { allergen_tags: ["groundnut"] })]),
+      ["Peanuts"]), ["Toast"]);
+    assert.deepEqual(foodsMatchingReportedAllergies(foods([typed("Toast", { preparation: "Spread with peanut butter" })]),
+      ["Peanuts"]), ["Toast"]);
+    // An allergy outside the known ingredient list still matches the typed name.
+    assert.deepEqual(foodsMatchingReportedAllergies(foods([typed("Strawberry smoothie")]), ["Strawberry"]),
+      ["Strawberry smoothie"]);
+    // A catalogue food is checked by its tags, plus a preparation note when one is given.
+    assert.deepEqual(foodsMatchingReportedAllergies(foods([{ food_id: "chiura-taichin", amount: 50,
+      preparation: "Fried in groundnut oil" }]), ["Peanuts"]).length, 1);
+    assert.deepEqual(foodsMatchingReportedAllergies(foods([{ food_id: "chiura-taichin", amount: 50 }]), ["Peanuts"]), []);
+    // No false match inside another word, and nothing to match without allergies.
+    assert.deepEqual(foodsMatchingReportedAllergies(foods([typed("Coconut water")]), ["Nuts"]), []);
+    assert.deepEqual(foodsMatchingReportedAllergies(foods([typed("Peanut butter toast")]), []), []);
+  });
+
+  it("names typed allergens for the plan's acknowledgeable conflict checks", () => {
+    const [manualToast, cataloguePrep, catalogue] = planDayFoodItems(resolvePlanDays(parsePlanDays(day([
+      { food_id: "manual-check0002", name: "Peanut butter toast", unit: "slice", amount: 1,
+        allergen_tags: ["Wheat"] },
+      { food_id: "chiura-taichin", amount: 50, preparation: "Fried in groundnut oil" },
+      { food_id: "chiura-taichin", amount: 50 },
+    ]))));
+    // Typed text only: a manual food's name and any preparation note, never catalogue tags.
+    assert.deepEqual(typedAllergenMentions(manualToast!), ["peanut"]);
+    assert.deepEqual(typedAllergenMentions(cataloguePrep!), ["groundnut"]);
+    assert.deepEqual(typedAllergenMentions(catalogue!), []);
+    // A whole written allergy answer found in typed text counts as well.
+    const smoothie = planDayFoodItems(resolvePlanDays(parsePlanDays(day([
+      { food_id: "manual-check0003", name: "Strawberry smoothie", unit: "glass", amount: 1 },
+    ]))))[0]!;
+    assert.equal(typedTextMatchesReportedAllergies(smoothie, ["Strawberry"]), true);
+    assert.equal(typedTextMatchesReportedAllergies(smoothie, ["Peanuts"]), false);
+    assert.equal(typedTextMatchesReportedAllergies(catalogue!, ["Peanuts"]), false);
+    // Tags alone never count as typed text.
+    const tagged = planDayFoodItems(resolvePlanDays(parsePlanDays(day([
+      { food_id: "manual-check0004", name: "Toast", unit: "slice", amount: 1, allergen_tags: ["groundnut"] },
+    ]))))[0]!;
+    assert.equal(typedTextMatchesReportedAllergies(tagged, ["Peanuts"]), false);
+  });
+
+  it("builds the conflict IDs shared with the Flutter editors, in English, Nepali and romanised names", () => {
+    const fixture = JSON.parse(readFileSync("test/fixtures/allergy_conflict_ids.json", "utf8")) as {
+      cases: { name: string; allergies: string[]; food: PlanFoodItem & { allergen_tags?: string[] };
+        conflicts: string[] }[];
+    };
+    assert(fixture.cases.length >= 10);
+    for (const { name, allergies, food, conflicts } of fixture.cases) {
+      // Catalogue foods in the fixture carry the catalogue's own tags.
+      const seed = foodCatalogueSeed.find(entry => entry.id === food.food_id);
+      if (seed) assert.deepEqual(food.allergen_tags ?? [], [...seed.allergen_tags], name);
+      const intake = { clientId: "client", allergies, medicalConditions: [], sections: [],
+        submittedAt: null, updatedAt: null } as unknown as ClientIntakeRecord;
+      const found = catalogueFoodConflicts(food, dietPlanChecks(intake), allergies);
+      assert.deepEqual([...found.keys()].sort(), [...conflicts].sort(), name);
+    }
+  });
+
+  it("uses saved reasons only while the food list is untouched", () => {
+    const milk = { conflict: "allergy:milk", reason: "Agreed earlier." };
+    const saved = [{ food_id: "paneer-plain", acknowledgements: [milk] }, { food_id: "paneer-plain" },
+      { food_id: "manual-paneer01", acknowledgements: [milk] }] as unknown as PlanFoodItem[];
+    const sent = (entries: unknown[]) => structuredFoodAcknowledgements(entries);
+
+    // Submitting, publishing or a title-only save.
+    const untouched = planFoodReasons(sent([]), saved, false);
+    assert.equal(untouched("paneer-plain", "allergy:milk"), milk.reason);
+    assert.equal(untouched("manual-paneer01", "allergy:milk"), milk.reason);
+    assert.equal(untouched("paneer-plain", "allergy:peanut"), undefined);
+    assert.equal(untouched("paneer-other", "allergy:milk"), undefined);
+
+    // Foods were sent without reasons: nothing is filled in from the last save.
+    const resent = planFoodReasons(structuredFoodAcknowledgements(undefined), saved, true);
+    for (const id of ["paneer-plain", "manual-paneer01"]) assert.equal(resent(id, "allergy:milk"), undefined, id);
+
+    // Sent reasons stay tied to their exact food ID and conflict.
+    const custom = `custom-${"a".repeat(64)}`;
+    const written = planFoodReasons(sent([{ food_id: custom, ...milk },
+      { food_id: "paneer-plain", conflict: "allergy:peanut", reason: "Peanut-free oil." }]), saved, true);
+    assert.equal(written(custom, "allergy:milk"), milk.reason);
+    assert.equal(written("paneer-plain", "allergy:peanut"), "Peanut-free oil.");
+    assert.equal(written("paneer-plain", "allergy:milk"), undefined);
+    assert.equal(written("manual-paneer01", "allergy:milk"), undefined);
+  });
+
+  it("keeps manual foods out of shared templates", () => {
+    const template = (items: unknown[]) => ({ title: "Template", description: "", days: day(items) });
+    assert.throws(() => parseTemplateContent(template([manual])),
+      /Shared templates can use FitNep catalogue foods only. Remove manually added foods before saving./);
+    assert.throws(() => parseTemplateContent(template([{ food_id: "dudh-cow", amount: 1,
+      preparation: "Call 9800000000 first" }])), /preparation/);
+    const content = parseTemplateContent(template([{ food_id: "dudh-cow", amount: 1, preparation: "Serve warm" }]));
+    assert.equal(content.days[0]!.meals[0]!.items[0]!.preparation, "Serve warm");
   });
 });

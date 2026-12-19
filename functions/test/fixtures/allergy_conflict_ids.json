@@ -1,0 +1,77 @@
+{
+  "about": "Allergy conflict IDs for day-wise plan foods. Read by functions/test/diet_plan_days.test.ts (server: catalogueFoodConflicts) and test/features/nutrition/model/day_plan_food_checks_test.dart (Flutter: DayPlanFoodChecks.conflicts). Both must return exactly these IDs, so an acknowledgement written in the app is accepted by the server.",
+  "cases": [
+    {
+      "name": "Nepali reported allergy, English catalogue tag",
+      "allergies": ["दूध"],
+      "food": { "food_id": "paneer-plain", "name": "Paneer", "unit": "g", "amount": 50, "allergen_tags": ["milk"] },
+      "conflicts": ["allergy:milk"]
+    },
+    {
+      "name": "Romanised reported allergy, English catalogue tag",
+      "allergies": ["dudh"],
+      "food": { "food_id": "paneer-plain", "name": "Paneer", "unit": "g", "amount": 50, "allergen_tags": ["milk"] },
+      "conflicts": ["allergy:milk"]
+    },
+    {
+      "name": "English reported allergy, Nepali manual food name",
+      "allergies": ["milk"],
+      "food": { "food_id": "manual-parity0001", "source": "manual", "name": "दूध चिया", "unit": "cup", "amount": 1 },
+      "conflicts": ["allergy:दूध"]
+    },
+    {
+      "name": "English reported allergy, Nepali curd",
+      "allergies": ["milk"],
+      "food": { "food_id": "manual-parity0002", "source": "manual", "name": "दही", "unit": "bowl", "amount": 1 },
+      "conflicts": ["allergy:दही"]
+    },
+    {
+      "name": "Nepali reported egg allergy, English manual food name",
+      "allergies": ["अण्डा"],
+      "food": { "food_id": "manual-parity0003", "source": "manual", "name": "Boiled egg", "unit": "piece", "amount": 2 },
+      "conflicts": ["allergy:egg"]
+    },
+    {
+      "name": "English reported almond allergy, Nepali manual food name",
+      "allergies": ["almond"],
+      "food": { "food_id": "manual-parity0004", "source": "manual", "name": "बदाम हलुवा", "unit": "bowl", "amount": 1 },
+      "conflicts": ["allergy:बदाम"]
+    },
+    {
+      "name": "Nepali reported allergy, same Nepali manual food name",
+      "allergies": ["दूध"],
+      "food": { "food_id": "manual-parity0005", "source": "manual", "name": "दूध चिया", "unit": "cup", "amount": 1 },
+      "conflicts": ["allergy:दूध"]
+    },
+    {
+      "name": "Whole written allergy answer in a manual food name",
+      "allergies": ["Strawberry"],
+      "food": { "food_id": "manual-parity0006", "source": "manual", "name": "Strawberry smoothie", "unit": "glass", "amount": 1 },
+      "conflicts": ["allergy:reported"]
+    },
+    {
+      "name": "English allergy named in a manual food name",
+      "allergies": ["Peanuts"],
+      "food": { "food_id": "manual-parity0007", "source": "manual", "name": "Peanut butter toast", "unit": "slice", "amount": 1 },
+      "conflicts": ["allergy:peanut"]
+    },
+    {
+      "name": "English allergy, English catalogue tag",
+      "allergies": ["Peanuts"],
+      "food": { "food_id": "peanuts-roasted", "name": "Bhuin badam (roasted peanuts)", "unit": "g", "amount": 30, "allergen_tags": ["peanut"] },
+      "conflicts": ["allergy:peanut"]
+    },
+    {
+      "name": "Allergen in a catalogue food's preparation note",
+      "allergies": ["Peanuts"],
+      "food": { "food_id": "chiura-taichin", "name": "Chiura (Taichin beaten rice)", "unit": "g", "amount": 50, "preparation": "Fried in groundnut oil" },
+      "conflicts": ["allergy:peanut"]
+    },
+    {
+      "name": "No reported allergy matches",
+      "allergies": ["Peanuts"],
+      "food": { "food_id": "manual-parity0008", "source": "manual", "name": "Coconut water", "unit": "glass", "amount": 1 },
+      "conflicts": []
+    }
+  ]
+}
