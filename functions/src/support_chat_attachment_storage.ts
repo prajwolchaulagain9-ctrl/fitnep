@@ -1,0 +1,141 @@
+import { join } from "node:path";
+import { Worker } from "node:worker_threads";
+import { v2 as cloudinary } from "cloudinary";
+import sharp from "sharp";
+
+import { cloudinaryCredentialsFromEnv, type CloudinaryCredentials } from "./cloudinary_photo_storage";
+import { photoContentType } from "./private_records";
+import {
+  readSupportChatAttachmentDetails, supportChatAttachmentExtensions, type SupportChatAttachmentDetails,
+} from "./support_chat_messages";
+
+export const maxSupportChatAttachmentBytes = 5 * 1024 * 1024;
+const maxImagePixels = 16_000_000;
+const pdfValidationTimeoutMs = 5_000;
+
+export class SupportChatAttachmentError extends Error {
+  constructor(readonly status: 400 | 413 | 503, message: string) {
+    super(message);
+  }
+}
+
+function invalidFile() {
+  return new SupportChatAttachmentError(400, "Choose a valid JPEG, PNG, WebP or PDF file.");
+}
+
+function oversizedFile() {
+  return new SupportChatAttachmentError(413, "Chat attachments must be 5 MiB or smaller.");
+}
+
+function invalidPdf() {
+  return new SupportChatAttachmentError(400, "Choose a readable PDF without active content or embedded files.");
+}
+
+function unavailable() {
+  return new SupportChatAttachmentError(503, "Attachment storage is temporarily unavailable.");
+}
+
+export async function prepareSupportChatAttachment(
+  fileName: unknown, contentType: unknown, body: unknown,
+): Promise<{ bytes: Buffer; details: SupportChatAttachmentDetails }> {
+  if (!Buffer.isBuffer(body) || !body.length) throw invalidFile();
+  if (body.length > maxSupportChatAttachmentBytes) throw oversizedFile();
+  const details = readSupportChatAttachmentDetails({
+    file_name: fileName,
+    content_type: contentType,
+    size_bytes: body.length,
+  });
+  if (!details) throw invalidFile();
+  const extension = supportChatAttachmentExtensions[details.content_type];
+  const name = details.file_name.toLowerCase();
+  if (!name.endsWith(`.${extension}`) &&
+      !(details.content_type === "image/jpeg" && name.endsWith(".jpeg"))) {
+    throw invalidFile();
+  }
+
+  let bytes: Buffer;
+  if (details.content_type === "application/pdf") {
+    bytes = await preparePdf(body);
+  } else {
+    if (photoContentType(body) !== details.content_type) throw invalidFile();
+    try {
+      // Decode the whole picture and keep only the pixels and their orientation.
+      const image = sharp(body, { limitInputPixels: maxImagePixels, failOn: "warning" });
+      if (((await image.metadata()).pages ?? 1) > 1) throw invalidFile();
+      bytes = await image.autoOrient().toBuffer();
+    } catch {
+      throw invalidFile();
+    }
+  }
+  if (bytes.length > maxSupportChatAttachmentBytes) throw oversizedFile();
+  return { bytes, details: { ...details, size_bytes: bytes.length } };
+}
+
+function preparePdf(bytes: Buffer): Promise<Buffer> {
+  // Keep untrusted PDF parsing off the API event loop and bound its runtime.
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(join(__dirname, "support_chat_pdf_worker.js"), {
+      workerData: { bytes, maxOutputBytes: maxSupportChatAttachmentBytes },
+      resourceLimits: { maxOldGenerationSizeMb: 64, stackSizeMb: 4 },
+    });
+    const timeout = setTimeout(() => {
+      reject(invalidPdf());
+      void worker.terminate();
+    }, pdfValidationTimeoutMs);
+    worker.once("message", (value: unknown) => {
+      clearTimeout(timeout);
+      if (value instanceof Uint8Array && value.byteLength <= maxSupportChatAttachmentBytes) resolve(Buffer.from(value));
+      else if (value === "too-large") reject(oversizedFile());
+      else reject(invalidPdf());
+    });
+    worker.once("error", () => {
+      clearTimeout(timeout);
+      reject(invalidPdf());
+    });
+    worker.once("exit", () => {
+      clearTimeout(timeout);
+      reject(invalidPdf());
+    });
+  });
+}
+
+export class CloudinarySupportChatAttachmentStorage {
+  constructor(private readonly credentials: CloudinaryCredentials) {}
+
+  async write(messageId: string, fileName: unknown, contentType: unknown, body: unknown): Promise<SupportChatAttachmentDetails> {
+    if (!/^[a-f0-9]{64}$/.test(messageId)) throw unavailable();
+    const { bytes, details } = await prepareSupportChatAttachment(fileName, contentType, body);
+    const publicId = `fitnep-chat-attachment-${messageId}.${supportChatAttachmentExtensions[details.content_type]}`;
+    await new Promise<void>((resolve, reject) => {
+      const upload = cloudinary.uploader.upload_stream({
+        ...this.credentials,
+        // Raw storage preserves the validated bytes, including PDFs.
+        resource_type: "raw",
+        type: "authenticated",
+        asset_folder: "fitnep",
+        use_asset_folder_as_public_id_prefix: false,
+        public_id: publicId,
+        overwrite: false,
+        timeout: 12_000,
+        disable_promises: true,
+      }, (error, result) => {
+        if (error || result?.public_id !== publicId || result.type !== "authenticated" ||
+            result.resource_type !== "raw" || result.bytes !== bytes.length) {
+          reject(unavailable());
+        } else {
+          resolve();
+        }
+      });
+      upload.on("error", () => reject(unavailable()));
+      upload.end(bytes);
+    }).catch(() => { throw unavailable(); });
+    return details;
+  }
+}
+
+export function cloudinarySupportChatAttachmentStorageFromEnv(
+  url = process.env.CLOUDINARY_URL,
+): CloudinarySupportChatAttachmentStorage | undefined {
+  const credentials = cloudinaryCredentialsFromEnv(url);
+  return credentials ? new CloudinarySupportChatAttachmentStorage(credentials) : undefined;
+}

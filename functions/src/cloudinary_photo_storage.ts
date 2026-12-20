@@ -21,7 +21,14 @@ export interface PrivatePhotoStorage {
 
 export class CloudinaryPhotoConfigError extends Error {}
 
+export type CloudinaryCredentials = { cloud_name: string; api_key: string; api_secret: string };
+
 export function cloudinaryPhotoStorageFromEnv(url = process.env.CLOUDINARY_URL): PrivatePhotoStorage | undefined {
+  const credentials = cloudinaryCredentialsFromEnv(url);
+  return credentials ? new CloudinaryPhotoStorage(credentials) : undefined;
+}
+
+export function cloudinaryCredentialsFromEnv(url = process.env.CLOUDINARY_URL): CloudinaryCredentials | undefined {
   if (!url?.trim()) return undefined;
   try {
     const parsed = new URL(url);
@@ -30,18 +37,18 @@ export function cloudinaryPhotoStorageFromEnv(url = process.env.CLOUDINARY_URL):
         (parsed.pathname !== "" && parsed.pathname !== "/")) {
       throw new Error("Invalid Cloudinary URL.");
     }
-    return new CloudinaryPhotoStorage({
+    return {
       cloud_name: parsed.hostname,
       api_key: decodeURIComponent(parsed.username),
       api_secret: decodeURIComponent(parsed.password),
-    });
+    };
   } catch {
     throw new CloudinaryPhotoConfigError("CLOUDINARY_URL is invalid. Check the backend environment variable.");
   }
 }
 
 class CloudinaryPhotoStorage implements PrivatePhotoStorage {
-  constructor(private readonly credentials: { cloud_name: string; api_key: string; api_secret: string }) {}
+  constructor(private readonly credentials: CloudinaryCredentials) {}
 
   write(id: string, bytes: Buffer, contentType: PhotoMimeType): Promise<void> {
     const publicId = photoPublicId(id);

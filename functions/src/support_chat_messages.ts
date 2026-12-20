@@ -238,7 +238,16 @@ export interface SupportChatPhotoMessage {
 }
 
 export const attachmentMessageType = "attachment";
-const attachmentContentTypes = [...photoContentTypes, "application/pdf"];
+export const supportChatAttachmentExtensions = {
+  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf",
+} as const;
+type SupportChatAttachmentContentType = keyof typeof supportChatAttachmentExtensions;
+
+export interface SupportChatAttachmentDetails {
+  file_name: string;
+  content_type: SupportChatAttachmentContentType;
+  size_bytes: number;
+}
 
 export interface SupportChatAttachmentMessage {
   id: string;
@@ -248,11 +257,7 @@ export interface SupportChatAttachmentMessage {
   sender_role: SupportChatSenderRole;
   sender_name: string;
   created_at: string;
-  attachment: {
-    file_name: string;
-    content_type: string;
-    size_bytes: number;
-  };
+  attachment: SupportChatAttachmentDetails;
 }
 
 export type SupportChatTimelineMessage = SupportChatMessage | SupportChatPhotoMessage | SupportChatAttachmentMessage;
@@ -424,23 +429,29 @@ function toSupportChatAttachmentMessage(
       (sender_role !== "client" && sender_role !== "staff") ||
       (sender_role === "client" && sender_id !== clientId) ||
       typeof sender_name !== "string" || !(created_at instanceof Timestamp) ||
-      typeof sequence !== "number" || !Number.isSafeInteger(sequence) || sequence < 1 ||
-      !attachment || typeof attachment !== "object" || Array.isArray(attachment)) {
+      typeof sequence !== "number" || !Number.isSafeInteger(sequence) || sequence < 1) {
     return null;
   }
-  const { file_name, content_type, size_bytes } = attachment as Record<string, unknown>;
-  if (typeof file_name !== "string" || !file_name || file_name !== file_name.trim() ||
-      file_name.length > 255 || file_name === "." || file_name === ".." ||
-      !isWellFormedUtf16(file_name) || hasUnsupportedCharacter(file_name) || /[\\/\t\n]/.test(file_name) ||
-      typeof content_type !== "string" || !attachmentContentTypes.includes(content_type) ||
-      typeof size_bytes !== "number" || !Number.isSafeInteger(size_bytes) || size_bytes < 1) {
-    return null;
-  }
+  const details = readSupportChatAttachmentDetails(attachment);
+  if (!details) return null;
   return {
     id, type: attachmentMessageType, sequence, sender_id, sender_role, sender_name,
     created_at: created_at.toDate().toISOString(),
-    attachment: { file_name, content_type, size_bytes },
+    attachment: details,
   };
+}
+
+export function readSupportChatAttachmentDetails(value: unknown): SupportChatAttachmentDetails | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const { file_name, content_type, size_bytes } = value as Record<string, unknown>;
+  if (typeof file_name !== "string" || !file_name || file_name !== file_name.trim() ||
+      file_name.length > 255 || file_name === "." || file_name === ".." ||
+      !isWellFormedUtf16(file_name) || hasUnsupportedCharacter(file_name) || /[\\/\t\n]/.test(file_name) ||
+      typeof content_type !== "string" || !Object.hasOwn(supportChatAttachmentExtensions, content_type) ||
+      typeof size_bytes !== "number" || !Number.isSafeInteger(size_bytes) || size_bytes < 1) {
+    return null;
+  }
+  return { file_name, content_type: content_type as SupportChatAttachmentContentType, size_bytes };
 }
 
 /** Converts a stored message to its public history fields, or null for an invalid record. */
