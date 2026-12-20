@@ -11,6 +11,7 @@ import '../../../repo/packages/package_repository.dart'
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/support_chat/support_chat_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import 'support_chat_composer.dart';
 
 /// One client's Support Chat, shared by the client's own tab and the staff
 /// chat: history, message box and meal photos. The server decides access,
@@ -155,6 +156,15 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       appBar: FitAppBar(
         title: widget.title,
         actions: [
+          if (thread.asData?.value.canSend == true && widget.onAddPhoto != null)
+            IconButton(
+              key: _key('photo'),
+              tooltip: 'Add a meal photo',
+              onPressed: _sending
+                  ? null
+                  : () => _openThenRecheck(widget.onAddPhoto!),
+              icon: const Icon(Icons.add_a_photo_outlined),
+            ),
           IconButton(
             tooltip: 'Refresh chat',
             onPressed: _refreshes > 0 || _sending ? null : _refresh,
@@ -237,7 +247,16 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
             if (_ownChat) _EmergencyNotice(key: _key('emergency')),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-              child: canSend ? _composer(context) : _sharingOff(context),
+              child: canSend
+                  ? SupportChatComposer(
+                      key: ValueKey(_target),
+                      text: _text,
+                      ownChat: _ownChat,
+                      sending: _sending,
+                      sendError: _sendError,
+                      onSend: _send,
+                    )
+                  : _sharingOff(context),
             ),
           ],
         ),
@@ -260,74 +279,6 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         ),
     ],
   );
-
-  Widget _composer(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_sendError case final error?) ...[
-          FitErrorText(error, key: _key('send_error')),
-          const SizedBox(height: AppSpacing.sm),
-        ],
-        ValueListenableBuilder(
-          valueListenable: _text,
-          builder: (context, value, _) {
-            final length = supportChatMessageLength(value.text);
-            final tooLong = length > maxSupportChatMessageLength;
-            final number = NumberFormat.decimalPattern();
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                if (widget.onAddPhoto case final addPhoto?)
-                  IconButton(
-                    key: _key('photo'),
-                    tooltip: 'Add a meal photo',
-                    onPressed: _sending
-                        ? null
-                        : () => _openThenRecheck(addPhoto),
-                    icon: const Icon(Icons.add_a_photo_outlined),
-                  ),
-                Expanded(
-                  child: TextField(
-                    key: _key('input'),
-                    controller: _text,
-                    enabled: !_sending,
-                    minLines: 1,
-                    maxLines: 4,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      hintText: _ownChat ? 'Write a message' : 'Write a reply',
-                      errorMaxLines: 4,
-                      errorText: tooLong
-                          ? 'Too long: ${number.format(length)} of '
-                                '${number.format(maxSupportChatMessageLength)} '
-                                'characters.'
-                          : null,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                if (_sending)
-                  const SizedBox.square(
-                    dimension: AppSizes.tapTarget,
-                    child: Center(
-                      child: FitSpinner(semanticsLabel: 'Sending message'),
-                    ),
-                  )
-                else
-                  IconButton(
-                    key: _key('send'),
-                    tooltip: 'Send message',
-                    onPressed: length == 0 || tooLong ? null : _send,
-                    icon: const Icon(Icons.send_rounded),
-                  ),
-              ],
-            );
-          },
-        ),
-      ],
-    );
-  }
 }
 
 /// The owner-approved notice above the client's message box. Tapping it shows

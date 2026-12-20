@@ -25,6 +25,7 @@ dependencies:
   google_fonts: ^6.2.1
   google_sign_in: ^7.2.0
   image_picker: ^1.2.4
+  file_selector: ^1.1.0
   qr_flutter: ^4.1.0
   nepali_utils: ^4.0.0
   timeago: ^3.7.1

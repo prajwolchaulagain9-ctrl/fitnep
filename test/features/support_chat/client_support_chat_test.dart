@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fitnep/model/shared/support_chat_text.dart';
 import 'package:fitnep/model/support_chat/support_chat_message.dart';
+import 'package:fitnep/repo/support_chat/support_chat_attachment_picker.dart';
 import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
 import 'package:fitnep/view/client/pages/client_support_chat_page.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
@@ -11,11 +12,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../support/support_chat_server.dart';
 
 const _input = Key('client_chat_input');
 const _send = Key('client_chat_send');
+const _attachments = Key('client_chat_attachments');
 const _emergency = Key('client_chat_emergency');
 const _sharingOff = Key('client_chat_sharing_off');
 
@@ -24,6 +27,26 @@ FakeSupportChatServer _clientServer() => FakeSupportChatServer(
   senderRole: 'client',
   senderName: 'Asha Sharma',
 );
+
+class _AttachmentPicker extends SupportChatAttachmentPicker {
+  _AttachmentPicker() : super(ImagePicker());
+
+  final choices = <SupportChatAttachmentSource>[];
+
+  @override
+  bool get supportsCamera => true;
+
+  @override
+  Future<XFile?> pick(SupportChatAttachmentSource source) async {
+    choices.add(source);
+    final name = switch (source) {
+      SupportChatAttachmentSource.photos => 'Meal.png',
+      SupportChatAttachmentSource.camera => null,
+      SupportChatAttachmentSource.pdf => 'Care notes.pdf',
+    };
+    return name == null ? null : XFile(name, name: name);
+  }
+}
 
 void main() {
   const attachmentDetails = {
@@ -137,6 +160,87 @@ void main() {
     });
   });
 
+  testWidgets(
+    'picks photos and PDFs with cancel and removal while keeping the text draft',
+    (tester) async {
+      final server = _clientServer();
+      final picker = _AttachmentPicker();
+      await _open(tester, server, attachmentPicker: picker);
+      const draft = 'नमस्ते 👋\nHere are my notes';
+      final input = find.byKey(_input);
+      String text() => tester.widget<TextField>(input).controller!.text;
+      Future<void> tap(Finder control) async {
+        await tester.tap(control);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.enterText(input, draft);
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tap(find.byKey(_attachments));
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(find.byTooltip('Show keyboard'), findsOneWidget);
+
+      // The camera picker was canceled. The tray and draft remain available.
+      await tap(find.text('Camera'));
+      expect(find.text('Photos'), findsOneWidget);
+      expect(text(), draft);
+      await tap(find.text('Photos'));
+      expect(find.text('Meal.png'), findsOneWidget);
+      expect(find.text('Photos'), findsNothing);
+      expect(text(), draft);
+      expect(tester.widget<IconButton>(find.byKey(_send)).onPressed, isNull);
+      await tap(find.byTooltip('Remove attachment'));
+      expect(find.text('Meal.png'), findsNothing);
+
+      await tap(find.byKey(_attachments));
+      await tap(find.text('PDF'));
+      expect(find.text('Care notes.pdf'), findsOneWidget);
+      expect(text(), draft);
+      expect(picker.choices, [
+        SupportChatAttachmentSource.camera,
+        SupportChatAttachmentSource.photos,
+        SupportChatAttachmentSource.pdf,
+      ]);
+      expect(server.sent, isEmpty);
+
+      await tap(find.byTooltip('Remove attachment'));
+      await tap(find.byKey(_attachments));
+      await tap(find.byTooltip('Show keyboard'));
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(text(), draft);
+      await tap(find.byKey(_send));
+      expect(server.sent.single['text'], draft);
+    },
+  );
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('the ${mode.name} attachment tray fits at 320 px and 2x text', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _open(
+        tester,
+        _clientServer(),
+        mode: mode,
+        textScale: 2,
+        attachmentPicker: _AttachmentPicker(),
+      );
+      await tester.tap(find.byKey(_attachments));
+      await tester.pumpAndSettle();
+      for (final label in ['Photos', 'Camera', 'PDF']) {
+        expect(find.text(label).hitTestable(), findsOneWidget);
+      }
+      await tester.tap(find.byKey(_input));
+      await tester.pumpAndSettle();
+      expect(find.text('PDF'), findsNothing);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('before the first published plan the chat is locked', (
     tester,
   ) async {
@@ -160,6 +264,7 @@ void main() {
     await _open(tester, server);
     expect(find.text('Earlier message'), findsOneWidget);
     expect(find.byKey(_sharingOff), findsOneWidget);
+    expect(find.byKey(_attachments), findsNothing);
     expect(find.text(SupportChatScreenText.sharingOff), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     // The emergency notice stays.
@@ -395,6 +500,7 @@ Future<void> _open(
   FakeSupportChatServer server, {
   ThemeMode mode = ThemeMode.light,
   double textScale = 1,
+  SupportChatAttachmentPicker? attachmentPicker,
 }) async {
   GoRoute page(String path, String Function(GoRouterState) label) => GoRoute(
     path: path,
@@ -420,6 +526,10 @@ Future<void> _open(
     ProviderScope(
       overrides: [
         supportChatRepositoryProvider.overrideWithValue(server.repository),
+        if (attachmentPicker != null)
+          supportChatAttachmentPickerProvider.overrideWithValue(
+            attachmentPicker,
+          ),
       ],
       child: MaterialApp.router(
         theme: AppTheme.light,
