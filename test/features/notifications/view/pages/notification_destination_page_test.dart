@@ -204,7 +204,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Task Details'), findsOneWidget);
+    expect(find.text('Task details'), findsOneWidget);
     expect(find.text('Record weekly weight'), findsOneWidget);
     expect(find.text('Reference: task-17'), findsOneWidget);
     expect(find.text('Pending'), findsOneWidget);

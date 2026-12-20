@@ -33,9 +33,3 @@ AdminPaymentSummary summarizePendingPayments(List<PackagePayment> payments) {
     oldestWaitingSince: pending.isEmpty ? null : pending.last.createdAt,
   );
 }
-
-/// The first word of a display name, for the dashboard greeting.
-String? greetingName(String fullName) {
-  final words = fullName.trim().split(RegExp(r'\s+'));
-  return words.first.isEmpty ? null : words.first;
-}

@@ -42,7 +42,7 @@ class ClientBmiCheckInCard extends ConsumerWidget {
     return FitCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 10,
+        spacing: AppSpacing.md,
         children: [
           Row(
             children: [
@@ -56,13 +56,12 @@ class ClientBmiCheckInCard extends ConsumerWidget {
               ),
             ],
           ),
-          if (state.hasError) ...[
-            const Text('Could not load your BMI check-in.'),
-            TextButton(
-              onPressed: () => ref.invalidate(provider),
-              child: const Text('Try again'),
-            ),
-          ] else if (state.isLoading)
+          if (state.hasError)
+            FitInlineError(
+              message: 'Could not load your BMI check-in.',
+              onRetry: () => ref.invalidate(provider),
+            )
+          else if (state.isLoading)
             const LinearProgressIndicator(
               semanticsLabel: 'Loading BMI check-in',
             )
@@ -86,7 +85,7 @@ class ClientBmiCheckInCard extends ConsumerWidget {
               _ => 'Check-in due ${formatDate(period.dueAt)}',
             }),
             if (canRecord)
-              FilledButton.tonalIcon(
+              FilledButton.icon(
                 onPressed: () => context.pushNamed(
                   AppRoutes.intakeEditorName,
                   queryParameters: {AppRoutes.bmiCheckInQuery: 'true'},

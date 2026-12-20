@@ -14,7 +14,6 @@ import '../authentication/pages/change_staff_password_page.dart';
 import '../admin/pages/staff_accounts_page.dart';
 import '../admin/pages/staff_account_history_page.dart';
 import '../../viewmodel/authentication/authentication_controller.dart';
-import '../authorization/pages/role_home_page.dart';
 import '../authorization/pages/profile_page.dart';
 import '../authorization/pages/user_management_page.dart';
 import '../authorization/pages/assigned_clients_page.dart';
@@ -77,6 +76,7 @@ import '../notifications/pages/notification_destination_page.dart';
 import '../packages/pages/checkout_page.dart';
 import '../packages/pages/payment_details_page.dart';
 import '../packages/pages/membership_page.dart';
+import '../../widgets/ui/fitnep_ui.dart';
 import 'app_routes.dart';
 import 'route_access_gate.dart';
 import '../../viewmodel/notifications/notification_controller.dart';
@@ -199,8 +199,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             return home;
           }
         }
-        if (path == AppRoutes.dashboard ||
-            path == AppRoutes.appUnderDevelopmentPath) {
+        if (path == AppRoutes.dashboard) {
           return home;
         }
         if (permission != null &&
@@ -297,7 +296,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   );
                   if (version == null || version < 1) {
                     return const Scaffold(
-                      body: Center(child: Text('Intake version unavailable.')),
+                      appBar: FitAppBar(title: 'Intake'),
+                      body: FitErrorState(
+                        title: 'Intake unavailable',
+                        message: 'Intake version unavailable.',
+                      ),
                     );
                   }
                   return ClientIntakePage(
@@ -356,7 +359,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   state.uri.path == AppRoutes.staffHome) {
                 return const StaffHomePage();
               }
-              return RoleHomePage(role: role);
+              // The redirect above sends every other path here to the
+              // role's own Home; this only shows until it has run.
+              return const Scaffold(body: FitLoadingState());
             },
           ),
         ),
@@ -659,11 +664,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: AppRoutes.verifyEmail,
         path: AppRoutes.verifyEmailPath,
         builder: (context, state) => const VerifyEmailPage(),
-      ),
-      GoRoute(
-        name: AppRoutes.appUnderDevelopment,
-        path: AppRoutes.appUnderDevelopmentPath,
-        redirect: (context, state) => AppRoutes.dashboard,
       ),
       GoRoute(
         name: AppRoutes.privacyPolicy,
@@ -1029,18 +1029,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     package.id == state.pathParameters['packageId']) {
                   return EditPackagePage(package: package);
                 }
-                return AppPage(
-                  title: 'Edit package',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Text('Select a package from the list to edit it.'),
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        onPressed: () => context.go(AppRoutes.adminPackages),
-                        child: const Text('Manage packages'),
-                      ),
-                    ],
+                return Scaffold(
+                  appBar: const FitAppBar(title: 'Edit package'),
+                  body: FitEmptyState(
+                    icon: Icons.inventory_2_outlined,
+                    title: 'No package selected',
+                    message: 'Select a package from the list to edit it.',
+                    action: FilledButton(
+                      onPressed: () => context.go(AppRoutes.adminPackages),
+                      child: const Text('Manage packages'),
+                    ),
                   ),
                 );
               },

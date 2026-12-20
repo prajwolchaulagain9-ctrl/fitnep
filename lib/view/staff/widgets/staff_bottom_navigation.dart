@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../../shared/workspace_tabs.dart';
 
 /// The staff destinations shown in the bottom navigation, always these five.
 /// Notifications and Profile open from the bell and avatar on Home. Payment
 /// verification belongs to the Admin dashboard and has no staff tab.
-enum StaffTab {
+enum StaffTab implements WorkspaceTab {
   home('Home', Icons.home_outlined, Icons.home_rounded, AppRoutes.staffHome),
   clients(
     'Clients',
@@ -36,63 +35,36 @@ enum StaffTab {
 
   const StaffTab(this.label, this.icon, this.selectedIcon, this.path);
 
+  @override
   final String label;
+  @override
   final IconData icon;
+  @override
   final IconData selectedIcon;
+  @override
   final String path;
 
+  static const keyPrefix = 'staff_tab';
+
   /// The stable widget key of this tab, such as `staff_tab_plans`.
-  ValueKey<String> get key => ValueKey('staff_tab_$name');
+  ValueKey<String> get key => WorkspaceTabBar.tabKey(keyPrefix, this);
 }
 
 /// Wraps a staff page with the staff bottom navigation. The router uses it
-/// for the staff role only. Pages that are not tabs (Notifications, Profile)
-/// pass no [current], so no tab is highlighted.
-class StaffTabScaffold extends StatelessWidget {
-  const StaffTabScaffold({required this.child, this.current, super.key});
-
-  final StaffTab? current;
-  final Widget child;
+/// for the staff role only.
+class StaffTabScaffold extends WorkspaceTabScaffold<StaffTab> {
+  const StaffTabScaffold({required super.child, super.current, super.key});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: child,
-    bottomNavigationBar: StaffBottomNavigation(current: current),
-  );
+  Widget buildTabBar() => StaffBottomNavigation(current: current);
 }
 
-class StaffBottomNavigation extends StatelessWidget {
+/// The staff bottom bar.
+class StaffBottomNavigation extends WorkspaceTabBar<StaffTab> {
   const StaffBottomNavigation({
-    required this.current,
-    this.onReselect,
+    required super.current,
+    super.onReselect,
+    super.onNavigate,
     super.key,
-  });
-
-  /// The highlighted tab, or null on a page that is not a tab.
-  final StaffTab? current;
-
-  /// Called when the already selected tab is tapped again.
-  final VoidCallback? onReselect;
-
-  @override
-  Widget build(BuildContext context) => FitTabBar(
-    selectedIndex: current?.index ?? -1,
-    items: [
-      for (final tab in StaffTab.values)
-        FitTabItem(
-          key: tab.key,
-          label: tab.label,
-          icon: tab.icon,
-          selectedIcon: tab.selectedIcon,
-        ),
-    ],
-    onSelected: (index) {
-      final tab = StaffTab.values[index];
-      if (tab == current) {
-        onReselect?.call();
-      } else {
-        context.go(tab.path);
-      }
-    },
-  );
+  }) : super(tabs: StaffTab.values, keyPrefix: StaffTab.keyPrefix);
 }

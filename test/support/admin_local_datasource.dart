@@ -1,7 +1,9 @@
-import '../../model/admin/client_entity.dart';
-import '../../model/admin/audit_log_entity.dart';
-import '../../model/admin/audit_log_model.dart';
-import 'admin_datasource.dart';
+import 'package:fitnep/model/admin/client_entity.dart';
+import 'package:fitnep/model/admin/audit_log_entity.dart';
+
+import 'audit_log_model.dart';
+
+import 'package:fitnep/repo/admin/admin_datasource.dart';
 
 /// In-memory datasource that simulates async API behaviour.
 /// Replace this with a real network datasource (Dio) when the backend is ready.

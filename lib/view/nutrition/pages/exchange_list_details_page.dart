@@ -8,8 +8,8 @@ import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/nutrition/exchange_lists.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../shared/status_badges.dart';
+import '../widgets/library_widgets.dart';
 import 'exchange_list_form_page.dart';
-import '../../shared/top_back_button.dart';
 
 /// Shown wherever alternatives are listed: FitNEP stores the dietitian's
 /// choices and never compares them.
@@ -50,36 +50,23 @@ class _ExchangeListDetailsPageState
       _error = null;
     });
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('List updated.')));
+        .showMessage('List updated.', tone: FitTone.success);
   }
 
   Future<void> _changeStatus() async {
     final archiving = !_list.isArchived;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        key: const Key('exchange_list_status_dialog'),
-        title: Text(archiving ? 'Archive this list?' : 'Restore this list?'),
-        content: Text(
-          archiving
-              ? '“${_list.name}” moves to your archive. You can restore it '
-                    'later. Plans that already used it are not changed.'
-              : '“${_list.name}” returns to your active lists.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const Key('exchange_list_status_confirm'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(archiving ? 'Archive' : 'Restore'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      dialogKey: const Key('exchange_list_status_dialog'),
+      confirmKey: const Key('exchange_list_status_confirm'),
+      title: archiving ? 'Archive this list?' : 'Restore this list?',
+      message: archiving
+          ? '“${_list.name}” moves to your archive. You can restore it '
+                'later. Plans that already used it are not changed.'
+          : '“${_list.name}” returns to your active lists.',
+      confirmLabel: archiving ? 'Archive' : 'Restore',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -92,10 +79,9 @@ class _ExchangeListDetailsPageState
       if (!mounted) return;
       ref.invalidate(exchangeListsProvider);
       setState(() => _list = updated);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(archiving ? 'List archived.' : 'List restored.'),
-        ),
+      ScaffoldMessenger.of(context).showMessage(
+        archiving ? 'List archived.' : 'List restored.',
+        tone: FitTone.success,
       );
     } catch (error) {
       if (!mounted) return;
@@ -113,11 +99,9 @@ class _ExchangeListDetailsPageState
   @override
   Widget build(BuildContext context) {
     final list = _list;
-    final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('Exchange list'),
+      appBar: FitAppBar(
+        title: 'Exchange list',
         actions: [
           if (!list.isArchived)
             IconButton(
@@ -126,82 +110,58 @@ class _ExchangeListDetailsPageState
               onPressed: _busy ? null : _edit,
               icon: const Icon(Icons.edit_outlined),
             ),
-          const TopBackButton(),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            16,
-            16,
-            24 + MediaQuery.paddingOf(context).bottom,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(list.name, style: theme.textTheme.headlineSmall),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (list.foodGroup case final group?)
-                    StatusChip(label: group.label, tone: FitTone.brand),
-                  StatusChip(
-                    label: list.status.label,
-                    tone: exchangeListStatusTone(list.status),
-                  ),
-                ],
+      body: FitPageScroll(
+        children: [
+          LibraryItemHeading(
+            title: list.name,
+            chips: [
+              if (list.foodGroup case final group?)
+                StatusChip(label: group.label, tone: FitTone.brand),
+              StatusChip(
+                label: list.status.label,
+                tone: exchangeListStatusTone(list.status),
               ),
-              const SizedBox(height: 16),
-              FitCard(
-                key: const Key('exchange_list_description'),
-                child: Text(list.description),
-              ),
-              const SizedBox(height: 16),
-              Semantics(
-                header: true,
-                child: Text('Alternatives', style: theme.textTheme.titleSmall),
-              ),
-              const SizedBox(height: 4),
-              Text(exchangeListDisclaimer, style: theme.textTheme.bodySmall),
-              const SizedBox(height: 8),
-              for (final alternative in list.alternatives)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: ExchangeFoodRow(
-                    food: alternative.food,
-                    allergenTags: alternative.allergenTags,
-                  ),
-                ),
-              if (_error case final error?) ...[
-                const SizedBox(height: 4),
-                Text(
-                  error,
-                  key: const Key('exchange_list_error'),
-                  style: TextStyle(color: theme.colorScheme.error),
-                ),
-              ],
-              const SizedBox(height: 16),
-              if (list.isArchived)
-                FilledButton.icon(
-                  key: const Key('exchange_list_restore'),
-                  onPressed: _busy ? null : _changeStatus,
-                  icon: const Icon(Icons.unarchive_outlined),
-                  label: const Text('Restore list'),
-                )
-              else
-                OutlinedButton.icon(
-                  key: const Key('exchange_list_archive'),
-                  onPressed: _busy ? null : _changeStatus,
-                  icon: const Icon(Icons.archive_outlined),
-                  label: const Text('Archive list'),
-                ),
             ],
           ),
-        ),
+          const SizedBox(height: 16),
+          FitCard(
+            key: const Key('exchange_list_description'),
+            child: Text(list.description),
+          ),
+          const SizedBox(height: AppSpacing.section),
+          const SectionHeader(
+            title: 'Alternatives',
+            subtitle: exchangeListDisclaimer,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          for (final alternative in list.alternatives)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: ExchangeFoodRow(
+                food: alternative.food,
+                allergenTags: alternative.allergenTags,
+              ),
+            ),
+          if (_error case final error?)
+            FitErrorText(error, key: const Key('exchange_list_error')),
+          const SizedBox(height: 16),
+          if (list.isArchived)
+            FilledButton.icon(
+              key: const Key('exchange_list_restore'),
+              onPressed: _busy ? null : _changeStatus,
+              icon: const Icon(Icons.unarchive_outlined),
+              label: const Text('Restore list'),
+            )
+          else
+            OutlinedButton.icon(
+              key: const Key('exchange_list_archive'),
+              onPressed: _busy ? null : _changeStatus,
+              icon: const Icon(Icons.archive_outlined),
+              label: const Text('Archive list'),
+            ),
+        ],
       ),
     );
   }
@@ -229,39 +189,18 @@ class ExchangeFoodRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-    );
-    return Material(
-      color: theme.colorScheme.surfaceContainerHighest,
-      shape: shape,
-      child: ListTile(
-        shape: shape,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        onTap: onTap,
-        title: Text(food.name, style: theme.textTheme.bodyMedium),
-        subtitle: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              food.isCustom
-                  ? '${food.portionLabel} · Custom'
-                  : food.portionLabel,
-              style: theme.textTheme.bodySmall,
-            ),
-            if (allergenTags.isNotEmpty)
-              Text(
-                'Contains: ${allergenTags.join(', ')}',
-                style: theme.textTheme.bodySmall,
-              ),
-            if (note case final note?)
-              Text(note, style: theme.textTheme.bodySmall),
-          ],
+    return FitPanelTile(
+      title: food.name,
+      details: [
+        Text(
+          food.isCustom ? '${food.portionLabel} · Custom' : food.portionLabel,
         ),
-        trailing: trailing,
-      ),
+        if (allergenTags.isNotEmpty)
+          Text('Contains: ${allergenTags.join(', ')}'),
+        if (note case final note?) Text(note),
+      ],
+      trailing: trailing,
+      onTap: onTap,
     );
   }
 }

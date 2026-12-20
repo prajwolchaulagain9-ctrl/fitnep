@@ -11,7 +11,6 @@ import '../../../repo/packages/package_repository.dart'
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/support_chat/support_chat_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../shared/top_back_button.dart';
 
 /// One client's Support Chat, shared by the client's own tab and the staff
 /// chat: history, message box and meal photos. The server decides access,
@@ -105,12 +104,9 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       await _controller.refresh(hideOnFailure: hideOnFailure);
     } catch (error) {
       if (!mounted || quiet) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorMessage(error, action: 'refresh this chat'),
-          ),
-        ),
+      ScaffoldMessenger.of(context).showMessage(
+        friendlyErrorMessage(error, action: 'refresh this chat'),
+        tone: FitTone.danger,
       );
     } finally {
       if (mounted) setState(() => _refreshes--);
@@ -156,57 +152,47 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   Widget build(BuildContext context) {
     final thread = ref.watch(supportChatControllerProvider(_target));
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      appBar: FitAppBar(
+        title: widget.title,
         actions: [
           IconButton(
             tooltip: 'Refresh chat',
             onPressed: _refreshes > 0 || _sending ? null : _refresh,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
           ),
-          const TopBackButton(),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: thread.when(
-              skipLoadingOnRefresh: false,
-              loading: () => const FitLoadingState(label: 'Loading messages'),
-              error: (error, _) => _unavailable(error),
-              data: (data) => LayoutBuilder(
-                builder: (context, constraints) => Column(
-                  children: [
-                    Expanded(
-                      child: RefreshIndicator(
-                        onRefresh: _refresh,
-                        child: _Messages(
-                          thread: data,
-                          viewerId: widget.viewerId,
-                          ownChat: _ownChat,
-                          emptyKey: _key('empty'),
-                          onLoadOlder: _controller.loadOlder,
-                          onOpenPhoto: (recordId) => _openThenRecheck(
-                            () => widget.onOpenPhoto(recordId),
-                          ),
-                        ),
-                      ),
+      body: FitPageBody(
+        child: thread.when(
+          skipLoadingOnRefresh: false,
+          loading: () => const FitLoadingState(label: 'Loading messages'),
+          error: (error, _) => _unavailable(error),
+          data: (data) => LayoutBuilder(
+            builder: (context, constraints) => Column(
+              children: [
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: _refresh,
+                    child: _Messages(
+                      thread: data,
+                      viewerId: widget.viewerId,
+                      ownChat: _ownChat,
+                      emptyKey: _key('empty'),
+                      onLoadOlder: _controller.loadOlder,
+                      onOpenPhoto: (recordId) =>
+                          _openThenRecheck(() => widget.onOpenPhoto(recordId)),
                     ),
-                    // Scrolls when large text and the keyboard leave little
-                    // room, and never takes all of it from the messages.
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxHeight: constraints.maxHeight * 0.7,
-                      ),
-                      child: _footer(context, canSend: data.canSend),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                // Scrolls when large text and the keyboard leave little
+                // room, and never takes all of it from the messages.
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: constraints.maxHeight * 0.7,
+                  ),
+                  child: _footer(context, canSend: data.canSend),
+                ),
+              ],
             ),
           ),
         ),
@@ -276,22 +262,12 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   );
 
   Widget _composer(BuildContext context) {
-    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_sendError case final error?) ...[
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              error,
-              key: _key('send_error'),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.error,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
+          FitErrorText(error, key: _key('send_error')),
+          const SizedBox(height: AppSpacing.sm),
         ],
         ValueListenableBuilder(
           valueListenable: _text,
@@ -333,13 +309,9 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                 const SizedBox(width: 4),
                 if (_sending)
                   const SizedBox.square(
-                    dimension: 48,
-                    child: Padding(
-                      padding: EdgeInsets.all(12),
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        semanticsLabel: 'Sending message',
-                      ),
+                    dimension: AppSizes.tapTarget,
+                    child: Center(
+                      child: FitSpinner(semanticsLabel: 'Sending message'),
                     ),
                   )
                 else
@@ -364,19 +336,11 @@ class _EmergencyNotice extends StatelessWidget {
   const _EmergencyNotice({super.key});
 
   void _showDetails(BuildContext context) => unawaited(
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: const Text(SupportChatScreenText.emergencyTitle),
-        content: const Text(SupportChatScreenText.emergencyMessage),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text(SupportChatScreenText.emergencyConfirm),
-          ),
-        ],
-      ),
+    explainInDialog(
+      context,
+      title: SupportChatScreenText.emergencyTitle,
+      message: SupportChatScreenText.emergencyMessage,
+      buttonLabel: SupportChatScreenText.emergencyConfirm,
     ),
   );
 
@@ -391,7 +355,7 @@ class _EmergencyNotice extends StatelessWidget {
         child: InkWell(
           onTap: () => _showDetails(context),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
+            constraints: const BoxConstraints(minHeight: AppSizes.tapTarget),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
@@ -399,7 +363,7 @@ class _EmergencyNotice extends StatelessWidget {
                 children: [
                   Icon(
                     Icons.info_outline_rounded,
-                    size: 20,
+                    size: AppSizes.iconSmall,
                     color: colors.onSurfaceVariant,
                   ),
                   Expanded(
@@ -468,7 +432,7 @@ class _Messages extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
       itemCount: messages.length + (hasOlder ? 1 : 0),
       itemBuilder: (context, index) {
-        if (index == messages.length) return _older(context);
+        if (index == messages.length) return _older();
         final message = messages[messages.length - 1 - index];
         return _Bubble(
           key: ValueKey(message.id),
@@ -480,24 +444,21 @@ class _Messages extends StatelessWidget {
     );
   }
 
-  Widget _older(BuildContext context) => Padding(
+  Widget _older() => Padding(
     padding: const EdgeInsets.only(bottom: 12),
-    child: thread.loadingOlder
-        ? const FitLoadingState(label: 'Loading older messages')
-        : Column(
-            children: [
-              if (thread.olderError case final error?)
-                Text(
-                  friendlyErrorMessage(error, action: 'load older messages'),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              TextButton(
-                onPressed: onLoadOlder,
-                child: const Text('Load older messages'),
-              ),
-            ],
-          ),
+    child: FitLoadMore(
+      label: 'Load older messages',
+      loading: thread.loadingOlder,
+      loadingLabel: 'Loading older messages',
+      error: switch (thread.olderError) {
+        null => null,
+        final error => friendlyErrorMessage(
+          error,
+          action: 'load older messages',
+        ),
+      },
+      onPressed: onLoadOlder,
+    ),
   );
 }
 
@@ -537,7 +498,7 @@ class _Bubble extends StatelessWidget {
               : AlignmentDirectional.centerStart,
           child: FitCard(
             color: own ? colors.primaryContainer : null,
-            padding: const EdgeInsets.all(12),
+            padding: AppLayout.panelPadding,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 4,

@@ -23,7 +23,7 @@ enum MealTrackingState {
 /// completed report, so it is an adherence status and not a pending state.
 enum MealAdherenceStatus {
   followed('followed', 'Followed'),
-  partlyFollowed('partly_followed', 'Partly Followed'),
+  partlyFollowed('partly_followed', 'Partly followed'),
   replaced('replaced', 'Replaced'),
   skipped('skipped', 'Skipped');
 

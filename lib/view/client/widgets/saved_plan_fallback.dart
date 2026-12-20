@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../../repo/authorization/published_diet_plan_cache.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
@@ -10,11 +9,10 @@ import '../../../viewmodel/client/offline_published_plan.dart';
 import '../../../viewmodel/shared/connection_status.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../authorization/widgets/client_plan_card.dart';
+import '../../shared/formats.dart';
 import 'client_bottom_navigation.dart';
 import 'client_dashboard_cards.dart';
-import 'client_plan_content.dart';
 import 'meal_photo_queue_card.dart';
-import '../../shared/top_back_button.dart';
 
 class SavedPlanFallback extends ConsumerWidget {
   const SavedPlanFallback({
@@ -46,11 +44,7 @@ class SavedPlanFallback extends ConsumerWidget {
     );
     if (embedded) return content;
     final screen = Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: Text(ClientTab.plan.label),
-        actions: const [TopBackButton()],
-      ),
+      appBar: FitAppBar(title: ClientTab.plan.label),
       body: content,
     );
     if (Navigator.maybeOf(context) != null) return screen;
@@ -124,88 +118,78 @@ class _SavedPlanViewState extends ConsumerState<_SavedPlanView> {
     final secondary = theme.textTheme.bodyMedium?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final savedTime = DateFormat.yMMMd().add_jm().format(
-      widget.saved.savedAt.toLocal(),
-    );
-    return ClientPlanContent(
-      child: ListView(
-        padding: ClientPlanContent.padding,
-        children: [
-          FitCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 12,
-                  children: [
-                    const IconBadge(
-                      icon: Icons.cloud_off_outlined,
-                      tone: FitTone.warning,
-                    ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 4,
-                        children: [
-                          Text(
-                            'Saved copy',
-                            style: theme.textTheme.titleMedium,
-                          ),
-                          Text('Last saved $savedTime', style: secondary),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                Text(
-                  'Your plan refreshes when FitNep reconnects.',
-                  style: secondary,
-                ),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: OutlinedButton.icon(
-                    onPressed: widget.onReconnect,
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('Try again'),
+    final savedTime = formatDateTime(widget.saved.savedAt.toLocal());
+    return FitPageList(
+      children: [
+        FitCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 12,
+                children: [
+                  const IconBadge(
+                    icon: Icons.cloud_off_outlined,
+                    tone: FitTone.warning,
                   ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 4,
+                      children: [
+                        Text('Saved copy', style: theme.textTheme.titleMedium),
+                        Text('Last saved $savedTime', style: secondary),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                'Your plan refreshes when FitNep reconnects.',
+                style: secondary,
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  onPressed: widget.onReconnect,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Try again'),
                 ),
-              ],
-            ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (_showMeals) ...[
+          OutlinedButton.icon(
+            onPressed: () => setState(() => _showMeals = false),
+            icon: const Icon(Icons.arrow_back_rounded),
+            label: const Text('Back to My Plan'),
           ),
           const SizedBox(height: 12),
-          if (_showMeals) ...[
-            OutlinedButton.icon(
-              onPressed: () => setState(() => _showMeals = false),
-              icon: const Icon(Icons.arrow_back_rounded),
-              label: const Text('Back to My Plan'),
+          MealPhotoQueueCard(clientId: widget.uid),
+          FitCard(
+            child: ClientDailyMeals(
+              clientId: widget.uid,
+              savedPlan: widget.saved,
             ),
+          ),
+        ] else ...[
+          if (widget.saved.plan.scheduleDays.isNotEmpty &&
+              (widget.saved.plan.publishedAt != null ||
+                  widget.saved.plan.createdAt != null)) ...[
+            ClientMealsShortcut(onTap: () => setState(() => _showMeals = true)),
             const SizedBox(height: 12),
-            MealPhotoQueueCard(clientId: widget.uid),
-            FitCard(
-              child: ClientDailyMeals(
-                clientId: widget.uid,
-                savedPlan: widget.saved,
-              ),
-            ),
-          ] else ...[
-            if (widget.saved.plan.scheduleDays.isNotEmpty &&
-                (widget.saved.plan.publishedAt != null ||
-                    widget.saved.plan.createdAt != null)) ...[
-              ClientMealsShortcut(
-                onTap: () => setState(() => _showMeals = true),
-              ),
-              const SizedBox(height: 12),
-            ],
-            ClientPlanCard(plan: widget.saved.plan),
           ],
-          if (widget.accountAction case final action?) ...[
-            const SizedBox(height: 12),
-            action,
-          ],
+          ClientPlanCard(plan: widget.saved.plan),
         ],
-      ),
+        if (widget.accountAction case final action?) ...[
+          const SizedBox(height: 12),
+          action,
+        ],
+      ],
     );
   }
 }

@@ -3,7 +3,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
-import '../../shared/top_back_button.dart';
 
 /// Workout routines need approval from the client's dietitian or authorised
 /// staff. FitNep has no approval workflow yet, so the routine stays locked
@@ -14,11 +13,7 @@ class ClientWorkoutRoutinePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('Workout Routine'),
-        actions: const [TopBackButton()],
-      ),
+      appBar: const FitAppBar(title: 'Workout Routine'),
       body: SafeArea(
         top: false,
         child: FitEmptyState(

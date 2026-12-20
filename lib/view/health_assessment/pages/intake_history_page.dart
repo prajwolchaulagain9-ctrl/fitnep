@@ -4,10 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../widgets/ui/fitnep_ui.dart';
-
+import '../../shared/formats.dart';
 import '../../../repo/health_assessment/client_intake_remote_datasource.dart';
 import '../../../repo/health_assessment/intake_history_repository.dart';
-import '../../shared/top_back_button.dart';
 
 class IntakeHistoryPage extends ConsumerStatefulWidget {
   const IntakeHistoryPage({
@@ -87,12 +86,8 @@ class _IntakeHistoryPageState extends ConsumerState<IntakeHistoryPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      automaticallyImplyLeading: false,
-      title: const Text('Intake history'),
-      actions: const [TopBackButton()],
-    ),
-    body: SafeArea(top: false, child: _buildResults(context)),
+    appBar: const FitAppBar(title: 'Intake history'),
+    body: _buildResults(context),
   );
 
   Widget _buildResults(BuildContext context) {
@@ -106,61 +101,48 @@ class _IntakeHistoryPageState extends ConsumerState<IntakeHistoryPage> {
         onRetry: _refresh,
       );
     }
-    return RefreshIndicator(
+    return FitPageList(
       onRefresh: _refresh,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (_versions.isEmpty)
-            const FitCard(
-              child: Row(
-                children: [
-                  IconBadge(icon: Icons.history_rounded, tone: FitTone.neutral),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Text('No intake versions have been submitted yet.'),
-                  ),
-                ],
-              ),
-            ),
-          for (final entry in _versions)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: FitCard(
-                padding: EdgeInsets.zero,
-                child: ListTile(
-                  leading: const IconBadge(
-                    icon: Icons.assignment_outlined,
-                    size: 36,
-                  ),
-                  title: Text('Version ${entry.version}'),
-                  subtitle: entry.submittedAt == null
-                      ? null
-                      : Text(
-                          MaterialLocalizations.of(context)
-                              .formatMediumDate(entry.submittedAt!.toLocal()),
-                        ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () async {
-                    await widget.openVersion(context, entry.version);
-                    if (mounted) await _refresh();
-                  },
+      children: [
+        if (_versions.isEmpty)
+          const FitEmptyState(
+            icon: Icons.history_rounded,
+            title: 'No versions yet',
+            message: 'No intake versions have been submitted yet.',
+          ),
+        for (final entry in _versions)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: FitCard(
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                leading: const IconBadge(
+                  icon: Icons.assignment_outlined,
+                  size: AppSizes.badgeSmall,
                 ),
+                title: Text('Version ${entry.version}'),
+                subtitle: entry.submittedAt == null
+                    ? null
+                    : Text(formatDate(entry.submittedAt!.toLocal())),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () async {
+                  await widget.openVersion(context, entry.version);
+                  if (mounted) await _refresh();
+                },
               ),
             ),
-          if (_next case final cursor?)
-            TextButton(
-              onPressed: _loading
-                  ? null
-                  : () {
-                      setState(() => _loading = true);
-                      unawaited(_load(generation: _generation, before: cursor));
-                    },
-              child: Text(_loading ? 'Loading versions…' : 'Load more'),
-            ),
-        ],
-      ),
+          ),
+        if (_next case final cursor?)
+          FitLoadMore(
+            label: 'Load more',
+            loadingLabel: 'Loading versions…',
+            loading: _loading,
+            onPressed: () {
+              setState(() => _loading = true);
+              unawaited(_load(generation: _generation, before: cursor));
+            },
+          ),
+      ],
     );
   }
 }

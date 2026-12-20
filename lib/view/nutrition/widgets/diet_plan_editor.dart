@@ -17,6 +17,7 @@ import 'food_catalogue_picker.dart';
 import 'nutrition_form_dialog.dart';
 import 'plan_changes_requested.dart';
 import 'plan_meal_library_actions.dart';
+import 'unconfirmed_tags_notice.dart';
 
 const createNewPlanTitle = 'Create New Plan';
 
@@ -387,7 +388,6 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
         content: Text('You do not have permission to access this feature.'),
       );
     }
-    final theme = Theme.of(context);
     // US21: saved meals are offered only in day-wise plans, and only to
     // accounts that may use a meal library.
     final mealLibrary = AuthorizationService(
@@ -438,35 +438,29 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
                     : null,
               ),
               if (widget.plan == null)
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    for (final (label, dayWise) in const [
-                      ('Day-wise meals', true),
-                      ('Flat food list', false),
-                    ])
-                      ChoiceChip(
-                        label: Text(label),
-                        selected: _dayWise == dayWise,
-                        onSelected: _saving
-                            ? null
-                            : (selected) {
-                                if (!selected) return;
-                                setState(() {
-                                  if (_dayWise) {
-                                    _dayDraft = _daysKey.currentState!.days;
-                                  }
-                                  _saveError = null;
-                                  _dayWise = dayWise;
-                                });
-                              },
-                      ),
-                  ],
+                FitChoiceChips<bool>(
+                  label: 'Plan layout',
+                  options: const [true, false],
+                  selected: _dayWise,
+                  labelOf: (dayWise) =>
+                      dayWise ? 'Day-wise meals' : 'Flat food list',
+                  onSelected: _saving
+                      ? null
+                      : (dayWise) {
+                          if (dayWise == _dayWise) return;
+                          setState(() {
+                            if (_dayWise) {
+                              _dayDraft = _daysKey.currentState!.days;
+                            }
+                            _saveError = null;
+                            _dayWise = dayWise;
+                          });
+                        },
                 ),
               if (unconfirmed.isNotEmpty)
-                _UnconfirmedTagsNotice(
+                UnconfirmedTagsNotice(
+                  key: const Key('plan_editor_tags_unconfirmed'),
+                  retryKey: const Key('plan_editor_tags_retry'),
                   names: unconfirmed,
                   loading: _catalogueLoading,
                   failed: _catalogueFailed,
@@ -523,7 +517,7 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
                         alignment: Alignment.centerLeft,
                         child: OutlinedButton.icon(
                           onPressed: _saving ? null : _addFood,
-                          icon: const Icon(Icons.add),
+                          icon: const Icon(Icons.add_rounded),
                           label: const Text('Add food'),
                         ),
                       ),
@@ -531,14 +525,7 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
                   );
                 },
               ),
-              if (_saveError case final String error)
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    error,
-                    style: TextStyle(color: theme.colorScheme.error),
-                  ),
-                ),
+              if (_saveError case final String error) FitErrorText(error),
             ],
           ),
         ),
@@ -550,72 +537,6 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
           FilledButton(
             onPressed: _saving ? null : _submit,
             child: Text(_saving ? 'Saving…' : 'Save plan'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Says that warnings may be incomplete because the current catalogue tags of
-/// [names] are not known.
-class _UnconfirmedTagsNotice extends StatelessWidget {
-  const _UnconfirmedTagsNotice({
-    required this.names,
-    required this.loading,
-    required this.failed,
-    required this.onRetry,
-  });
-
-  final List<String> names;
-  final bool loading;
-  final bool failed;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final one = names.length == 1;
-    final listed = names.length <= 3
-        ? names.join(', ')
-        : '${names.take(3).join(', ')} and ${names.length - 3} more';
-    final reason = failed
-        ? 'the food catalogue could not be loaded, so '
-              '${one ? 'its' : 'their'} current allergens are not known'
-        : 'the FitNep catalogue no longer lists '
-              '${one ? 'this food' : 'these foods'}, so '
-              '${one ? 'its' : 'their'} allergens are not known';
-    return FitCard(
-      key: const Key('plan_editor_tags_unconfirmed'),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 12,
-        children: [
-          const IconBadge(
-            icon: Icons.warning_amber_rounded,
-            tone: FitTone.info,
-            size: 36,
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  loading
-                      ? 'Checking the FitNep catalogue for the current '
-                            'allergens of these foods…'
-                      : 'Allergy and dietary warnings may be incomplete for '
-                            '$listed: $reason. Check ${one ? 'it' : 'them'} '
-                            'against the client’s intake. The server checks '
-                            'again when the plan is submitted.',
-                ),
-                if (failed)
-                  TextButton(
-                    key: const Key('plan_editor_tags_retry'),
-                    onPressed: onRetry,
-                    child: const Text('Try again'),
-                  ),
-              ],
-            ),
           ),
         ],
       ),

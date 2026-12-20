@@ -10,8 +10,8 @@ import '../../../widgets/ui/fitnep_ui.dart';
 import '../../shared/status_badges.dart';
 import '../widgets/diet_plan_nutrition_summary.dart';
 import '../widgets/diet_plan_portions.dart';
+import '../widgets/library_widgets.dart';
 import 'library_meal_form_page.dart';
-import '../../shared/top_back_button.dart';
 
 /// One saved meal: type, status, note, foods with quantities and units, and
 /// its nutrition. Active meals can be edited or archived; archived meals can
@@ -46,36 +46,23 @@ class _LibraryMealDetailsPageState
       _error = null;
     });
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Meal updated.')));
+        .showMessage('Meal updated.', tone: FitTone.success);
   }
 
   Future<void> _changeStatus() async {
     final archiving = !_meal.isArchived;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        key: const Key('library_meal_status_dialog'),
-        title: Text(archiving ? 'Archive this meal?' : 'Restore this meal?'),
-        content: Text(
-          archiving
-              ? '“${_meal.title}” moves to your archive. You can restore it '
-                    'later. Plans that already use this meal are not changed.'
-              : '“${_meal.title}” returns to your active meals.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const Key('library_meal_status_confirm'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(archiving ? 'Archive' : 'Restore'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      dialogKey: const Key('library_meal_status_dialog'),
+      confirmKey: const Key('library_meal_status_confirm'),
+      title: archiving ? 'Archive this meal?' : 'Restore this meal?',
+      message: archiving
+          ? '“${_meal.title}” moves to your archive. You can restore it '
+                'later. Plans that already use this meal are not changed.'
+          : '“${_meal.title}” returns to your active meals.',
+      confirmLabel: archiving ? 'Archive' : 'Restore',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -88,10 +75,9 @@ class _LibraryMealDetailsPageState
       if (!mounted) return;
       ref.invalidate(mealLibraryProvider);
       setState(() => _meal = updated);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(archiving ? 'Meal archived.' : 'Meal restored.'),
-        ),
+      ScaffoldMessenger.of(context).showMessage(
+        archiving ? 'Meal archived.' : 'Meal restored.',
+        tone: FitTone.success,
       );
     } catch (error) {
       if (!mounted) return;
@@ -111,9 +97,8 @@ class _LibraryMealDetailsPageState
     final meal = _meal;
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('Saved meal'),
+      appBar: FitAppBar(
+        title: 'Saved meal',
         actions: [
           if (!meal.isArchived)
             IconButton(
@@ -122,90 +107,67 @@ class _LibraryMealDetailsPageState
               onPressed: _busy ? null : _edit,
               icon: const Icon(Icons.edit_outlined),
             ),
-          const TopBackButton(),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            16,
-            16,
-            24 + MediaQuery.paddingOf(context).bottom,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(meal.title, style: theme.textTheme.headlineSmall),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  StatusChip(label: meal.mealType.label, tone: FitTone.brand),
-                  StatusChip(
-                    label: meal.status.label,
-                    tone: libraryMealStatusTone(meal.status),
-                  ),
-                ],
+      body: FitPageScroll(
+        children: [
+          LibraryItemHeading(
+            title: meal.title,
+            chips: [
+              StatusChip(label: meal.mealType.label, tone: FitTone.brand),
+              StatusChip(
+                label: meal.status.label,
+                tone: libraryMealStatusTone(meal.status),
               ),
-              if (meal.note case final note?) ...[
-                const SizedBox(height: 16),
-                FitCard(
-                  key: const Key('library_meal_note'),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 4,
-                    children: [
-                      Text('Note', style: theme.textTheme.titleSmall),
-                      Text(note),
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-              DietPlanNutritionSummary(
-                title: 'Meal nutrition',
-                total: NutritionTotal.fromFoods(meal.foods),
-              ),
-              const SizedBox(height: 16),
-              Semantics(
-                header: true,
-                child: Text('Foods', style: theme.textTheme.titleSmall),
-              ),
-              const SizedBox(height: 8),
-              DietPlanPortions(
-                key: const Key('library_meal_foods'),
-                foods: meal.foods,
-                showHeader: false,
-              ),
-              if (_error case final error?) ...[
-                const SizedBox(height: 12),
-                Text(
-                  error,
-                  key: const Key('library_meal_error'),
-                  style: TextStyle(color: theme.colorScheme.error),
-                ),
-              ],
-              const SizedBox(height: 16),
-              if (meal.isArchived)
-                FilledButton.icon(
-                  key: const Key('library_meal_restore'),
-                  onPressed: _busy ? null : _changeStatus,
-                  icon: const Icon(Icons.unarchive_outlined),
-                  label: const Text('Restore meal'),
-                )
-              else
-                OutlinedButton.icon(
-                  key: const Key('library_meal_archive'),
-                  onPressed: _busy ? null : _changeStatus,
-                  icon: const Icon(Icons.archive_outlined),
-                  label: const Text('Archive meal'),
-                ),
             ],
           ),
-        ),
+          if (meal.note case final note?) ...[
+            const SizedBox(height: 16),
+            FitCard(
+              key: const Key('library_meal_note'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
+                children: [
+                  Text('Note', style: theme.textTheme.titleMedium),
+                  Text(note),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          DietPlanNutritionSummary(
+            title: 'Meal nutrition',
+            total: NutritionTotal.fromFoods(meal.foods),
+          ),
+          const SizedBox(height: AppSpacing.section),
+          const SectionHeader(title: 'Foods'),
+          const SizedBox(height: AppSpacing.md),
+          DietPlanPortions(
+            key: const Key('library_meal_foods'),
+            foods: meal.foods,
+            showHeader: false,
+          ),
+          if (_error case final error?) ...[
+            const SizedBox(height: AppSpacing.md),
+            FitErrorText(error, key: const Key('library_meal_error')),
+          ],
+          const SizedBox(height: 16),
+          if (meal.isArchived)
+            FilledButton.icon(
+              key: const Key('library_meal_restore'),
+              onPressed: _busy ? null : _changeStatus,
+              icon: const Icon(Icons.unarchive_outlined),
+              label: const Text('Restore meal'),
+            )
+          else
+            OutlinedButton.icon(
+              key: const Key('library_meal_archive'),
+              onPressed: _busy ? null : _changeStatus,
+              icon: const Icon(Icons.archive_outlined),
+              label: const Text('Archive meal'),
+            ),
+        ],
       ),
     );
   }

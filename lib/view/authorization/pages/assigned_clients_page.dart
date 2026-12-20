@@ -12,7 +12,6 @@ import '../../../model/authorization/account.dart';
 import '../../../model/authorization/assigned_client.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../shared/status_badges.dart';
-import '../../shared/top_back_button.dart';
 
 class AssignedClientsPage extends ConsumerStatefulWidget {
   const AssignedClientsPage({super.key});
@@ -139,20 +138,18 @@ class _AssignedClientsPageState extends ConsumerState<AssignedClientsPage> {
     final role = ref.watch(routeSessionProvider).value?.role;
     final isDietitian = role == FitNepRole.dietitian;
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('Assigned clients'),
+      appBar: FitAppBar(
+        title: 'Assigned clients',
         actions: [
           IconButton(
             onPressed: () => _reload(),
             tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
           ),
-          const TopBackButton(),
         ],
       ),
-      body: SafeArea(
-        top: false,
+      body: FitPageBody(
+        bottom: false,
         child: Column(
           children: [
             if (isDietitian)
@@ -160,14 +157,8 @@ class _AssignedClientsPageState extends ConsumerState<AssignedClientsPage> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                 child: Column(
                   children: [
-                    TextField(
-                      maxLength: 120,
-                      textInputAction: TextInputAction.search,
-                      decoration: const InputDecoration(
-                        prefixIcon: Icon(Icons.search),
-                        labelText: 'Search by client name',
-                        counterText: '',
-                      ),
+                    FitSearchField(
+                      label: 'Search by client name',
                       onChanged: (value) {
                         final search = value.trim();
                         if (search == _search) return;
@@ -214,34 +205,23 @@ class _AssignedClientsPageState extends ConsumerState<AssignedClientsPage> {
 
   Widget _buildResults(FitNepRole? role) {
     if (_clients.isEmpty && _loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const FitLoadingState();
     }
-    final error = _error;
-    if (error != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(error, textAlign: TextAlign.center),
-              TextButton(
-                onPressed: () => _reload(),
-                child: const Text('Try again'),
-              ),
-            ],
-          ),
-        ),
+    if (_error case final error?) {
+      return FitErrorState(
+        title: 'Could not load your clients',
+        message: error,
+        onRetry: _reload,
       );
     }
-    return RefreshIndicator(
+    final hasFilters = _search.isNotEmpty || _planStatus != null;
+    return FitPageList(
       onRefresh: _reload,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        children: [
-          for (final client in _clients)
-            _AssignedClientCard(
+      children: [
+        for (final client in _clients)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: _AssignedClientCard(
               key: ValueKey(client.id),
               client: client,
               onOpen: switch (role) {
@@ -252,27 +232,19 @@ class _AssignedClientsPageState extends ConsumerState<AssignedClientsPage> {
                 _ => null,
               },
             ),
-          if (_clients.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Text(
-                _search.isEmpty && _planStatus == null
-                    ? 'No active clients are assigned to you.'
-                    : 'No assigned clients match your search and filters.',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          if (_nextCursor != null)
-            Center(
-              child: _loading
-                  ? const CircularProgressIndicator()
-                  : TextButton(
-                      onPressed: _loadMore,
-                      child: const Text('Load more'),
-                    ),
-            ),
-        ],
-      ),
+          ),
+        if (_clients.isEmpty)
+          FitEmptyState(
+            icon: hasFilters
+                ? Icons.search_off_rounded
+                : Icons.people_outline_rounded,
+            title: hasFilters
+                ? 'No assigned clients match your search and filters.'
+                : 'No active clients are assigned to you.',
+          ),
+        if (_nextCursor != null)
+          FitLoadMore(loading: _loading, onPressed: _loadMore),
+      ],
     );
   }
 }
@@ -305,87 +277,61 @@ class _AssignedClientCard extends StatelessWidget {
         intake != null ||
         lastActivity != null;
     final name = client.fullName.isEmpty ? client.email : client.fullName;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: FitCard(
-        onTap: onOpen,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return FitCard(
+      onTap: onOpen,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            spacing: AppSpacing.md,
+            children: [
+              FitAvatar(name: name),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name, style: theme.textTheme.titleMedium),
+                    Text(client.email, style: theme.textTheme.bodySmall),
+                  ],
+                ),
+              ),
+              if (onOpen != null) const Icon(Icons.chevron_right_rounded),
+            ],
+          ),
+          if (onboarding != null) ...[
+            const SizedBox(height: 12),
+            _OnboardingSummary(summary: onboarding),
+          ],
+          if (hasMetrics) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                ExcludeSemantics(
-                  child: CircleAvatar(
-                    radius: 22,
-                    backgroundColor: theme.colorScheme.primaryContainer,
-                    child: Text(
-                      _initials(name),
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: theme.colorScheme.onPrimaryContainer,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
+                StatusChip(
+                  label: 'Package: ${client.packageStatus}',
+                  tone: packageStatusLabelTone(client.packageStatus),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(name, style: theme.textTheme.titleMedium),
-                      Text(
-                        client.email,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
+                StatusChip(
+                  label: 'Plan: ${client.planStatus.label}',
+                  tone: planStatusTone(client.planStatus),
                 ),
-                if (onOpen != null) const Icon(Icons.chevron_right),
+                if (intake != null)
+                  StatusChip(
+                    label: 'Intake: $intake',
+                    tone: intakeStatusLabelTone(intake),
+                  ),
+                StatusChip(
+                  label: 'Last activity: $activityLabel',
+                  icon: Icons.schedule_rounded,
+                  tone: FitTone.neutral,
+                ),
               ],
             ),
-            if (onboarding != null) ...[
-              const SizedBox(height: 12),
-              _OnboardingSummary(summary: onboarding),
-            ],
-            if (hasMetrics) ...[
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  StatusChip(
-                    label: 'Package: ${client.packageStatus}',
-                    tone: packageStatusLabelTone(client.packageStatus),
-                  ),
-                  StatusChip(
-                    label: 'Plan: ${client.planStatus.label}',
-                    tone: planStatusTone(client.planStatus),
-                  ),
-                  if (intake != null)
-                    StatusChip(
-                      label: 'Intake: $intake',
-                      tone: intakeStatusLabelTone(intake),
-                    ),
-                  StatusChip(
-                    label: 'Last activity: $activityLabel',
-                    icon: Icons.schedule_rounded,
-                    tone: FitTone.neutral,
-                  ),
-                ],
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
-  }
-
-  static String _initials(String name) {
-    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
-    final letters = words.take(2).map((word) => word[0].toUpperCase()).join();
-    return letters.isEmpty ? '?' : letters;
   }
 }
 
@@ -412,21 +358,17 @@ class _OnboardingSummary extends StatelessWidget {
             fontWeight: FontWeight.w600,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: AppSpacing.sm),
         LinearProgressIndicator(
           value: progress,
-          minHeight: 4,
-          borderRadius: BorderRadius.circular(4),
           semanticsLabel: 'Onboarding progress',
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: AppSpacing.sm),
         Text(
           complete
               ? 'All six steps are complete.'
               : 'Current step: ${summary.currentStepLabel}',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+          style: theme.textTheme.bodySmall,
         ),
       ],
     );

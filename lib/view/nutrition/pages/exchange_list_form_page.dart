@@ -7,6 +7,7 @@ import '../../../repo/nutrition/exchange_list_repository.dart';
 import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
 import '../../../repo/shared/friendly_error.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../widgets/diet_plan_portions.dart' show DietPlanReorderButton;
 import '../widgets/food_catalogue_picker.dart';
 import 'exchange_list_details_page.dart';
@@ -136,188 +137,154 @@ class _ExchangeListFormPageState extends ConsumerState<ExchangeListFormPage> {
     final theme = Theme.of(context);
     final enabled = !_saving;
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_editing ? 'Edit exchange list' : 'New exchange list'),
-        leading: IconButton(
-          tooltip: 'Close',
-          onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          icon: const Icon(Icons.close),
-        ),
+      appBar: FitAppBar.form(
+        title: _editing ? 'Edit exchange list' : 'New exchange list',
+        onClose: _saving ? null : () => Navigator.of(context).pop(),
       ),
-      body: SafeArea(
-        top: false,
-        child: Form(
-          key: _formKey,
-          // Not a lazy list: every field must stay built so the form
-          // validates fields that are scrolled off screen.
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              16,
-              16,
-              24 + MediaQuery.paddingOf(context).bottom,
+      body: Form(
+        key: _formKey,
+        // Not a lazy list: every field must stay built so the form
+        // validates fields that are scrolled off screen.
+        child: FitPageScroll(
+          children: [
+            Text(
+              'Save food alternatives only. Do not include client names, '
+              'contact details or health information.',
+              key: const Key('exchange_list_privacy_hint'),
+              style: theme.textTheme.bodyMedium,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Save food alternatives only. Do not include client names, '
-                  'contact details or health information.',
-                  key: const Key('exchange_list_privacy_hint'),
-                  style: theme.textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  key: const Key('exchange_list_name'),
-                  controller: _name,
-                  enabled: enabled,
-                  maxLength: ExchangeList.maxNameLength,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'List name',
-                    hintText: 'e.g. Breakfast cereals',
-                  ),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Enter a list name.'
-                      : null,
-                ),
-                const SizedBox(height: 8),
-                TextFormField(
-                  key: const Key('exchange_list_description_field'),
-                  controller: _description,
-                  enabled: enabled,
-                  maxLength: ExchangeList.maxDescriptionLength,
-                  minLines: 2,
-                  maxLines: 5,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Description',
-                    hintText: 'When to use these alternatives',
-                  ),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Enter a description.'
-                      : null,
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<ExchangeFoodGroup?>(
-                  key: const Key('exchange_list_group'),
-                  initialValue: _group,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Food group (optional)',
-                  ),
-                  items: [
-                    const DropdownMenuItem(
-                      value: null,
-                      child: Text('No group'),
-                    ),
-                    for (final group in ExchangeFoodGroup.values)
-                      DropdownMenuItem(value: group, child: Text(group.label)),
-                  ],
-                  onChanged: enabled
-                      ? (group) => setState(() => _group = group)
-                      : null,
-                ),
-                const SizedBox(height: 16),
-                Semantics(
-                  header: true,
-                  child: Text(
-                    'Alternatives',
-                    style: theme.textTheme.titleSmall,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(exchangeListDisclaimer, style: theme.textTheme.bodySmall),
-                const SizedBox(height: 8),
-                if (_foods.isEmpty)
-                  Text(
-                    'No alternatives yet. Add at least two foods with their '
-                    'portions.',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                for (final (index, food) in _foods.indexed)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: ExchangeFoodRow(
-                      key: Key('exchange_list_form_food_${food.foodId}'),
-                      food: food,
-                      onTap: enabled ? () => _editFood(index) : null,
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          DietPlanReorderButton(
-                            tooltip: 'Move ${food.name} up',
-                            icon: Icons.keyboard_arrow_up,
-                            onPressed: enabled && index > 0
-                                ? () => setState(
-                                    () => _foods.insert(
-                                      index - 1,
-                                      _foods.removeAt(index),
-                                    ),
-                                  )
-                                : null,
-                          ),
-                          DietPlanReorderButton(
-                            tooltip: 'Move ${food.name} down',
-                            icon: Icons.keyboard_arrow_down,
-                            onPressed: enabled && index + 1 < _foods.length
-                                ? () => setState(
-                                    () => _foods.insert(
-                                      index + 1,
-                                      _foods.removeAt(index),
-                                    ),
-                                  )
-                                : null,
-                          ),
-                          IconButton(
-                            tooltip: 'Remove ${food.name}',
-                            onPressed: enabled
-                                ? () => setState(() => _foods.removeAt(index))
-                                : null,
-                            icon: const Icon(Icons.close),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    key: const Key('exchange_list_add_food'),
-                    onPressed:
-                        enabled && _foods.length < ExchangeList.maxAlternatives
-                        ? () => _editFood()
-                        : null,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add alternative'),
-                  ),
-                ),
-                if (_error case final error?) ...[
-                  const SizedBox(height: 8),
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      error,
-                      key: const Key('exchange_list_form_error'),
-                      style: TextStyle(color: theme.colorScheme.error),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  key: const Key('exchange_list_save'),
-                  onPressed: _saving ? null : _save,
-                  icon: _saving
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.check),
-                  label: Text(_saving ? 'Saving…' : 'Save list'),
-                ),
+            const SizedBox(height: 16),
+            TextFormField(
+              key: const Key('exchange_list_name'),
+              controller: _name,
+              enabled: enabled,
+              maxLength: ExchangeList.maxNameLength,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'List name',
+                hintText: 'e.g. Breakfast cereals',
+              ),
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'Enter a list name.'
+                  : null,
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              key: const Key('exchange_list_description_field'),
+              controller: _description,
+              enabled: enabled,
+              maxLength: ExchangeList.maxDescriptionLength,
+              minLines: 2,
+              maxLines: 5,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Description',
+                hintText: 'When to use these alternatives',
+              ),
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'Enter a description.'
+                  : null,
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<ExchangeFoodGroup?>(
+              key: const Key('exchange_list_group'),
+              initialValue: _group,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Food group (optional)',
+              ),
+              items: [
+                const DropdownMenuItem(value: null, child: Text('No group')),
+                for (final group in ExchangeFoodGroup.values)
+                  DropdownMenuItem(value: group, child: Text(group.label)),
               ],
+              onChanged: enabled
+                  ? (group) => setState(() => _group = group)
+                  : null,
             ),
-          ),
+            const SizedBox(height: AppSpacing.section),
+            const SectionHeader(
+              title: 'Alternatives',
+              subtitle: exchangeListDisclaimer,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            if (_foods.isEmpty)
+              Text(
+                'No alternatives yet. Add at least two foods with their '
+                'portions.',
+                style: theme.textTheme.bodyMedium,
+              ),
+            for (final (index, food) in _foods.indexed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ExchangeFoodRow(
+                  key: Key('exchange_list_form_food_${food.foodId}'),
+                  food: food,
+                  onTap: enabled ? () => _editFood(index) : null,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DietPlanReorderButton(
+                        tooltip: 'Move ${food.name} up',
+                        icon: Icons.keyboard_arrow_up_rounded,
+                        onPressed: enabled && index > 0
+                            ? () => setState(
+                                () => _foods.insert(
+                                  index - 1,
+                                  _foods.removeAt(index),
+                                ),
+                              )
+                            : null,
+                      ),
+                      DietPlanReorderButton(
+                        tooltip: 'Move ${food.name} down',
+                        icon: Icons.keyboard_arrow_down_rounded,
+                        onPressed: enabled && index + 1 < _foods.length
+                            ? () => setState(
+                                () => _foods.insert(
+                                  index + 1,
+                                  _foods.removeAt(index),
+                                ),
+                              )
+                            : null,
+                      ),
+                      IconButton(
+                        tooltip: 'Remove ${food.name}',
+                        onPressed: enabled
+                            ? () => setState(() => _foods.removeAt(index))
+                            : null,
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const Key('exchange_list_add_food'),
+                onPressed:
+                    enabled && _foods.length < ExchangeList.maxAlternatives
+                    ? () => _editFood()
+                    : null,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Add alternative'),
+              ),
+            ),
+            if (_error case final error?) ...[
+              const SizedBox(height: AppSpacing.sm),
+              FitErrorText(error, key: const Key('exchange_list_form_error')),
+            ],
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              key: const Key('exchange_list_save'),
+              onPressed: _saving ? null : _save,
+              icon: _saving
+                  ? const FitSpinner()
+                  : const Icon(Icons.check_rounded),
+              label: Text(_saving ? 'Saving…' : 'Save list'),
+            ),
+          ],
         ),
       ),
     );

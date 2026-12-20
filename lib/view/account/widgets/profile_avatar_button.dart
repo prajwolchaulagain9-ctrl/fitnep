@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../viewmodel/authentication/authentication_controller.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../authentication/confirm_sign_out.dart';
-import 'account_header.dart';
 
 /// The round initials avatar at the top right of every Home. Tapping it
 /// opens the account menu (Profile and Sign out) anchored below it; tapping
@@ -51,7 +51,6 @@ class _ProfileAvatarButtonState extends ConsumerState<ProfileAvatarButton> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final name = widget.name?.trim() ?? '';
     final signingOut = ref.watch(
       authenticationControllerProvider.select((state) => state.isLoading),
@@ -90,18 +89,7 @@ class _ProfileAvatarButtonState extends ConsumerState<ProfileAvatarButton> {
       builder: (context, controller, _) => IconButton(
         tooltip: 'Profile',
         onPressed: _toggle,
-        icon: CircleAvatar(
-          radius: 16,
-          backgroundColor: colors.primaryContainer,
-          child: Text(
-            accountInitials(name),
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: colors.onPrimaryContainer,
-              fontWeight: FontWeight.w700,
-            ),
-            textScaler: TextScaler.noScaling,
-          ),
-        ),
+        icon: FitAvatar(name: name, size: AppSizes.avatarSmall),
       ),
     );
   }

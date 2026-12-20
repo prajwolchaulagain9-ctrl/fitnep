@@ -19,7 +19,7 @@ import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/model/authorization/account.dart';
-import 'package:fitnep/view/authorization/pages/role_home_page.dart';
+import 'package:fitnep/view/shared/role_menu.dart';
 import 'package:fitnep/view/client/pages/client_wellness_page.dart';
 import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
 import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
@@ -115,7 +115,7 @@ Map<String, dynamic> _structuredDraft() => {
 
 const _submittedAt = '2026-11-30T12:34:00Z';
 const _submissionConfirmation =
-    'Diet Plan Successfully Submitted for Staff Review.';
+    'Diet plan successfully submitted for staff review.';
 
 class _SubmittedPlanDetails extends Fake
     implements NotificationDestinationRepository {
@@ -1234,7 +1234,7 @@ void main() {
           {'id': 'rice', 'name': 'Rice', 'conflicts': <String>[]},
         ];
       await _open(tester, repository, '/care/clients/client/records');
-      expect(find.text('Meal Plan Management'), findsOneWidget);
+      expect(find.text('Meal plan management'), findsOneWidget);
       await tester.ensureVisible(find.text('Edit plan'));
       await tester.tap(find.text('Edit plan'));
       await tester.pumpAndSettle();
@@ -1257,7 +1257,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      final removeFood = find.text('Remove Food');
+      final removeFood = find.text('Remove food');
       await tester.ensureVisible(removeFood);
       await tester.tap(removeFood);
       await tester.pumpAndSettle();
@@ -2339,10 +2339,10 @@ void main() {
     await tester.tap(open);
     await tester.pumpAndSettle();
     expect(details.requestedId, 'plan-1');
-    expect(find.text('Diet Plan Details'), findsOneWidget);
+    expect(find.text('Diet plan details'), findsOneWidget);
     expect(find.text('Lunch plan'), findsOneWidget);
     expect(find.text('193.5 kcal'), findsNWidgets(2));
-    expect(find.text('Version History'), findsNothing);
+    expect(find.text('Version history'), findsNothing);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Records and diet plans'), findsOneWidget);
@@ -2406,7 +2406,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  final submissionTime = DateFormat.yMMMMd().add_jm().format(
+  final submissionTime = DateFormat.yMMMd().add_jm().format(
     DateTime.parse(_submittedAt).toLocal(),
   );
 
@@ -2428,7 +2428,7 @@ void main() {
         ];
       await _open(tester, repository, '/care/clients/client/records');
       final submit = find.text('Submit for review');
-      await tester.ensureVisible(submit);
+      await _revealPlanAction(tester, submit);
       await tester.tap(submit);
       await tester.pumpAndSettle();
       expect(find.text(failure), findsOneWidget);
@@ -2535,7 +2535,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(details.requestedId, 'plan');
-      expect(find.text('Diet Plan Details'), findsOneWidget);
+      expect(find.text('Diet plan details'), findsOneWidget);
       expect(find.text('Read only'), findsOneWidget);
       expect(find.text('Submitted for review'), findsOneWidget);
       expect(find.text('Submitted on'), findsOneWidget);
@@ -2555,7 +2555,7 @@ void main() {
       ..plans = [draftToSubmit]
       ..submitResponse = (_) => reply.future;
     await _open(tester, repository, '/care/clients/client/records');
-    await tester.ensureVisible(submitButton);
+    await _revealPlanAction(tester, submitButton);
     await tester.tap(submitButton);
     await tester.tap(submitButton);
     await tester.pump();
@@ -2671,7 +2671,7 @@ void main() {
         );
 
         await _open(tester, repository, '/care/clients/client/records');
-        await tester.ensureVisible(submitButton);
+        await _revealPlanAction(tester, submitButton);
         await tester.tap(submitButton);
         await tester.pumpAndSettle();
         expect(find.textContaining(message), findsOneWidget);
@@ -2761,7 +2761,7 @@ void main() {
         );
 
         await _open(tester, repository, '/care/clients/client/records');
-        await tester.ensureVisible(submitButton);
+        await _revealPlanAction(tester, submitButton);
         await tester.tap(submitButton);
         await tester.pumpAndSettle();
         if (unavailableChecks > 0) {

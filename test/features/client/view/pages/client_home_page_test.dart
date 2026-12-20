@@ -37,6 +37,7 @@ import 'package:fitnep/view/notifications/pages/notifications_page.dart';
 import 'package:fitnep/model/packages/package_purchase_entity.dart';
 import 'package:fitnep/repo/packages/package_purchase_repository.dart';
 import 'package:fitnep/viewmodel/packages/membership_controller.dart';
+import 'package:fitnep/widgets/ui/fitnep_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -364,7 +365,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NotificationsPage), findsOneWidget);
-    expect(find.widgetWithText(AppBar, 'Notification History'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Notifications'), findsOneWidget);
     expect(find.byType(ClientBottomNavigation), findsOneWidget);
     expect(find.text('Intake information requested'), findsOneWidget);
     expect(find.text('Synthetic clarification note'), findsNothing);
@@ -662,7 +663,7 @@ void main() {
     // client_tab_navigation_test). Home itself loads no meals.
     expect(find.widgetWithText(ListTile, 'Meals'), findsNothing);
     expect(find.text('Meal 1'), findsNothing);
-    expect(find.text('Daily Adherence'), findsNothing);
+    expect(find.text('Daily adherence'), findsNothing);
     expect(_mealDateControl('Next day'), findsNothing);
     expect(repository.loads, 0);
 
@@ -675,12 +676,12 @@ void main() {
     expect(find.text('Pending meals: 5'), findsOneWidget);
     expect(find.text('Meal 5'), findsOneWidget);
     expect(find.text('Followed'), findsOneWidget);
-    expect(find.text('Daily Adherence'), findsOneWidget);
+    expect(find.text('Daily adherence'), findsOneWidget);
     expect(find.text('Adherence: 100%'), findsOneWidget);
     expect(repository.loads, 1);
 
     final markLastMeal = find
-        .widgetWithText(FilledButton, 'Mark Meal Status')
+        .widgetWithText(OutlinedButton, 'Mark meal status')
         .last;
     await tester.ensureVisible(markLastMeal);
     expect(find.text('Meal 6').hitTestable(), findsOneWidget);
@@ -706,7 +707,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ClientHomePage), findsOneWidget);
     expect(find.text('Meal 1'), findsNothing);
-    expect(find.text('Daily Adherence'), findsNothing);
+    expect(find.text('Daily adherence'), findsNothing);
     expect(repository.loads, 2);
 
     unawaited(router.push(AppRoutes.clientMeals));
@@ -750,15 +751,15 @@ void main() {
       expect(find.text(label), findsOneWidget);
       expect(find.text('Loading meals…'), findsOneWidget);
       expect(find.text('No meals scheduled'), findsNothing);
-      expect(find.text('Daily Adherence'), findsNothing);
+      expect(find.text('Daily adherence'), findsNothing);
       expect(find.textContaining('Plan Day'), findsNothing);
-      expect(find.byType(Chip), findsNothing);
+      expect(find.byType(StatusChip), findsNothing);
       repository.finishLoad();
       await tester.pumpAndSettle();
     }
 
     void expectAdherence(int percent, double fraction) {
-      expect(find.text('Daily Adherence'), findsOneWidget);
+      expect(find.text('Daily adherence'), findsOneWidget);
       expect(find.text('Adherence: $percent%'), findsOneWidget);
       final bar = tester.widget<LinearProgressIndicator>(
         find.byType(LinearProgressIndicator),
@@ -796,14 +797,14 @@ void main() {
     expect(find.text('Plan Day 2'), findsOneWidget);
     expect(find.text('Skipped'), findsOneWidget);
     expect(find.text('Followed'), findsNothing);
-    expect(find.text('Mark Meal Status'), findsNWidgets(2));
+    expect(find.text('Mark meal status'), findsNWidgets(2));
     expectAdherence(0, 0);
 
     await navigate(next, _mealTomorrow, 'Saturday, January 2, 2027');
     expect(find.text('Plan Day 3'), findsOneWidget);
     expect(find.text('Dal · 1 cup'), findsOneWidget);
     expect(find.text('Pending'), findsOneWidget);
-    expect(find.text('Mark Meal Status'), findsNothing);
+    expect(find.text('Mark meal status'), findsNothing);
     expect(find.text('Edit'), findsNothing);
     expectAdherence(0, 0);
     expect(find.text('Reported meals: 0'), findsOneWidget);
@@ -813,13 +814,13 @@ void main() {
     expect(find.text('Plan Day 4'), findsOneWidget);
     expect(find.byIcon(Icons.event_busy_outlined), findsOneWidget);
     expect(find.text('No meals scheduled'), findsOneWidget);
-    expect(find.text('Daily Adherence'), findsNothing);
+    expect(find.text('Daily adherence'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(
       find.text('There are no meals assigned to you for this day.'),
       findsOneWidget,
     );
-    expect(find.byType(Chip), findsNothing);
+    expect(find.byType(StatusChip), findsNothing);
     expect(tester.widget<IconButton>(previous).onPressed, isNotNull);
     expect(tester.widget<IconButton>(next).onPressed, isNotNull);
 
@@ -909,7 +910,7 @@ void main() {
       expect(find.text(message), findsOneWidget);
       expect(find.text('No meals scheduled'), findsNothing);
       expect(find.textContaining('Plan Day'), findsNothing);
-      expect(find.byType(Chip), findsNothing);
+      expect(find.byType(StatusChip), findsNothing);
       for (final tooltip in ['Previous day', 'Next day']) {
         expect(
           tester.widget<IconButton>(_mealDateControl(tooltip)).onPressed,
@@ -957,7 +958,7 @@ void main() {
 
     for (final (label, help) in const [
       ('Followed', 'You ate the meal as planned.'),
-      ('Partly Followed', 'You ate some of it or changed the portions.'),
+      ('Partly followed', 'You ate some of it or changed the portions.'),
       ('Replaced', 'You ate a different food or meal instead.'),
       ('Skipped', 'You did not eat this meal.'),
     ]) {
@@ -969,7 +970,7 @@ void main() {
 
   for (final (adherence, apiValue, legacyStatus, label, percent) in const [
     ('followed', 'followed', 'logged', 'Followed', 100),
-    ('partlyFollowed', 'partly_followed', 'logged', 'Partly Followed', 50),
+    ('partlyFollowed', 'partly_followed', 'logged', 'Partly followed', 50),
     ('replaced', 'replaced', 'logged', 'Replaced', 50),
     ('skipped', 'skipped', 'skipped', 'Skipped', 0),
   ]) {
@@ -1033,7 +1034,7 @@ void main() {
       note: 'Ate half the rice.',
     );
     expect(repository.writes.single['note'], 'Ate half the rice.');
-    expect(find.text('Partly Followed'), findsOneWidget);
+    expect(find.text('Partly followed'), findsOneWidget);
     expect(find.text('Adherence: 50%'), findsOneWidget);
     final edit = find.byKey(const ValueKey('edit_meal_meal-1'));
     expect(edit, findsOneWidget);
@@ -1063,7 +1064,7 @@ void main() {
     expect(editWrite['note'], 'Swapped for dal bhat.');
     expect(find.text('Meal updated to Replaced.'), findsOneWidget);
     expect(find.text('Replaced'), findsOneWidget);
-    expect(find.text('Partly Followed'), findsNothing);
+    expect(find.text('Partly followed'), findsNothing);
     expect(find.text('Adherence: 50%'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

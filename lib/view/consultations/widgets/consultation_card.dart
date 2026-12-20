@@ -5,6 +5,7 @@ import '../../../model/shared/nepal_time.dart';
 import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../model/consultations/consultation.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import 'consultation_details_view.dart';
 import '../../../repo/shared/friendly_error.dart';
 
@@ -15,7 +16,6 @@ class ConsultationCard extends ConsumerWidget {
     required this.clientId,
     this.manage = false,
     this.assigned = false,
-    this.compact = false,
     this.hideCompleted = false,
     super.key,
   });
@@ -28,7 +28,6 @@ class ConsultationCard extends ConsumerWidget {
   /// True when a staff member is viewing an assigned client, which reads the
   /// client-scoped endpoint instead of `/consultations/me`.
   final bool assigned;
-  final bool compact;
   final bool hideCompleted;
 
   @override
@@ -41,15 +40,19 @@ class ConsultationCard extends ConsumerWidget {
       // A client only sees this card once a consultation exists; the onboarding
       // panel already explains the missing step and keeps the home page compact.
       loading: () => manage
-          ? const Card(
-              child: Padding(
-                padding: EdgeInsets.all(20),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            )
+          ? const FitCard(child: FitLoadingState())
           : const SizedBox.shrink(),
       error: (error, _) => manage
-          ? _ErrorCard(error: error, onRetry: () => ref.invalidate(provider))
+          ? FitCard(
+              child: FitInlineError(
+                title: 'Consultations are unavailable.',
+                message: friendlyErrorMessage(
+                  error,
+                  action: 'load consultations',
+                ),
+                onRetry: () => ref.invalidate(provider),
+              ),
+            )
           : const SizedBox.shrink(),
       data: (items) {
         final visibleItems = hideCompleted
@@ -63,38 +66,8 @@ class ConsultationCard extends ConsumerWidget {
           consultations: visibleItems,
           manage: manage,
           assigned: assigned,
-          compact: compact,
         );
       },
-    );
-  }
-}
-
-class _ErrorCard extends StatelessWidget {
-  const _ErrorCard({required this.error, required this.onRetry});
-
-  final Object error;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Consultations are unavailable.',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            Text(friendlyErrorMessage(error, action: 'load consultations')),
-            const SizedBox(height: 8),
-            TextButton(onPressed: onRetry, child: const Text('Try again')),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -105,14 +78,12 @@ class _Content extends ConsumerWidget {
     required this.consultations,
     required this.manage,
     required this.assigned,
-    required this.compact,
   });
 
   final String clientId;
   final List<Consultation> consultations;
   final bool manage;
   final bool assigned;
-  final bool compact;
 
   void _refresh(WidgetRef ref) {
     ref.invalidate(ownConsultationsProvider(clientId));
@@ -132,16 +103,13 @@ class _Content extends ConsumerWidget {
       _refresh(ref);
       if (context.mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Consultation saved.')));
+            .showMessage('Consultation saved.', tone: FitTone.success);
       }
     } catch (failure) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              friendlyErrorMessage(failure, action: 'save the consultation'),
-            ),
-          ),
+        ScaffoldMessenger.of(context).showMessage(
+          friendlyErrorMessage(failure, action: 'save the consultation'),
+          tone: FitTone.danger,
         );
       }
     }
@@ -182,26 +150,16 @@ class _Content extends ConsumerWidget {
     BuildContext context,
     Consultation consultation,
   ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Mark consultation completed?'),
-        content: const Text(
-          'The appointment will be closed as completed and cannot be cancelled afterwards.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Keep it scheduled'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Mark completed'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: 'Mark consultation completed?',
+      message:
+          'The appointment will be closed as completed and cannot be '
+          'cancelled afterwards.',
+      cancelLabel: 'Keep it scheduled',
+      confirmLabel: 'Mark completed',
     );
-    if (confirmed != true || !context.mounted) return;
+    if (!confirmed || !context.mounted) return;
     await _save(ref, context, () => completeConsultation(ref, consultation.id));
   }
 
@@ -210,26 +168,17 @@ class _Content extends ConsumerWidget {
     BuildContext context,
     Consultation consultation,
   ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Cancel consultation?'),
-        content: const Text(
-          'The client will keep the session in their history marked as cancelled.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Keep it'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Cancel consultation'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: 'Cancel consultation?',
+      message:
+          'The client will keep the session in their history marked as '
+          'cancelled.',
+      cancelLabel: 'Keep it',
+      confirmLabel: 'Cancel consultation',
+      destructive: true,
     );
-    if (confirmed != true || !context.mounted) return;
+    if (!confirmed || !context.mounted) return;
     await _save(
       ref,
       context,
@@ -244,80 +193,77 @@ class _Content extends ConsumerWidget {
       ..sort((left, right) => left.scheduledAt.compareTo(right.scheduledAt));
     final next = upcoming.isEmpty ? null : upcoming.first;
     final latest = next ?? (consultations.isEmpty ? null : consultations.first);
-    return Card(
-      child: Padding(
-        padding: EdgeInsets.all(compact ? 16 : 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      'Consultation',
-                      style: theme.textTheme.titleLarge,
-                    ),
+    return FitCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    'Consultation',
+                    style: theme.textTheme.titleLarge,
                   ),
                 ),
-                if (latest != null)
-                  ConsultationStatusChip(
-                    status: latest.status,
-                    upcoming: latest.isUpcoming,
+              ),
+              if (latest != null)
+                ConsultationStatusChip(
+                  status: latest.status,
+                  upcoming: latest.isUpcoming,
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (latest == null)
+            Text(
+              manage
+                  ? 'No consultation is scheduled. Pick a time once the intake is ready.'
+                  : 'Your care team will schedule a consultation after reviewing your intake.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            )
+          else
+            ConsultationDetailsView(consultation: latest),
+          if (manage) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (latest == null || !latest.isUpcoming)
+                  FilledButton.icon(
+                    onPressed: () => _schedule(ref, context),
+                    icon: const Icon(Icons.event_available_outlined),
+                    label: Text(
+                      latest == null
+                          ? 'Schedule consultation'
+                          : 'Schedule next consultation',
+                    ),
+                  ),
+                if (latest != null && latest.isUpcoming) ...[
+                  OutlinedButton(
+                    onPressed: () => _reschedule(ref, context, latest),
+                    child: const Text('Reschedule'),
+                  ),
+                  TextButton(
+                    onPressed: () => _cancel(ref, context, latest),
+                    child: const Text('Cancel'),
+                  ),
+                ],
+                if (latest != null &&
+                    latest.status == ConsultationStatus.scheduled &&
+                    latest.hasStarted)
+                  TextButton(
+                    onPressed: () => _complete(ref, context, latest),
+                    child: const Text('Mark completed'),
                   ),
               ],
             ),
-            const SizedBox(height: 8),
-            if (latest == null)
-              Text(
-                manage
-                    ? 'No consultation is scheduled. Pick a time once the intake is ready.'
-                    : 'Your care team will schedule a consultation after reviewing your intake.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              )
-            else
-              ConsultationDetailsView(consultation: latest),
-            if (manage) ...[
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (latest == null || !latest.isUpcoming)
-                    FilledButton.icon(
-                      onPressed: () => _schedule(ref, context),
-                      icon: const Icon(Icons.event_available_outlined),
-                      label: Text(
-                        latest == null
-                            ? 'Schedule consultation'
-                            : 'Schedule next consultation',
-                      ),
-                    ),
-                  if (latest != null && latest.isUpcoming) ...[
-                    OutlinedButton(
-                      onPressed: () => _reschedule(ref, context, latest),
-                      child: const Text('Reschedule'),
-                    ),
-                    TextButton(
-                      onPressed: () => _cancel(ref, context, latest),
-                      child: const Text('Cancel'),
-                    ),
-                  ],
-                  if (latest != null &&
-                      latest.status == ConsultationStatus.scheduled &&
-                      latest.hasStarted)
-                    TextButton(
-                      onPressed: () => _complete(ref, context, latest),
-                      child: const Text('Mark completed'),
-                    ),
-                ],
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -423,7 +369,7 @@ class _ConsultationEditorState extends State<_ConsultationEditor> {
             : 'Reschedule consultation',
       ),
       content: SizedBox(
-        width: 420,
+        width: AppLayout.dialogWidth,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -497,12 +443,7 @@ class _ConsultationEditorState extends State<_ConsultationEditor> {
               if (_error case final error?)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    error,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
+                  child: FitErrorText(error),
                 ),
             ],
           ),

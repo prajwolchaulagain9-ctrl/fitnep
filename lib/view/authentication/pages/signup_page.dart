@@ -95,7 +95,7 @@ class _SignupPageState extends ConsumerState<SignupPage> {
                 autofillHints: const [AutofillHints.name],
                 decoration: const InputDecoration(
                   labelText: 'Full name',
-                  prefixIcon: Icon(Icons.person_outline),
+                  prefixIcon: Icon(Icons.person_outline_rounded),
                 ),
                 validator: (value) => value == null || value.trim().isEmpty
                     ? 'Enter your name.'
@@ -118,7 +118,7 @@ class _SignupPageState extends ConsumerState<SignupPage> {
                 decoration: const InputDecoration(
                   labelText: 'Email address',
                   hintText: 'you@example.com',
-                  prefixIcon: Icon(Icons.mail_outline),
+                  prefixIcon: Icon(Icons.mail_outline_rounded),
                 ),
                 validator: PasswordRecoveryService.emailError,
                 onChanged: _clearError,

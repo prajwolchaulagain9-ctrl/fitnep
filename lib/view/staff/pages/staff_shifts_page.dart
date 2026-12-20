@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../shared/top_back_button.dart';
 
 /// The staff Shifts tab. FitNep has no shift or attendance data yet (no
 /// collection, API or model), so every section says so instead of showing
@@ -36,71 +35,48 @@ class StaffShiftsPage extends StatelessWidget {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('Shifts'),
-        actions: const [TopBackButton()],
-      ),
-      body: SafeArea(
-        top: false,
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      appBar: const FitAppBar(title: 'Shifts'),
+      body: FitPageList(
+        children: [
+          GradientHeader(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: AppSpacing.xs,
               children: [
-                GradientHeader(
-                  borderRadius: BorderRadius.circular(24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Shifts are not set up yet',
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          color: theme.colorScheme.onSurface,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'FitNep does not record staff shifts or attendance '
-                        'yet. This page does not tell you whether you are '
-                        'scheduled to work.',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: muted,
-                          height: 1.45,
-                        ),
-                      ),
-                    ],
-                  ),
+                Text(
+                  'Shifts are not set up yet',
+                  style: theme.textTheme.titleLarge,
                 ),
-                for (final section in _sections) ...[
-                  const SizedBox(height: 24),
-                  SectionHeader(title: section.title),
-                  const SizedBox(height: 12),
-                  FitCard(
-                    key: section.key,
-                    child: Row(
-                      children: [
-                        IconBadge(icon: section.icon, tone: FitTone.neutral),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            section.message,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: muted,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                Text(
+                  'FitNep does not record staff shifts or attendance yet. '
+                  'This page does not tell you whether you are scheduled to '
+                  'work.',
+                  style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+                ),
               ],
             ),
           ),
-        ),
+          for (final section in _sections) ...[
+            const SizedBox(height: AppSpacing.section),
+            SectionHeader(title: section.title),
+            const SizedBox(height: AppSpacing.md),
+            FitCard(
+              key: section.key,
+              child: Row(
+                spacing: AppSpacing.md,
+                children: [
+                  IconBadge(icon: section.icon, tone: FitTone.neutral),
+                  Expanded(
+                    child: Text(
+                      section.message,
+                      style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

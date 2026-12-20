@@ -9,6 +9,7 @@ import '../../../repo/client/progress_photo_repository.dart';
 import '../../../viewmodel/authentication/privacy_preferences_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../../shared/photo_preview.dart';
 import '../pages/progress_photo_history_page.dart';
 
 class ProgressPhotoCard extends StatelessWidget {
@@ -49,19 +50,14 @@ class ProgressPhotoCard extends StatelessWidget {
   }
 
   Future<void> _openPicker(BuildContext context) async {
-    final uploaded = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      isDismissible: false,
-      enableDrag: false,
-      constraints: const BoxConstraints(maxWidth: 480),
+    final uploaded = await showFitSheet<bool>(
+      context,
+      dismissible: false,
       builder: (_) => _ProgressPhotoSheet(clientId: clientId),
     );
     if (uploaded == true && context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Progress photo uploaded.')));
+      ScaffoldMessenger.of(context)
+          .showMessage('Progress photo uploaded.', tone: FitTone.success);
     }
   }
 }
@@ -151,8 +147,6 @@ class _ProgressPhotoSheetState extends ConsumerState<_ProgressPhotoSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final preferences = ref.watch(privacyPreferencesControllerProvider);
     final canUpload = preferences.asData?.value.shareProgressPhotos == true;
     final photo = _selection?.photo;
@@ -160,42 +154,22 @@ class _ProgressPhotoSheetState extends ConsumerState<_ProgressPhotoSheet> {
 
     return PopScope(
       canPop: !_busy,
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
-          child: Column(
+      child: FitSheetBody(
+        title: 'Progress photo',
+        trailing: IconButton(
+          tooltip: 'Close progress photo',
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          icon: const Icon(Icons.close_rounded),
+        ),
+        children: [
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            spacing: 12,
+            spacing: AppSpacing.md,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Progress photo',
-                      style: theme.textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: _busy ? null : () => Navigator.pop(context),
-                    tooltip: 'Close progress photo',
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
               if (photo != null)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: ColoredBox(
-                    color: colors.surfaceContainerHighest,
-                    child: Image.memory(
-                      photo.bytes,
-                      height: 200,
-                      fit: BoxFit.contain,
-                      semanticLabel: 'Selected progress photo',
-                    ),
-                  ),
+                SelectedPhoto(
+                  bytes: photo.bytes,
+                  semanticLabel: 'Selected progress photo',
                 ),
               if (_busy || preferences.isLoading)
                 LinearProgressIndicator(
@@ -206,20 +180,15 @@ class _ProgressPhotoSheetState extends ConsumerState<_ProgressPhotoSheet> {
                       : 'Checking sharing preferences',
                 ),
               if (error != null && (canUpload || preferences.hasError))
-                Semantics(
-                  liveRegion: true,
-                  child: Text(error, style: TextStyle(color: colors.error)),
-                ),
-              if (preferences.hasError) ...[
-                const Text(
-                  'Could not check your progress photo sharing preference.',
-                ),
-                TextButton(
-                  onPressed: () =>
+                FitErrorText(error),
+              if (preferences.hasError)
+                FitInlineError(
+                  message:
+                      'Could not check your progress photo sharing preference.',
+                  onRetry: () =>
                       ref.invalidate(privacyPreferencesControllerProvider),
-                  child: const Text('Try again'),
-                ),
-              ] else if (preferences.asData != null && !canUpload) ...[
+                )
+              else if (preferences.asData != null && !canUpload) ...[
                 const Text(
                   'Enable Share progress photos in Privacy preferences to upload. '
                   'Your assigned dietitian can then view your progress photos.',
@@ -255,7 +224,7 @@ class _ProgressPhotoSheetState extends ConsumerState<_ProgressPhotoSheet> {
               ],
             ],
           ),
-        ),
+        ],
       ),
     );
   }

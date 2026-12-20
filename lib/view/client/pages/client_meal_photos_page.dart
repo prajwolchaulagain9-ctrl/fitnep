@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../widgets/app_page.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 import '../widgets/meal_photo_history_section.dart';
 
@@ -11,13 +11,16 @@ class ClientMealPhotosPage extends StatelessWidget {
   final String clientId;
 
   @override
-  Widget build(BuildContext context) => AppPage(
-    title: 'Meal photos',
-    alignment: Alignment.topCenter,
-    padding: const EdgeInsets.all(16),
-    child: MealPhotoHistorySection(
-      target: (clientId: clientId, viewerId: clientId),
-      onOpenPhoto: (id) => context.push(AppRoutes.clientMealPhotoPreview(id)),
+  Widget build(BuildContext context) => Scaffold(
+    appBar: const FitAppBar(title: 'Meal photos'),
+    body: FitPageList(
+      children: [
+        MealPhotoHistorySection(
+          target: (clientId: clientId, viewerId: clientId),
+          onOpenPhoto: (id) =>
+              context.push(AppRoutes.clientMealPhotoPreview(id)),
+        ),
+      ],
     ),
   );
 }

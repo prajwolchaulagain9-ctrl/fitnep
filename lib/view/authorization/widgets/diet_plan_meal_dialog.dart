@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../model/authorization/diet_plan.dart';
 import '../../../model/authorization/diet_plan_conflicts.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 class DietPlanMealDialog extends ConsumerStatefulWidget {
   const DietPlanMealDialog({required this.intakeAccess, this.meal, super.key});
@@ -51,7 +52,6 @@ class _DietPlanMealDialogState extends ConsumerState<DietPlanMealDialog> {
     Map<String, String> warnings,
   ) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     return Padding(
       key: ObjectKey(food),
       padding: const EdgeInsets.only(top: 8),
@@ -65,7 +65,7 @@ class _DietPlanMealDialogState extends ConsumerState<DietPlanMealDialog> {
               IconButton(
                 tooltip: 'Remove food ${index + 1}',
                 onPressed: () => setState(() => _foods.removeAt(index)),
-                icon: const Icon(Icons.close),
+                icon: const Icon(Icons.close_rounded),
               ),
             ],
           ),
@@ -128,51 +128,26 @@ class _DietPlanMealDialogState extends ConsumerState<DietPlanMealDialog> {
                 _changeFood(food, () => food.dietaryTag = value),
           ),
           for (final warning in warnings.entries)
-            Card.filled(
-              margin: const EdgeInsets.only(top: 8),
-              color: colors.errorContainer,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.warning_amber_rounded,
-                          color: colors.onErrorContainer,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              warning.value,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                color: colors.onErrorContainer,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      key: ValueKey((warning.key, food.revision)),
-                      initialValue: food.reasons[warning.key],
-                      decoration: const InputDecoration(
-                        labelText: 'Acknowledgement reason',
-                        helperText:
-                            'Remove this food or write a reason to keep it.',
-                        helperMaxLines: 2,
-                        counterText: '',
-                      ),
-                      maxLines: 2,
-                      maxLength: 500,
-                      onChanged: (value) => food.reasons[warning.key] = value,
-                    ),
-                  ],
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: FitNotice(
+                tone: FitTone.danger,
+                icon: Icons.warning_amber_rounded,
+                title: warning.value,
+                liveRegion: true,
+                child: TextFormField(
+                  key: ValueKey((warning.key, food.revision)),
+                  initialValue: food.reasons[warning.key],
+                  decoration: const InputDecoration(
+                    labelText: 'Acknowledgement reason',
+                    helperText:
+                        'Remove this food or write a reason to keep it.',
+                    helperMaxLines: 2,
+                    counterText: '',
+                  ),
+                  maxLines: 2,
+                  maxLength: 500,
+                  onChanged: (value) => food.reasons[warning.key] = value,
                 ),
               ),
             ),
@@ -189,7 +164,7 @@ class _DietPlanMealDialogState extends ConsumerState<DietPlanMealDialog> {
       scrollable: true,
       title: Text(widget.meal == null ? 'Add meal' : 'Edit meal'),
       content: SizedBox(
-        width: 440,
+        width: AppLayout.dialogWidth,
         child: Form(
           key: _form,
           child: Column(
@@ -213,7 +188,7 @@ class _DietPlanMealDialogState extends ConsumerState<DietPlanMealDialog> {
                 onPressed: _foods.length >= DietPlanMeal.maxFoods
                     ? null
                     : () => setState(() => _foods.add(_FoodInput())),
-                icon: const Icon(Icons.add),
+                icon: const Icon(Icons.add_rounded),
                 label: const Text('Add food'),
               ),
               const SizedBox(height: 8),

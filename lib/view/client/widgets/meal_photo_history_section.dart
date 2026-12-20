@@ -70,7 +70,7 @@ class _MealPhotoList extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 8,
+    spacing: AppSpacing.md,
     children: [
       if (history.nextCursor != null)
         const Text(
@@ -82,26 +82,21 @@ class _MealPhotoList extends StatelessWidget {
           photo: photo,
           onTap: () => onOpenPhoto(photo.id),
         ),
-      if (history.moreError case final error?)
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            mealPhotoReadError(error, assignedClient: assignedClient),
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
+      if (history.nextCursor != null || history.moreError != null)
+        FitLoadMore(
+          label: history.moreError == null
+              ? 'Load more photos'
+              : 'Retry loading more photos',
+          loading: history.loadingMore,
+          loadingLabel: 'Loading more photos',
+          error: history.moreError == null
+              ? null
+              : mealPhotoReadError(
+                  history.moreError!,
+                  assignedClient: assignedClient,
+                ),
+          onPressed: history.nextCursor == null ? null : onLoadMore,
         ),
-      if (history.nextCursor != null)
-        if (history.loadingMore)
-          const FitLoadingState(label: 'Loading more photos')
-        else
-          OutlinedButton(
-            onPressed: onLoadMore,
-            child: Text(
-              history.moreError == null
-                  ? 'Load more photos'
-                  : 'Retry loading more photos',
-            ),
-          ),
     ],
   );
 }
@@ -121,13 +116,10 @@ class _MealPhotoRow extends StatelessWidget {
       alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
     );
     final meal = photo.meal;
-    return Card(
-      clipBehavior: Clip.antiAlias,
+    return FitCard(
+      padding: EdgeInsets.zero,
       child: ListTile(
-        leading: const IconBadge(
-          icon: Icons.photo_outlined,
-          tone: FitTone.brand,
-        ),
+        leading: const IconBadge(icon: Icons.photo_outlined),
         title: Text(_mealTitle(photo)),
         subtitle: Text(
           [
@@ -136,7 +128,7 @@ class _MealPhotoRow extends StatelessWidget {
             'Uploaded ${localizations.formatMediumDate(uploaded)} · $uploadedTime',
           ].join('\n'),
         ),
-        trailing: const Icon(Icons.chevron_right),
+        trailing: const Icon(Icons.chevron_right_rounded),
         onTap: onTap,
       ),
     );

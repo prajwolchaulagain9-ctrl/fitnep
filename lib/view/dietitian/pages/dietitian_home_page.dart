@@ -3,15 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../repo/shared/friendly_error.dart';
+import '../../../viewmodel/account/own_profile_controller.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../../viewmodel/dietitian/dietitian_dashboard_summary.dart';
 import '../../../viewmodel/dietitian/dietitian_dashboard_summary_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../../widgets/wellness_illustration.dart';
 import '../../routes/app_routes.dart';
 import '../../shared/role_dashboard_app_bar.dart';
+import '../../shared/role_home.dart';
 import '../widgets/dietitian_bottom_navigation.dart';
-import '../../../viewmodel/account/own_profile_controller.dart';
 
 /// The dietitian's home screen. It uses only the consultation agenda and the
 /// count-only dashboard summary, so opening it never reads client health
@@ -22,7 +22,7 @@ import '../../../viewmodel/account/own_profile_controller.dart';
 /// consultations from the agenda, and New messages as a "Coming soon"
 /// placeholder with no count); Your Tasks (Meal Plans to Prepare and Plans
 /// to Revise, from the dashboard summary); Tools (Meal library, Exchange
-/// lists). Clients and Agenda are reached from the bottom tabs.
+/// lists, Plan templates). Clients and Agenda are reached from the bottom tabs.
 /// Plans and Chat have no backend source and are absent.
 class DietitianHomePage extends ConsumerStatefulWidget {
   const DietitianHomePage({super.key});
@@ -35,45 +35,18 @@ class DietitianHomePage extends ConsumerStatefulWidget {
 }
 
 class _DietitianHomePageState extends ConsumerState<DietitianHomePage> {
-  /// Space above each Home section header.
-  static const _sectionGap = 24.0;
-
-  final _scrollController = ScrollController();
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  void _scrollToTop() {
-    if (!_scrollController.hasClients) return;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _scrollController.jumpTo(0);
-    } else {
-      _scrollController.animateTo(
-        0,
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
-      );
-    }
-  }
-
-  /// Pull-to-refresh for the summary figures and Your Tasks counts. A failure with no counts
-  /// on screen already shows the summary error card; a failure that keeps
-  /// earlier counts is reported once in a snack bar.
+  /// Pull-to-refresh for the summary figures and Your Tasks counts. A
+  /// failure with no counts on screen already shows the summary error card;
+  /// a failure that keeps earlier counts is reported once in a snack bar.
   Future<void> _refreshCounts() async {
     final hadCounts = ref.read(dietitianDashboardSummaryProvider).hasValue;
     try {
       await ref.read(dietitianDashboardSummaryProvider.notifier).refresh();
     } catch (error) {
       if (!hadCounts || !mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorMessage(error, action: 'refresh your client figures'),
-          ),
-        ),
+      ScaffoldMessenger.of(context).showMessage(
+        friendlyErrorMessage(error, action: 'refresh your client figures'),
+        tone: FitTone.danger,
       );
     }
   }
@@ -86,129 +59,62 @@ class _DietitianHomePageState extends ConsumerState<DietitianHomePage> {
     final summary = agenda.whenOrNull(
       data: (items) => summarizeDietitianAgenda(items, DateTime.now()),
     );
-    final name = dietitianFirstName(ownDisplayName(ref));
-    return Scaffold(
+    return RoleHomeScaffold(
       appBar: RoleDashboardAppBar(
         title: 'Dietitian dashboard',
         keyPrefix: DietitianHomePage.keyPrefix,
         onNotifications: () => context.push(AppRoutes.notifications),
         onProfile: () => context.go(AppRoutes.ownProfile),
       ),
-      bottomNavigationBar: DietitianBottomNavigation(onReselect: _scrollToTop),
-      body: SafeArea(
-        top: false,
-        child: RefreshIndicator(
-          onRefresh: () async {
-            ref.invalidate(dietitianConsultationsProvider);
-            await Future.wait([
-              ref
-                  .read(dietitianConsultationsProvider.future)
-                  .then<void>((_) {}, onError: (Object _) {}),
-              _refreshCounts(),
-            ]);
-          },
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: ListView(
-                controller: _scrollController,
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                children: [
-                  _Greeting(name: name),
-                  const SizedBox(height: 16),
-                  _DashboardStats(
-                    agenda: summary,
-                    agendaLoading: agenda.isLoading,
-                  ),
-                  // The agenda feeds Today's consultations only; its card
-                  // shows the loading spinner, and a failure adds Try again.
-                  ...agenda.maybeWhen(
-                    error: (error, _) => [
-                      const SizedBox(height: 16),
-                      FitCard(
-                        key: const Key('dietitian_home_agenda_error'),
-                        padding: EdgeInsets.zero,
-                        child: FitErrorState(
-                          title: 'Your agenda could not be loaded',
-                          message: friendlyErrorMessage(
-                            error,
-                            action: 'load your agenda',
-                          ),
-                          onRetry: () =>
-                              ref.invalidate(dietitianConsultationsProvider),
-                        ),
-                      ),
-                    ],
-                    orElse: () => const [],
-                  ),
-                  const SizedBox(height: _sectionGap),
-                  const _YourTasks(),
-                  const SizedBox(height: _sectionGap),
-                  const SectionHeader(title: 'Tools'),
-                  const SizedBox(height: 12),
-                  const _Tools(),
-                ],
+      tabBar: (scrollToTop) =>
+          DietitianBottomNavigation(onReselect: scrollToTop),
+      onRefresh: () async {
+        ref.invalidate(dietitianConsultationsProvider);
+        await Future.wait([
+          ref
+              .read(dietitianConsultationsProvider.future)
+              .then<void>((_) {}, onError: (Object _) {}),
+          _refreshCounts(),
+        ]);
+      },
+      children: [
+        RoleGreeting(
+          name: greetingName(ownDisplayName(ref)),
+          title: 'Your workspace',
+          message:
+              'Consultations, client intakes and meal plans for your '
+              'assigned clients.',
+          greetingKey: const Key('dietitian_home_greeting'),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        _DashboardStats(agenda: summary, agendaLoading: agenda.isLoading),
+        // The agenda feeds Today's consultations only; its card shows the
+        // loading spinner, and a failure adds Try again.
+        ...agenda.maybeWhen(
+          error: (error, _) => [
+            const SizedBox(height: AppSpacing.lg),
+            FitCard(
+              key: const Key('dietitian_home_agenda_error'),
+              padding: EdgeInsets.zero,
+              child: FitErrorState(
+                title: 'Your agenda could not be loaded',
+                message: friendlyErrorMessage(
+                  error,
+                  action: 'load your agenda',
+                ),
+                onRetry: () => ref.invalidate(dietitianConsultationsProvider),
               ),
             ),
-          ),
+          ],
+          orElse: () => const [],
         ),
-      ),
-    );
-  }
-}
-
-class _Greeting extends StatelessWidget {
-  const _Greeting({required this.name});
-
-  final String? name;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return GradientHeader(
-      borderRadius: BorderRadius.circular(24),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name == null ? 'Hello' : 'Hello, $name',
-                  key: const Key('dietitian_home_greeting'),
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Your workspace',
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    color: colors.onSurface,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Consultations, client intakes and meal plans for your '
-                  'assigned clients.',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: colors.onSurfaceVariant,
-                    height: 1.45,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          const ExcludeSemantics(
-            child: WellnessIllustration(scene: WellnessScene.care, size: 72),
-          ),
-        ],
-      ),
+        const SizedBox(height: AppSpacing.section),
+        const _YourTasks(),
+        const SizedBox(height: AppSpacing.section),
+        const SectionHeader(title: 'Tools'),
+        const SizedBox(height: AppSpacing.md),
+        const _Tools(),
+      ],
     );
   }
 }
@@ -239,9 +145,12 @@ class _YourTasks extends ConsumerWidget {
           actionLabel: 'View all',
           onAction: () => context.go(AppRoutes.assignedClients),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
         FitCard(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.xxs,
+          ),
           child: Column(
             children: [
               _TaskRow(
@@ -303,10 +212,10 @@ class _TaskRow extends StatelessWidget {
       label: '$title, $description, $spoken',
       excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
         child: Row(
           children: [
-            IconBadge(icon: icon, tone: tone, size: 36),
+            IconBadge(icon: icon, tone: tone, size: AppSizes.badgeSmall),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -314,21 +223,13 @@ class _TaskRow extends StatelessWidget {
                 children: [
                   Text(title, style: theme.textTheme.titleSmall),
                   const SizedBox(height: 2),
-                  Text(
-                    description,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
+                  Text(description, style: theme.textTheme.bodySmall),
                 ],
               ),
             ),
             const SizedBox(width: 12),
             if (loading)
-              const SizedBox.square(
-                dimension: 20,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
-              )
+              const FitSpinner(size: AppSpacing.xl)
             else
               Text(
                 count == null ? '—' : '$count',
@@ -343,9 +244,9 @@ class _TaskRow extends StatelessWidget {
   }
 }
 
-/// The Home cards in one horizontally scrolling row of fixed-width cards
-/// (wider with large text, never shrunk to fit): three real figures and
-/// the New messages placeholder.
+/// The Home cards in one horizontally scrolling row: three real figures and
+/// the New messages placeholder (no count, badge or destination; it waits
+/// for the Support Chat work).
 ///
 /// Assigned clients and Pending clients come from
 /// [dietitianDashboardSummaryProvider], watched here so the rest of Home
@@ -360,9 +261,6 @@ class _DashboardStats extends ConsumerStatefulWidget {
   /// Today's agenda, or null while it loads or after it failed.
   final DietitianAgendaSummary? agenda;
   final bool agendaLoading;
-
-  /// Card width at normal text size.
-  static const cardWidth = 148.0;
 
   @override
   ConsumerState<_DashboardStats> createState() => _DashboardStatsState();
@@ -391,65 +289,73 @@ class _DashboardStatsState extends ConsumerState<_DashboardStats> {
     final agenda = widget.agenda;
     final scheduledToday = agenda?.todayScheduled.length ?? 0;
     void openClients() => context.go(AppRoutes.assignedClients);
+    StatTile figure({
+      required Key key,
+      required IconData icon,
+      required String label,
+      required int? value,
+      required bool loading,
+      required String caption,
+      required VoidCallback onTap,
+      FitTone tone = FitTone.brand,
+    }) => StatTile(
+      key: key,
+      icon: icon,
+      label: label,
+      value: value == null ? '—' : '$value',
+      loading: loading,
+      caption: loading
+          ? 'Loading'
+          : value == null
+          ? 'Not available'
+          : caption,
+      captionMaxLines: 2,
+      tone: tone,
+      onTap: onTap,
+    );
 
-    final cards = [
-      _StatCard(
-        key: const Key('dietitian_home_assigned_tile'),
-        icon: Icons.people_alt_outlined,
-        label: 'Assigned clients',
-        value: summary?.assignedClients,
-        loading: countsLoading,
-        caption: 'Currently assigned to you',
-        onTap: openClients,
-      ),
-      _StatCard(
-        key: const Key('dietitian_home_review_tile'),
-        icon: Icons.rate_review_outlined,
-        label: 'Pending clients',
-        value: summary?.plansAwaitingReview,
-        loading: countsLoading,
-        caption: 'Awaiting diet-plan review',
-        tone: FitTone.info,
-        onTap: openClients,
-      ),
-      _StatCard(
-        key: const Key('dietitian_home_today_tile'),
-        icon: Icons.today_rounded,
-        label: "Today's consultations",
-        value: agenda?.today.length,
-        loading: widget.agendaLoading,
-        caption: scheduledToday == 1
-            ? '1 still scheduled'
-            : '$scheduledToday still scheduled',
-        onTap: () => context.go(AppRoutes.dietitianConsultations),
-      ),
-      const _ComingSoonCard(
-        key: Key('dietitian_home_messages_tile'),
-        icon: Icons.chat_bubble_outline_rounded,
-        label: 'New messages',
-      ),
-    ];
-    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SingleChildScrollView(
+        FitCardStrip(
           key: const Key('dietitian_home_stats'),
-          scrollDirection: Axis.horizontal,
-          clipBehavior: Clip.none,
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
-                for (final card in cards)
-                  SizedBox(
-                    width: _DashboardStats.cardWidth * scale,
-                    child: card,
-                  ),
-              ],
+          children: [
+            figure(
+              key: const Key('dietitian_home_assigned_tile'),
+              icon: Icons.people_alt_outlined,
+              label: 'Assigned clients',
+              value: summary?.assignedClients,
+              loading: countsLoading,
+              caption: 'Currently assigned to you',
+              onTap: openClients,
             ),
-          ),
+            figure(
+              key: const Key('dietitian_home_review_tile'),
+              icon: Icons.rate_review_outlined,
+              label: 'Pending clients',
+              value: summary?.plansAwaitingReview,
+              loading: countsLoading,
+              caption: 'Awaiting diet-plan review',
+              tone: FitTone.info,
+              onTap: openClients,
+            ),
+            figure(
+              key: const Key('dietitian_home_today_tile'),
+              icon: Icons.today_rounded,
+              label: "Today's consultations",
+              value: agenda?.today.length,
+              loading: widget.agendaLoading,
+              caption: scheduledToday == 1
+                  ? '1 still scheduled'
+                  : '$scheduledToday still scheduled',
+              onTap: () => context.go(AppRoutes.dietitianConsultations),
+            ),
+            const StatTile.comingSoon(
+              key: Key('dietitian_home_messages_tile'),
+              icon: Icons.chat_bubble_outline_rounded,
+              label: 'New messages',
+            ),
+          ],
         ),
         if (countsFailed && counts.hasError) ...[
           const SizedBox(height: 12),
@@ -471,185 +377,34 @@ class _DashboardStatsState extends ConsumerState<_DashboardStats> {
   }
 }
 
-/// A feature that is not available yet: icon, "Coming soon" where a count
-/// would be, and its label. It has no number, badge or destination and
-/// sends no request (New messages waits for the Support Chat work).
-class _ComingSoonCard extends StatelessWidget {
-  const _ComingSoonCard({required this.icon, required this.label, super.key});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
-    final valueHeight =
-        (theme.textTheme.headlineSmall?.fontSize ?? 24) *
-        (theme.textTheme.headlineSmall?.height ?? 1.3);
-    return FitCard(
-      semanticLabel: '$label, coming soon',
-      padding: const EdgeInsets.all(14),
-      child: ExcludeSemantics(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            IconBadge(icon: icon, tone: FitTone.neutral, size: 36),
-            const SizedBox(height: 10),
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: MediaQuery.textScalerOf(context).scale(valueHeight),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.schedule_rounded, size: 16, color: muted),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      'Coming soon',
-                      style: theme.textTheme.titleSmall?.copyWith(color: muted),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Text(
-              label,
-              style: theme.textTheme.labelLarge?.copyWith(color: muted),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// One Home figure: icon, value, label and caption. While [loading] the
-/// value is a small spinner; without a value it is "—", "Not available".
-class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.loading,
-    required this.caption,
-    required this.onTap,
-    this.tone = FitTone.brand,
-    super.key,
-  });
-
-  final IconData icon;
-  final String label;
-  final int? value;
-  final bool loading;
-  final String caption;
-  final VoidCallback onTap;
-  final FitTone tone;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
-    final valueStyle = theme.textTheme.headlineSmall?.copyWith(
-      fontWeight: FontWeight.w700,
-    );
-    final description = loading
-        ? 'loading'
-        : value == null
-        ? 'not available'
-        : '$value, $caption';
-    final shownCaption = loading
-        ? 'Loading'
-        : value == null
-        ? 'Not available'
-        : caption;
-    return FitCard(
-      onTap: onTap,
-      semanticLabel: '$label, $description',
-      padding: const EdgeInsets.all(14),
-      child: ExcludeSemantics(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            IconBadge(icon: icon, tone: tone, size: 36),
-            const SizedBox(height: 10),
-            if (loading)
-              SizedBox(
-                height: (valueStyle?.fontSize ?? 24) * 1.3,
-                child: const Align(
-                  alignment: Alignment.centerLeft,
-                  child: SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2.5),
-                  ),
-                ),
-              )
-            else
-              Text(value == null ? '—' : '$value', style: valueStyle),
-            Text(
-              label,
-              style: theme.textTheme.labelLarge?.copyWith(color: muted),
-            ),
-            const SizedBox(height: 2),
-            Text(shownCaption, style: theme.textTheme.bodySmall),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// The dietitian's own working tools.
 class _Tools extends StatelessWidget {
   const _Tools();
 
   @override
-  Widget build(BuildContext context) {
-    Widget tool({
-      required Key key,
-      required IconData icon,
-      required String title,
-      required String subtitle,
-      required VoidCallback onTap,
-    }) => Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: FitCard(
-        key: key,
-        padding: EdgeInsets.zero,
-        child: ListTile(
-          leading: IconBadge(icon: icon),
-          title: Text(title),
-          subtitle: Text(subtitle),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: onTap,
-        ),
+  Widget build(BuildContext context) => FitCardColumn(
+    children: [
+      FitActionCard(
+        key: const Key('dietitian_home_meal_library_shortcut'),
+        icon: Icons.menu_book_outlined,
+        title: 'Meal library',
+        subtitle: 'Your saved, reusable meals',
+        onTap: () => context.push(AppRoutes.dietitianMealLibrary),
       ),
-    );
-
-    return Column(
-      children: [
-        tool(
-          key: const Key('dietitian_home_meal_library_shortcut'),
-          icon: Icons.menu_book_outlined,
-          title: 'Meal library',
-          subtitle: 'Your saved, reusable meals',
-          onTap: () => context.push(AppRoutes.dietitianMealLibrary),
-        ),
-        tool(
-          key: const Key('dietitian_home_exchange_lists_shortcut'),
-          icon: Icons.swap_horiz,
-          title: 'Exchange lists',
-          subtitle: 'Food alternatives you choose',
-          onTap: () => context.push(AppRoutes.dietitianExchangeLists),
-        ),
-        tool(
-          key: const Key('dietitian_home_plan_templates_shortcut'),
-          icon: Icons.library_books_outlined,
-          title: 'Plan templates',
-          subtitle: 'Shared diet plan templates',
-          onTap: () => context.push(AppRoutes.dietitianPlanTemplates),
-        ),
-      ],
-    );
-  }
+      FitActionCard(
+        key: const Key('dietitian_home_exchange_lists_shortcut'),
+        icon: Icons.swap_horiz_rounded,
+        title: 'Exchange lists',
+        subtitle: 'Food alternatives you choose',
+        onTap: () => context.push(AppRoutes.dietitianExchangeLists),
+      ),
+      FitActionCard(
+        key: const Key('dietitian_home_plan_templates_shortcut'),
+        icon: Icons.library_books_outlined,
+        title: 'Plan templates',
+        subtitle: 'Shared diet plan templates',
+        onTap: () => context.push(AppRoutes.dietitianPlanTemplates),
+      ),
+    ],
+  );
 }

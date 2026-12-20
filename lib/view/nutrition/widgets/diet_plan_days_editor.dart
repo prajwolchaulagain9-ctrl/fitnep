@@ -725,10 +725,7 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
   void _showDayTop() => WidgetsBinding.instance.addPostFrameCallback((_) {
     final target = _dayTopKey.currentContext;
     if (target != null && target.mounted) {
-      Scrollable.ensureVisible(
-        target,
-        duration: const Duration(milliseconds: 250),
-      );
+      Scrollable.ensureVisible(target, duration: AppMotion.medium);
     }
   });
 
@@ -739,34 +736,21 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
         if (meal.foods.isEmpty) meal,
     ];
     if (empty.isEmpty || empty.length == day.meals.length) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        key: const Key('plan_remove_empty_meals_dialog'),
-        title: Text(
-          empty.length == 1
-              ? 'Remove 1 empty meal?'
-              : 'Remove ${empty.length} empty meals?',
-        ),
-        content: Text(
+    final confirmed = await confirmAction(
+      context,
+      dialogKey: const Key('plan_remove_empty_meals_dialog'),
+      confirmKey: const Key('plan_remove_empty_meals_confirm'),
+      title: empty.length == 1
+          ? 'Remove 1 empty meal?'
+          : 'Remove ${empty.length} empty meals?',
+      message:
           'These meals on day ${_dayIndex + 1} have no foods: '
           '${empty.map(_mealLabel).join(', ')}. Their names, times and notes '
           'are removed too.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const Key('plan_remove_empty_meals_confirm'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Remove',
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() {
       for (final meal in empty) {
         day.meals.remove(meal);
@@ -896,11 +880,11 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             announceChanges: true,
           ),
         if (emptyMeals.isNotEmpty && emptyMeals.length < day.meals.length)
-          _DayNotice(
+          FitNotice(
             key: const Key('plan_empty_meals_notice'),
             icon: Icons.info_outline_rounded,
             tone: FitTone.warning,
-            text: emptyMeals.length == 1
+            message: emptyMeals.length == 1
                 ? '${_mealLabel(emptyMeals.single)} has no foods yet.'
                 : '${emptyMeals.length} meals have no foods yet: '
                       '${emptyMeals.map(_mealLabel).join(', ')}.',
@@ -923,7 +907,7 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             onPressed: enabled && day.meals.length < _maxMealsPerDay
                 ? _addMeal
                 : null,
-            icon: const Icon(Icons.add),
+            icon: const Icon(Icons.add_rounded),
             label: const Text('Add meal'),
           ),
         ),
@@ -933,9 +917,9 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             child: Text(
               feedback.message,
               key: const Key('plan_library_feedback'),
-              style: feedback.error
-                  ? TextStyle(color: theme.colorScheme.error)
-                  : theme.textTheme.bodyMedium,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: feedback.error ? theme.colorScheme.error : null,
+              ),
             ),
           ),
         if (_canUndoSwap)
@@ -944,11 +928,11 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             child: TextButton.icon(
               key: const Key('plan_exchange_undo'),
               onPressed: enabled ? _undoSwap : null,
-              icon: const Icon(Icons.undo),
+              icon: const Icon(Icons.undo_rounded),
               label: const Text('Undo swap'),
             ),
           ),
-        FilledButton.tonalIcon(
+        OutlinedButton.icon(
           key: const Key('plan_review_day'),
           onPressed: enabled ? _reviewDay : null,
           icon: const Icon(Icons.fact_check_outlined),
@@ -980,10 +964,10 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
     void select() => _mealIndex = index;
     return Container(
       key: ValueKey('plan_meal_card_$index'),
-      padding: const EdgeInsets.all(12),
+      padding: AppLayout.panelPadding,
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.large,
         border: Border.all(
           color: empty ? colors.outline : colors.outlineVariant,
           width: empty ? 1.5 : 1,
@@ -1099,7 +1083,7 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
                 child: OutlinedButton.icon(
                   key: ValueKey('plan_meal_time_$index'),
                   onPressed: enabled ? () => _pickMealTime(meal) : null,
-                  icon: const Icon(Icons.schedule_rounded, size: 18),
+                  icon: const Icon(Icons.schedule_rounded),
                   label: Text(
                     time == null
                         ? 'Set meal time (optional)'
@@ -1129,11 +1113,11 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             ),
           ),
           if (empty)
-            _DayNotice(
+            FitNotice(
               key: ValueKey('plan_meal_empty_$index'),
               icon: Icons.no_meals_outlined,
               tone: FitTone.warning,
-              text:
+              message:
                   'No foods yet. Add foods, or remove this meal if it is '
                   'not needed.',
               action: day.meals.length > 1
@@ -1176,7 +1160,7 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
               onPressed: enabled && meal.foods.length < _maxFoodsPerMeal
                   ? () => _editPortion(meal)
                   : null,
-              icon: const Icon(Icons.add),
+              icon: const Icon(Icons.add_rounded),
               label: const Text('Add food'),
             ),
           ),
@@ -1353,7 +1337,7 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             onPressed: enabled && meal.foods.length < _maxFoodsPerMeal
                 ? () => _editPortion(meal)
                 : null,
-            icon: const Icon(Icons.add),
+            icon: const Icon(Icons.add_rounded),
             label: const Text('Add food'),
           ),
         ),
@@ -1365,7 +1349,7 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
               onPressed: enabled && !_libraryBusy && meal.foods.isNotEmpty
                   ? _swapFood
                   : null,
-              icon: const Icon(Icons.swap_horiz),
+              icon: const Icon(Icons.swap_horiz_rounded),
               label: const Text('Swap a food from an exchange list'),
             ),
           ),
@@ -1391,9 +1375,11 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             child: Text(
               feedback.message,
               key: const Key('plan_library_feedback'),
-              style: feedback.error
-                  ? TextStyle(color: Theme.of(context).colorScheme.error)
-                  : Theme.of(context).textTheme.bodyMedium,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: feedback.error
+                    ? Theme.of(context).colorScheme.error
+                    : null,
+              ),
             ),
           ),
         if (_canUndoSwap)
@@ -1402,7 +1388,7 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             child: TextButton.icon(
               key: const Key('plan_exchange_undo'),
               onPressed: enabled ? _undoSwap : null,
-              icon: const Icon(Icons.undo),
+              icon: const Icon(Icons.undo_rounded),
               label: const Text('Undo swap'),
             ),
           ),
@@ -1475,12 +1461,12 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
             IconButton(
               tooltip: addLabel,
               onPressed: widget.enabled ? onAdd : null,
-              icon: const Icon(Icons.add),
+              icon: const Icon(Icons.add_rounded),
             )
           else
             TextButton.icon(
               onPressed: widget.enabled ? onAdd : null,
-              icon: const Icon(Icons.add),
+              icon: const Icon(Icons.add_rounded),
               label: Text(addLabel),
             ),
           Row(
@@ -1489,7 +1475,7 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
               if (!useDayPicker)
                 IconButton(
                   tooltip: 'Previous ${label.toLowerCase()}',
-                  icon: const Icon(Icons.chevron_left),
+                  icon: const Icon(Icons.chevron_left_rounded),
                   onPressed: widget.enabled && index > 0
                       ? () => onSelect(index - 1)
                       : null,
@@ -1497,14 +1483,14 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
               if (!useDayPicker)
                 IconButton(
                   tooltip: 'Next ${label.toLowerCase()}',
-                  icon: const Icon(Icons.chevron_right),
+                  icon: const Icon(Icons.chevron_right_rounded),
                   onPressed: widget.enabled && index < options.length - 1
                       ? () => onSelect(index + 1)
                       : null,
                 ),
               PopupMenuButton<int>(
                 tooltip: 'Reorder $item',
-                icon: const Icon(Icons.swap_vert),
+                icon: const Icon(Icons.swap_vert_rounded),
                 enabled: widget.enabled && options.length > 1,
                 onSelected: onMove,
                 itemBuilder: (_) => [
@@ -1525,7 +1511,7 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
                 onPressed: widget.enabled && options.length > 1
                     ? onRemove
                     : null,
-                icon: const Icon(Icons.delete_outline),
+                icon: const Icon(Icons.delete_outline_rounded),
               ),
             ],
           ),
@@ -1697,7 +1683,7 @@ class _CopyMealsDialogState extends State<_CopyMealsDialog> {
       scrollable: true,
       title: Text('Copy meals from day ${widget.dayNumber}'),
       content: SizedBox(
-        width: 440,
+        width: AppLayout.dialogWidth,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -1728,7 +1714,7 @@ class _CopyMealsDialogState extends State<_CopyMealsDialog> {
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
-              runSpacing: 4,
+              runSpacing: 8,
               children: [
                 for (var number = 1; number <= widget.dayCount; number++)
                   if (number != widget.dayNumber)
@@ -1804,7 +1790,7 @@ class _ReplaceMealDialog extends StatelessWidget {
     scrollable: true,
     title: const Text('Replace meal'),
     content: SizedBox(
-      width: 440,
+      width: AppLayout.dialogWidth,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -1870,41 +1856,6 @@ enum _MealAction {
 
 typedef _FoodWarning = ({DietPlanFood food, DayPlanFoodWarnings warnings});
 
-/// A short notice inside the day editor, with an optional action.
-class _DayNotice extends StatelessWidget {
-  const _DayNotice({
-    required this.icon,
-    required this.tone,
-    required this.text,
-    this.action,
-    super.key,
-  });
-
-  final IconData icon;
-  final FitTone tone;
-  final String text;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) => FitCard(
-    padding: const EdgeInsets.all(12),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            IconBadge(icon: icon, tone: tone, size: 32),
-            const SizedBox(width: 12),
-            Expanded(child: Text(text)),
-          ],
-        ),
-        ?action,
-      ],
-    ),
-  );
-}
-
 /// Allergy and dietary restriction warnings for the foods of one meal.
 class _FoodWarnings extends StatelessWidget {
   const _FoodWarnings({required this.warnings, super.key});
@@ -1913,62 +1864,30 @@ class _FoodWarnings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Semantics(
-      container: true,
+    return FitNotice(
+      tone: FitTone.danger,
+      icon: Icons.warning_amber_rounded,
+      title: 'Check against the client’s intake',
       liveRegion: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: colors.errorContainer,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: DefaultTextStyle.merge(
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colors.onErrorContainer,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 6,
-              children: [
-                Row(
-                  spacing: 8,
-                  children: [
-                    Icon(
-                      Icons.warning_amber_rounded,
-                      color: colors.onErrorContainer,
-                      size: 20,
-                    ),
-                    Expanded(
-                      child: Text(
-                        'Check against the client’s intake',
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: colors.onErrorContainer,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                for (final (:food, :warnings) in warnings) ...[
-                  if (warnings.allergy)
-                    Text(
-                      '${food.name}: allergy conflict with the client’s '
-                      'reported allergies. Remove this food or acknowledge the '
-                      'warning with a written reason before submitting.',
-                    ),
-                  for (final restriction in warnings.restrictions)
-                    Text(
-                      '${food.name}: $restriction. Remove this food or '
-                      'acknowledge the warning with a written reason before '
-                      'submitting.',
-                    ),
-                ],
-              ],
-            ),
-          ),
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.xs,
+        children: [
+          for (final (:food, :warnings) in warnings) ...[
+            if (warnings.allergy)
+              Text(
+                '${food.name}: allergy conflict with the client’s '
+                'reported allergies. Remove this food or acknowledge the '
+                'warning with a written reason before submitting.',
+              ),
+            for (final restriction in warnings.restrictions)
+              Text(
+                '${food.name}: $restriction. Remove this food or '
+                'acknowledge the warning with a written reason before '
+                'submitting.',
+              ),
+          ],
+        ],
       ),
     );
   }
@@ -2033,7 +1952,7 @@ class _ReviewDayDialog extends StatelessWidget {
               ? Icons.error_outline_rounded
               : Icons.info_outline_rounded,
           tone: tone,
-          size: 28,
+          size: AppSizes.badgeSmall,
         ),
         Expanded(child: Text(text)),
       ],
@@ -2043,11 +1962,11 @@ class _ReviewDayDialog extends StatelessWidget {
       scrollable: true,
       title: Text('Review day $number'),
       content: SizedBox(
-        width: 480,
+        width: AppLayout.dialogWidth,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
-          spacing: 10,
+          spacing: AppSpacing.md,
           children: [
             for (final (index, meal) in day.meals.indexed)
               Row(

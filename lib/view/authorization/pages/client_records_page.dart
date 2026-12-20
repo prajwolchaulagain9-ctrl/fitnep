@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../../../model/authorization/account.dart' show AuthorizationFailure;
 import '../../../model/authorization/assigned_client.dart';
@@ -42,15 +41,14 @@ import '../../../widgets/ui/fitnep_ui.dart';
 import '../widgets/diet_plan_meal_widgets.dart';
 import 'diet_plan_editor_page.dart';
 import 'new_fifteen_day_plan_page.dart';
+import '../../shared/formats.dart';
 import '../../shared/status_badges.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../client/pages/progress_photo_history_page.dart';
 import '../../client/widgets/client_bottom_navigation.dart';
-import '../../client/widgets/client_plan_content.dart';
 import '../../client/widgets/meal_photo_history_section.dart';
 import '../../client/widgets/client_dashboard_cards.dart';
 import '../../client/widgets/saved_plan_fallback.dart';
-import '../../shared/top_back_button.dart';
 
 class ClientRecordsPage extends ConsumerStatefulWidget {
   const ClientRecordsPage({
@@ -335,7 +333,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         _load();
       });
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Draft saved.')));
+          .showMessage('Draft saved.', tone: FitTone.success);
       return;
     }
     // Day-wise plans open the Diet Plan Builder. Plans saved as a flat food
@@ -518,7 +516,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       });
     }
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Draft saved.')));
+        .showMessage('Draft saved.', tone: FitTone.success);
   }
 
   /// Opens a decision dialog. Repeated taps open only one, so they can never
@@ -620,15 +618,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       if (refreshList) setState(_load);
       if (!mounted) return null;
       _invalidateOnboarding();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(switch (submission['action']) {
-            'return' => 'Diet plan returned to the dietitian.',
-            'publish' => 'Diet plan published to the client.',
-            _ => 'Diet plan saved.',
-          }),
-        ),
-      );
+      ScaffoldMessenger.of(context).showMessage(switch (submission['action']) {
+        'return' => 'Diet plan returned to the dietitian.',
+        'publish' => 'Diet plan published to the client.',
+        _ => 'Diet plan saved.',
+      }, tone: FitTone.success);
     } on AuthorizationFailure catch (failure) {
       final message = friendlyErrorMessage(
         failure,
@@ -747,7 +741,6 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final viewer = ref.watch(routeSessionProvider).value;
     final role = viewer?.role;
     final availableCategories = _categoriesFor(role);
@@ -763,17 +756,14 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     final mayManageConsultations = AuthorizationService(role)
         .hasPermission('manage_consultations');
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: Text(
-          isClient
-              ? ClientTab.plan.label
-              : widget.reviewPlanId != null
-              ? 'Review diet plan'
-              : widget.plansOnly
-              ? 'Diet plans'
-              : 'Records and diet plans',
-        ),
+      appBar: FitAppBar(
+        title: isClient
+            ? ClientTab.plan.label
+            : widget.reviewPlanId != null
+            ? 'Review diet plan'
+            : widget.plansOnly
+            ? 'Diet plans'
+            : 'Records and diet plans',
         actions: [
           if (canToggleRecords)
             IconButton(
@@ -786,21 +776,26 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
           IconButton(
             tooltip: 'Refresh',
             onPressed: saving ? null : _refresh,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
           ),
-          const TopBackButton(),
         ],
       ),
       body: Column(
         children: [
           if (saving)
             const LinearProgressIndicator(semanticsLabel: 'Saving diet plan'),
-          if (error != null)
+          if (error case final message?)
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 150),
-                child: SingleChildScrollView(child: _PlanWarning(error!)),
+                child: SingleChildScrollView(
+                  child: FitNotice(
+                    tone: FitTone.danger,
+                    message: message,
+                    liveRegion: true,
+                  ),
+                ),
               ),
             ),
           Expanded(
@@ -839,12 +834,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                 final recordsSection = <Widget>[
                   if (!widget.plansOnly &&
                       (!canToggleRecords || showRecordsFirst)) ...[
-                    if (!showRecordsFirst) const SizedBox(height: 24),
-                    Text(
-                      'Records',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 8),
+                    if (!showRecordsFirst)
+                      const SizedBox(height: AppSpacing.section),
+                    const SectionHeader(title: 'Records'),
+                    const SizedBox(height: AppSpacing.md),
                     DropdownButtonFormField<String>(
                       initialValue: categoryAvailable ? category : null,
                       isExpanded: true,
@@ -897,10 +890,18 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                         ConnectionState.waiting)
                       const FitLoadingState(label: 'Loading records')
                     else ...[
-                      if (recordsError != null) Text(recordsError),
+                      if (recordsError != null)
+                        FitCard(
+                          child: FitInlineError(
+                            message: recordsError,
+                            onRetry: _refresh,
+                          ),
+                        ),
                       if (records.isEmpty && recordsError == null)
-                        Text(
-                          'No entries yet for ${categories[category]!.toLowerCase()}.',
+                        FitEmptyState(
+                          icon: Icons.folder_open_outlined,
+                          title:
+                              'No entries yet for ${categories[category]!.toLowerCase()}.',
                         ),
                       for (final record in records)
                         Padding(
@@ -931,193 +932,148 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                     ],
                   ],
                 ];
-                final workspace = RefreshIndicator(
+                final workspace = FitPageList(
                   onRefresh: _refresh,
-                  child: ListView(
-                    controller: canToggleRecords ? _workspaceScroll : null,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: isClient
-                        ? ClientPlanContent.padding
-                        : EdgeInsets.fromLTRB(
-                            16,
-                            16,
-                            16,
-                            16 + MediaQuery.paddingOf(context).bottom,
-                          ),
-                    children: [
-                      if (showRecordsFirst) ...[
-                        ...recordsSection,
-                        const SizedBox(height: 24),
-                      ],
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 12,
-                        runSpacing: 8,
-                        children: [
-                          Semantics(
-                            header: true,
-                            child: Text(
-                              mayManage
-                                  ? 'Meal Plan Management'
-                                  : isClient
-                                  ? 'Published diet plans'
-                                  : 'Diet plans',
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                          ),
-                          if (mayManage && plansError == null) ...[
-                            OutlinedButton(
-                              onPressed: saving
-                                  ? null
-                                  : _openFifteenDayWorkspace,
-                              child: const Text(NewFifteenDayPlanPage.title),
-                            ),
-                            FilledButton.icon(
-                              key: const Key('records_new_diet_plan'),
-                              onPressed: saving ? null : _startNewPlan,
-                              icon: const Icon(Icons.add),
-                              label: const Text('New diet plan'),
-                            ),
-                          ],
-                        ],
-                      ),
-                      // Today's meals and meal photos (the Meals page), the
-                      // same link the saved-plan view shows offline.
-                      if (isClient)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: ClientMealsShortcut(
-                            key: const Key('client_plan_meals_link'),
-                            onTap: () => context.push(AppRoutes.clientMeals),
-                          ),
-                        ),
-                      if (plansError != null)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: isClient || reviewPlanId != null
-                              ? FitCard(
-                                  padding: EdgeInsets.zero,
-                                  child: FitErrorState(
-                                    title: 'Could not load diet plans',
-                                    message: plansError,
-                                    onRetry: _refresh,
-                                  ),
-                                )
-                              : Text(plansError),
-                        ),
-                      if (!widget.plansOnly && mayManageConsultations)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8, bottom: 16),
-                          child: ConsultationCard(
-                            clientId: widget.clientId,
-                            manage: true,
-                            assigned: true,
-                            compact: true,
-                          ),
-                        ),
-                      if (!widget.plansOnly &&
-                          (role == FitNepRole.staff ||
-                              (!hasPlans &&
-                                  plansError == null &&
-                                  (isClient || role == FitNepRole.dietitian))))
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: ClientOnboardingProgressCard(
-                            autoRefresh: false,
-                            clientId: widget.clientId,
-                            compact: true,
-                            assigned: !isClient,
-                            onOpenIntake: switch (role) {
-                              FitNepRole.client => () => context.pushNamed(
-                                AppRoutes.intakeEditorName,
-                              ),
-                              FitNepRole.dietitian => () => context.pushNamed(
-                                AppRoutes.dietitianClientIntakeName,
-                                pathParameters: {'id': widget.clientId},
-                              ),
-                              _ => null,
-                            },
-                          ),
-                        ),
-                      if (!hasPlans && plansError == null)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: FitCard(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const IconBadge(
-                                  icon: Icons.restaurant_menu_rounded,
-                                  tone: FitTone.neutral,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: isClient
-                                      ? Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          spacing: 4,
-                                          children: [
-                                            Text(
-                                              'No published diet plans yet.',
-                                              style:
-                                                  theme.textTheme.titleMedium,
-                                            ),
-                                            Text(
-                                              'Your plan will appear here after your consultation, once the FitNep team publishes it.',
-                                              style: theme.textTheme.bodyMedium
-                                                  ?.copyWith(
-                                                    color: theme
-                                                        .colorScheme
-                                                        .onSurfaceVariant,
-                                                  ),
-                                            ),
-                                          ],
-                                        )
-                                      : Text(
-                                          reviewPlanId == null
-                                              ? 'No diet plans have been assigned.'
-                                              : 'This plan is no longer available to review.',
-                                        ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      if (hasPlans)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            spacing: 12,
-                            children: [
-                              if (isClient) ...[
-                                const PlanReadyHero(),
-                                for (final plan in publishedPlans)
-                                  ClientPlanCard(
-                                    key: ValueKey(plan.id),
-                                    plan: plan,
-                                  ),
-                              ] else
-                                for (final plan in managedPlans)
-                                  _planCard(plan, role),
-                            ],
-                          ),
-                        ),
-                      if (!canToggleRecords) ...recordsSection,
+                  controller: canToggleRecords ? _workspaceScroll : null,
+                  children: [
+                    if (showRecordsFirst) ...[
+                      ...recordsSection,
+                      const SizedBox(height: AppSpacing.section),
                     ],
-                  ),
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 8,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            mayManage
+                                ? 'Meal plan management'
+                                : isClient
+                                ? 'Published diet plans'
+                                : 'Diet plans',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        ),
+                        if (mayManage && plansError == null) ...[
+                          OutlinedButton(
+                            onPressed: saving ? null : _openFifteenDayWorkspace,
+                            child: const Text(NewFifteenDayPlanPage.title),
+                          ),
+                          FilledButton.icon(
+                            key: const Key('records_new_diet_plan'),
+                            onPressed: saving ? null : _startNewPlan,
+                            icon: const Icon(Icons.add_rounded),
+                            label: const Text('New diet plan'),
+                          ),
+                        ],
+                      ],
+                    ),
+                    // Today's meals and meal photos (the Meals page), the
+                    // same link the saved-plan view shows offline.
+                    if (isClient)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: ClientMealsShortcut(
+                          key: const Key('client_plan_meals_link'),
+                          onTap: () => context.push(AppRoutes.clientMeals),
+                        ),
+                      ),
+                    if (plansError != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: FitCard(
+                          padding: EdgeInsets.zero,
+                          child: FitErrorState(
+                            title: 'Could not load diet plans',
+                            message: plansError,
+                            onRetry: _refresh,
+                          ),
+                        ),
+                      ),
+                    if (!widget.plansOnly && mayManageConsultations)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8, bottom: 16),
+                        child: ConsultationCard(
+                          clientId: widget.clientId,
+                          manage: true,
+                          assigned: true,
+                        ),
+                      ),
+                    if (!widget.plansOnly &&
+                        (role == FitNepRole.staff ||
+                            (!hasPlans &&
+                                plansError == null &&
+                                (isClient || role == FitNepRole.dietitian))))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: ClientOnboardingProgressCard(
+                          autoRefresh: false,
+                          clientId: widget.clientId,
+                          compact: true,
+                          assigned: !isClient,
+                          onOpenIntake: switch (role) {
+                            FitNepRole.client => () => context.pushNamed(
+                              AppRoutes.intakeEditorName,
+                            ),
+                            FitNepRole.dietitian => () => context.pushNamed(
+                              AppRoutes.dietitianClientIntakeName,
+                              pathParameters: {'id': widget.clientId},
+                            ),
+                            _ => null,
+                          },
+                        ),
+                      ),
+                    if (!hasPlans && plansError == null)
+                      isClient
+                          ? const FitEmptyState(
+                              icon: Icons.restaurant_menu_rounded,
+                              title: 'No published diet plans yet.',
+                              message:
+                                  'Your plan will appear here after your '
+                                  'consultation, once the FitNep team '
+                                  'publishes it.',
+                            )
+                          : FitEmptyState(
+                              icon: Icons.restaurant_menu_rounded,
+                              title: reviewPlanId == null
+                                  ? 'No diet plans have been assigned.'
+                                  : 'This plan is no longer available to '
+                                        'review.',
+                            ),
+                    if (hasPlans)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 12,
+                          children: [
+                            if (isClient) ...[
+                              const PlanReadyHero(),
+                              for (final plan in publishedPlans)
+                                ClientPlanCard(
+                                  key: ValueKey(plan.id),
+                                  plan: plan,
+                                ),
+                            ] else
+                              for (final plan in managedPlans)
+                                _planCard(plan, role),
+                          ],
+                        ),
+                      ),
+                    if (!canToggleRecords) ...recordsSection,
+                  ],
                 );
-                if (!isClient) return workspace;
-                final planContent = ClientPlanContent(child: workspace);
-                return canShowSavedPlan(sections.publishedPlans.failure)
+                return isClient &&
+                        canShowSavedPlan(sections.publishedPlans.failure)
                     ? SavedPlanFallback(
                         embedded: true,
                         onReconnect: _refresh,
-                        child: planContent,
+                        child: workspace,
                       )
-                    : planContent;
+                    : workspace;
               },
             ),
           ),
@@ -1134,7 +1090,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     if (date == null) return text.isEmpty ? 'Date not recorded' : text;
     return category == 'weight-history'
         ? formatProgressTimestamp(context, date)
-        : DateFormat.yMMMd().add_jm().format(date.toLocal());
+        : formatDateTime(date.toLocal());
   }
 
   Widget _planCard(Map<String, dynamic> plan, FitNepRole? role) {
@@ -1197,7 +1153,10 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         children: [
           Row(
             children: [
-              const IconBadge(icon: Icons.restaurant_menu_rounded, size: 36),
+              const IconBadge(
+                icon: Icons.restaurant_menu_rounded,
+                size: AppSizes.badgeSmall,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -1238,14 +1197,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
               Semantics(
                 liveRegion: true,
                 child: Text(
-                  'Diet Plan Successfully Submitted for Staff Review.',
+                  'Diet plan successfully submitted for staff review.',
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
               ),
             if (submittedAt != null)
-              Text(
-                'Submitted on ${DateFormat.yMMMMd().add_jm().format(submittedAt.toLocal())}',
-              ),
+              Text('Submitted on ${formatDateTime(submittedAt.toLocal())}'),
             const Text('Read only while under review.'),
           ],
           const SizedBox(height: 8),
@@ -1293,10 +1250,11 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
                   '(${[...(acknowledgement['allergens'] as List), ...?(acknowledgement['restrictions'] as List?)].join(', ')})',
                 ),
           ],
-          if (plan['return_reason'] case final String reason) ...[
-            const SizedBox(height: 8),
-            Text('Changes requested: $reason'),
-          ],
+          if (plan['return_reason'] case final String reason)
+            FitNotice(
+              tone: FitTone.warning,
+              message: 'Changes requested: $reason',
+            ),
           if (widget.reviewPlanId != null && actions.isEmpty)
             const Text('This plan is not waiting for review.'),
           if (canOpenDetails || actions.isNotEmpty)
@@ -1616,11 +1574,11 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (allergens.isNotEmpty)
-          _PlanWarning(
+          FitErrorText(
             'Allergy conflict detected: ${foodNames[id]} contains ${allergens.join(', ')}.',
           ),
         if (restrictions.isNotEmpty)
-          _PlanWarning(
+          FitErrorText(
             'Dietary restriction conflict: ${foodNames[id]} conflicts with ${restrictions.join(', ')}.',
           ),
         Wrap(
@@ -1628,7 +1586,7 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
           children: [
             TextButton(
               onPressed: saving ? null : () => _removeFood(ingredients, id),
-              child: const Text('Remove Food'),
+              child: const Text('Remove food'),
             ),
             TextButton(
               onPressed: saving
@@ -1780,7 +1738,7 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
         return Row(
           children: [
             Expanded(
-              child: _PlanWarning(
+              child: FitErrorText(
                 friendlyErrorMessage(
                   snapshot.error,
                   action: 'load the food list',
@@ -1884,13 +1842,13 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
               padding: const EdgeInsets.only(top: 8),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 100),
-                child: SingleChildScrollView(child: _PlanWarning(warning!)),
+                child: SingleChildScrollView(child: FitErrorText(warning!)),
               ),
             ),
         ],
       ),
       content: SizedBox(
-        width: 420,
+        width: AppLayout.dialogWidth,
         child: Form(
           key: formKey,
           child: SingleChildScrollView(
@@ -1950,21 +1908,6 @@ class _DietPlanEditorState extends ConsumerState<_DietPlanEditor> {
       ],
     );
   }
-}
-
-class _PlanWarning extends StatelessWidget {
-  const _PlanWarning(this.message);
-  final String message;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    liveRegion: true,
-    child: Text(
-      message,
-      style: Theme.of(context).textTheme.bodyMedium
-          ?.copyWith(color: Theme.of(context).colorScheme.error),
-    ),
-  );
 }
 
 typedef _WorkspaceContents = ({

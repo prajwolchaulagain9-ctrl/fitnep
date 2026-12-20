@@ -239,8 +239,8 @@ void main() {
           ),
         ];
       await _open(tester, repository);
-      expect(find.text('Starts: 19 Nov 2026, 11:45'), findsOneWidget);
-      expect(find.text('Ends: 19 Dec 2026, 11:45'), findsOneWidget);
+      expect(find.text('Starts: Nov 19, 2026 11:45\u202fAM'), findsOneWidget);
+      expect(find.text('Ends: Dec 19, 2026 11:45\u202fAM'), findsOneWidget);
       expect(find.text('7 days remaining'), findsOneWidget);
       expect(find.textContaining('full listed price'), findsOneWidget);
       await tester.ensureVisible(find.text('Choose Basic'));

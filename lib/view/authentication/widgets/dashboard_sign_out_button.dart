@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../viewmodel/authentication/authentication_controller.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../confirm_sign_out.dart';
 
 class DashboardSignOutButton extends ConsumerWidget {
@@ -18,14 +19,12 @@ class DashboardSignOutButton extends ConsumerWidget {
       child: IconButton.outlined(
         tooltip: 'Sign out',
         icon: const Icon(Icons.logout_rounded),
-        iconSize: 22,
+        iconSize: AppSizes.icon,
         style: IconButton.styleFrom(
           foregroundColor: colors.primary,
           backgroundColor: colors.surfaceContainerLow,
           side: BorderSide(color: colors.outlineVariant),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: AppRadius.field),
           tapTargetSize: MaterialTapTargetSize.padded,
         ),
         onPressed: signingOut ? null : () => confirmAndSignOut(context, ref),

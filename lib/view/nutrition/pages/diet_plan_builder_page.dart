@@ -9,14 +9,14 @@ import '../../../model/nutrition/food_catalogue_item.dart';
 import '../../../repo/nutrition/food_catalogue_repository.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../authorization/widgets/diet_plan_client_context.dart';
 import '../../routes/route_access_gate.dart';
 import '../widgets/diet_plan_days_editor.dart';
 import '../widgets/diet_plan_days_view.dart';
 import '../widgets/exchange_substitution.dart';
 import '../widgets/plan_changes_requested.dart';
+import '../widgets/plan_editor_frame.dart';
 import '../widgets/plan_meal_library_actions.dart';
-import '../../shared/top_back_button.dart';
+import '../widgets/unconfirmed_tags_notice.dart';
 
 /// What the builder hands to its owner when the dietitian saves.
 typedef DietPlanBuilderResult = ({
@@ -228,11 +228,6 @@ class _DietPlanBuilderPageState extends ConsumerState<DietPlanBuilderPage> {
     }.toList();
   }
 
-  /// At most three names, so the notice stays short for a long plan.
-  static String _nameList(List<String> names) => names.length <= 3
-      ? names.join(', ')
-      : '${names.take(3).join(', ')} and ${names.length - 3} more';
-
   @override
   void dispose() {
     _title.dispose();
@@ -249,29 +244,18 @@ class _DietPlanBuilderPageState extends ConsumerState<DietPlanBuilderPage> {
           if (editor.dayHasContent(index)) index + 1,
       ];
       if (removed.isNotEmpty) {
-        final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            key: const Key('plan_duration_confirm'),
-            title: Text('Shorten the plan to $count days?'),
-            content: Text(
+        final confirmed = await confirmAction(
+          context,
+          dialogKey: const Key('plan_duration_confirm'),
+          title: 'Shorten the plan to $count days?',
+          message:
               'Days ${count + 1}–${editor.dayCount} will be removed, '
               'including the meals planned on '
               '${removed.length == 1 ? 'day ${removed.first}' : '${removed.length} of them'}.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('Remove days'),
-              ),
-            ],
-          ),
+          confirmLabel: 'Remove days',
+          destructive: true,
         );
-        if (confirmed != true || !mounted) return;
+        if (!confirmed || !mounted) return;
       }
     }
     _daysKey.currentState?.setDayCount(count);
@@ -349,14 +333,10 @@ class _DietPlanBuilderPageState extends ConsumerState<DietPlanBuilderPage> {
         ? permissions.hasPermission('manage_plan_templates')
         : permissions.hasPermission('manage_diet_plans');
     if (!allowed) {
-      return Scaffold(
-        appBar: AppBar(
-          automaticallyImplyLeading: false,
-          title: const Text('Diet Plan Builder'),
-          actions: const [TopBackButton()],
-        ),
-        body: const Center(
-          child: Text('You do not have permission to access this feature.'),
+      return const Scaffold(
+        appBar: FitAppBar(title: 'Diet Plan Builder'),
+        body: FitErrorState.noAccess(
+          message: 'You do not have permission to access this feature.',
         ),
       );
     }
@@ -381,284 +361,160 @@ class _DietPlanBuilderPageState extends ConsumerState<DietPlanBuilderPage> {
     final unconfirmed = foodChecks != null && foodChecks.hasAllergies
         ? _unconfirmedFoodNames
         : const <String>[];
-    return PopScope(
-      canPop: !_saving,
-      child: Scaffold(
-        appBar: AppBar(
-          automaticallyImplyLeading: false,
-          title: Text(heading),
-          actions: [
-            IconButton(
-              key: const Key('plan_builder_preview'),
-              tooltip: 'Preview plan',
-              onPressed: _saving ? null : _preview,
-              icon: const Icon(Icons.visibility_outlined),
-            ),
-            const TopBackButton(),
-          ],
+    return PlanEditorFrame(
+      title: heading,
+      actions: [
+        IconButton(
+          key: const Key('plan_builder_preview'),
+          tooltip: 'Preview plan',
+          onPressed: _saving ? null : _preview,
+          icon: const Icon(Icons.visibility_outlined),
         ),
-        body: SafeArea(
-          top: false,
-          bottom: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1100),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final wide = constraints.maxWidth >= 860;
-                  final clientContext = clientId == null || viewerId == null
-                      ? null
-                      : DietPlanClientContext(
-                          clientId: clientId,
-                          viewerId: viewerId,
-                          collapsible: !wide,
-                        );
-                  final editor = SingleChildScrollView(
-                    key: const Key('plan_builder_scroll'),
-                    padding: const EdgeInsets.all(16),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 16,
-                        children: [
-                          if (PlanChangesRequested.isNeeded(widget.plan))
-                            PlanChangesRequested(
-                              plan: widget.plan,
-                              revisionContext: widget.revisionContext,
-                            ),
-                          if (widget.sourceTemplateTitle case final source?)
-                            _Notice(
-                              key: const Key('plan_builder_template_notice'),
-                              icon: Icons.content_copy_outlined,
-                              text:
-                                  'Started from the template “$source”. This '
-                                  'plan is the client’s own copy: changes here '
-                                  'never change the template.',
-                            ),
-                          if (widget.isTemplate)
-                            const _Notice(
-                              icon: Icons.groups_outlined,
-                              text:
-                                  'Templates are shared with every dietitian. '
-                                  'Do not include client names, contact '
-                                  'details or health information.',
-                            ),
-                          TextFormField(
-                            controller: _title,
-                            enabled: !_saving,
-                            maxLength: 120,
-                            textCapitalization: TextCapitalization.sentences,
-                            decoration: InputDecoration(
-                              labelText: widget.isTemplate
-                                  ? 'Template name'
-                                  : 'Plan title',
-                              counterText: '',
-                            ),
-                            validator: (value) =>
-                                value == null || value.trim().isEmpty
-                                ? (widget.isTemplate
-                                      ? 'Enter a template name.'
-                                      : 'Enter a plan title.')
-                                : null,
-                          ),
-                          TextFormField(
-                            controller: _description,
-                            enabled: !_saving,
-                            maxLength: widget.isTemplate ? 2000 : 10000,
-                            minLines: 2,
-                            maxLines: 6,
-                            textCapitalization: TextCapitalization.sentences,
-                            decoration: const InputDecoration(
-                              labelText: 'General guidance (optional)',
-                              counterText: '',
-                            ),
-                          ),
-                          if (clientContext != null && !wide) clientContext,
-                          _DurationPicker(
-                            days: _dayCount,
-                            enabled: !_saving,
-                            onPreset: _setDuration,
-                            onCustom: _customDuration,
-                          ),
-                          if (intake case AsyncError())
-                            const _Notice(
-                              key: Key('plan_builder_checks_unavailable'),
-                              icon: Icons.warning_amber_rounded,
-                              text:
-                                  'Allergy and dietary restriction warnings '
-                                  'are unavailable because the client intake '
-                                  'could not be loaded. The server still '
-                                  'checks them when the plan is submitted.',
-                            ),
-                          if (unconfirmed.isNotEmpty)
-                            _Notice(
-                              key: const Key('plan_builder_tags_unconfirmed'),
-                              icon: Icons.warning_amber_rounded,
-                              text: _catalogueLoading
-                                  ? 'Checking the FitNep catalogue for the '
-                                        'current allergens of these foods…'
-                                  : 'Allergy warnings may be incomplete for '
-                                        '${_nameList(unconfirmed)}: '
-                                        '${_catalogueFailed ? 'the food catalogue could not be loaded' : 'the FitNep catalogue no longer lists ${unconfirmed.length == 1 ? 'this food' : 'these foods'}'}, '
-                                        'so ${unconfirmed.length == 1 ? 'its' : 'their'} ${_catalogueFailed ? 'current ' : ''}allergens are not known. '
-                                        'Check ${unconfirmed.length == 1 ? 'it' : 'them'} against the client’s '
-                                        'allergies. The server checks again '
-                                        'when the plan is submitted.',
-                              action: _catalogueFailed
-                                  ? TextButton(
-                                      key: const Key('plan_builder_tags_retry'),
-                                      onPressed: _loadCatalogue,
-                                      child: const Text('Try again'),
-                                    )
-                                  : null,
-                            ),
-                          DietPlanDaysEditor(
-                            key: _daysKey,
-                            initialDays: _initialDays,
-                            enabled: !_saving,
-                            planTools: true,
-                            allowManualFoods: !widget.isTemplate,
-                            foodChecks: foodChecks,
-                            conflictsFor: foodChecks == null
-                                ? null
-                                : (food) => _conflicts(foodChecks, food),
-                            conflictsConfirmed: _tagsConfirmed,
-                            newDayMealTitles: defaultPlanMealTitles,
-                            onDayCountChanged: (count) =>
-                                setState(() => _dayCount = count),
-                            onInsertSavedMeal: mealLibrary
-                                ? (planFoods) =>
-                                      pickSavedMealForPlan(context, planFoods)
-                                : null,
-                            onSaveMealToLibrary: mealLibrary
-                                ? (meal) =>
-                                      savePlanMealToLibrary(context, ref, meal)
-                                : null,
-                            onSwapFood: exchangeLists
-                                ? (meal, label, planFoods) =>
-                                      swapFoodFromExchangeList(
-                                        context,
-                                        meal,
-                                        label,
-                                        planFoods,
-                                      )
-                                : null,
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                  return IgnorePointer(
-                    ignoring: _saving,
-                    child: wide && clientContext != null
-                        ? Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(child: editor),
-                              SizedBox(
-                                width: 300,
-                                child: SingleChildScrollView(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    0,
-                                    16,
-                                    16,
-                                    16,
-                                  ),
-                                  child: clientContext,
-                                ),
-                              ),
-                            ],
-                          )
-                        : editor,
-                  );
-                },
-              ),
-            ),
+      ],
+      client: clientId == null || viewerId == null
+          ? null
+          : (clientId: clientId, viewerId: viewerId),
+      saving: _saving,
+      error: _error,
+      errorKey: const Key('plan_builder_error'),
+      buttons: [
+        OutlinedButton.icon(
+          onPressed: _saving ? null : _preview,
+          icon: const Icon(Icons.visibility_outlined),
+          label: const Text('Preview'),
+        ),
+        FilledButton.icon(
+          key: const Key('plan_builder_save'),
+          onPressed: _saving ? null : _save,
+          icon: const Icon(Icons.save_outlined),
+          label: Text(
+            _saving
+                ? 'Saving…'
+                : widget.isTemplate
+                ? 'Save template'
+                : 'Save draft',
           ),
         ),
-        bottomNavigationBar: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 8,
-              children: [
-                if (_saving) const LinearProgressIndicator(),
-                if (_error case final error?)
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      error,
-                      key: const Key('plan_builder_error'),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: _saving ? null : _preview,
-                      icon: const Icon(Icons.visibility_outlined),
-                      label: const Text('Preview'),
-                    ),
-                    FilledButton.icon(
-                      key: const Key('plan_builder_save'),
-                      onPressed: _saving ? null : _save,
-                      icon: const Icon(Icons.save_outlined),
-                      label: Text(
-                        _saving
-                            ? 'Saving…'
-                            : widget.isTemplate
-                            ? 'Save template'
-                            : 'Save draft',
-                      ),
-                    ),
-                  ],
+      ],
+      editor: (clientContext) => SingleChildScrollView(
+        key: const Key('plan_builder_scroll'),
+        padding: AppLayout.pagePadding,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AppSpacing.lg,
+            children: [
+              if (PlanChangesRequested.isNeeded(widget.plan))
+                PlanChangesRequested(
+                  plan: widget.plan,
+                  revisionContext: widget.revisionContext,
                 ),
-              ],
-            ),
+              if (widget.sourceTemplateTitle case final source?)
+                FitNotice(
+                  key: const Key('plan_builder_template_notice'),
+                  icon: Icons.content_copy_outlined,
+                  message:
+                      'Started from the template “$source”. This '
+                      'plan is the client’s own copy: changes here '
+                      'never change the template.',
+                ),
+              if (widget.isTemplate)
+                const FitNotice(
+                  icon: Icons.groups_outlined,
+                  message:
+                      'Templates are shared with every dietitian. '
+                      'Do not include client names, contact '
+                      'details or health information.',
+                ),
+              TextFormField(
+                controller: _title,
+                enabled: !_saving,
+                maxLength: 120,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  labelText: widget.isTemplate ? 'Template name' : 'Plan title',
+                  counterText: '',
+                ),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? (widget.isTemplate
+                          ? 'Enter a template name.'
+                          : 'Enter a plan title.')
+                    : null,
+              ),
+              TextFormField(
+                controller: _description,
+                enabled: !_saving,
+                maxLength: widget.isTemplate ? 2000 : 10000,
+                minLines: 2,
+                maxLines: 6,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'General guidance (optional)',
+                  counterText: '',
+                ),
+              ),
+              ?clientContext,
+              _DurationPicker(
+                days: _dayCount,
+                enabled: !_saving,
+                onPreset: _setDuration,
+                onCustom: _customDuration,
+              ),
+              if (intake case AsyncError())
+                const FitNotice(
+                  key: Key('plan_builder_checks_unavailable'),
+                  tone: FitTone.warning,
+                  message:
+                      'Allergy and dietary restriction warnings '
+                      'are unavailable because the client intake '
+                      'could not be loaded. The server still '
+                      'checks them when the plan is submitted.',
+                ),
+              if (unconfirmed.isNotEmpty)
+                UnconfirmedTagsNotice(
+                  key: const Key('plan_builder_tags_unconfirmed'),
+                  retryKey: const Key('plan_builder_tags_retry'),
+                  names: unconfirmed,
+                  loading: _catalogueLoading,
+                  failed: _catalogueFailed,
+                  onRetry: _loadCatalogue,
+                  allergiesOnly: true,
+                ),
+              DietPlanDaysEditor(
+                key: _daysKey,
+                initialDays: _initialDays,
+                enabled: !_saving,
+                planTools: true,
+                allowManualFoods: !widget.isTemplate,
+                foodChecks: foodChecks,
+                conflictsFor: foodChecks == null
+                    ? null
+                    : (food) => _conflicts(foodChecks, food),
+                conflictsConfirmed: _tagsConfirmed,
+                newDayMealTitles: defaultPlanMealTitles,
+                onDayCountChanged: (count) => setState(() => _dayCount = count),
+                onInsertSavedMeal: mealLibrary
+                    ? (planFoods) => pickSavedMealForPlan(context, planFoods)
+                    : null,
+                onSaveMealToLibrary: mealLibrary
+                    ? (meal) => savePlanMealToLibrary(context, ref, meal)
+                    : null,
+                onSwapFood: exchangeLists
+                    ? (meal, label, planFoods) => swapFoodFromExchangeList(
+                        context,
+                        meal,
+                        label,
+                        planFoods,
+                      )
+                    : null,
+              ),
+            ],
           ),
         ),
       ),
     );
   }
-}
-
-class _Notice extends StatelessWidget {
-  const _Notice({
-    required this.icon,
-    required this.text,
-    this.action,
-    super.key,
-  });
-
-  final IconData icon;
-  final String text;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) => FitCard(
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        IconBadge(icon: icon, tone: FitTone.info, size: 36),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [Text(text), ?action],
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 class _DurationPicker extends StatelessWidget {
@@ -685,8 +541,11 @@ class _DurationPicker extends StatelessWidget {
         children: [
           Row(
             children: [
-              const IconBadge(icon: Icons.date_range_outlined, size: 36),
-              const SizedBox(width: 12),
+              const IconBadge(
+                icon: Icons.date_range_outlined,
+                size: AppSizes.badgeSmall,
+              ),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Text(
                   'Duration',
@@ -699,28 +558,20 @@ class _DurationPicker extends StatelessWidget {
               ),
             ],
           ),
-          Semantics(
-            container: true,
+          FitChoiceChips<int?>(
             label: 'Plan duration',
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final preset in planDurationPresets)
-                  ChoiceChip(
-                    key: Key('plan_duration_$preset'),
-                    label: Text('$preset days'),
-                    selected: days == preset,
-                    onSelected: enabled ? (_) => onPreset(preset) : null,
-                  ),
-                ChoiceChip(
-                  key: const Key('plan_duration_custom'),
-                  label: Text(custom ? 'Custom ($days)' : 'Custom'),
-                  selected: custom,
-                  onSelected: enabled ? (_) => onCustom() : null,
-                ),
-              ],
-            ),
+            // Null stands for a custom number of days.
+            options: [...planDurationPresets, null],
+            selected: custom ? null : days,
+            labelOf: (preset) => preset != null
+                ? '$preset days'
+                : custom
+                ? 'Custom ($days)'
+                : 'Custom',
+            keyOf: (preset) => Key('plan_duration_${preset ?? 'custom'}'),
+            onSelected: enabled
+                ? (preset) => preset == null ? onCustom() : onPreset(preset)
+                : null,
           ),
           Text(
             'Each day is planned on its own. Use Duplicate day or Copy meals '
@@ -822,59 +673,39 @@ class DietPlanPreviewPage extends StatelessWidget {
           if (meal.foods.isEmpty) 'Day ${dayIndex + 1} · ${meal.title}',
     ];
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: Text(isTemplate ? 'Template preview' : 'Preview'),
-        actions: const [TopBackButton()],
-      ),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          key: const Key('plan_preview_list'),
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(
-              title.isEmpty ? 'Untitled plan' : title,
-              style: theme.textTheme.titleLarge,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${days.length == 1 ? '1 day' : '${days.length} days'} · '
-              '${days.fold(0, (total, day) => total + day.meals.length)} meals',
-              style: theme.textTheme.bodyMedium,
-            ),
-            if (description.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(description),
-            ],
-            if (emptyMeals.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              FitCard(
-                key: const Key('plan_preview_empty_meals'),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const IconBadge(
-                      icon: Icons.info_outline_rounded,
-                      tone: FitTone.warning,
-                      size: 36,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        '${emptyMeals.length == 1 ? '1 meal has' : '${emptyMeals.length} meals have'} '
-                        'no foods yet, for example ${emptyMeals.first}. '
-                        'Add foods or remove empty meals before submitting.',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            DietPlanDaysView(days: days, showFoodSource: true),
+      appBar: FitAppBar(title: isTemplate ? 'Template preview' : 'Preview'),
+      body: FitPageList(
+        listKey: const Key('plan_preview_list'),
+        children: [
+          Text(
+            title.isEmpty ? 'Untitled plan' : title,
+            style: theme.textTheme.titleLarge,
+          ),
+          const SizedBox(height: AppSpacing.xxs),
+          Text(
+            '${days.length == 1 ? '1 day' : '${days.length} days'} · '
+            '${days.fold(0, (total, day) => total + day.meals.length)} meals',
+            style: theme.textTheme.bodyMedium,
+          ),
+          if (description.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(description),
           ],
-        ),
+          if (emptyMeals.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            FitNotice(
+              key: const Key('plan_preview_empty_meals'),
+              tone: FitTone.warning,
+              icon: Icons.info_outline_rounded,
+              message:
+                  '${emptyMeals.length == 1 ? '1 meal has' : '${emptyMeals.length} meals have'} '
+                  'no foods yet, for example ${emptyMeals.first}. '
+                  'Add foods or remove empty meals before submitting.',
+            ),
+          ],
+          const SizedBox(height: AppSpacing.lg),
+          DietPlanDaysView(days: days, showFoodSource: true),
+        ],
       ),
     );
   }

@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:fitnep/view/shared/top_back_button.dart';
 import 'package:fitnep/model/packages/payment_models.dart';
 import 'package:dio/dio.dart';
-import 'package:fitnep/repo/admin/admin_local_datasource.dart';
+
+import '../../support/admin_local_datasource.dart';
+
 import 'package:fitnep/repo/admin/client_assignment_repository.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/packages/package_repository.dart';
@@ -20,6 +22,8 @@ import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/viewmodel/account/own_profile_controller.dart'
+    show greetingName;
 import 'package:fitnep/viewmodel/admin/admin_dashboard_summary.dart';
 import 'package:fitnep/model/admin/client_entity.dart' show ClientEntity;
 import 'package:fitnep/viewmodel/admin/client_list_controller.dart';

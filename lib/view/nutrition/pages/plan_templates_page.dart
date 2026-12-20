@@ -8,10 +8,10 @@ import '../../../repo/packages/package_repository.dart'
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/nutrition/plan_templates.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../widgets/library_widgets.dart';
 import '../widgets/plan_start_chooser.dart' show PlanTemplateCard;
 import 'diet_plan_builder_page.dart';
 import 'plan_template_details_page.dart';
-import '../../shared/top_back_button.dart';
 
 /// The diet plan template library shared by all dietitians.
 class PlanTemplatesPage extends ConsumerStatefulWidget {
@@ -63,7 +63,7 @@ class _PlanTemplatesPageState extends ConsumerState<PlanTemplatesPage> {
     if (saved != true || !mounted) return;
     ref.invalidate(planTemplatesProvider);
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Template saved.')));
+        .showMessage('Template saved.', tone: FitTone.success);
   }
 
   Future<void> _open(PlanTemplateSummary template) async {
@@ -82,135 +82,89 @@ class _PlanTemplatesPageState extends ConsumerState<PlanTemplatesPage> {
     final canCreate = library != null && !library.ownFull;
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('Plan templates'),
-        actions: const [TopBackButton()],
-      ),
+      appBar: const FitAppBar(title: 'Plan templates'),
       floatingActionButton: canCreate
           ? FloatingActionButton.extended(
               key: const Key('plan_templates_new'),
               onPressed: _create,
-              icon: const Icon(Icons.add),
+              icon: const Icon(Icons.add_rounded),
               label: const Text('New template'),
             )
           : null,
-      body: SafeArea(
-        top: false,
-        child: RefreshIndicator(
-          onRefresh: _refresh,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(
-              16,
-              16,
-              16,
-              96 + MediaQuery.paddingOf(context).bottom,
+      body: FitPageList(
+        onRefresh: _refresh,
+        hasFab: canCreate,
+        children: [
+          Text(
+            'Templates are shared with every dietitian. Anyone can use or '
+            'duplicate a template; only its creator can edit or delete it. '
+            'Client plans made from a template are separate copies.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 12),
+          if (library != null) ...[
+            LibraryUsageCard(
+              key: const Key('plan_templates_counts'),
+              icon: Icons.library_books_outlined,
+              title:
+                  'Your templates: ${library.ownCount} of '
+                  '${library.ownMax}',
+              fullMessage: library.ownFull
+                  ? 'You have the most templates allowed. Delete one '
+                        'before adding another.'
+                  : null,
             ),
-            children: [
-              Text(
-                'Templates are shared with every dietitian. Anyone can use or '
-                'duplicate a template; only its creator can edit or delete it. '
-                'Client plans made from a template are separate copies.',
-                style: theme.textTheme.bodyMedium,
-              ),
-              const SizedBox(height: 12),
-              if (library != null) ...[
-                FitCard(
-                  key: const Key('plan_templates_counts'),
-                  child: Row(
-                    children: [
-                      const IconBadge(icon: Icons.library_books_outlined),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 4,
-                          children: [
-                            Text(
-                              'Your templates: ${library.ownCount} of ${library.ownMax}',
-                              style: theme.textTheme.titleSmall,
-                            ),
-                            if (library.ownFull)
-                              Text(
-                                'You have the most templates allowed. Delete '
-                                'one before adding another.',
-                                style: theme.textTheme.bodySmall,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+            const SizedBox(height: 12),
+          ],
+          FitChoiceChips(
+            label: 'Show templates',
+            options: const [false, true],
+            selected: _mineOnly,
+            labelOf: (mine) => mine ? 'My templates' : 'All templates',
+            keyOf: (mine) =>
+                Key('plan_templates_filter_${mine ? 'mine' : 'all'}'),
+            onSelected: (mine) => setState(() => _mineOnly = mine),
+          ),
+          const SizedBox(height: 16),
+          ...state.when(
+            skipLoadingOnReload: true,
+            loading: () => [const FitLoadingState(label: 'Loading templates…')],
+            error: (error, _) => [
+              FitErrorState(
+                key: const Key('plan_templates_error'),
+                title: 'Templates unavailable',
+                message: friendlyErrorMessage(
+                  error,
+                  action: 'load the template library',
                 ),
-                const SizedBox(height: 12),
-              ],
-              Semantics(
-                container: true,
-                label: 'Show templates',
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final (label, mine) in const [
-                      ('All templates', false),
-                      ('My templates', true),
-                    ])
-                      ChoiceChip(
-                        key: Key(
-                          'plan_templates_filter_${mine ? 'mine' : 'all'}',
-                        ),
-                        label: Text(label),
-                        selected: _mineOnly == mine,
-                        onSelected: (_) => setState(() => _mineOnly = mine),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              ...state.when(
-                skipLoadingOnReload: true,
-                loading: () => [
-                  const FitLoadingState(label: 'Loading templates…'),
-                ],
-                error: (error, _) => [
-                  FitErrorState(
-                    key: const Key('plan_templates_error'),
-                    title: 'Templates unavailable',
-                    message: friendlyErrorMessage(
-                      error,
-                      action: 'load the template library',
-                    ),
-                    onRetry: () => ref.invalidate(planTemplatesProvider),
-                  ),
-                ],
-                data: (library) => library.templates.isEmpty
-                    ? [
-                        FitEmptyState(
-                          key: const Key('plan_templates_empty'),
-                          icon: Icons.library_books_outlined,
-                          title: _mineOnly
-                              ? 'You have no templates yet'
-                              : 'No templates yet',
-                          message:
-                              'Create a template to reuse a plan structure '
-                              'for many clients.',
-                        ),
-                      ]
-                    : [
-                        for (final template in library.templates)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: PlanTemplateCard(
-                              template: template,
-                              onTap: () => _open(template),
-                            ),
-                          ),
-                      ],
+                onRetry: () => ref.invalidate(planTemplatesProvider),
               ),
             ],
+            data: (library) => library.templates.isEmpty
+                ? [
+                    FitEmptyState(
+                      key: const Key('plan_templates_empty'),
+                      icon: Icons.library_books_outlined,
+                      title: _mineOnly
+                          ? 'You have no templates yet'
+                          : 'No templates yet',
+                      message:
+                          'Create a template to reuse a plan structure '
+                          'for many clients.',
+                    ),
+                  ]
+                : [
+                    for (final template in library.templates)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: PlanTemplateCard(
+                          template: template,
+                          onTap: () => _open(template),
+                        ),
+                      ),
+                  ],
           ),
-        ),
+        ],
       ),
     );
   }

@@ -10,7 +10,6 @@ import '../../../viewmodel/nutrition/plan_templates.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../widgets/diet_plan_days_view.dart';
 import 'diet_plan_builder_page.dart';
-import '../../shared/top_back_button.dart';
 
 /// One shared template: its content, and the actions its viewer may take.
 /// Every dietitian can duplicate it; only the creator sees Edit and Delete,
@@ -57,8 +56,9 @@ class _PlanTemplateDetailsPageState
         );
         if (!mounted) return;
         ref.invalidate(planTemplatesProvider);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Saved “${copy.title}” to your templates.')),
+        ScaffoldMessenger.of(context).showMessage(
+          'Saved “${copy.title}” to your templates.',
+          tone: FitTone.success,
         );
         await Navigator.of(context).pushReplacement(
           MaterialPageRoute<void>(
@@ -98,44 +98,29 @@ class _PlanTemplateDetailsPageState
     ref.invalidate(planTemplateProvider(widget.templateId));
     ref.invalidate(planTemplatesProvider);
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Template saved.')));
+        .showMessage('Template saved.', tone: FitTone.success);
   }
 
   Future<void> _delete(PlanTemplate template) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        key: const Key('plan_template_delete_dialog'),
-        title: const Text('Delete this template?'),
-        content: Text(
+    final confirmed = await confirmAction(
+      context,
+      dialogKey: const Key('plan_template_delete_dialog'),
+      confirmKey: const Key('plan_template_delete_confirm'),
+      title: 'Delete this template?',
+      message:
           '“${template.title}” will be removed from the shared library for '
           'every dietitian. Client plans already made from it are not '
           'changed. This cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const Key('plan_template_delete_confirm'),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete template'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Delete template',
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     await _run('delete the template', () async {
       await _repository.delete(template);
       if (!mounted) return;
       ref.invalidate(planTemplatesProvider);
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Template deleted.')));
+          .showMessage('Template deleted.', tone: FitTone.success);
       Navigator.of(context).pop();
     });
   }
@@ -145,110 +130,95 @@ class _PlanTemplateDetailsPageState
     final state = ref.watch(planTemplateProvider(widget.templateId));
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('Template'),
-        actions: const [TopBackButton()],
-      ),
-      body: SafeArea(
-        top: false,
-        child: state.when(
-          loading: () => const FitLoadingState(label: 'Loading template…'),
-          error: (error, _) => FitErrorState(
-            key: const Key('plan_template_error'),
-            title: 'Template unavailable',
-            message: friendlyErrorMessage(error, action: 'open the template'),
-            onRetry: () =>
-                ref.invalidate(planTemplateProvider(widget.templateId)),
-          ),
-          data: (template) => ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              FitCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 6,
-                  children: [
-                    Text(template.title, style: theme.textTheme.titleLarge),
-                    Text(
-                      '${template.dayCount == 1 ? '1 day' : '${template.dayCount} days'}'
-                      ' · ${template.mealCount == 1 ? '1 meal' : '${template.mealCount} meals'}',
-                    ),
-                    if (template.isOwner)
-                      const StatusChip(
-                        label: 'Created by you',
-                        icon: Icons.person_outline,
-                      )
-                    else
-                      Text(
-                        template.ownerName.isEmpty
-                            ? 'Shared template'
-                            : 'Created by ${template.ownerName}',
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    if (template.description.isNotEmpty)
-                      Text(template.description),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (!template.isOwner)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    'Only the dietitian who created this template can edit or '
-                    'delete it. Duplicate it to make your own copy.',
-                    key: const Key('plan_template_read_only'),
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+      appBar: const FitAppBar(title: 'Template'),
+      body: state.when(
+        loading: () => const FitLoadingState(label: 'Loading template…'),
+        error: (error, _) => FitErrorState(
+          key: const Key('plan_template_error'),
+          title: 'Template unavailable',
+          message: friendlyErrorMessage(error, action: 'open the template'),
+          onRetry: () =>
+              ref.invalidate(planTemplateProvider(widget.templateId)),
+        ),
+        data: (template) => FitPageList(
+          children: [
+            FitCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: AppSpacing.xs,
                 children: [
-                  FilledButton.tonalIcon(
-                    key: const Key('plan_template_duplicate'),
-                    onPressed: _busy ? null : () => _duplicate(template),
-                    icon: const Icon(Icons.copy_outlined),
-                    label: const Text('Duplicate'),
+                  Text(template.title, style: theme.textTheme.titleLarge),
+                  Text(
+                    '${template.dayCount == 1 ? '1 day' : '${template.dayCount} days'}'
+                    ' · ${template.mealCount == 1 ? '1 meal' : '${template.mealCount} meals'}',
                   ),
-                  if (template.isOwner) ...[
-                    OutlinedButton.icon(
-                      key: const Key('plan_template_edit'),
-                      onPressed: _busy ? null : () => _edit(template),
-                      icon: const Icon(Icons.edit_outlined),
-                      label: const Text('Edit'),
+                  if (template.isOwner)
+                    const StatusChip(
+                      label: 'Created by you',
+                      icon: Icons.person_outline_rounded,
+                    )
+                  else
+                    Text(
+                      template.ownerName.isEmpty
+                          ? 'Shared template'
+                          : 'Created by ${template.ownerName}',
+                      style: theme.textTheme.bodyMedium,
                     ),
-                    OutlinedButton.icon(
-                      key: const Key('plan_template_delete'),
-                      onPressed: _busy ? null : () => _delete(template),
-                      icon: const Icon(Icons.delete_outline),
-                      label: const Text('Delete'),
-                    ),
-                  ],
+                  if (template.description.isNotEmpty)
+                    Text(template.description),
                 ],
               ),
-              if (_busy) ...[
-                const SizedBox(height: 12),
-                const LinearProgressIndicator(),
-              ],
-              if (_error case final error?) ...[
-                const SizedBox(height: 12),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    error,
-                    key: const Key('plan_template_action_error'),
-                    style: TextStyle(color: theme.colorScheme.error),
-                  ),
+            ),
+            const SizedBox(height: 12),
+            if (!template.isOwner)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  'Only the dietitian who created this template can edit or '
+                  'delete it. Duplicate it to make your own copy.',
+                  key: const Key('plan_template_read_only'),
+                  style: theme.textTheme.bodyMedium,
                 ),
+              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  key: const Key('plan_template_duplicate'),
+                  onPressed: _busy ? null : () => _duplicate(template),
+                  icon: const Icon(Icons.copy_outlined),
+                  label: const Text('Duplicate'),
+                ),
+                if (template.isOwner) ...[
+                  OutlinedButton.icon(
+                    key: const Key('plan_template_edit'),
+                    onPressed: _busy ? null : () => _edit(template),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('plan_template_delete'),
+                    onPressed: _busy ? null : () => _delete(template),
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    label: const Text('Delete'),
+                  ),
+                ],
               ],
-              const SizedBox(height: 16),
-              Text('Plan content', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 8),
-              DietPlanDaysView(days: template.days, showFoodSource: true),
+            ),
+            if (_busy) ...[
+              const SizedBox(height: 12),
+              const LinearProgressIndicator(),
             ],
-          ),
+            if (_error case final error?) ...[
+              const SizedBox(height: AppSpacing.md),
+              FitErrorText(error, key: const Key('plan_template_action_error')),
+            ],
+            const SizedBox(height: AppSpacing.section),
+            const SectionHeader(title: 'Plan content'),
+            const SizedBox(height: AppSpacing.md),
+            DietPlanDaysView(days: template.days, showFoodSource: true),
+          ],
         ),
       ),
     );

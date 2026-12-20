@@ -8,6 +8,7 @@ import '../../../repo/nutrition/meal_library_repository.dart';
 import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
 import '../../../repo/shared/friendly_error.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../widgets/diet_plan_nutrition_summary.dart';
 import '../widgets/diet_plan_portions.dart';
 import '../widgets/food_catalogue_picker.dart';
@@ -129,153 +130,124 @@ class _LibraryMealFormPageState extends ConsumerState<LibraryMealFormPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          _editing
-              ? 'Edit saved meal'
-              : _fromPlan
-              ? 'Save meal to library'
-              : 'New saved meal',
-        ),
-        leading: IconButton(
-          tooltip: 'Close',
-          onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          icon: const Icon(Icons.close),
-        ),
+      appBar: FitAppBar.form(
+        title: _editing
+            ? 'Edit saved meal'
+            : _fromPlan
+            ? 'Save meal to library'
+            : 'New saved meal',
+        onClose: _saving ? null : () => Navigator.of(context).pop(),
       ),
-      body: SafeArea(
-        top: false,
-        child: Form(
-          key: _formKey,
-          // Not a lazy list: every field must stay built so the form
-          // validates fields that are scrolled off screen.
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              16,
-              16,
-              24 + MediaQuery.paddingOf(context).bottom,
+      body: Form(
+        key: _formKey,
+        // Not a lazy list: every field must stay built so the form
+        // validates fields that are scrolled off screen.
+        child: FitPageScroll(
+          children: [
+            Text(
+              _fromPlan
+                  ? 'Copied from the plan. Check the name and note and '
+                        'remove anything about this client, such as '
+                        'names, contact details or health information.'
+                  : 'Save meal content only. Do not include client '
+                        'names, contact details or health information.',
+              key: const Key('library_meal_privacy_hint'),
+              style: theme.textTheme.bodyMedium,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  _fromPlan
-                      ? 'Copied from the plan. Check the name and note and '
-                            'remove anything about this client, such as '
-                            'names, contact details or health information.'
-                      : 'Save meal content only. Do not include client '
-                            'names, contact details or health information.',
-                  key: const Key('library_meal_privacy_hint'),
-                  style: theme.textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  key: const Key('library_meal_title'),
-                  controller: _title,
-                  enabled: !_saving,
-                  maxLength: LibraryMeal.maxTitleLength,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Meal name',
-                    hintText: 'e.g. Oats with milk and fruit',
-                  ),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Enter a meal name.'
-                      : null,
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<LibraryMealType>(
-                  key: const Key('library_meal_type'),
-                  initialValue: _type,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Meal type'),
-                  items: [
-                    for (final type in LibraryMealType.values)
-                      DropdownMenuItem(value: type, child: Text(type.label)),
-                  ],
-                  onChanged: _saving
-                      ? null
-                      : (type) => setState(() => _type = type ?? _type),
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  key: const Key('library_meal_note'),
-                  controller: _note,
-                  enabled: !_saving,
-                  maxLength: LibraryMeal.maxNoteLength,
-                  minLines: 1,
-                  maxLines: 3,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Meal note (optional)',
-                    hintText: 'e.g. Soak the oats overnight',
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Semantics(
-                  header: true,
-                  child: Text('Foods', style: theme.textTheme.titleSmall),
-                ),
-                const SizedBox(height: 8),
-                if (_foods.isNotEmpty) ...[
-                  DietPlanNutritionSummary(
-                    title: 'Meal nutrition',
-                    total: NutritionTotal.fromFoods(_foods),
-                    announceChanges: true,
-                  ),
-                  const SizedBox(height: 8),
-                  DietPlanPortions(
-                    key: const Key('library_meal_form_foods'),
-                    foods: _foods,
-                    enabled: !_saving,
-                    showHeader: false,
-                    onEdit: _editFood,
-                    onMove: (index, delta) => setState(
-                      () =>
-                          _foods.insert(index + delta, _foods.removeAt(index)),
-                    ),
-                    onRemove: (index) => setState(() => _foods.removeAt(index)),
-                  ),
-                ] else
-                  Text(
-                    'No foods yet. Add the foods and quantities for this meal.',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    key: const Key('library_meal_add_food'),
-                    onPressed: !_saving && _foods.length < LibraryMeal.maxFoods
-                        ? () => _editFood()
-                        : null,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add food'),
-                  ),
-                ),
-                if (_error case final error?) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    error,
-                    key: const Key('library_meal_form_error'),
-                    style: TextStyle(color: theme.colorScheme.error),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  key: const Key('library_meal_save'),
-                  onPressed: _saving ? null : _save,
-                  icon: _saving
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.check),
-                  label: Text(_saving ? 'Saving…' : 'Save meal'),
-                ),
+            const SizedBox(height: 16),
+            TextFormField(
+              key: const Key('library_meal_title'),
+              controller: _title,
+              enabled: !_saving,
+              maxLength: LibraryMeal.maxTitleLength,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Meal name',
+                hintText: 'e.g. Oats with milk and fruit',
+              ),
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'Enter a meal name.'
+                  : null,
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<LibraryMealType>(
+              key: const Key('library_meal_type'),
+              initialValue: _type,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Meal type'),
+              items: [
+                for (final type in LibraryMealType.values)
+                  DropdownMenuItem(value: type, child: Text(type.label)),
               ],
+              onChanged: _saving
+                  ? null
+                  : (type) => setState(() => _type = type ?? _type),
             ),
-          ),
+            const SizedBox(height: 16),
+            TextFormField(
+              key: const Key('library_meal_note'),
+              controller: _note,
+              enabled: !_saving,
+              maxLength: LibraryMeal.maxNoteLength,
+              minLines: 1,
+              maxLines: 3,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Meal note (optional)',
+                hintText: 'e.g. Soak the oats overnight',
+              ),
+            ),
+            const SizedBox(height: AppSpacing.section),
+            const SectionHeader(title: 'Foods'),
+            const SizedBox(height: AppSpacing.md),
+            if (_foods.isNotEmpty) ...[
+              DietPlanNutritionSummary(
+                title: 'Meal nutrition',
+                total: NutritionTotal.fromFoods(_foods),
+                announceChanges: true,
+              ),
+              const SizedBox(height: 8),
+              DietPlanPortions(
+                key: const Key('library_meal_form_foods'),
+                foods: _foods,
+                enabled: !_saving,
+                showHeader: false,
+                onEdit: _editFood,
+                onMove: (index, delta) => setState(
+                  () => _foods.insert(index + delta, _foods.removeAt(index)),
+                ),
+                onRemove: (index) => setState(() => _foods.removeAt(index)),
+              ),
+            ] else
+              Text(
+                'No foods yet. Add the foods and quantities for this meal.',
+                style: theme.textTheme.bodyMedium,
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const Key('library_meal_add_food'),
+                onPressed: !_saving && _foods.length < LibraryMeal.maxFoods
+                    ? () => _editFood()
+                    : null,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Add food'),
+              ),
+            ),
+            if (_error case final error?) ...[
+              const SizedBox(height: AppSpacing.sm),
+              FitErrorText(error, key: const Key('library_meal_form_error')),
+            ],
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              key: const Key('library_meal_save'),
+              onPressed: _saving ? null : _save,
+              icon: _saving
+                  ? const FitSpinner()
+                  : const Icon(Icons.check_rounded),
+              label: Text(_saving ? 'Saving…' : 'Save meal'),
+            ),
+          ],
         ),
       ),
     );

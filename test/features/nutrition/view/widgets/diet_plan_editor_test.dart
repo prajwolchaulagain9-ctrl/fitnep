@@ -610,10 +610,8 @@ void main() {
       await tester.enterText(search, 'not a food');
       await tester.pump(const Duration(milliseconds: 260));
       await tester.pumpAndSettle();
-      expect(
-        find.text('No foods found. Try another name or spelling.'),
-        findsOneWidget,
-      );
+      expect(find.text('No foods found'), findsOneWidget);
+      expect(find.text('Try another name or spelling.'), findsOneWidget);
       await tester.enterText(search, 'चिउरा');
       await tester.pump(const Duration(milliseconds: 260));
       await tester.pumpAndSettle();

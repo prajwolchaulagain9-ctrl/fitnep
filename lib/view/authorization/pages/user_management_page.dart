@@ -7,7 +7,6 @@ import '../../../model/authorization/account.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../shared/status_badges.dart';
-import '../../shared/top_back_button.dart';
 
 class UserManagementPage extends ConsumerStatefulWidget {
   const UserManagementPage({super.key});
@@ -44,25 +43,14 @@ class _UserManagementPageState extends ConsumerState<UserManagementPage> {
       _ =>
         '${change['account_status'] == 'active' ? 'Activate' : 'Deactivate'} ${user.fullName}\'s account?',
     };
-    final approved = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Update account'),
-        content: Text(description),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Confirm'),
-          ),
-        ],
-      ),
+    final approved = await confirmAction(
+      context,
+      title: 'Update account',
+      message: description,
+      confirmLabel: 'Confirm',
     );
     if (!mounted) return;
-    if (approved != true) {
+    if (!approved) {
       setState(() => inputRevision++);
       return;
     }
@@ -82,7 +70,7 @@ class _UserManagementPageState extends ConsumerState<UserManagementPage> {
       if (mounted) {
         setState(_load);
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Account updated.')));
+            .showMessage('Account updated.', tone: FitTone.success);
       }
     } catch (failure) {
       if (mounted) {
@@ -136,7 +124,7 @@ class _UserManagementPageState extends ConsumerState<UserManagementPage> {
           builder: (context, update) => AlertDialog(
             title: Text('Care team for ${client.fullName}'),
             content: SizedBox(
-              width: 380,
+              width: AppLayout.dialogWidth,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -181,6 +169,7 @@ class _UserManagementPageState extends ConsumerState<UserManagementPage> {
                     ),
                     for (final user in staff)
                       CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
                         title: Text(user.fullName),
                         subtitle: Text(user.role.label),
                         value: selected.contains(user.id),
@@ -216,9 +205,8 @@ class _UserManagementPageState extends ConsumerState<UserManagementPage> {
           data: {'dietitian_id': dietitian, 'staff_ids': selected.toList()},
         );
         if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('Care team updated.')));
+          ScaffoldMessenger.of(context)
+              .showMessage('Care team updated.', tone: FitTone.success);
         }
       }
     } catch (failure) {
@@ -239,23 +227,28 @@ class _UserManagementPageState extends ConsumerState<UserManagementPage> {
   Widget build(BuildContext context) {
     final ownId = ref.watch(routeSessionProvider).value?.uid;
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('Users and roles'),
+      appBar: FitAppBar(
+        title: 'Users and roles',
         actions: [
           IconButton(
             onPressed: saving ? null : () => setState(_load),
             tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
           ),
-          const TopBackButton(),
         ],
       ),
       body: Column(
         children: [
           if (saving) const LinearProgressIndicator(),
-          if (error != null)
-            Padding(padding: const EdgeInsets.all(16), child: Text(error!)),
+          if (error case final message?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: FitNotice(
+                tone: FitTone.danger,
+                message: message,
+                liveRegion: true,
+              ),
+            ),
           Expanded(
             child: FutureBuilder(
               future: users,
@@ -274,106 +267,88 @@ class _UserManagementPageState extends ConsumerState<UserManagementPage> {
                   return const FitLoadingState();
                 }
                 if (snapshot.data!.isEmpty) {
-                  return const Center(child: Text('No accounts found.'));
+                  return const FitEmptyState(
+                    icon: Icons.people_outline_rounded,
+                    title: 'No accounts found.',
+                  );
                 }
-                return Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 720),
-                    child: ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        for (final user in snapshot.data!)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: FitCard(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _AccountHeader(user: user),
-                                  const SizedBox(height: 12),
-                                  DropdownButtonFormField<FitNepRole>(
-                                    key: ValueKey((
-                                      user.id,
-                                      user.role,
-                                      inputRevision,
-                                    )),
-                                    initialValue: user.role,
-                                    isExpanded: true,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Assigned role',
-                                    ),
-                                    items: [
-                                      for (final role in FitNepRole.values)
-                                        DropdownMenuItem(
-                                          value: role,
-                                          child: Text(role.label),
-                                        ),
-                                    ],
-                                    onChanged: saving || ownId == user.id
-                                        ? null
-                                        : (role) {
-                                            if (role != null &&
-                                                role != user.role) {
-                                              _change(user, {
-                                                'role': role.name,
-                                              });
-                                            }
-                                          },
-                                  ),
-                                  SwitchListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    title: const Text('Account active'),
-                                    value: user.isActive,
-                                    onChanged: saving || ownId == user.id
-                                        ? null
-                                        : (active) => _change(user, {
-                                            'account_status': active
-                                                ? 'active'
-                                                : 'inactive',
-                                          }),
-                                  ),
-                                  if (user.role == FitNepRole.staff)
-                                    SwitchListTile(
-                                      contentPadding: EdgeInsets.zero,
-                                      title: const Text('Can verify payments'),
-                                      value: user.paymentsVerify,
-                                      onChanged: saving || !user.isActive
-                                          ? null
-                                          : (enabled) => _change(user, {
-                                              'payments_verify': enabled,
-                                            }),
-                                    ),
-                                  if (user.role == FitNepRole.staff)
-                                    SwitchListTile(
-                                      contentPadding: EdgeInsets.zero,
-                                      title: const Text(
-                                        'Plan review queue access',
-                                      ),
-                                      value: user.plansReview,
-                                      onChanged: saving || !user.isActive
-                                          ? null
-                                          : (enabled) => _change(user, {
-                                              'plans_review': enabled,
-                                            }),
-                                    ),
-                                  if (user.role == FitNepRole.client)
-                                    OutlinedButton.icon(
-                                      onPressed: saving
-                                          ? null
-                                          : () => _assign(user),
-                                      icon: const Icon(
-                                        Icons.group_add_outlined,
-                                      ),
-                                      label: const Text('Assign care team'),
-                                    ),
-                                ],
-                              ),
+                final accounts = snapshot.data!;
+                return FitPageList.builder(
+                  itemCount: accounts.length,
+                  itemBuilder: (context, index) {
+                    final user = accounts[index];
+                    return FitCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _AccountHeader(user: user),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<FitNepRole>(
+                            key: ValueKey((user.id, user.role, inputRevision)),
+                            initialValue: user.role,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Assigned role',
                             ),
+                            items: [
+                              for (final role in FitNepRole.values)
+                                DropdownMenuItem(
+                                  value: role,
+                                  child: Text(role.label),
+                                ),
+                            ],
+                            onChanged: saving || ownId == user.id
+                                ? null
+                                : (role) {
+                                    if (role != null && role != user.role) {
+                                      _change(user, {'role': role.name});
+                                    }
+                                  },
                           ),
-                      ],
-                    ),
-                  ),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Account active'),
+                            value: user.isActive,
+                            onChanged: saving || ownId == user.id
+                                ? null
+                                : (active) => _change(user, {
+                                    'account_status': active
+                                        ? 'active'
+                                        : 'inactive',
+                                  }),
+                          ),
+                          if (user.role == FitNepRole.staff)
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Can verify payments'),
+                              value: user.paymentsVerify,
+                              onChanged: saving || !user.isActive
+                                  ? null
+                                  : (enabled) => _change(user, {
+                                      'payments_verify': enabled,
+                                    }),
+                            ),
+                          if (user.role == FitNepRole.staff)
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Plan review queue access'),
+                              value: user.plansReview,
+                              onChanged: saving || !user.isActive
+                                  ? null
+                                  : (enabled) => _change(user, {
+                                      'plans_review': enabled,
+                                    }),
+                            ),
+                          if (user.role == FitNepRole.client)
+                            OutlinedButton.icon(
+                              onPressed: saving ? null : () => _assign(user),
+                              icon: const Icon(Icons.group_add_outlined),
+                              label: const Text('Assign care team'),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
                 );
               },
             ),
@@ -393,32 +368,12 @@ class _AccountHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final name = user.fullName.isEmpty ? user.email : user.fullName;
-    final initials = name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((word) => word.isNotEmpty)
-        .take(2)
-        .map((word) => word[0].toUpperCase())
-        .join();
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: AppSpacing.md,
       children: [
-        ExcludeSemantics(
-          child: CircleAvatar(
-            radius: 22,
-            backgroundColor: colors.primaryContainer,
-            child: Text(
-              initials.isEmpty ? '?' : initials,
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: colors.onPrimaryContainer,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
+        FitAvatar(name: name),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -427,17 +382,16 @@ class _AccountHeader extends StatelessWidget {
               Text(
                 user.email,
                 style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
               Wrap(
-                spacing: 8,
-                runSpacing: 6,
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
                 children: [
                   StatusChip(label: user.role.label, tone: roleTone),
-                  if (!user.isActive)
-                    const StatusChip(label: 'Inactive', tone: FitTone.danger),
+                  if (!user.isActive) const AccountStatusChip(active: false),
                 ],
               ),
             ],

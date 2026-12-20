@@ -6,7 +6,6 @@ abstract final class AppRoutes {
   static const changeStaffPassword = 'change-staff-password';
   static const changeStaffPasswordPath = '/change-staff-password';
   static const verifyEmail = 'verifyEmail';
-  static const appUnderDevelopment = 'appUnderDevelopment';
   static const forgotPassword = 'forgotPassword';
   static const resetPassword = 'resetPassword';
   static const privacyPolicy = 'privacyPolicy';
@@ -16,7 +15,6 @@ abstract final class AppRoutes {
   static const loginPath = '/login';
   static const signupPath = '/signup';
   static const verifyEmailPath = '/verify-email';
-  static const appUnderDevelopmentPath = '/app-under-development';
   static const forgotPasswordPath = '/forgot-password';
   static const resetPasswordPath = '/reset-password';
   static const privacyPolicyPath = '/privacy-policy';

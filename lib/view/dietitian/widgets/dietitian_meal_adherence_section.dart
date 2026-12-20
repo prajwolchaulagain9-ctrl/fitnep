@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../model/client/client_meal_record.dart';
 import '../../../model/dietitian/dietitian_meal_adherence.dart';
 import '../../../model/shared/nepal_time.dart';
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/dietitian/dietitian_meal_adherence_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/day_stepper.dart';
+import '../../shared/status_badges.dart';
 
 /// Meal adherence inside the existing dietitian client profile. It reads the
 /// same backend calculation and Flutter [MealAdherenceService] as the client
@@ -48,12 +49,15 @@ class DietitianMealAdherenceSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(title: 'Meal Adherence'),
+        const SectionHeader(title: 'Meal adherence'),
         const SizedBox(height: 12),
-        _DateNavigation(
-          date: date,
-          today: today,
-          canGoNext: canGoNext,
+        DayStepper(
+          label: MaterialLocalizations.of(context)
+              .formatFullDate(_parseCalendarDate(date)),
+          caption: date == today ? 'Today' : null,
+          previousKey: const ValueKey('dietitian_meal_adherence_previous'),
+          dayKey: const ValueKey('dietitian_meal_adherence_date'),
+          nextKey: const ValueKey('dietitian_meal_adherence_next'),
           onPrevious: () => stepDate(-1),
           onNext: canGoNext ? () => stepDate(1) : null,
           onPick: pickDate,
@@ -81,87 +85,6 @@ class DietitianMealAdherenceSection extends ConsumerWidget {
                   title: 'No meals scheduled',
                   message: 'No published meals were scheduled for this date.',
                 ),
-        ),
-      ],
-    );
-  }
-}
-
-class _DateNavigation extends StatelessWidget {
-  const _DateNavigation({
-    required this.date,
-    required this.today,
-    required this.canGoNext,
-    required this.onPrevious,
-    required this.onNext,
-    required this.onPick,
-  });
-
-  final String date;
-  final String today;
-  final bool canGoNext;
-  final VoidCallback onPrevious;
-  final VoidCallback? onNext;
-  final VoidCallback onPick;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final localizations = MaterialLocalizations.of(context);
-    final calendarDate = _parseCalendarDate(date);
-    final label = localizations.formatFullDate(calendarDate);
-    return Row(
-      children: [
-        IconButton(
-          key: const ValueKey('dietitian_meal_adherence_previous'),
-          tooltip: 'Previous day',
-          onPressed: onPrevious,
-          icon: const Icon(Icons.chevron_left_rounded),
-        ),
-        Expanded(
-          child: InkWell(
-            key: const ValueKey('dietitian_meal_adherence_date'),
-            borderRadius: BorderRadius.circular(12),
-            onTap: onPick,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.calendar_today_outlined,
-                        size: 16,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          label,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.labelLarge,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (date == today)
-                    Text(
-                      'Today',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        IconButton(
-          key: const ValueKey('dietitian_meal_adherence_next'),
-          tooltip: 'Next day',
-          onPressed: canGoNext ? onNext : null,
-          icon: const Icon(Icons.chevron_right_rounded),
         ),
       ],
     );
@@ -213,7 +136,7 @@ class _AdherenceDay extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: AppSpacing.md),
               Semantics(
                 label: 'Daily meal adherence',
                 value: '${adherence.roundedPercentage}%',
@@ -221,10 +144,9 @@ class _AdherenceDay extends StatelessWidget {
                   key: const ValueKey('dietitian_meal_adherence_progress'),
                   value: adherence.fraction,
                   minHeight: 8,
-                  borderRadius: BorderRadius.circular(8),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: AppSpacing.md),
               Wrap(
                 spacing: 16,
                 runSpacing: 4,
@@ -269,10 +191,9 @@ class _AdherenceDay extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 12),
         for (final meal in day.meals) ...[
+          const SizedBox(height: AppSpacing.md),
           _MealRecordCard(meal: meal),
-          const SizedBox(height: 10),
         ],
       ],
     );
@@ -287,12 +208,10 @@ class _MealRecordCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final (tone, icon) = _statusStyle(meal);
     final note = meal.note;
     final photoUrl = meal.photoUrl;
     return FitCard(
       key: ValueKey('dietitian_meal_${meal.key}'),
-      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -311,8 +230,8 @@ class _MealRecordCard extends StatelessWidget {
               StatusChip(
                 key: ValueKey('dietitian_meal_status_${meal.key}'),
                 label: meal.statusLabel,
-                tone: tone,
-                icon: icon,
+                tone: mealAdherenceTone(meal.adherenceStatus),
+                icon: mealAdherenceIcon(meal.adherenceStatus),
               ),
               if (meal.scheduledTime case final time?)
                 Text(
@@ -339,22 +258,18 @@ class _MealRecordCard extends StatelessWidget {
             ),
           ],
           if (note != null) ...[
-            const SizedBox(height: 10),
-            Container(
+            const SizedBox(height: AppSpacing.md),
+            FitNotice(
               key: ValueKey('dietitian_meal_note_${meal.key}'),
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text('Client note: $note'),
+              tone: FitTone.neutral,
+              icon: Icons.notes_rounded,
+              message: 'Client note: $note',
             ),
           ],
           if (photoUrl != null) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: AppSpacing.md),
             ClipRRect(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: AppRadius.medium,
               child: Image.network(
                 photoUrl,
                 key: ValueKey('dietitian_meal_photo_${meal.key}'),
@@ -375,42 +290,21 @@ class _MealRecordCard extends StatelessWidget {
           ],
           if (meal.history.isNotEmpty) ...[
             const SizedBox(height: 8),
-            Theme(
-              data: theme.copyWith(dividerColor: Colors.transparent),
-              child: ExpansionTile(
-                key: ValueKey('dietitian_meal_history_${meal.key}'),
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: const EdgeInsets.only(bottom: 6),
-                title: Text('Edit history (${meal.history.length})'),
-                children: [
-                  for (final entry in meal.history.reversed)
-                    _HistoryEntry(entry: entry),
-                ],
-              ),
+            ExpansionTile(
+              key: ValueKey('dietitian_meal_history_${meal.key}'),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              title: Text('Edit history (${meal.history.length})'),
+              children: [
+                for (final entry in meal.history.reversed)
+                  _HistoryEntry(entry: entry),
+              ],
             ),
           ],
         ],
       ),
     );
   }
-
-  static (FitTone, IconData) _statusStyle(DietitianMealAdherenceItem meal) =>
-      switch (meal.adherenceStatus) {
-        MealAdherenceStatus.followed => (
-          FitTone.success,
-          Icons.check_circle_outline_rounded,
-        ),
-        MealAdherenceStatus.partlyFollowed => (
-          FitTone.warning,
-          Icons.adjust_rounded,
-        ),
-        MealAdherenceStatus.replaced => (
-          FitTone.info,
-          Icons.swap_horiz_rounded,
-        ),
-        MealAdherenceStatus.skipped => (FitTone.danger, Icons.block_rounded),
-        null => (FitTone.neutral, Icons.schedule_rounded),
-      };
 }
 
 class _HistoryEntry extends StatelessWidget {

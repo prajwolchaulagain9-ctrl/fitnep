@@ -26,16 +26,12 @@ class StaffPlansPage extends ConsumerWidget {
       title: 'Plans',
       intro: 'Choose a client to view their diet plans.',
       header: mayReview
-          ? FitCard(
+          ? FitActionCard(
               key: const Key('staff_plans_reviews'),
-              padding: EdgeInsets.zero,
-              child: ListTile(
-                leading: const IconBadge(icon: Icons.fact_check_outlined),
-                title: const Text('Plan reviews'),
-                subtitle: const Text('Submitted plans waiting for review'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => context.push(AppRoutes.planReviews),
-              ),
+              icon: Icons.fact_check_outlined,
+              title: 'Plan reviews',
+              subtitle: 'Submitted plans waiting for review',
+              onTap: () => context.push(AppRoutes.planReviews),
             )
           : null,
       onOpen: (client) => context.push(AppRoutes.staffClientPlans(client.id)),

@@ -1,115 +1,74 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
-import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../model/notifications/notification_entity.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/formats.dart';
 
+/// One notification in the list. An unread one has a tinted card, a bolder
+/// title and an "Unread" chip, so the state never depends on colour alone.
 class NotificationTile extends StatelessWidget {
+  const NotificationTile({super.key, required this.notification, this.onTap});
+
   final NotificationEntity notification;
   final VoidCallback? onTap;
 
-  const NotificationTile({super.key, required this.notification, this.onTap});
-
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final isUnread = !notification.isRead;
-    final backgroundColor = isUnread
-        ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.055)
-        : Theme.of(context).colorScheme.surface;
-    final borderColor = isUnread
-        ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.32)
-        : Theme.of(context).colorScheme.outlineVariant;
-
     return Semantics(
       container: true,
       button: onTap != null,
       label:
           '${isUnread ? 'Unread' : 'Read'} notification. '
           '${notification.title}. ${notification.message}',
-      child: Material(
-        color: backgroundColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: borderColor),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                IconBadge(icon: _icon, tone: _tone, size: 44),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+      child: FitCard(
+        onTap: onTap,
+        color: isUnread
+            ? Color.alphaBlend(
+                colors.primary.withValues(alpha: 0.06),
+                theme.cardTheme.color ?? colors.surface,
+              )
+            : null,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: AppSpacing.md,
+          children: [
+            IconBadge(icon: _icon, tone: _tone),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: AppSpacing.xs,
+                children: [
+                  Text(
+                    notification.title,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: isUnread ? FontWeight.w700 : null,
+                    ),
+                  ),
+                  Text(
+                    notification.message,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  Row(
+                    spacing: AppSpacing.sm,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              notification.title,
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurface,
-                                    fontWeight: isUnread
-                                        ? FontWeight.w700
-                                        : FontWeight.w600,
-                                    height: 1.25,
-                                  ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        notification.message,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          height: 1.45,
+                      Expanded(
+                        child: Text(
+                          formatDateTime(notification.createdAt.toLocal()),
+                          style: theme.textTheme.bodySmall,
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.schedule_rounded,
-                            size: 14,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 5),
-                          Expanded(
-                            child: Text(
-                              DateFormat('MMM d, yyyy • h:mm a')
-                                  .format(notification.createdAt.toLocal()),
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                    letterSpacing: 0,
-                                  ),
-                            ),
-                          ),
-                          if (isUnread) ...[
-                            const SizedBox(width: 8),
-                            const StatusChip(label: 'Unread'),
-                          ],
-                        ],
-                      ),
+                      if (isUnread) const StatusChip(label: 'Unread'),
                     ],
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

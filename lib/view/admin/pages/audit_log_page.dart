@@ -11,7 +11,6 @@ import '../../../viewmodel/admin/audit_log_controller.dart';
 import '../widgets/audit_log_tile.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../repo/shared/friendly_error.dart';
-import '../../shared/top_back_button.dart';
 
 const _nepalOffset = Duration(hours: 5, minutes: 45);
 const _filterLabels = {
@@ -189,12 +188,11 @@ class _AuditLogPageState extends ConsumerState<AuditLogPage> {
         ref.watch(routeSessionProvider).value?.role == FitNepRole.admin;
     final plan = _filters['plan_id'];
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: Text(plan == null ? 'Audit log' : 'Plan timeline'),
+      appBar: FitAppBar(
+        title: plan == null ? 'Audit log' : 'Plan timeline',
         actions: [
           IconButton(
-            icon: const Icon(Icons.filter_list),
+            icon: const Icon(Icons.filter_list_rounded),
             tooltip: 'Filter audit events',
             onPressed: _loading ? null : _showFilters,
           ),
@@ -218,85 +216,71 @@ class _AuditLogPageState extends ConsumerState<AuditLogPage> {
                 ),
               ],
             ),
-          const TopBackButton(),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            if (_filters.isNotEmpty)
-              ListTile(
-                title: Text(
-                  _filters.entries
-                      .map((filter) {
-                        final label = _filterLabels[filter.key] ?? filter.key;
-                        return '$label ${filter.value}';
-                      })
-                      .join(' • '),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: TextButton(
-                  onPressed: _loading ? null : () => _apply(const {}),
-                  child: const Text('Clear'),
-                ),
+      body: Column(
+        children: [
+          if (_filters.isNotEmpty)
+            ListTile(
+              title: Text(
+                _filters.entries
+                    .map((filter) {
+                      final label = _filterLabels[filter.key] ?? filter.key;
+                      return '$label ${filter.value}';
+                    })
+                    .join(' • '),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
-            if (_loading) const LinearProgressIndicator(),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: _load,
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 840),
-                    child: ListView.builder(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.all(16),
-                      itemCount: _events.length + 1,
-                      itemBuilder: (context, index) {
-                        if (index == _events.length) return _footer();
-                        final event = _events[index];
-                        return _AuditEventTile(
-                          event: event,
-                          openPlan: !_loading && plan == null
-                              ? (id) => _apply({'plan_id': id})
-                              : null,
-                        );
-                      },
-                    ),
-                  ),
-                ),
+              trailing: TextButton(
+                onPressed: _loading ? null : () => _apply(const {}),
+                child: const Text('Clear'),
               ),
             ),
-          ],
-        ),
+          if (_loading) const LinearProgressIndicator(),
+          Expanded(
+            child: FitPageList.builder(
+              onRefresh: _load,
+              itemCount: _events.length + 1,
+              itemBuilder: (context, index) {
+                if (index == _events.length) return _footer();
+                final event = _events[index];
+                return _AuditEventTile(
+                  event: event,
+                  openPlan: !_loading && plan == null
+                      ? (id) => _apply({'plan_id': id})
+                      : null,
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _footer() {
     if (_error case final error?) {
-      return Column(
-        children: [
-          Text(error, textAlign: TextAlign.center),
-          TextButton(onPressed: () => _load(), child: const Text('Try again')),
-        ],
+      return FitErrorState(
+        title: 'Audit log unavailable',
+        message: error,
+        onRetry: _load,
       );
     }
     if (_nextCursor != null) {
       return Column(
+        spacing: AppSpacing.sm,
         children: [
           if (_events.isEmpty) const Text('No matches on this page.'),
-          OutlinedButton(
-            onPressed: _loading ? null : () => _load(more: true),
-            child: const Text('Load more'),
-          ),
+          FitLoadMore(onPressed: _loading ? null : () => _load(more: true)),
         ],
       );
     }
     if (_events.isEmpty && !_loading) {
-      return const Center(child: Text('No audit events found.'));
+      return const FitEmptyState(
+        icon: Icons.history_rounded,
+        title: 'No audit events found.',
+      );
     }
     return const SizedBox.shrink();
   }
@@ -330,38 +314,33 @@ class _AuditEventTile extends StatelessWidget {
       'Record IDs': (event['record_ids'] as List?)?.join(', '),
     };
     final denied = outcome == 'denied' || outcome == 'failed';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: FitCard(
-        padding: EdgeInsets.zero,
-        child: ExpansionTile(
-          key: ValueKey(event['id']),
-          shape: const Border(),
-          collapsedShape: const Border(),
-          leading: IconBadge(
-            icon: denied ? Icons.gpp_bad_outlined : Icons.policy_outlined,
-            tone: denied ? FitTone.danger : FitTone.brand,
-          ),
-          title: Text(event['action'] as String),
-          subtitle: Text(
-            '$actor • $outcome\n${event['target_type']} • $targetId\n$time NPT',
-          ),
-          expandedCrossAxisAlignment: CrossAxisAlignment.start,
-          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          children: [
-            for (final field in details.entries)
-              if (field.value != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: SelectableText('${field.key}  ${field.value}'),
-                ),
-            if (event['target_type'] == 'plan' && openPlan != null)
-              TextButton(
-                onPressed: () => openPlan!(targetId),
-                child: const Text('View plan timeline'),
-              ),
-          ],
+    return FitCard(
+      padding: EdgeInsets.zero,
+      child: ExpansionTile(
+        key: ValueKey(event['id']),
+        leading: IconBadge(
+          icon: denied ? Icons.gpp_bad_outlined : Icons.policy_outlined,
+          tone: denied ? FitTone.danger : FitTone.brand,
         ),
+        title: Text(event['action'] as String),
+        subtitle: Text(
+          '$actor • $outcome\n${event['target_type']} • $targetId\n$time NPT',
+        ),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        children: [
+          for (final field in details.entries)
+            if (field.value != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: SelectableText('${field.key}  ${field.value}'),
+              ),
+          if (event['target_type'] == 'plan' && openPlan != null)
+            TextButton(
+              onPressed: () => openPlan!(targetId),
+              child: const Text('View plan timeline'),
+            ),
+        ],
       ),
     );
   }
@@ -374,16 +353,14 @@ class LegacyAuditLogPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(auditLogControllerProvider);
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('Legacy authorization log'),
+      appBar: FitAppBar(
+        title: 'Legacy authorization log',
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Refresh',
             onPressed: () => ref.invalidate(auditLogControllerProvider),
           ),
-          const TopBackButton(),
         ],
       ),
       body: state.when(
@@ -399,12 +376,10 @@ class LegacyAuditLogPage extends ConsumerWidget {
                 icon: Icons.history_rounded,
                 title: 'No legacy audit logs found.',
               )
-            : ListView.builder(
-                padding: const EdgeInsets.symmetric(vertical: 12),
+            : FitPageList.builder(
                 itemCount: logs.length,
-                itemBuilder: (context, index) => AuditLogTile(
-                  log: logs[index],
-                  isLast: index == logs.length - 1,
+                itemBuilder: (context, index) => FitCard(
+                  child: AuditLogTile(log: logs[index], isLast: true),
                 ),
               ),
       ),

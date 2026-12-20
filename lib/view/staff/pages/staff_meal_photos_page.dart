@@ -7,7 +7,6 @@ import '../../../widgets/ui/fitnep_ui.dart';
 import '../../client/widgets/meal_photo_history_section.dart';
 import '../../routes/app_routes.dart';
 import '../widgets/staff_client_directory.dart';
-import '../../shared/top_back_button.dart';
 
 /// Pick an assigned client to see their meal photos. Opened from Home.
 class StaffMealPhotosPage extends StatelessWidget {
@@ -73,48 +72,30 @@ class _StaffClientMealPhotosPageState
     final provider = mealPhotoHistoryControllerProvider(_target);
     final name = widget.clientName?.trim() ?? '';
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('Meal photos'),
+      appBar: FitAppBar(
+        title: 'Meal photos',
         actions: [
           IconButton(
             tooltip: 'Refresh',
             onPressed: () => ref.invalidate(provider),
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
           ),
-          const TopBackButton(),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (name.isNotEmpty) ...[
-                    SectionHeader(title: name),
-                    const SizedBox(height: 8),
-                  ],
-                  MealPhotoHistorySection(
-                    target: _target,
-                    onOpenPhoto: (photoId) => context.pushNamed(
-                      AppRoutes.assignedClientMealPhotoPreviewName,
-                      pathParameters: {
-                        'id': widget.clientId,
-                        'photoId': photoId,
-                      },
-                    ),
-                  ),
-                ],
-              ),
+      body: FitPageScroll(
+        children: [
+          if (name.isNotEmpty) ...[
+            SectionHeader(title: name),
+            const SizedBox(height: AppSpacing.sm),
+          ],
+          MealPhotoHistorySection(
+            target: _target,
+            onOpenPhoto: (photoId) => context.pushNamed(
+              AppRoutes.assignedClientMealPhotoPreviewName,
+              pathParameters: {'id': widget.clientId, 'photoId': photoId},
             ),
           ),
-        ),
+        ],
       ),
     );
   }

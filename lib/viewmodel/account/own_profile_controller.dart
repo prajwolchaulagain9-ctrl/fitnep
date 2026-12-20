@@ -81,3 +81,13 @@ String ownDisplayName(WidgetRef ref) {
   if (saved != null && saved.trim().isNotEmpty) return saved;
   return ref.watch(accountSessionProvider).value?.fullName ?? '';
 }
+
+/// The first name for a Home greeting, without a dietitian's "Dt." title,
+/// or null when no name is stored.
+String? greetingName(String fullName) {
+  final words = fullName
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((word) => word.isNotEmpty && word.toLowerCase() != 'dt.');
+  return words.isEmpty ? null : words.first;
+}

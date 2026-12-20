@@ -6,13 +6,12 @@ import '../../../model/authorization/diet_plan_conflicts.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';
 import '../../nutrition/widgets/copy_plan_day_dialog.dart';
 import '../../nutrition/widgets/plan_changes_requested.dart';
+import '../../nutrition/widgets/plan_editor_frame.dart';
 import '../../routes/route_access_gate.dart';
-import '../widgets/diet_plan_client_context.dart';
 import '../widgets/diet_plan_meal_dialog.dart';
 import '../widgets/diet_plan_meal_widgets.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../repo/shared/friendly_error.dart';
-import '../../shared/top_back_button.dart';
 
 class DietPlanEditorPage extends ConsumerStatefulWidget {
   const DietPlanEditorPage({
@@ -139,12 +138,9 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
       _error = null;
     });
     final count = destinations.length;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Day ${source.number} copied to $count ${count == 1 ? 'day' : 'days'}.',
-        ),
-      ),
+    ScaffoldMessenger.of(context).showMessage(
+      'Day ${source.number} copied to $count ${count == 1 ? 'day' : 'days'}.',
+      tone: FitTone.success,
     );
   }
 
@@ -154,14 +150,10 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
     if (session?.uid != widget.viewerId ||
         !AuthorizationService(session?.role)
             .hasPermission('manage_diet_plans')) {
-      return Scaffold(
-        appBar: AppBar(
-          automaticallyImplyLeading: false,
-          title: const Text('Diet plan'),
-          actions: const [TopBackButton()],
-        ),
-        body: const Center(
-          child: Text('You do not have permission to access this feature.'),
+      return const Scaffold(
+        appBar: FitAppBar(title: 'Diet plan'),
+        body: FitErrorState.noAccess(
+          message: 'You do not have permission to access this feature.',
         ),
       );
     }
@@ -172,135 +164,55 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
       )),
     );
     final checks = DietPlanChecks(intake.asData?.value);
-    return PopScope(
-      canPop: !_saving,
-      child: Scaffold(
-        appBar: AppBar(
-          automaticallyImplyLeading: false,
-          title: Text(
-            widget.plan == null ? 'New 15-day diet plan' : 'Edit diet plan',
-          ),
-          actions: const [TopBackButton()],
+    return PlanEditorFrame(
+      title: widget.plan == null ? 'New 15-day diet plan' : 'Edit diet plan',
+      client: (clientId: widget.clientId, viewerId: widget.viewerId),
+      saving: _saving,
+      error: _error,
+      buttons: [
+        FilledButton.icon(
+          onPressed: _saving ? null : _save,
+          icon: const Icon(Icons.save_outlined),
+          label: Text(_saving ? 'Saving draft…' : 'Save draft'),
         ),
-        body: SafeArea(
-          top: false,
-          bottom: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1100),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final wide = constraints.maxWidth >= 860;
-                  final clientContext = DietPlanClientContext(
-                    clientId: widget.clientId,
-                    viewerId: widget.viewerId,
-                    collapsible: !wide,
-                  );
-                  final editor = SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: Form(
-                      key: _form,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (PlanChangesRequested.isNeeded(widget.plan)) ...[
-                            PlanChangesRequested(
-                              plan: widget.plan,
-                              revisionContext: widget.revisionContext,
-                            ),
-                            const SizedBox(height: 16),
-                          ],
-                          TextFormField(
-                            controller: _title,
-                            maxLength: 120,
-                            decoration: const InputDecoration(
-                              labelText: 'Plan title',
-                              counterText: '',
-                            ),
-                            validator: (value) => value!.trim().isEmpty
-                                ? 'Enter a plan title.'
-                                : null,
-                          ),
-                          if (!wide) ...[
-                            const SizedBox(height: 16),
-                            clientContext,
-                          ],
-                          if (_legacy) ...[
-                            const SizedBox(height: 16),
-                            TextFormField(
-                              controller: _description,
-                              maxLength: 10000,
-                              minLines: 4,
-                              maxLines: 8,
-                              decoration: const InputDecoration(
-                                labelText: 'Diet plan',
-                              ),
-                              validator: (value) => value!.trim().isEmpty
-                                  ? 'Enter the diet plan.'
-                                  : null,
-                            ),
-                          ] else ...[
-                            const SizedBox(height: 20),
-                            _buildDay(context, checks),
-                          ],
-                        ],
-                      ),
-                    ),
-                  );
-                  return IgnorePointer(
-                    ignoring: _saving,
-                    child: wide
-                        ? Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(child: editor),
-                              SizedBox(
-                                width: 300,
-                                child: SingleChildScrollView(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    0,
-                                    16,
-                                    16,
-                                    16,
-                                  ),
-                                  child: clientContext,
-                                ),
-                              ),
-                            ],
-                          )
-                        : editor,
-                  );
-                },
-              ),
-            ),
-          ),
-        ),
-        bottomNavigationBar: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                if (_saving) const LinearProgressIndicator(),
-                if (_error case final error?)
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      error,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-                FilledButton.icon(
-                  onPressed: _saving ? null : _save,
-                  icon: const Icon(Icons.save_outlined),
-                  label: Text(_saving ? 'Saving draft…' : 'Save draft'),
+      ],
+      editor: (clientContext) => SingleChildScrollView(
+        padding: AppLayout.pagePadding,
+        child: Form(
+          key: _form,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AppSpacing.lg,
+            children: [
+              if (PlanChangesRequested.isNeeded(widget.plan))
+                PlanChangesRequested(
+                  plan: widget.plan,
+                  revisionContext: widget.revisionContext,
                 ),
-              ],
-            ),
+              TextFormField(
+                controller: _title,
+                maxLength: 120,
+                decoration: const InputDecoration(
+                  labelText: 'Plan title',
+                  counterText: '',
+                ),
+                validator: (value) =>
+                    value!.trim().isEmpty ? 'Enter a plan title.' : null,
+              ),
+              ?clientContext,
+              if (_legacy)
+                TextFormField(
+                  controller: _description,
+                  maxLength: 10000,
+                  minLines: 4,
+                  maxLines: 8,
+                  decoration: const InputDecoration(labelText: 'Diet plan'),
+                  validator: (value) =>
+                      value!.trim().isEmpty ? 'Enter the diet plan.' : null,
+                )
+              else
+                _buildDay(context, checks),
+            ],
           ),
         ),
       ),
@@ -314,7 +226,6 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
         if (day.meals.any(checks.hasUnacknowledgedWarning)) day.number,
     };
     final theme = Theme.of(context);
-    final warning = fitToneColors(context, FitTone.warning);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -328,7 +239,7 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
                 children: [
                   const IconBadge(
                     icon: Icons.calendar_month_outlined,
-                    size: 36,
+                    size: AppSizes.badgeSmall,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -370,14 +281,14 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
                     onPressed: _dayIndex == 0
                         ? null
                         : () => _selectDay(_dayIndex - 1),
-                    icon: const Icon(Icons.chevron_left),
+                    icon: const Icon(Icons.chevron_left_rounded),
                   ),
                   IconButton(
                     tooltip: 'Next day',
                     onPressed: _dayIndex == _days.length - 1
                         ? null
                         : () => _selectDay(_dayIndex + 1),
-                    icon: const Icon(Icons.chevron_right),
+                    icon: const Icon(Icons.chevron_right_rounded),
                   ),
                 ],
               ),
@@ -386,30 +297,13 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
         ),
         if (warningDays.isNotEmpty) ...[
           const SizedBox(height: 12),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: warning.background,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.warning_amber_rounded, color: warning.foreground),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        'Resolve or acknowledge food warnings before submitting for review.',
-                        style: TextStyle(color: warning.foreground),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          const FitNotice(
+            tone: FitTone.warning,
+            icon: Icons.warning_amber_rounded,
+            liveRegion: true,
+            message:
+                'Resolve or acknowledge food warnings before submitting for '
+                'review.',
           ),
         ],
         const SizedBox(height: 12),
@@ -417,11 +311,11 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            FilledButton.tonalIcon(
+            OutlinedButton.icon(
               onPressed: day.meals.length >= DietPlanDay.maxMeals
                   ? null
                   : _editMeal,
-              icon: const Icon(Icons.add),
+              icon: const Icon(Icons.add_rounded),
               label: const Text('Add meal'),
             ),
             OutlinedButton.icon(
@@ -433,7 +327,7 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
         ),
         const SizedBox(height: 12),
         AnimatedSwitcher(
-          duration: const Duration(milliseconds: 150),
+          duration: AppMotion.fast,
           child: Column(
             key: ValueKey(day.number),
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -457,7 +351,7 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
                     child: ListTile(
                       leading: const IconBadge(
                         icon: Icons.restaurant_rounded,
-                        size: 36,
+                        size: AppSizes.badgeSmall,
                       ),
                       title: Text(meal.type.label),
                       subtitle: DietPlanMealDetails(
@@ -475,7 +369,7 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
                           IconButton(
                             tooltip: 'Remove ${meal.type.label.toLowerCase()}',
                             onPressed: () => _removeMeal(index),
-                            icon: const Icon(Icons.delete_outline),
+                            icon: const Icon(Icons.delete_outline_rounded),
                           ),
                         ],
                       ),

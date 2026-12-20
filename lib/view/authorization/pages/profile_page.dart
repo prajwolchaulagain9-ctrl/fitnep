@@ -24,7 +24,6 @@ import '../../account/widgets/account_header.dart';
 import '../../authentication/confirm_sign_out.dart';
 import '../../authentication/widgets/dashboard_sign_out_button.dart';
 import '../../notifications/widgets/notification_settings.dart';
-import '../../shared/top_back_button.dart';
 
 /// How the signed-in person signs in ("Google", "Email and password"), or
 /// null when it cannot be read (for example before Firebase is ready).
@@ -235,7 +234,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       ref.read(ownProfileProvider.notifier).replace(updated);
       setState(() => _applyAccount(updated));
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Profile updated.')));
+          .showMessage('Profile updated.', tone: FitTone.success);
     } catch (failure) {
       if (mounted) {
         setState(() {
@@ -251,20 +250,15 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   Widget build(BuildContext context) {
     final current = account;
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('My profile'),
-        // Sign out stays at the top right in every state (loading, loaded,
-        // offline). It used to show only until the profile loaded, so it
-        // appeared briefly and then disappeared.
-        actions: const [DashboardSignOutButton(), TopBackButton()],
+      appBar: FitAppBar(
+        title: 'My profile',
+        actions: const [DashboardSignOutButton()],
       ),
       body: switch ((loading, current)) {
         (true, null) => const FitLoadingState(label: 'Loading your profile'),
         // Appearance and the About, Privacy Policy and Terms pages need no
         // profile data, so they stay available when it cannot load.
-        (_, null) => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        (_, null) => FitPageList(
           children: [
             FitErrorState(
               title: 'Profile unavailable',
@@ -275,8 +269,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             _app(context),
           ],
         ),
-        (_, final FitNepAccount current) => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        (_, final FitNepAccount current) => FitPageList(
           children: [
             AccountHeader(account: current),
             const SizedBox(height: 24),
@@ -376,27 +369,11 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
               ],
               if (error != null) ...[
                 const SizedBox(height: 12),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    error!,
-                    key: const Key('profile_error'),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.error,
-                    ),
-                  ),
-                ),
+                FitErrorText(error!, key: const Key('profile_error')),
               ],
               if (loadError != null) ...[
                 const SizedBox(height: 12),
-                Text(loadError!),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton(
-                    onPressed: _load,
-                    child: const Text('Try again'),
-                  ),
-                ),
+                FitInlineError(message: loadError!, onRetry: _load),
               ],
               const SizedBox(height: 16),
               FilledButton(

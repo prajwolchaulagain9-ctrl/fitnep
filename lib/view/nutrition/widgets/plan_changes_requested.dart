@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/formats.dart';
 
 /// Extra context shown while a returned plan is being revised. The reviewer
 /// note always comes from the plan document; this only adds the client and
@@ -31,51 +31,30 @@ class PlanChangesRequested extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!isNeeded(plan)) return const SizedBox.shrink();
-    final colors = fitToneColors(context, FitTone.warning);
     final text = Theme.of(context).textTheme;
     final revisionContext = this.revisionContext;
-    return DecoratedBox(
+    return FitNotice(
       key: const Key('plan_changes_requested'),
-      decoration: BoxDecoration(
-        color: colors.background,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Changes requested',
-              style: text.titleSmall?.copyWith(color: colors.foreground),
-            ),
-            if (revisionContext != null) ...[
-              const SizedBox(height: 8),
-              ..._details(revisionContext),
-              const SizedBox(height: 8),
-              const Divider(height: 1),
-              const SizedBox(height: 8),
-              Text(
-                'Reviewer comments',
-                style: text.labelLarge?.copyWith(color: colors.foreground),
-              ),
-              const SizedBox(height: 4),
-            ] else
-              const SizedBox(height: 4),
-            Text(
-              plan!['return_reason'] as String,
-              style: text.bodyMedium?.copyWith(color: colors.foreground),
-            ),
-            if (revisionContext != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                'Saving reopens this plan as a draft. It is not published '
-                'until staff approve it.',
-                style: text.bodySmall?.copyWith(color: colors.foreground),
-              ),
-            ],
+      tone: FitTone.warning,
+      icon: Icons.rate_review_outlined,
+      title: 'Changes requested',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.sm,
+        children: [
+          if (revisionContext != null) ...[
+            ..._details(revisionContext),
+            const Divider(height: 1),
+            Text('Reviewer comments', style: _onTint(context, text.labelLarge)),
           ],
-        ),
+          Text(plan!['return_reason'] as String),
+          if (revisionContext != null)
+            Text(
+              'Saving reopens this plan as a draft. It is not published '
+              'until staff approve it.',
+              style: _onTint(context, text.bodySmall),
+            ),
+        ],
       ),
     );
   }
@@ -93,7 +72,7 @@ class PlanChangesRequested extends StatelessWidget {
         : null;
     final returnedOn = returnedAt == null
         ? 'Date not recorded'
-        : DateFormat.yMMMd().add_jm().format(returnedAt.toLocal());
+        : formatDateTime(returnedAt.toLocal());
     final version = plan['version'];
     return [
       _RevisionDetail(
@@ -122,25 +101,19 @@ class _RevisionDetail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final styles = Theme.of(context).textTheme;
-    final colors = fitToneColors(context, FitTone.warning);
-    return Padding(
-      padding: const EdgeInsets.only(top: 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: styles.labelSmall?.copyWith(
-              color: colors.foreground.withValues(alpha: 0.75),
-            ),
-          ),
-          Text(
-            value,
-            style: styles.bodyMedium?.copyWith(color: colors.foreground),
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: _onTint(context, Theme.of(context).textTheme.labelSmall),
+        ),
+        Text(value),
+      ],
     );
   }
 }
+
+/// [style] in the notice's own text colour.
+TextStyle? _onTint(BuildContext context, TextStyle? style) =>
+    style?.copyWith(color: DefaultTextStyle.of(context).style.color);

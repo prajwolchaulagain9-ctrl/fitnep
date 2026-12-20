@@ -29,14 +29,12 @@ class DietitiansPage extends StatelessWidget {
                   context.goNamed(AppRoutes.welcome);
                 }
               },
-              icon: const Icon(Icons.arrow_back, size: 20),
+              icon: const Icon(Icons.arrow_back_rounded),
               label: const Text('Back'),
             ),
           ),
           const SizedBox(height: 8),
           GradientHeader(
-            borderRadius: BorderRadius.circular(24),
-            padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -83,19 +81,10 @@ class _DietitianCard extends StatelessWidget {
     return FitCard(
       child: Row(
         children: [
-          ExcludeSemantics(
-            child: CircleAvatar(
-              radius: 28,
-              backgroundColor: colors.primaryContainer,
-              foregroundColor: colors.onPrimaryContainer,
-              child: Text(
-                dietitian.initials,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: colors.onPrimaryContainer,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
+          FitAvatar(
+            name: dietitian.name,
+            initials: dietitian.initials,
+            size: AppSizes.badgeLarge,
           ),
           const SizedBox(width: 16),
           Expanded(

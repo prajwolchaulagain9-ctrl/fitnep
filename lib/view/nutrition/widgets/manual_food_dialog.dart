@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../model/nutrition/diet_plan_food.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import 'nutrition_form_dialog.dart';
 
 /// How the dietitian adds a food to a meal.
@@ -10,45 +11,32 @@ enum AddFoodSource { catalogue, manual }
 Future<AddFoodSource?> chooseAddFoodSource(
   BuildContext context, {
   required String mealLabel,
-}) => showModalBottomSheet<AddFoodSource>(
-  context: context,
-  showDragHandle: true,
-  isScrollControlled: true,
-  builder: (context) => SafeArea(
-    child: SingleChildScrollView(
-      key: const Key('plan_add_food_sheet'),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-            child: Text(
-              'Add food to $mealLabel',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ),
-          ListTile(
-            key: const Key('plan_add_food_catalogue'),
-            leading: const Icon(Icons.menu_book_outlined),
-            title: const Text('Choose from Food Catalogue'),
-            subtitle: const Text('Nutrition is calculated from the catalogue.'),
-            onTap: () => Navigator.of(context).pop(AddFoodSource.catalogue),
-          ),
-          ListTile(
-            key: const Key('plan_add_food_manual'),
-            leading: const Icon(Icons.edit_note_outlined),
-            title: const Text('Add Food Manually'),
-            subtitle: const Text(
-              'Type the food yourself. Nutrition is optional and is not '
-              'calculated.',
-            ),
-            onTap: () => Navigator.of(context).pop(AddFoodSource.manual),
-          ),
-          const SizedBox(height: 8),
-        ],
+}) => showFitSheet<AddFoodSource>(
+  context,
+  builder: (context) => FitSheetBody(
+    key: const Key('plan_add_food_sheet'),
+    title: 'Add food to $mealLabel',
+    children: [
+      ListTile(
+        key: const Key('plan_add_food_catalogue'),
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.menu_book_outlined),
+        title: const Text('Choose from Food Catalogue'),
+        subtitle: const Text('Nutrition is calculated from the catalogue.'),
+        onTap: () => Navigator.of(context).pop(AddFoodSource.catalogue),
       ),
-    ),
+      ListTile(
+        key: const Key('plan_add_food_manual'),
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.edit_note_outlined),
+        title: const Text('Add Food Manually'),
+        subtitle: const Text(
+          'Type the food yourself. Nutrition is optional and is not '
+          'calculated.',
+        ),
+        onTap: () => Navigator.of(context).pop(AddFoodSource.manual),
+      ),
+    ],
   ),
 );
 

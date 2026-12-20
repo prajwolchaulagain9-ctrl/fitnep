@@ -1,16 +1,12 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-
-import '../../../widgets/ui/fitnep_ui.dart';
-
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../viewmodel/admin/package_management_controller.dart';
-import '../../../repo/shared/friendly_error.dart';
-import '../../shared/top_back_button.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../widgets/package_form.dart';
 
 class CreatePackagePage extends ConsumerStatefulWidget {
   const CreatePackagePage({super.key});
@@ -20,240 +16,35 @@ class CreatePackagePage extends ConsumerStatefulWidget {
 }
 
 class _CreatePackagePageState extends ConsumerState<CreatePackagePage> {
-  final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  final _durationController = TextEditingController();
-  final _priceController = TextEditingController();
-  final _featureController = TextEditingController();
-  late final String _requestId;
-  bool _submitting = false;
-  bool _goalBased = false;
-  String? _submitError;
+  /// One ID for the whole page, so a repeated save cannot create the package
+  /// twice.
+  late final String _requestId = _newRequestId();
 
-  @override
-  void initState() {
-    super.initState();
-    _requestId = _newRequestId();
-  }
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _durationController.dispose();
-    _priceController.dispose();
-    _featureController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('Create Package'),
-        actions: const [TopBackButton()],
-      ),
-      body: SafeArea(
-        top: false,
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: EdgeInsets.fromLTRB(
-              16,
-              20,
-              16,
-              24 + MediaQuery.viewInsetsOf(context).bottom,
-            ),
-            children: [
-              TextFormField(
-                key: const Key('package_name_field'),
-                controller: _nameController,
-                enabled: !_submitting,
-                textInputAction: TextInputAction.next,
-                maxLength: 100,
-                decoration: const InputDecoration(
-                  labelText: 'Package name',
-                  hintText: 'e.g. Premium Fitness',
-                  prefixIcon: Icon(Icons.inventory_2_outlined),
-                ),
-                validator: _validateName,
-              ),
-              const SizedBox(height: 14),
-              SwitchListTile(
-                title: const Text('Goal-based program'),
-                subtitle: const Text(
-                  'Ends when an admin confirms the goal is reached',
-                ),
-                contentPadding: EdgeInsets.zero,
-                value: _goalBased,
-                onChanged: _submitting
-                    ? null
-                    : (value) => setState(() => _goalBased = value),
-              ),
-              if (!_goalBased)
-                TextFormField(
-                  key: const Key('package_duration_field'),
-                  controller: _durationController,
-                  enabled: !_submitting,
-                  textInputAction: TextInputAction.next,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(
-                    labelText: 'Duration (months)',
-                    hintText: 'e.g. 3',
-                    prefixIcon: Icon(Icons.calendar_month_outlined),
-                  ),
-                  validator: _validateDuration,
-                ),
-              const SizedBox(height: 14),
-              TextFormField(
-                key: const Key('package_price_field'),
-                controller: _priceController,
-                enabled: !_submitting,
-                textInputAction: TextInputAction.next,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
-                ],
-                decoration: const InputDecoration(
-                  labelText: 'Price (NPR)',
-                  hintText: 'e.g. 2500',
-                  prefixIcon: Icon(Icons.payments_outlined),
-                ),
-                validator: _validatePrice,
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                key: const Key('package_feature_field'),
-                controller: _featureController,
-                enabled: !_submitting,
-                minLines: 4,
-                maxLines: 7,
-                maxLength: 1000,
-                textInputAction: TextInputAction.newline,
-                decoration: const InputDecoration(
-                  labelText: 'Feature description',
-                  hintText: 'Describe what customers receive in this package.',
-                  alignLabelWithHint: true,
-                  prefixIcon: Padding(
-                    padding: EdgeInsets.only(bottom: 72),
-                    child: Icon(Icons.checklist_rounded),
-                  ),
-                ),
-                validator: _validateFeature,
-              ),
-              if (_submitError != null) ...[
-                const SizedBox(height: 4),
-                Semantics(
-                  liveRegion: true,
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: fitToneColors(context, FitTone.danger).background,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Text(
-                      _submitError!,
-                      style: TextStyle(
-                        color: fitToneColors(
-                          context,
-                          FitTone.danger,
-                        ).foreground,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 20),
-              ElevatedButton.icon(
-                key: const Key('create_package_submit'),
-                onPressed: _submitting ? null : _submit,
-                icon: _submitting
-                    ? SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      )
-                    : const Icon(Icons.save_outlined),
-                label: Text(
-                  _submitting ? 'Saving package...' : 'Create package',
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _submit() async {
-    if (_submitting || !(_formKey.currentState?.validate() ?? false)) return;
-    setState(() {
-      _submitting = true;
-      _submitError = null;
-    });
-    try {
-      final package = await ref
-          .read(packageManagementControllerProvider.notifier)
-          .createPackage(
-            requestId: _requestId,
-            name: _nameController.text.trim(),
-            durationMonths: _goalBased
-                ? null
-                : int.parse(_durationController.text.trim()),
-            price: double.parse(_priceController.text.trim()),
-            featureDescription: _featureController.text.trim(),
-          );
-      if (mounted) context.pop(package.name);
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _submitting = false;
-        _submitError = friendlyErrorMessage(
-          error,
-          action: 'create the package',
+  Future<void> _create(PackageFormValues values) async {
+    final package = await ref
+        .read(packageManagementControllerProvider.notifier)
+        .createPackage(
+          requestId: _requestId,
+          name: values.name,
+          durationMonths: values.durationMonths,
+          price: values.price,
+          featureDescription: values.featureDescription,
         );
-      });
-    }
+    if (mounted) context.pop(package.name);
   }
 
-  String? _validateName(String? value) {
-    final text = value?.trim() ?? '';
-    if (text.isEmpty) return 'Package name is required.';
-    if (text.length > 100) return 'Use 100 characters or fewer.';
-    return null;
-  }
-
-  String? _validateDuration(String? value) {
-    final duration = int.tryParse(value?.trim() ?? '');
-    if (duration == null || duration <= 0) {
-      return 'Enter a positive whole number of months.';
-    }
-    if (duration > 120) return 'Duration cannot exceed 120 months.';
-    return null;
-  }
-
-  String? _validatePrice(String? value) {
-    final price = double.tryParse(value?.trim() ?? '');
-    if (price == null || !price.isFinite || price <= 0) {
-      return 'Enter a valid positive price.';
-    }
-    if (price > 100000000) return 'Price is too large.';
-    return null;
-  }
-
-  String? _validateFeature(String? value) {
-    final text = value?.trim() ?? '';
-    if (text.isEmpty) return 'Feature description is required.';
-    if (text.length > 1000) return 'Use 1000 characters or fewer.';
-    return null;
-  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: const FitAppBar(title: 'Create package'),
+    body: PackageForm(
+      keyPrefix: 'package',
+      submitKey: const Key('create_package_submit'),
+      submitLabel: 'Create package',
+      savingLabel: 'Saving package...',
+      errorAction: 'create the package',
+      onSave: _create,
+    ),
+  );
 
   String _newRequestId() {
     final random = Random.secure().nextInt(0x7fffffff).toRadixString(36);

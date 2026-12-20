@@ -41,25 +41,26 @@ class _PlanStartDialog extends StatelessWidget {
     scrollable: true,
     title: const Text('New diet plan'),
     content: SizedBox(
-      width: 440,
+      width: AppLayout.dialogWidth,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
-          _StartOption(
+          FitActionCard(
             key: const Key('plan_start_blank'),
             icon: Icons.edit_note_rounded,
             title: 'Create new plan',
-            message: 'Start from a blank 15-day plan.',
+            subtitle: 'Start from a blank 15-day plan.',
             onTap: () => Navigator.of(context).pop(false),
           ),
           if (templatesAllowed)
-            _StartOption(
+            FitActionCard(
               key: const Key('plan_start_template'),
               icon: Icons.library_books_outlined,
               title: 'Use shared template',
-              message: 'Start from a template. The client gets their own copy.',
+              subtitle:
+                  'Start from a template. The client gets their own copy.',
               onTap: () => Navigator.of(context).pop(true),
             ),
         ],
@@ -71,34 +72,6 @@ class _PlanStartDialog extends StatelessWidget {
         child: const Text('Cancel'),
       ),
     ],
-  );
-}
-
-class _StartOption extends StatelessWidget {
-  const _StartOption({
-    required this.icon,
-    required this.title,
-    required this.message,
-    required this.onTap,
-    super.key,
-  });
-
-  final IconData icon;
-  final String title;
-  final String message;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => FitCard(
-    padding: EdgeInsets.zero,
-    child: ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      leading: IconBadge(icon: icon),
-      title: Text(title),
-      subtitle: Text(message),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: onTap,
-    ),
   );
 }
 
@@ -140,7 +113,7 @@ class _PlanTemplatePickerState extends ConsumerState<PlanTemplatePicker> {
       key: const Key('plan_template_picker'),
       title: const Text('Use shared template'),
       content: SizedBox(
-        width: 480,
+        width: AppLayout.dialogWidth,
         height: 420,
         child: state.when(
           loading: () => const FitLoadingState(label: 'Loading templates…'),
@@ -161,16 +134,8 @@ class _PlanTemplatePickerState extends ConsumerState<PlanTemplatePicker> {
                   children: [
                     if (_error case final error?)
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            error,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                          ),
-                        ),
+                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                        child: FitErrorText(error),
                       ),
                     Expanded(
                       child: ListView.separated(
@@ -224,56 +189,42 @@ class PlanTemplateCard extends StatelessWidget {
         : '${template.mealCount} meals';
     return FitCard(
       key: Key('plan_template_${template.id}'),
-      padding: EdgeInsets.zero,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const IconBadge(icon: Icons.library_books_outlined, size: 36),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 4,
-                  children: [
-                    Text(template.title, style: theme.textTheme.titleSmall),
-                    Text('$days · $meals', style: theme.textTheme.bodyMedium),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (template.isOwner)
-                          const StatusChip(
-                            label: 'Created by you',
-                            icon: Icons.person_outline,
-                          )
-                        else
-                          Text(
-                            template.ownerName.isEmpty
-                                ? 'Shared template'
-                                : 'By ${template.ownerName}',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              if (busy)
-                const SizedBox.square(
-                  dimension: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2.5),
-                )
-              else if (onTap != null)
-                const Icon(Icons.chevron_right_rounded),
-            ],
+      onTap: onTap,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.md,
+        children: [
+          const IconBadge(
+            icon: Icons.library_books_outlined,
+            size: AppSizes.badgeSmall,
           ),
-        ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: AppSpacing.xxs,
+              children: [
+                Text(template.title, style: theme.textTheme.titleMedium),
+                Text('$days · $meals', style: theme.textTheme.bodyMedium),
+                if (template.isOwner)
+                  const StatusChip(
+                    label: 'Created by you',
+                    icon: Icons.person_outline_rounded,
+                  )
+                else
+                  Text(
+                    template.ownerName.isEmpty
+                        ? 'Shared template'
+                        : 'By ${template.ownerName}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+              ],
+            ),
+          ),
+          if (busy)
+            const FitSpinner(size: AppSizes.icon)
+          else if (onTap != null)
+            const Icon(Icons.chevron_right_rounded),
+        ],
       ),
     );
   }

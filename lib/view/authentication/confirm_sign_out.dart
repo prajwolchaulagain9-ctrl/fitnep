@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../viewmodel/authentication/authentication_controller.dart';
+import '../../widgets/ui/fitnep_ui.dart';
 import '../routes/app_routes.dart';
 
 /// Asks before signing out, then signs out with the existing controller
@@ -20,29 +21,16 @@ Future<bool> confirmAndSignOut(
   if (ref.read(authenticationControllerProvider).isLoading) return false;
   final navigation = router ?? GoRouter.of(context);
   final messenger = ScaffoldMessenger.maybeOf(context);
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      key: const Key('sign_out_dialog'),
-      title: const Text('Sign out?'),
-      content: const Text(
-        'You will need to sign in again to use FitNep on this device.',
-      ),
-      actions: [
-        TextButton(
-          key: const Key('sign_out_cancel'),
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const Key('sign_out_confirm'),
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: const Text('Sign out'),
-        ),
-      ],
-    ),
+  final confirmed = await confirmAction(
+    context,
+    dialogKey: const Key('sign_out_dialog'),
+    cancelKey: const Key('sign_out_cancel'),
+    confirmKey: const Key('sign_out_confirm'),
+    title: 'Sign out?',
+    message: 'You will need to sign in again to use FitNep on this device.',
+    confirmLabel: 'Sign out',
   );
-  if (confirmed != true) return false;
+  if (!confirmed) return false;
   final signedOut = await ref
       .read(authenticationControllerProvider.notifier)
       .signOut();
@@ -52,9 +40,7 @@ Future<bool> confirmAndSignOut(
     final message =
         ref.read(authenticationControllerProvider).errorMessage ??
         'We couldn’t sign you out. Please try again.';
-    messenger
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    messenger?.showMessage(message, tone: FitTone.danger);
   }
   return signedOut;
 }

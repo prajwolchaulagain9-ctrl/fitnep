@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../../model/authorization/assigned_client.dart';
 import '../../../model/authorization/diet_plan.dart';
@@ -16,9 +15,9 @@ import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../nutrition/widgets/plan_comments_section.dart';
 import '../../routes/route_access_gate.dart';
+import '../../shared/formats.dart';
 import '../../shared/status_badges.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../shared/top_back_button.dart';
 
 /// Reviewer view of one submitted plan. It shows every plan day, the nutrition
 /// totals that were stored with the plan, the client's allergies and every
@@ -49,29 +48,18 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
       if (!mounted || reason == null) return;
     } else {
       final approves = detail.plan['status'] == 'submitted';
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(
-            approves ? 'Approve and publish this plan?' : 'Publish this plan?',
-          ),
-          content: const Text(
-            'The client will be able to see this plan, and today becomes Day 1.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              key: const Key('confirm_publish_plan'),
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Publish'),
-            ),
-          ],
-        ),
+      final confirmed = await confirmAction(
+        context,
+        title: approves
+            ? 'Approve and publish this plan?'
+            : 'Publish this plan?',
+        message:
+            'The client will be able to see this plan, and today becomes '
+            'Day 1.',
+        confirmLabel: 'Publish',
+        confirmKey: const Key('confirm_publish_plan'),
       );
-      if (!mounted || confirmed != true) return;
+      if (!mounted || !confirmed) return;
     }
     setState(() {
       _saving = true;
@@ -98,14 +86,11 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
       if (mounted) {
         ref.invalidate(planReviewDetailProvider(widget.planId));
         ref.invalidate(planReviewQueueProvider);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              action == 'publish'
-                  ? 'Plan published.'
-                  : 'Plan returned to the dietitian with your reason.',
-            ),
-          ),
+        ScaffoldMessenger.of(context).showMessage(
+          action == 'publish'
+              ? 'Plan published.'
+              : 'Plan returned to the dietitian with your reason.',
+          tone: FitTone.success,
         );
       }
     } catch (failure) {
@@ -128,9 +113,8 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
   Widget build(BuildContext context) {
     final detail = ref.watch(planReviewDetailProvider(widget.planId));
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('Review plan'),
+      appBar: FitAppBar(
+        title: 'Review plan',
         actions: [
           IconButton(
             tooltip: 'Refresh plan',
@@ -140,32 +124,22 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
                     ref.invalidate(planReviewDetailProvider(widget.planId));
                     ref.invalidate(planCommentsProvider(widget.planId));
                   },
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
           ),
-          const TopBackButton(),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 900),
-            child: detail.when(
-              loading: () =>
-                  const FitLoadingState(label: 'Loading plan review'),
-              error: (error, _) => FitErrorState(
-                title: 'Could not load the plan',
-                message: friendlyErrorMessage(
-                  error,
-                  action: 'load the plan for review',
-                ),
-                onRetry: () =>
-                    ref.invalidate(planReviewDetailProvider(widget.planId)),
-              ),
-              data: (review) => _reviewBody(context, review),
-            ),
+      body: detail.when(
+        loading: () => const FitLoadingState(label: 'Loading plan review'),
+        error: (error, _) => FitErrorState(
+          title: 'Could not load the plan',
+          message: friendlyErrorMessage(
+            error,
+            action: 'load the plan for review',
           ),
+          onRetry: () =>
+              ref.invalidate(planReviewDetailProvider(widget.planId)),
         ),
+        data: (review) => _reviewBody(context, review),
       ),
     );
   }
@@ -181,13 +155,7 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
     final isAuthor = submitted && review.isAuthor;
     final theme = Theme.of(context);
     final submittedAt = review.submittedAt;
-    return ListView(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        16,
-        16,
-        16 + MediaQuery.paddingOf(context).bottom,
-      ),
+    return FitPageList(
       children: [
         FitCard(
           child: Column(
@@ -208,9 +176,7 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
               Text('Client: ${review.clientName}'),
               Text('Dietitian: ${review.dietitianName}'),
               if (submittedAt != null)
-                Text(
-                  'Submitted ${DateFormat.yMMMd().add_jm().format(submittedAt.toLocal())}',
-                ),
+                Text('Submitted ${formatDateTime(submittedAt.toLocal())}'),
               if (plan['return_reason'] case final String reason
                   when status == AssignedClientPlanStatus.returned)
                 Text('Changes requested: $reason'),
@@ -240,19 +206,14 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
         if (_error case final error?)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: Semantics(
+            child: FitNotice(
+              tone: FitTone.danger,
+              message: error,
               liveRegion: true,
-              child: Text(
-                error,
-                style: TextStyle(color: theme.colorScheme.error),
-              ),
             ),
           ),
         if (canPublish)
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            alignment: WrapAlignment.end,
+          FitButtonRow(
             children: [
               if (submitted)
                 OutlinedButton.icon(
@@ -264,7 +225,7 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
               FilledButton.icon(
                 key: const Key('publish_plan'),
                 onPressed: _saving || isAuthor ? null : () => _act('publish'),
-                icon: const Icon(Icons.check_circle_outline),
+                icon: const Icon(Icons.check_circle_outline_rounded),
                 label: Text(
                   _saving
                       ? 'Saving…'
@@ -277,9 +238,9 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
           ),
         if (canPublish && isAuthor)
           const Text('A different staff member must publish this plan.'),
-        const SizedBox(height: 16),
-        Text('Plan days', style: theme.textTheme.titleLarge),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.section),
+        const SectionHeader(title: 'Plan days'),
+        const SizedBox(height: 12),
         ..._planDays(context, plan),
         const SizedBox(height: 16),
         PlanCommentsSection(planId: widget.planId),
@@ -348,9 +309,7 @@ class _PlanReviewPageState extends ConsumerState<PlanReviewPage> {
 
   String _localDate(Object? value) {
     final date = value is String ? DateTime.tryParse(value) : null;
-    return date == null
-        ? ''
-        : ' · ${DateFormat.yMMMd().add_jm().format(date.toLocal())}';
+    return date == null ? '' : ' · ${formatDateTime(date.toLocal())}';
   }
 }
 
@@ -400,31 +359,19 @@ class _AcknowledgementCard extends StatelessWidget {
         children: [
           Text('Acknowledged warnings', style: theme.textTheme.titleMedium),
           if (warnings.isEmpty)
-            Text(
+            const Text(
               'No food warnings were acknowledged for this plan.',
-              key: const Key('plan_review_no_warnings'),
+              key: Key('plan_review_no_warnings'),
             )
           else
             for (final warning in warnings)
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 2,
-                  children: [
-                    Text(
-                      '${warning.location} · ${warning.food}',
-                      style: theme.textTheme.titleSmall,
-                    ),
-                    Text(warning.conflict),
-                    if (warning.reason.isNotEmpty)
-                      Text('Reason: ${warning.reason}'),
-                  ],
-                ),
+              FitNotice(
+                tone: FitTone.warning,
+                title: '${warning.location} · ${warning.food}',
+                message: [
+                  warning.conflict,
+                  if (warning.reason.isNotEmpty) 'Reason: ${warning.reason}',
+                ].join('\n'),
               ),
         ],
       ),

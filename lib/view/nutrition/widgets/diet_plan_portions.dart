@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../model/nutrition/diet_plan_food.dart';
 import '../../../model/nutrition/diet_plan_nutrition.dart';
 import '../../../model/nutrition/food_catalogue_item.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import 'diet_plan_nutrition_summary.dart';
 
 /// A food conflict warning shown under a portion in the plan editor.
@@ -92,7 +93,7 @@ class _DietPlanAcknowledgementDialogState
     return AlertDialog(
       title: const Text('Acknowledge food warning'),
       content: SizedBox(
-        width: 440,
+        width: AppLayout.dialogWidth,
         child: Form(
           key: _formKey,
           child: Column(
@@ -106,7 +107,7 @@ class _DietPlanAcknowledgementDialogState
               const SizedBox(height: 8),
               for (final message in widget.messages)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.only(bottom: AppSpacing.xs),
                   child: Text(
                     message,
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -172,10 +173,14 @@ class DietPlanReorderButton extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
     tooltip: tooltip,
     onPressed: onPressed,
-    icon: Icon(icon, size: 18),
-    visualDensity: VisualDensity.compact,
+    icon: Icon(icon, size: AppSizes.icon),
     padding: EdgeInsets.zero,
-    constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+    // Narrow, because two of them share a portion row, but as tall as any
+    // other button.
+    constraints: const BoxConstraints.tightFor(
+      width: 32,
+      height: AppSizes.tapTarget,
+    ),
   );
 }
 
@@ -290,121 +295,92 @@ class DietPlanPortions extends StatelessWidget {
   Widget _portionRow(ThemeData theme, int index, bool missingNutrition) {
     final food = foods[index];
     final warning = warningFor?.call(index);
-    const shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.all(Radius.circular(12)),
-    );
-    return Material(
-      color: theme.colorScheme.surfaceContainerHighest,
-      shape: shape,
-      child: ListTile(
-        shape: shape,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        leading: onEdit == null
-            ? null
-            : const Icon(Icons.edit_outlined, semanticLabel: 'Edit amount'),
-        title: Text(food.name, style: theme.textTheme.bodyMedium),
-        subtitle: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              food.isCustom
-                  ? '${food.portionLabel} · Custom'
-                  : food.isManual && showFoodSource
-                  ? '${food.portionLabel} · Added manually'
-                  : food.portionLabel,
-              style: theme.textTheme.bodySmall,
-            ),
-            if (food.preparation case final preparation?)
-              Text(
-                'Preparation: $preparation',
-                style: theme.textTheme.bodySmall,
-              ),
-            if (food.isManual) ...[
-              if (showFoodSource)
-                Text(switch (food.enteredNutrition) {
-                  final entered? => 'Entered nutrition: ${entered.label}',
-                  null => 'Nutrition not entered',
-                }, style: theme.textTheme.bodySmall),
-            ] else if (missingNutrition && food.amount != null)
-              Text('Nutrition unavailable', style: theme.textTheme.bodySmall)
-            else if (showFoodSource)
-              if (DietPlanNutrition.forPortion(
-                    food,
-                    draftCatalogue[food.foodId],
-                  )
-                  case final values?)
-                Text(
-                  'Calculated: ${formatFoodNumber(double.parse(values.caloriesKcal.toStringAsFixed(1)))} kcal',
-                  style: theme.textTheme.bodySmall,
-                )
-              else
-                Text('Nutrition unavailable', style: theme.textTheme.bodySmall),
-            if (warning != null && warning.messages.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              if (warning.acknowledged)
-                Text(
-                  'Food warning acknowledged.',
-                  style: theme.textTheme.bodySmall,
-                )
-              else ...[
-                for (final message in warning.messages)
-                  Text(
-                    message,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.error,
-                    ),
-                  ),
-                Wrap(
-                  spacing: 4,
-                  children: [
-                    if (onRemove != null)
-                      TextButton(
-                        onPressed: enabled ? () => onRemove!(index) : null,
-                        child: const Text('Remove'),
-                      ),
-                    if (warning.onAcknowledge != null)
-                      TextButton(
-                        onPressed: enabled ? warning.onAcknowledge : null,
-                        child: const Text('Acknowledge'),
-                      ),
-                  ],
-                ),
-              ],
-            ],
-          ],
+    return FitPanelTile(
+      leading: onEdit == null
+          ? null
+          : const Icon(Icons.edit_outlined, semanticLabel: 'Edit amount'),
+      title: food.name,
+      details: [
+        Text(
+          food.isCustom
+              ? '${food.portionLabel} · Custom'
+              : food.isManual && showFoodSource
+              ? '${food.portionLabel} · Added manually'
+              : food.portionLabel,
         ),
-        onTap: enabled && onEdit != null ? () => onEdit!(index) : null,
-        trailing: onRemove == null && onMove == null
-            ? null
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (onMove != null) ...[
-                    DietPlanReorderButton(
-                      tooltip: 'Move ${food.name} up',
-                      icon: Icons.keyboard_arrow_up,
-                      onPressed: enabled && index > 0
-                          ? () => onMove!(index, -1)
-                          : null,
-                    ),
-                    DietPlanReorderButton(
-                      tooltip: 'Move ${food.name} down',
-                      icon: Icons.keyboard_arrow_down,
-                      onPressed: enabled && index + 1 < foods.length
-                          ? () => onMove!(index, 1)
-                          : null,
-                    ),
-                  ],
-                  if (onRemove != null)
-                    IconButton(
-                      tooltip: 'Remove ${food.name}',
-                      onPressed: enabled ? () => onRemove!(index) : null,
-                      icon: const Icon(Icons.close),
-                    ),
+        if (food.preparation case final preparation?)
+          Text('Preparation: $preparation'),
+        if (food.isManual) ...[
+          if (showFoodSource)
+            Text(switch (food.enteredNutrition) {
+              final entered? => 'Entered nutrition: ${entered.label}',
+              null => 'Nutrition not entered',
+            }),
+        ] else if (missingNutrition && food.amount != null)
+          const Text('Nutrition unavailable')
+        else if (showFoodSource)
+          if (DietPlanNutrition.forPortion(food, draftCatalogue[food.foodId])
+              case final values?)
+            Text(
+              'Calculated: ${formatFoodNumber(double.parse(values.caloriesKcal.toStringAsFixed(1)))} kcal',
+            )
+          else
+            const Text('Nutrition unavailable'),
+        if (warning != null && warning.messages.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.xxs),
+          if (warning.acknowledged)
+            const Text('Food warning acknowledged.')
+          else ...[
+            for (final message in warning.messages)
+              Text(message, style: TextStyle(color: theme.colorScheme.error)),
+            Wrap(
+              spacing: AppSpacing.xxs,
+              children: [
+                if (onRemove != null)
+                  TextButton(
+                    onPressed: enabled ? () => onRemove!(index) : null,
+                    child: const Text('Remove'),
+                  ),
+                if (warning.onAcknowledge != null)
+                  TextButton(
+                    onPressed: enabled ? warning.onAcknowledge : null,
+                    child: const Text('Acknowledge'),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ],
+      onTap: enabled && onEdit != null ? () => onEdit!(index) : null,
+      trailing: onRemove == null && onMove == null
+          ? null
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (onMove != null) ...[
+                  DietPlanReorderButton(
+                    tooltip: 'Move ${food.name} up',
+                    icon: Icons.keyboard_arrow_up_rounded,
+                    onPressed: enabled && index > 0
+                        ? () => onMove!(index, -1)
+                        : null,
+                  ),
+                  DietPlanReorderButton(
+                    tooltip: 'Move ${food.name} down',
+                    icon: Icons.keyboard_arrow_down_rounded,
+                    onPressed: enabled && index + 1 < foods.length
+                        ? () => onMove!(index, 1)
+                        : null,
+                  ),
                 ],
-              ),
-      ),
+                if (onRemove != null)
+                  IconButton(
+                    tooltip: 'Remove ${food.name}',
+                    onPressed: enabled ? () => onRemove!(index) : null,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+              ],
+            ),
     );
   }
 }

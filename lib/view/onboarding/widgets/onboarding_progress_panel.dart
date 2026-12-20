@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../model/onboarding/onboarding_journey.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 /// The client's own six-step onboarding progress.
 ///
@@ -95,12 +96,7 @@ class _ClientOnboardingProgressCardState
     }
     return progress.when(
       loading: () => widget.showLoading
-          ? const Card(
-              child: Padding(
-                padding: EdgeInsets.all(20),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            )
+          ? const FitCard(child: FitLoadingState())
           : const SizedBox.shrink(),
       error: (error, _) => OnboardingProgressError(onRetry: _refresh),
       data: (journey) => OnboardingProgressPanel(
@@ -119,20 +115,10 @@ class OnboardingProgressError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Onboarding progress is unavailable.',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            TextButton(onPressed: onRetry, child: const Text('Try again')),
-          ],
-        ),
+    return FitCard(
+      child: FitInlineError(
+        message: 'Onboarding progress is unavailable.',
+        onRetry: onRetry,
       ),
     );
   }
@@ -159,47 +145,44 @@ class OnboardingProgressPanel extends StatelessWidget {
     final progress = journey.total == 0
         ? 0.0
         : journey.completedCount / journey.total;
-    return Card(
-      child: Padding(
-        padding: EdgeInsets.all(compact ? 16 : 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(
-                'Onboarding progress',
-                style: theme.textTheme.titleLarge,
+    return FitCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              'Onboarding progress',
+              style: theme.textTheme.titleLarge,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            journey.isComplete
+                ? 'All ${journey.total} steps completed.'
+                : '${journey.completedCount} of ${journey.total} steps completed.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 12),
+          LinearProgressIndicator(
+            value: progress,
+            minHeight: 6,
+            borderRadius: AppRadius.bar,
+            semanticsLabel: 'Onboarding progress',
+          ),
+          SizedBox(height: compact ? AppSpacing.sm : AppSpacing.md),
+          for (final step in journey.steps)
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: compact ? 4 : 6),
+              child: _StepRow(
+                step: step,
+                current: step.key == journey.currentStepKey,
+                onOpenIntake: step.key == 'intake' ? onOpenIntake : null,
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              journey.isComplete
-                  ? 'All ${journey.total} steps completed.'
-                  : '${journey.completedCount} of ${journey.total} steps completed.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 12),
-            LinearProgressIndicator(
-              value: progress,
-              minHeight: 6,
-              borderRadius: BorderRadius.circular(6),
-              semanticsLabel: 'Onboarding progress',
-            ),
-            SizedBox(height: compact ? 14 : 18),
-            for (final step in journey.steps)
-              Padding(
-                padding: EdgeInsets.symmetric(vertical: compact ? 4 : 6),
-                child: _StepRow(
-                  step: step,
-                  current: step.key == journey.currentStepKey,
-                  onOpenIntake: step.key == 'intake' ? onOpenIntake : null,
-                ),
-              ),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -245,10 +228,10 @@ class _StepRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(top: 1),
-          child: Icon(icon, size: 20, color: color),
+          padding: const EdgeInsets.only(top: AppSpacing.hairline),
+          child: Icon(icon, size: AppSizes.iconSmall, color: color),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: AppSpacing.sm),
         Expanded(
           // The status chip moves under the label when both do not fit, e.g.
           // at 320 px with large text.
@@ -264,13 +247,22 @@ class _StepRow extends StatelessWidget {
                   fontWeight: current ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
-              _statusChip(theme, colors, statusLabel),
+              StatusChip(
+                label: statusLabel,
+                tone: step.state == OnboardingStepState.completed
+                    ? FitTone.brand
+                    : FitTone.neutral,
+              ),
             ],
           ),
         ),
         if (open != null) ...[
           const SizedBox(width: 4),
-          Icon(Icons.chevron_right_rounded, size: 18, color: colors.outline),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: AppSizes.iconSmall,
+            color: colors.outline,
+          ),
         ],
       ],
     );
@@ -278,33 +270,7 @@ class _StepRow extends StatelessWidget {
     return Semantics(
       button: true,
       label: '${step.label}: open health intake',
-      child: InkWell(
-        onTap: open,
-        borderRadius: BorderRadius.circular(8),
-        child: row,
-      ),
+      child: InkWell(onTap: open, borderRadius: AppRadius.small, child: row),
     );
   }
-
-  Widget _statusChip(ThemeData theme, ColorScheme colors, String statusLabel) =>
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: step.state == OnboardingStepState.completed
-              ? colors.primaryContainer
-              : colors.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          child: Text(
-            statusLabel,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: step.state == OnboardingStepState.completed
-                  ? colors.onPrimaryContainer
-                  : colors.onSurfaceVariant,
-              letterSpacing: 0,
-            ),
-          ),
-        ),
-      );
 }

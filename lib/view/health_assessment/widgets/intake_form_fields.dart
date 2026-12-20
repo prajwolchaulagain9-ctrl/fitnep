@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../model/health_assessment/client_intake_form.dart';
-import '../../onboarding/widgets/journey_step_heading.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import 'training_preferences_fields.dart';
 import 'intake_selection_fields.dart';
 import 'country_field.dart';
@@ -186,13 +186,11 @@ class _GroupHeading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 4, bottom: 10),
+    padding: const EdgeInsets.only(top: AppSpacing.xxs, bottom: AppSpacing.sm),
     child: Text(
       title,
-      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-        color: Theme.of(context).colorScheme.primary,
-        fontWeight: FontWeight.w600,
-      ),
+      style: Theme.of(context).textTheme.titleMedium
+          ?.copyWith(color: Theme.of(context).colorScheme.primary),
     ),
   );
 }
@@ -238,65 +236,6 @@ List<IntakeField> visibleIntakeStepFields(
   return fields;
 }
 
-class IntakeSectionHeading extends StatelessWidget {
-  const IntakeSectionHeading({
-    super.key,
-    required this.step,
-    this.showDescription = false,
-  });
-
-  final IntakeStep step;
-  final bool showDescription;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final (icon, description) = switch (step) {
-      IntakeStep.measurements => (
-        Icons.straighten_rounded,
-        'Add your height and weight to calculate your BMI.',
-      ),
-      IntakeStep.training => (
-        Icons.fitness_center_rounded,
-        'Set a fitness goal. Training preferences are optional.',
-      ),
-      IntakeStep.health => (
-        Icons.medical_services_outlined,
-        'Share anything your care team should account for.',
-      ),
-      IntakeStep.food => (
-        Icons.restaurant_menu_rounded,
-        'Share any allergies, dietary restrictions, and foods you enjoy.',
-      ),
-    };
-    if (showDescription) {
-      return JourneyStepHeading(
-        icon: icon,
-        title: step.label,
-        description: description,
-      );
-    }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _IntakeIcon(
-          icon: icon,
-          background: colors.primaryContainer,
-          foreground: colors.onPrimaryContainer,
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Semantics(
-            header: true,
-            child: Text(step.label, style: theme.textTheme.titleMedium),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 class BmiPreviewCard extends StatelessWidget {
   const BmiPreviewCard({super.key, required this.bmi, this.age});
 
@@ -310,28 +249,23 @@ class BmiPreviewCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final assessment = bmi == null ? null : bmiAssessmentFor(bmi!, age: age);
-    final categoryColor = switch (assessment?.category) {
-      BmiCategory.underweight => colors.tertiary,
-      BmiCategory.overweight || BmiCategory.obesity => colors.error,
-      BmiCategory.normalWeight => colors.primary,
-      null => colors.onSurfaceVariant,
+    final tone = switch (assessment?.category) {
+      BmiCategory.normalWeight => FitTone.success,
+      BmiCategory.underweight || BmiCategory.overweight => FitTone.warning,
+      BmiCategory.obesity => FitTone.danger,
+      null => FitTone.neutral,
     };
-    return Card(
-      margin: const EdgeInsets.only(top: 2, bottom: 12),
-      color: colors.secondaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      child: FitCard(
+        color: colors.secondaryContainer,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _IntakeIcon(
-                  icon: Icons.speed_rounded,
-                  background: colors.surface,
-                  foreground: colors.primary,
-                ),
+                const IconBadge(icon: Icons.speed_rounded),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -348,7 +282,7 @@ class BmiPreviewCard extends StatelessWidget {
                         alignment: AlignmentDirectional.topStart,
                         duration: MediaQuery.disableAnimationsOf(context)
                             ? Duration.zero
-                            : const Duration(milliseconds: 160),
+                            : AppMotion.fast,
                         child: Semantics(
                           liveRegion: true,
                           child: Text(
@@ -370,30 +304,11 @@ class BmiPreviewCard extends StatelessWidget {
                   ),
                 ),
                 if (assessment?.category != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: categoryColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: categoryColor.withValues(alpha: 0.35),
-                      ),
-                    ),
-                    child: Text(
-                      assessment!.headline,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: categoryColor,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
+                  StatusChip(label: assessment!.headline, tone: tone),
               ],
             ),
             if (assessment != null) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: AppSpacing.sm),
               Text(
                 assessment.explanation,
                 style: theme.textTheme.bodySmall?.copyWith(
@@ -417,30 +332,6 @@ class BmiPreviewCard extends StatelessWidget {
       ),
     );
   }
-}
-
-class _IntakeIcon extends StatelessWidget {
-  const _IntakeIcon({
-    required this.icon,
-    required this.background,
-    required this.foreground,
-  });
-
-  final IconData icon;
-  final Color background;
-  final Color foreground;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: background,
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(10),
-      child: Icon(icon, color: foreground, size: 20),
-    ),
-  );
 }
 
 class IntakeHeightInput extends StatelessWidget {
@@ -615,9 +506,9 @@ class _IntakeInputState extends State<_IntakeInput> {
       _ => multiline ? TextInputType.multiline : TextInputType.text,
     };
     final icon = switch (field) {
-      IntakeField.fullName => Icons.person_outline,
+      IntakeField.fullName => Icons.person_outline_rounded,
       IntakeField.contactPhone => Icons.phone_outlined,
-      IntakeField.contactEmail => Icons.mail_outline,
+      IntakeField.contactEmail => Icons.mail_outline_rounded,
       IntakeField.height => Icons.height_rounded,
       IntakeField.weight => Icons.monitor_weight_outlined,
       IntakeField.targetWeight => Icons.flag_outlined,

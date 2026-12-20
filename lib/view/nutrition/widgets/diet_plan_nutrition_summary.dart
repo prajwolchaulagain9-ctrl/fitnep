@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../model/nutrition/diet_plan_nutrition.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
+/// Calories and macronutrients of a meal or a day. Only catalogue foods are
+/// calculated; what was left out is always said.
 class DietPlanNutritionSummary extends StatelessWidget {
   const DietPlanNutritionSummary({
     required this.title,
@@ -32,10 +35,10 @@ class DietPlanNutritionSummary extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: isDaily ? colors.primaryContainer : colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.medium,
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: AppLayout.panelPadding,
         child: Semantics(
           liveRegion: announceChanges,
           child: Column(

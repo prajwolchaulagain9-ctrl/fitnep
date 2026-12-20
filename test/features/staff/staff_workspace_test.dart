@@ -16,13 +16,13 @@ import 'package:fitnep/view/authentication/pages/change_staff_password_page.dart
 import 'package:fitnep/view/authorization/pages/assigned_clients_page.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/pages/profile_page.dart';
-import 'package:fitnep/view/authorization/pages/role_home_page.dart';
 import 'package:fitnep/view/notifications/pages/notifications_page.dart';
 import 'package:fitnep/view/packages/pages/package_approvals_page.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/shared/role_dashboard_app_bar.dart';
+import 'package:fitnep/view/shared/role_menu.dart';
 import 'package:fitnep/view/staff/pages/plan_review_queue_page.dart';
 import 'package:fitnep/view/staff/pages/staff_chat_page.dart';
 import 'package:fitnep/view/staff/pages/staff_home_page.dart';

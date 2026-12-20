@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../../model/nutrition/diet_plan_day.dart';
 import '../../../model/nutrition/diet_plan_nutrition.dart';
-import 'diet_plan_nutrition_summary.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../authorization/widgets/diet_plan_meal_widgets.dart'
     show dietMealTime;
+import 'diet_plan_nutrition_summary.dart';
 import 'diet_plan_portions.dart';
 
 /// Read-only, ordered presentation of a structured diet plan.
@@ -58,16 +59,10 @@ class DietPlanDayView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nutrition = day.nutrition;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-      ),
+    return FitCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 14,
+        spacing: AppSpacing.md,
         children: [
           if (number case final dayNumber?)
             Semantics(
@@ -131,11 +126,11 @@ class DietPlanMealView extends StatelessWidget {
         ),
         if (dietMealTime(meal.time ?? '')?.format(context) case final time?)
           Row(
-            spacing: 6,
+            spacing: AppSpacing.xs,
             children: [
               Icon(
                 Icons.schedule_rounded,
-                size: 16,
+                size: AppSizes.iconSmall,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
               Text('$time (Nepal time)', style: theme.textTheme.bodySmall),
