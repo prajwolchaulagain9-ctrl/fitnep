@@ -15,15 +15,10 @@ void showConnectionBanner(
   if (next == ConnectionStatus.online) {
     messenger.hideCurrentMaterialBanner();
     if (previous == ConnectionStatus.checking) {
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Connected to FitNep again. Tap Try again on the screen to reload.',
-            ),
-          ),
-        );
+      messenger.showMessage(
+        'Connected to FitNep again. Tap Try again on the screen to reload.',
+        tone: FitTone.success,
+      );
     }
     return;
   }

@@ -7,7 +7,9 @@ import '../../widgets/fitnep_wordmark.dart';
 import '../account/widgets/profile_avatar_button.dart';
 import '../authentication/widgets/dashboard_sign_out_button.dart';
 
-/// A dashboard header with notifications, profile and sign-out controls.
+/// The top bar of every role's Home: the FitNep mark and the dashboard name,
+/// then notifications (with the unread count), the account menu and sign
+/// out, always in this order.
 class RoleDashboardAppBar extends ConsumerWidget
     implements PreferredSizeWidget {
   const RoleDashboardAppBar({
@@ -15,6 +17,7 @@ class RoleDashboardAppBar extends ConsumerWidget
     required this.keyPrefix,
     required this.onNotifications,
     required this.onProfile,
+    this.displayName,
     super.key,
   });
 
@@ -25,6 +28,10 @@ class RoleDashboardAppBar extends ConsumerWidget
   final String keyPrefix;
   final VoidCallback onNotifications;
   final VoidCallback onProfile;
+
+  /// The name behind the avatar initials, when the page already has it. By
+  /// default it comes from the account's own profile.
+  final ValueGetter<String?>? displayName;
 
   static ValueKey<String> notificationsKey(String prefix) =>
       ValueKey('${prefix}_notifications');
@@ -40,16 +47,16 @@ class RoleDashboardAppBar extends ConsumerWidget
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = Theme.of(context).colorScheme;
     final unreadCount = ref.watch(unreadNotificationCountProvider);
+    const bell = Icon(Icons.notifications_none_rounded);
+    final displayName = this.displayName;
     return AppBar(
-      titleSpacing: 16,
       automaticallyImplyLeading: false,
       title: Row(
         mainAxisSize: MainAxisSize.min,
+        spacing: 8,
         children: [
           const FitNepWordmark(width: 32),
-          const SizedBox(width: 9),
           Flexible(
             child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
@@ -69,15 +76,13 @@ class RoleDashboardAppBar extends ConsumerWidget
                   key: notificationsBadgeKey(keyPrefix),
                   count: unreadCount,
                   maxCount: 99,
-                  backgroundColor: colors.primary,
-                  textColor: colors.onPrimary,
-                  child: const Icon(Icons.notifications_none_rounded),
+                  child: bell,
                 )
-              : const Icon(Icons.notifications_none_rounded),
+              : bell,
         ),
         ProfileAvatarButton(
           key: profileKey(keyPrefix),
-          name: ownDisplayName(ref),
+          name: displayName == null ? ownDisplayName(ref) : displayName(),
           onPressed: onProfile,
         ),
         DashboardSignOutButton(key: signOutKey(keyPrefix)),

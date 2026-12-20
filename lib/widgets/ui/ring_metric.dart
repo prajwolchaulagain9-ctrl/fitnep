@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../view/theme/app_theme.dart';
+import 'fit_tone.dart';
 
 /// A circular progress ring with a value in its centre, e.g. a BMI or a daily
 /// goal. [progress] is clamped to 0–1.
@@ -29,7 +29,6 @@ class RingMetric extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
     return Semantics(
       label: semanticLabel,
       excludeSemantics: true,
@@ -38,7 +37,7 @@ class RingMetric extends StatelessWidget {
         child: CustomPaint(
           painter: _RingPainter(
             progress: progress.isFinite ? progress.clamp(0.0, 1.0) : 0,
-            color: color ?? (dark ? AppColors.darkAccent : AppColors.accent),
+            color: color ?? fitChartAccent(context),
             track: theme.colorScheme.surfaceContainerHighest,
             strokeWidth: strokeWidth,
           ),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../view/theme/app_tokens.dart';
+
 /// The standard FitNEP content card: rounded, softly outlined and optionally
 /// tappable. It follows the app's [CardThemeData], so light and dark mode and
 /// future theme changes apply automatically.
@@ -7,7 +9,7 @@ class FitCard extends StatelessWidget {
   const FitCard({
     required this.child,
     this.onTap,
-    this.padding = const EdgeInsets.all(16),
+    this.padding = AppLayout.cardPadding,
     this.color,
     this.semanticLabel,
     super.key,

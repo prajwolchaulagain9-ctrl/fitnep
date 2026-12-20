@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../view/theme/app_tokens.dart';
+
 /// One destination in a [FitTabBar].
 class FitTabItem {
   const FitTabItem({
@@ -57,7 +59,7 @@ class FitTabBar extends StatelessWidget {
         child: Center(
           heightFactor: 1,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
+            constraints: const BoxConstraints(maxWidth: AppLayout.tabBarWidth),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
               child: Row(
@@ -112,8 +114,8 @@ class _FitTab extends StatelessWidget {
                   : colors.onSurfaceVariant,
               minimumSize: const Size(0, 56),
               padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+              shape: const RoundedRectangleBorder(
+                borderRadius: AppRadius.large,
               ),
               textStyle: theme.textTheme.labelSmall?.copyWith(
                 letterSpacing: 0,
@@ -124,7 +126,6 @@ class _FitTab extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _badged(
-                  context,
                   Icon(selected ? item.selectedIcon : item.icon, size: 24),
                 ),
                 const SizedBox(height: 4),
@@ -140,15 +141,12 @@ class _FitTab extends StatelessWidget {
     );
   }
 
-  Widget _badged(BuildContext context, Widget icon) {
+  Widget _badged(Widget icon) {
     if (item.badgeCount <= 0) return icon;
-    final colors = Theme.of(context).colorScheme;
     return Badge.count(
       key: fitTabBadgeKey(item.key),
       count: item.badgeCount,
       maxCount: 99,
-      backgroundColor: colors.primary,
-      textColor: colors.onPrimary,
       child: icon,
     );
   }

@@ -2,6 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:animations/animations.dart';
 
+import 'app_tokens.dart';
+
+/// FitNep's colour values. Screens do not use them directly: they read
+/// `Theme.of(context).colorScheme`, or a `FitTone` for a status colour, so
+/// light and dark mode both stay readable. Only the theme, the shared
+/// components and the brand artwork refer to this class.
 class AppColors {
   AppColors._();
   static Color statusTone(BuildContext context, Color tone) => Color.lerp(
@@ -40,8 +46,6 @@ class AppColors {
   static const darkBackground = Color(0xFF131E19);
   static const surface = Color(0xFFFDFCF7);
   static const surfaceVariant = Color(0xFFE9ECDF);
-  static const surfaceElevated = Color(0xFFFFFFFF);
-  static const cardBackground = Color(0xFFFFFFFF);
   static const divider = Color(0xFFD5D8CB);
   static const fieldBorder = Color(0xFF727A66);
 
@@ -54,45 +58,22 @@ class AppColors {
   // Text
   static const textPrimary = Color(0xFF1C2118);
   static const textSecondary = Color(0xFF50574A);
-  static const textDisabled = Color(0xFFA8AFB4);
-  static const textInverse = Color(0xFFFFFFFF);
 
-  // Status
-  static const statusActive = Color(0xFF248A57);
-  static const statusActiveContainer = Color(0xFFE9F7EF);
-  static const statusInactive = Color(0xFFD94B4B);
-  static const statusInactiveContainer = Color(0xFFFFECEC);
-  static const statusPending = Color(0xFFD48700);
-  static const statusPendingContainer = Color(0xFFFFF5DB);
-
-  // Package colors
-  static const packageBasic = Color(0xFF3973B7);
-  static const packageBasicContainer = Color(0xFFEAF2FB);
-  static const packageStandard = Color(0xFF507447);
-  static const packageStandardContainer = Color(0xFFE6EEDC);
-  static const packagePremium = Color(0xFFFA6B09);
-  static const packagePremiumContainer = Color(0xFFFFF0E6);
-  static const packageElite = Color(0xFFD48700);
-  static const packageEliteContainer = Color(0xFFFFF5DB);
-
-  // Semantic
+  // Status colours and their light-mode surfaces, used through `FitTone`.
   static const success = Color(0xFF248A57);
-  static const error = Color(0xFFD94B4B);
+  static const statusActiveContainer = Color(0xFFE9F7EF);
   static const warning = Color(0xFFD48700);
-  static const info = Color(0xFF3973B7);
-
-  // Audit action colors
-  static const actionDeactivate = Color(0xFFD94B4B);
-  static const actionReactivate = Color(0xFF248A57);
-  static const actionPackageChange = Color(0xFF507447);
-  static const actionGeneral = Color(0xFF3973B7);
+  static const statusPendingContainer = Color(0xFFFFF5DB);
+  static const error = Color(0xFFD94B4B);
+  static const statusInactiveContainer = Color(0xFFFFECEC);
 }
 
+/// The one FitNep theme, in light and dark mode, for every role and for both
+/// platforms. It styles the Material controls, so screens use them without
+/// their own `styleFrom`, colours or shapes.
 abstract final class AppTheme {
   static ThemeData get light => _build(Brightness.light);
   static ThemeData get dark => _build(Brightness.dark);
-  // Retain the merged contribution's public name without a second theme.
-  static ThemeData get lightTheme => light;
 
   static ThemeData _build(Brightness brightness) {
     final isLight = brightness == Brightness.light;
@@ -170,14 +151,62 @@ abstract final class AppTheme {
       bodyColor: scheme.onSurface,
       displayColor: scheme.onSurface,
     );
+    final textTheme = text.copyWith(
+      headlineLarge: text.headlineLarge?.copyWith(
+        fontSize: 32,
+        fontWeight: FontWeight.w700,
+        height: 1.2,
+        letterSpacing: -0.5,
+      ),
+      headlineMedium: text.headlineMedium?.copyWith(
+        fontSize: 26,
+        fontWeight: FontWeight.w700,
+        height: 1.25,
+      ),
+      headlineSmall: text.headlineSmall?.copyWith(
+        fontSize: 22,
+        fontWeight: FontWeight.w600,
+      ),
+      titleLarge: text.titleLarge?.copyWith(
+        fontSize: 18,
+        fontWeight: FontWeight.w600,
+      ),
+      titleMedium: text.titleMedium?.copyWith(
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+      ),
+      titleSmall: text.titleSmall?.copyWith(
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+      ),
+      bodyLarge: text.bodyLarge?.copyWith(fontSize: 16, height: 1.5),
+      bodyMedium: text.bodyMedium?.copyWith(fontSize: 16, height: 1.5),
+      bodySmall: text.bodySmall?.copyWith(
+        fontSize: 12,
+        height: 1.5,
+        color: scheme.onSurfaceVariant,
+      ),
+    );
+    // App bars and dialogs share one title style.
+    final pageTitle = TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 20,
+      fontWeight: FontWeight.w700,
+      color: scheme.onSurface,
+    );
+    const menuShape = RoundedRectangleBorder(borderRadius: AppRadius.large);
+    const dialogShape = RoundedRectangleBorder(borderRadius: AppRadius.card);
     final buttonStyle = ButtonStyle(
-      minimumSize: const WidgetStatePropertyAll(Size(0, 52)),
+      minimumSize: const WidgetStatePropertyAll(Size(0, AppSizes.button)),
       padding: const WidgetStatePropertyAll(
-        EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+        EdgeInsets.symmetric(
+          horizontal: AppSpacing.xl,
+          vertical: AppSpacing.md,
+        ),
       ),
       // Pill-shaped actions, as in the FitNEP reference screens.
       shape: const WidgetStatePropertyAll(StadiumBorder()),
-      animationDuration: const Duration(milliseconds: 160),
+      animationDuration: AppMotion.fast,
       textStyle: const WidgetStatePropertyAll(
         TextStyle(
           fontFamily: 'Inter',
@@ -188,7 +217,7 @@ abstract final class AppTheme {
     );
     OutlineInputBorder border(Color color, [double width = 1]) =>
         OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: AppRadius.field,
           borderSide: BorderSide(color: color, width: width),
         );
     return base.copyWith(
@@ -198,50 +227,14 @@ abstract final class AppTheme {
           TargetPlatform.android: const _FitNepPageTransitions(),
         },
       ),
-      textTheme: text.copyWith(
-        headlineLarge: text.headlineLarge?.copyWith(
-          fontSize: 32,
-          fontWeight: FontWeight.w700,
-          height: 1.2,
-          letterSpacing: -0.5,
-        ),
-        headlineMedium: text.headlineMedium?.copyWith(
-          fontSize: 26,
-          fontWeight: FontWeight.w700,
-          height: 1.25,
-        ),
-        headlineSmall: text.headlineSmall?.copyWith(
-          fontSize: 22,
-          fontWeight: FontWeight.w600,
-        ),
-        titleLarge: text.titleLarge?.copyWith(
-          fontSize: 18,
-          fontWeight: FontWeight.w600,
-        ),
-        titleMedium: text.titleMedium?.copyWith(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-        ),
-        bodyLarge: text.bodyLarge?.copyWith(fontSize: 16, height: 1.5),
-        bodyMedium: text.bodyMedium?.copyWith(fontSize: 16, height: 1.5),
-        bodySmall: text.bodySmall?.copyWith(
-          fontSize: 12,
-          height: 1.5,
-          color: scheme.onSurfaceVariant,
-        ),
-      ),
+      textTheme: textTheme,
       appBarTheme: AppBarTheme(
         backgroundColor: background,
         foregroundColor: scheme.onSurface,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: TextStyle(
-          fontFamily: 'Inter',
-          fontSize: 20,
-          fontWeight: FontWeight.w700,
-          color: scheme.onSurface,
-        ),
+        titleTextStyle: pageTitle,
         systemOverlayStyle: SystemUiOverlayStyle(
           statusBarColor: Colors.transparent,
           statusBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
@@ -257,42 +250,10 @@ abstract final class AppTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: AppRadius.card,
           side: BorderSide(color: scheme.outlineVariant),
         ),
       ),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: scheme.surface,
-        indicatorColor: scheme.primaryContainer,
-        elevation: 0,
-        height: 68,
-        labelTextStyle: WidgetStateProperty.resolveWith(
-          (states) => TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 12,
-            fontWeight: states.contains(WidgetState.selected)
-                ? FontWeight.w700
-                : FontWeight.w500,
-            color: states.contains(WidgetState.selected)
-                ? scheme.primary
-                : scheme.onSurfaceVariant,
-          ),
-        ),
-        iconTheme: WidgetStateProperty.resolveWith(
-          (states) => IconThemeData(
-            color: states.contains(WidgetState.selected)
-                ? scheme.primary
-                : scheme.onSurfaceVariant,
-          ),
-        ),
-      ),
-      navigationRailTheme: NavigationRailThemeData(
-        backgroundColor: scheme.surface,
-        indicatorColor: scheme.primaryContainer,
-        selectedIconTheme: IconThemeData(color: scheme.primary),
-        unselectedIconTheme: IconThemeData(color: scheme.onSurfaceVariant),
-      ),
-      drawerTheme: DrawerThemeData(backgroundColor: scheme.surfaceContainerLow),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: scheme.surfaceContainerHighest,
@@ -311,6 +272,8 @@ abstract final class AppTheme {
         suffixIconColor: scheme.onSurfaceVariant,
       ),
       filledButtonTheme: FilledButtonThemeData(style: buttonStyle),
+      // FitNep screens use `FilledButton`. An `ElevatedButton` from a merged
+      // contribution looks the same until it is replaced.
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: buttonStyle.copyWith(
           backgroundColor: WidgetStateProperty.resolveWith(
@@ -335,7 +298,7 @@ abstract final class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: scheme.primary,
-          minimumSize: const Size(48, 48),
+          minimumSize: const Size.square(AppSizes.tapTarget),
           textStyle: const TextStyle(
             fontFamily: 'Inter',
             fontSize: 14,
@@ -346,8 +309,55 @@ abstract final class AppTheme {
       chipTheme: ChipThemeData(
         backgroundColor: scheme.surfaceContainerHighest,
         selectedColor: scheme.primaryContainer,
-        side: BorderSide(color: scheme.outlineVariant),
+        // A chosen chip differs by more than its fill.
+        side: WidgetStateBorderSide.resolveWith(
+          (states) => BorderSide(
+            color: states.contains(WidgetState.selected)
+                ? scheme.primary
+                : scheme.outlineVariant,
+          ),
+        ),
         shape: const StadiumBorder(),
+      ),
+      checkboxTheme: const CheckboxThemeData(
+        shape: RoundedRectangleBorder(borderRadius: AppRadius.bar),
+      ),
+      // The selected segment uses the same colour as selected chips and tabs.
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? scheme.primaryContainer
+                : null,
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? null
+                : states.contains(WidgetState.selected)
+                ? scheme.onPrimaryContainer
+                : scheme.onSurface,
+          ),
+          side: WidgetStatePropertyAll(BorderSide(color: scheme.outline)),
+        ),
+      ),
+      badgeTheme: BadgeThemeData(
+        backgroundColor: scheme.primary,
+        textColor: scheme.onPrimary,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: scheme.surfaceContainer,
+        shape: menuShape,
+      ),
+      menuTheme: MenuThemeData(
+        style: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainer),
+          shape: const WidgetStatePropertyAll(menuShape),
+        ),
+      ),
+      // Expanded tiles sit inside cards, so they draw no lines of their own.
+      expansionTileTheme: const ExpansionTileThemeData(
+        shape: Border(),
+        collapsedShape: Border(),
       ),
       dividerTheme: DividerThemeData(
         color: scheme.outlineVariant,
@@ -356,29 +366,51 @@ abstract final class AppTheme {
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: scheme.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: dialogShape,
+        titleTextStyle: pageTitle,
+        // Leaves room for the content on a 320 px phone.
+        insetPadding: const EdgeInsets.all(AppSpacing.xxl),
       ),
+      datePickerTheme: const DatePickerThemeData(shape: dialogShape),
+      timePickerTheme: const TimePickerThemeData(shape: dialogShape),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: scheme.surface,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
+        shape: const RoundedRectangleBorder(borderRadius: AppRadius.sheet),
         clipBehavior: Clip.antiAlias,
+        dragHandleColor: scheme.outlineVariant,
       ),
       listTileTheme: ListTileThemeData(
         textColor: scheme.onSurface,
         iconColor: scheme.onSurfaceVariant,
+        // Smaller than the 16 px title, so a row reads title first.
+        subtitleTextStyle: textTheme.bodyMedium?.copyWith(
+          fontSize: 14,
+          color: scheme.onSurfaceVariant,
+        ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       ),
-      snackBarTheme: SnackBarThemeData(
+      snackBarTheme: const SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: AppRadius.medium),
       ),
-      progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),
-      iconTheme: IconThemeData(color: scheme.onSurfaceVariant, size: 22),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: scheme.primary,
+        linearTrackColor: scheme.surfaceContainerHighest,
+        borderRadius: AppRadius.bar,
+      ),
+      iconTheme: IconThemeData(
+        color: scheme.onSurfaceVariant,
+        size: AppSizes.icon,
+      ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: scheme.primary,
         foregroundColor: scheme.onPrimary,
+        shape: const StadiumBorder(),
+        extendedTextStyle: const TextStyle(
+          fontFamily: 'Inter',
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
