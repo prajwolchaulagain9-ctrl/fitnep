@@ -43,6 +43,41 @@ export class FollowUps {
     return { queue: staff.length > 0, people: [{ id: dietitian.id, name: dietitian.full_name || dietitian.id }, ...staff] };
   }
 
+  async list(actor: AuthenticatedUser) {
+    const dietitian = actor.role === "dietitian";
+    const clients = await this.db.collection("client_assignments")
+      .where(dietitian ? "dietitian_id" : "staff_ids", dietitian ? "==" : "array-contains", actor.uid).get();
+    const tasks = await Promise.all(clients.docs.map(row => this.db.runTransaction(async tx => {
+      const assignment = await getCurrentAssignment(this.db, row.id, tx);
+      if (!assignment || !assignmentIncludesActor(actor, assignment)) return [];
+      await this.accounts.assertAssigned(actor, row.id, tx);
+      const records = await tx.get(this.db.collection("tasks").where("client_id", "==", row.id));
+      return records.docs.flatMap(doc => {
+        const data = doc.data();
+        if (data.kind !== "follow_up" || data.status !== "open" ||
+            !(canComplete(actor, data) || data.created_by === actor.uid)) return [];
+        return [{ id: doc.id, client_name: assignment.client.full_name || row.id,
+          description: data.description, due_at: data.due_at, queue: data.queue,
+          can_complete: canComplete(actor, data) }];
+      });
+    })));
+    return tasks.flat().sort((a, b) => a.due_at.localeCompare(b.due_at));
+  }
+
+  complete(actor: AuthenticatedUser, id: string) {
+    const ref = this.db.collection("tasks").doc(id);
+    return this.db.runTransaction(async tx => {
+      const task = (await tx.get(ref)).data();
+      if (task?.kind !== "follow_up" || !canComplete(actor, task)) throw new PermissionDeniedError();
+      await this.accounts.assertAssigned(actor, identifier(task.client_id), tx);
+      if (task.status === "completed") return { completed_by: task.completed_by, completed_at: task.completed_at };
+      if (task.status !== "open") throw new AccountInputError("Task is unavailable.");
+      const result = { completed_by: actor.uid, completed_at: new Date().toISOString() };
+      tx.update(ref, { status: "completed", ...result });
+      return result;
+    });
+  }
+
   create(actor: AuthenticatedUser, client: string, body: Record<string, unknown>) {
     const fields = parseFollowUp(body);
     const ref = this.db.collection("tasks").doc();
@@ -68,4 +103,8 @@ export class FollowUps {
       return ref.id;
     });
   }
+}
+
+export function canComplete(actor: AuthenticatedUser, task: Record<string, unknown>) {
+  return task.queue === "staff" ? actor.role === "staff" : task.assignee_id === actor.uid;
 }

@@ -256,6 +256,13 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     const food = await createCustomFood(store().firestore, actor(response), body(request));
     response.status(201).json({ data: { food } });
   }));
+  router.get("/follow-ups", wrap(async (_request, response) => {
+    response.json({ data: { tasks: await new FollowUps(store()).list(actor(response)) } });
+  }));
+  router.post("/follow-ups/:id/complete", wrap(async (request, response) => {
+    const data = await new FollowUps(store()).complete(actor(response), identifier(request.params.id));
+    response.json({ data });
+  }));
   router.get("/follow-ups/:clientId/options", wrap(async (request, response) => {
     const accounts = store();
     const data = await accounts.firestore.runTransaction(tx =>
