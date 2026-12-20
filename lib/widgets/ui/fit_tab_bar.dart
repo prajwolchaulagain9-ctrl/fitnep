@@ -107,21 +107,26 @@ class _FitTab extends StatelessWidget {
           excludeSemantics: true,
           child: TextButton(
             onPressed: onPressed,
-            style: TextButton.styleFrom(
-              backgroundColor: selected ? colors.primaryContainer : null,
-              foregroundColor: selected
-                  ? colors.primary
-                  : colors.onSurfaceVariant,
-              minimumSize: const Size(0, 56),
-              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
-              shape: const RoundedRectangleBorder(
-                borderRadius: AppRadius.large,
-              ),
-              textStyle: theme.textTheme.labelSmall?.copyWith(
-                letterSpacing: 0,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              ),
-            ),
+            style:
+                TextButton.styleFrom(
+                  backgroundColor: selected ? colors.tertiaryContainer : null,
+                  minimumSize: const Size(0, 56),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 2,
+                    vertical: 8,
+                  ),
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: AppRadius.large,
+                  ),
+                  textStyle: theme.textTheme.labelSmall?.copyWith(
+                    letterSpacing: 0,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ).copyWith(
+                  foregroundColor: WidgetStatePropertyAll(
+                    selected ? colors.primary : colors.onSurfaceVariant,
+                  ),
+                ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

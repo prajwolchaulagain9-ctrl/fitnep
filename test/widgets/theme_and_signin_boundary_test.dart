@@ -120,6 +120,28 @@ void main() {
     for (final theme in [AppTheme.light, AppTheme.dark]) {
       final c = theme.colorScheme;
       expect(contrast(c.onSurface, c.surface), greaterThanOrEqualTo(4.5));
+      final input = theme.inputDecorationTheme;
+      final focusedFill = WidgetStateProperty.resolveAs(input.fillColor!, {
+        WidgetState.focused,
+      });
+      expect(contrast(c.onSurface, focusedFill), greaterThanOrEqualTo(4.5));
+      expect(
+        contrast(c.onSurfaceVariant, focusedFill),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(contrast(c.primary, focusedFill), greaterThanOrEqualTo(3));
+      expect(contrast(c.error, focusedFill), greaterThanOrEqualTo(3));
+      expect(
+        contrast(c.primary, c.tertiaryContainer),
+        greaterThanOrEqualTo(4.5),
+      );
+      final pressedFill = Color.alphaBlend(
+        theme.filledButtonTheme.style!.overlayColor!.resolve({
+          WidgetState.pressed,
+        })!,
+        c.primary,
+      );
+      expect(contrast(c.onPrimary, pressedFill), greaterThanOrEqualTo(4.5));
       expect(
         contrast(c.onSurfaceVariant, c.surface),
         greaterThanOrEqualTo(4.5),
@@ -179,6 +201,63 @@ void main() {
       greaterThanOrEqualTo(4.5),
     );
   });
+
+  for (final theme in [AppTheme.light, AppTheme.dark]) {
+    testWidgets(
+      'fields show focus and validation on a narrow ${theme.brightness.name} screen',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 640);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: Column(
+                children: [
+                  const TextField(
+                    decoration: InputDecoration(labelText: 'Name'),
+                  ),
+                  TextFormField(
+                    decoration: const InputDecoration(labelText: 'Email'),
+                    forceErrorText: 'Enter a valid email',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        final name = find.byType(InputDecorator).first;
+        final email = find.byType(InputDecorator).last;
+        final input = theme.inputDecorationTheme;
+        final idleFill = WidgetStateProperty.resolveAs(input.fillColor!, {});
+        final focusedFill = WidgetStateProperty.resolveAs(input.fillColor!, {
+          WidgetState.focused,
+        });
+        expect(focusedFill, isNot(idleFill));
+        expect(name, paints..rrect(color: idleFill));
+
+        await tester.tap(name);
+        await tester.enterText(find.byType(TextField).first, 'FitNep');
+        await tester.pumpAndSettle();
+        expect(name, paints..rrect(color: focusedFill));
+
+        await tester.tap(email);
+        await tester.pumpAndSettle();
+        expect(
+          email,
+          paints
+            ..rrect(color: focusedFill)
+            ..path(color: theme.colorScheme.error),
+        );
+        expect(name, paints..rrect(color: idleFill));
+        expect(find.text('Enter a valid email'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   test(
     'launcher appearance follows restored and selected theme modes',

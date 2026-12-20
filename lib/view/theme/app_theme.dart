@@ -141,6 +141,36 @@ abstract final class AppTheme {
           error: isLight ? const Color(0xFFB3262F) : const Color(0xFFFFB4AB),
         );
     final background = isLight ? AppColors.background : scheme.surface;
+    final fieldSurface = scheme.surfaceContainerHighest;
+    final focusedFieldSurface = Color.alphaBlend(
+      scheme.primary.withValues(alpha: isLight ? .10 : .12),
+      fieldSurface,
+    );
+    final fieldAccent = WidgetStateColor.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) {
+        return scheme.onSurface.withValues(alpha: .38);
+      }
+      if (states.contains(WidgetState.error)) return scheme.error;
+      if (states.contains(WidgetState.focused)) return scheme.primary;
+      return scheme.onSurfaceVariant;
+    });
+    final pressedTint = scheme.primary.withValues(alpha: .14);
+    final focusTint = scheme.primary.withValues(alpha: .12);
+    final hoverTint = scheme.primary.withValues(alpha: .06);
+    final surfaceOverlay = WidgetStateProperty<Color?>.fromMap({
+      WidgetState.disabled: null,
+      WidgetState.pressed: pressedTint,
+      WidgetState.focused: focusTint,
+      WidgetState.hovered: hoverTint,
+      WidgetState.any: null,
+    });
+    final filledOverlay = WidgetStateProperty<Color?>.fromMap({
+      WidgetState.disabled: null,
+      WidgetState.pressed: scheme.onPrimary.withValues(alpha: .14),
+      WidgetState.focused: scheme.onPrimary.withValues(alpha: .12),
+      WidgetState.hovered: scheme.onPrimary.withValues(alpha: .06),
+      WidgetState.any: null,
+    });
     final base = ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
@@ -221,6 +251,11 @@ abstract final class AppTheme {
           borderSide: BorderSide(color: color, width: width),
         );
     return base.copyWith(
+      // Ink responses also cover tappable cards, list rows and chips.
+      splashColor: pressedTint,
+      highlightColor: scheme.primary.withValues(alpha: .05),
+      focusColor: focusTint,
+      hoverColor: hoverTint,
       pageTransitionsTheme: PageTransitionsTheme(
         builders: {
           ...base.pageTransitionsTheme.builders,
@@ -256,9 +291,18 @@ abstract final class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: scheme.surfaceContainerHighest,
+        fillColor: WidgetStateColor.resolveWith(
+          (states) =>
+              !states.contains(WidgetState.disabled) &&
+                  states.contains(WidgetState.focused)
+              ? focusedFieldSurface
+              : fieldSurface,
+        ),
         hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 16),
         labelStyle: TextStyle(color: scheme.onSurfaceVariant),
+        floatingLabelStyle: WidgetStateTextStyle.resolveWith(
+          (states) => TextStyle(color: fieldAccent.resolve(states)),
+        ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 16,
@@ -268,10 +312,17 @@ abstract final class AppTheme {
         focusedBorder: border(scheme.primary, 1.5),
         errorBorder: border(scheme.error),
         focusedErrorBorder: border(scheme.error, 1.5),
-        prefixIconColor: scheme.onSurfaceVariant,
-        suffixIconColor: scheme.onSurfaceVariant,
+        prefixIconColor: fieldAccent,
+        suffixIconColor: fieldAccent,
       ),
-      filledButtonTheme: FilledButtonThemeData(style: buttonStyle),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: scheme.primary,
+        selectionColor: scheme.primary.withValues(alpha: .26),
+        selectionHandleColor: scheme.primary,
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: buttonStyle.copyWith(overlayColor: filledOverlay),
+      ),
       // FitNep screens use `FilledButton`. An `ElevatedButton` from a merged
       // contribution looks the same until it is replaced.
       elevatedButtonTheme: ElevatedButtonThemeData(
@@ -287,12 +338,14 @@ abstract final class AppTheme {
                 : scheme.onPrimary,
           ),
           elevation: const WidgetStatePropertyAll(0),
+          overlayColor: filledOverlay,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: buttonStyle.copyWith(
           foregroundColor: WidgetStatePropertyAll(scheme.onSurface),
           side: WidgetStatePropertyAll(BorderSide(color: scheme.outline)),
+          overlayColor: surfaceOverlay,
         ),
       ),
       textButtonTheme: TextButtonThemeData(
@@ -304,11 +357,14 @@ abstract final class AppTheme {
             fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
-        ),
+        ).copyWith(overlayColor: surfaceOverlay),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: ButtonStyle(overlayColor: surfaceOverlay),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: scheme.surfaceContainerHighest,
-        selectedColor: scheme.primaryContainer,
+        selectedColor: scheme.tertiaryContainer,
         // A chosen chip differs by more than its fill.
         side: WidgetStateBorderSide.resolveWith(
           (states) => BorderSide(
@@ -327,17 +383,18 @@ abstract final class AppTheme {
         style: ButtonStyle(
           backgroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.selected)
-                ? scheme.primaryContainer
+                ? scheme.tertiaryContainer
                 : null,
           ),
           foregroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.disabled)
                 ? null
                 : states.contains(WidgetState.selected)
-                ? scheme.onPrimaryContainer
+                ? scheme.onTertiaryContainer
                 : scheme.onSurface,
           ),
           side: WidgetStatePropertyAll(BorderSide(color: scheme.outline)),
+          overlayColor: surfaceOverlay,
         ),
       ),
       badgeTheme: BadgeThemeData(
@@ -347,6 +404,9 @@ abstract final class AppTheme {
       popupMenuTheme: PopupMenuThemeData(
         color: scheme.surfaceContainer,
         shape: menuShape,
+      ),
+      menuButtonTheme: MenuButtonThemeData(
+        style: ButtonStyle(overlayColor: surfaceOverlay),
       ),
       menuTheme: MenuThemeData(
         style: MenuStyle(
@@ -382,6 +442,8 @@ abstract final class AppTheme {
       listTileTheme: ListTileThemeData(
         textColor: scheme.onSurface,
         iconColor: scheme.onSurfaceVariant,
+        selectedColor: scheme.primary,
+        selectedTileColor: scheme.tertiaryContainer,
         // Smaller than the 16 px title, so a row reads title first.
         subtitleTextStyle: textTheme.bodyMedium?.copyWith(
           fontSize: 14,
@@ -405,6 +467,9 @@ abstract final class AppTheme {
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: scheme.primary,
         foregroundColor: scheme.onPrimary,
+        splashColor: filledOverlay.resolve({WidgetState.pressed}),
+        focusColor: filledOverlay.resolve({WidgetState.focused}),
+        hoverColor: filledOverlay.resolve({WidgetState.hovered}),
         shape: const StadiumBorder(),
         extendedTextStyle: const TextStyle(
           fontFamily: 'Inter',
