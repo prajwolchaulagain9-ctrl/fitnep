@@ -39,6 +39,8 @@ dependencies:
   image_cropper: ^8.0.1
   shared_preferences: ^2.3.3
   date_field: ^7.0.0
+  flutter_slidable: ^5.2.0
+  flutter_spinkit: ^5.2.2
 
 dev_dependencies:
   flutter_test:
