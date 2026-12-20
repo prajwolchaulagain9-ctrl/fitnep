@@ -26,6 +26,68 @@ FakeSupportChatServer _clientServer() => FakeSupportChatServer(
 );
 
 void main() {
+  const attachmentDetails = {
+    'file_name': 'Care notes.pdf',
+    'content_type': 'application/pdf',
+    'size_bytes': 510,
+  };
+  final attachmentMessage = {
+    ...chatText(
+      'attachment-1',
+      'Unused text',
+      sender: 'staff-1',
+      role: 'staff',
+    ),
+    'type': 'attachment',
+    'attachment': attachmentDetails,
+  }..remove('text');
+
+  test(
+    'chat history parses text, meal photos, and file metadata together',
+    () async {
+      final server = _clientServer()
+        ..pages = {
+          null: (
+            [
+              chatText('m1', 'Here is the plan'),
+              chatPhoto('meal-1'),
+              attachmentMessage,
+            ],
+            'older-page',
+          ),
+        };
+      final page = await server.repository.history('asha', viewerId: 'asha');
+      expect(page.nextBefore, 'older-page');
+      expect(page.messages[0].text, 'Here is the plan');
+      expect(page.messages[1].photoRecordId, 'meal-1');
+      expect(page.messages[1].attachment, isNull);
+      final message = page.messages[2];
+      expect(message.id, 'attachment-1');
+      expect(message.fromClient, isFalse);
+      expect(message.attachment?.fileName, 'Care notes.pdf');
+      expect(message.attachment?.contentType, 'application/pdf');
+      expect(message.attachment?.sizeBytes, 510);
+      expect(message.photoRecordId, isNull);
+    },
+  );
+
+  test('attachment messages reject missing and invalid metadata', () {
+    for (final details in [
+      null,
+      {...attachmentDetails, 'file_name': ' '},
+      {...attachmentDetails, 'size_bytes': 0},
+      {...attachmentDetails, 'size_bytes': '510'},
+    ]) {
+      expect(
+        () => SupportChatMessage.fromJson({
+          ...attachmentMessage,
+          'attachment': details,
+        }),
+        throwsFormatException,
+      );
+    }
+  });
+
   testWidgets('the client reads staff replies and sends a message', (
     tester,
   ) async {

@@ -4002,6 +4002,40 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(newest.next_before, newest.messages[0].id);
   });
 
+  it("pages attachment metadata only for opted-in Support Chat participants", async () => {
+    await openChat();
+    const older = (await sendChat("client", "Before the file").expect(201)).body.data.message;
+    const conversation = db.doc("conversations/client");
+    const attachmentId = "a".repeat(64);
+    const attachment = { file_name: "Care notes.pdf", content_type: "application/pdf", size_bytes: 510 };
+    const createdAt = Timestamp.now();
+    const batch = db.batch();
+    batch.create(conversation.collection("messages").doc(attachmentId), {
+      kind: "support_chat_message", client_id: "client", type: "attachment", sequence: 2,
+      sender_id: "staff", sender_role: "staff", sender_name: "FitNep staff", created_at: createdAt,
+      attachment: { ...attachment, storage_key: "private-key" },
+    });
+    batch.update(conversation, { message_count: 2, last_message_at: createdAt, last_staff_message_at: createdAt });
+    await batch.commit();
+    const newer = (await sendChat("staff", "After the file").expect(201)).body.data.message;
+
+    const legacyPage = (await chatHistory("client").expect(200)).body.data;
+    assert.deepEqual(legacyPage, { messages: [older, newer], next_before: null });
+    const response = await chatHistory("staff", { include_attachments: "true", limit: "2" })
+      .expect("Cache-Control", "no-store").expect(200);
+    assert.deepEqual(response.body.data, {
+      messages: [{
+        id: attachmentId, type: "attachment", sender_id: "staff", sender_role: "staff",
+        sender_name: "FitNep staff", created_at: createdAt.toDate().toISOString(), attachment,
+      }, newer],
+      next_before: attachmentId,
+    });
+    const previousPage = (await chatHistory("staff", { include_attachments: "true", before: attachmentId })
+      .expect(200)).body.data;
+    assert.deepEqual(previousPage, { messages: [older], next_before: null });
+    denied(await chatHistory("other", { include_attachments: "true" }));
+  });
+
   it("refuses invalid cursors and page sizes without reading or auditing", async () => {
     await openChat();
     await sendChat("client", "Hello").expect(201);

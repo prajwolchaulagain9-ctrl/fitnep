@@ -147,15 +147,14 @@ export function messageFingerprint(text: string): string {
 }
 
 /**
- * Fields that only meal-photo messages have. A document without `type` that
- * carries any of them is not a legacy text message.
+ * A document without `type` that carries file metadata is not a legacy text message.
  */
-const mealPhotoOnlyFields = ["photo_record_id", "content_type", "meal", "photo_recorded_at", "photo"] as const;
+const nonTextFields = ["attachment", "photo_record_id", "content_type", "meal", "photo_recorded_at", "photo"] as const;
 
 /**
  * Whether a stored document is a legacy text message: one with no `type`
  * field at all (not `type: null` or another value), the full text-message
- * structure including its request fingerprint, and no meal-photo fields.
+ * structure including its request fingerprint, and no attachment or meal-photo fields.
  * The service always stores `type`; this keeps older or hand-restored text
  * messages readable as `type: "text"` everywhere, while malformed or unknown
  * documents stay invalid.
@@ -163,7 +162,7 @@ const mealPhotoOnlyFields = ["photo_record_id", "content_type", "meal", "photo_r
 function isLegacyTextMessage(data: Record<string, unknown>): boolean {
   return !Object.prototype.hasOwnProperty.call(data, "type") &&
     typeof data.request_fingerprint === "string" && /^[a-f0-9]{64}$/.test(data.request_fingerprint) &&
-    mealPhotoOnlyFields.every(field => !Object.prototype.hasOwnProperty.call(data, field));
+    nonTextFields.every(field => !Object.hasOwn(data, field));
 }
 
 /**
@@ -176,6 +175,7 @@ export function toSupportChatMessage(
 ): SupportChatMessage | null {
   if (!data || data.kind !== supportChatMessageKind || data.client_id !== clientId ||
       (data.type !== "text" && !isLegacyTextMessage(data)) ||
+      Object.hasOwn(data, "attachment") ||
       !Number.isSafeInteger(data.sequence) || (data.sequence as number) < 1 ||
       typeof data.sender_id !== "string" || !data.sender_id ||
       (data.sender_role !== "client" && data.sender_role !== "staff") ||
@@ -237,7 +237,25 @@ export interface SupportChatPhotoMessage {
   created_at: string;
 }
 
-export type SupportChatTimelineMessage = SupportChatMessage | SupportChatPhotoMessage;
+export const attachmentMessageType = "attachment";
+const attachmentContentTypes = [...photoContentTypes, "application/pdf"];
+
+export interface SupportChatAttachmentMessage {
+  id: string;
+  type: typeof attachmentMessageType;
+  sequence: number;
+  sender_id: string;
+  sender_role: SupportChatSenderRole;
+  sender_name: string;
+  created_at: string;
+  attachment: {
+    file_name: string;
+    content_type: string;
+    size_bytes: number;
+  };
+}
+
+export type SupportChatTimelineMessage = SupportChatMessage | SupportChatPhotoMessage | SupportChatAttachmentMessage;
 
 /**
  * The photo message ID: one photo record always gives the same message, so a
@@ -396,13 +414,47 @@ export class SupportChatPhotoMessageWriter {
   }
 }
 
-/** Either kind of stored message, or null. Not used by any route until history shows photos (B5 step 3). */
+/** Projects attachment metadata only. The message ID identifies the file within the conversation. */
+function toSupportChatAttachmentMessage(
+  id: string, clientId: string, data: Record<string, unknown>,
+): SupportChatAttachmentMessage | null {
+  const { attachment, sender_id, sender_role, sender_name, created_at, sequence } = data;
+  if (data.kind !== supportChatMessageKind || data.client_id !== clientId ||
+      typeof sender_id !== "string" || !sender_id ||
+      (sender_role !== "client" && sender_role !== "staff") ||
+      (sender_role === "client" && sender_id !== clientId) ||
+      typeof sender_name !== "string" || !(created_at instanceof Timestamp) ||
+      typeof sequence !== "number" || !Number.isSafeInteger(sequence) || sequence < 1 ||
+      !attachment || typeof attachment !== "object" || Array.isArray(attachment)) {
+    return null;
+  }
+  const { file_name, content_type, size_bytes } = attachment as Record<string, unknown>;
+  if (typeof file_name !== "string" || !file_name || file_name !== file_name.trim() ||
+      file_name.length > 255 || file_name === "." || file_name === ".." ||
+      !isWellFormedUtf16(file_name) || hasUnsupportedCharacter(file_name) || /[\\/\t\n]/.test(file_name) ||
+      typeof content_type !== "string" || !attachmentContentTypes.includes(content_type) ||
+      typeof size_bytes !== "number" || !Number.isSafeInteger(size_bytes) || size_bytes < 1) {
+    return null;
+  }
+  return {
+    id, type: attachmentMessageType, sequence, sender_id, sender_role, sender_name,
+    created_at: created_at.toDate().toISOString(),
+    attachment: { file_name, content_type, size_bytes },
+  };
+}
+
+/** Converts a stored message to its public history fields, or null for an invalid record. */
 export function toSupportChatTimelineMessage(
   id: string, clientId: string, data: Record<string, unknown> | undefined,
 ): SupportChatTimelineMessage | null {
-  return data?.type === mealPhotoMessageType
-    ? toSupportChatPhotoMessage(id, clientId, data)
-    : toSupportChatMessage(id, clientId, data);
+  switch (data?.type) {
+    case mealPhotoMessageType:
+      return toSupportChatPhotoMessage(id, clientId, data);
+    case attachmentMessageType:
+      return toSupportChatAttachmentMessage(id, clientId, data);
+    default:
+      return toSupportChatMessage(id, clientId, data);
+  }
 }
 
 /**
@@ -454,18 +506,20 @@ export function nextRateLog(
  */
 export const maxHistoryPageSize = 50;
 const historyCursorPattern = /^[a-f0-9]{64}$/;
-export const historyQueryKeys = ["before", "limit"] as const;
+export const historyQueryKeys = ["before", "limit", "include_attachments"] as const;
 
 export const historyQueryErrors = {
-  keys: "Use only the before and limit parameters.",
+  keys: "Use only the before, limit and include_attachments parameters.",
   before: "Supply a valid before value.",
   limit: `Supply a page size from 1 to ${maxHistoryPageSize}.`,
+  attachments: "Use true to include attachments.",
 } as const;
 
 export interface HistoryQuery {
   /** The opaque cursor: a message ID in this conversation. */
   before?: string;
   limit: number;
+  includeAttachments?: true;
 }
 
 export function parseHistoryQuery(query: unknown): HistoryQuery {
@@ -488,6 +542,10 @@ export function parseHistoryQuery(query: unknown): HistoryQuery {
     if (limit === undefined || limit > maxHistoryPageSize) throw new AccountInputError(historyQueryErrors.limit);
     parsed.limit = limit;
   }
+  if (values.include_attachments !== undefined) {
+    if (values.include_attachments !== "true") throw new AccountInputError(historyQueryErrors.attachments);
+    parsed.includeAttachments = true;
+  }
   return parsed;
 }
 
@@ -499,7 +557,8 @@ export type SupportChatStateResponse =
 /** A message as the public API returns it: no `sequence`. */
 export type PublicSupportChatMessage =
   | Omit<SupportChatMessage, "sequence">
-  | Omit<SupportChatPhotoMessage, "sequence">;
+  | Omit<SupportChatPhotoMessage, "sequence">
+  | Omit<SupportChatAttachmentMessage, "sequence">;
 
 export function publicSupportChatMessage(message: SupportChatTimelineMessage): PublicSupportChatMessage {
   const { sequence: _sequence, ...rest } = message;
@@ -547,11 +606,12 @@ export class SupportChatMessageService {
 
   /**
    * One page of history (`GET /support-chat/:clientId/messages`), oldest first:
-   * text and meal-photo messages (B5). Same authorization as the state; locked
+   * text, meal photos, and attachments when requested. Same authorization as the state; locked
    * is 409 `support-chat-locked`. Each read writes one `chat.read` event naming
    * the returned message IDs only.
    *
-   * Visibility: the client sees every message. Staff see meal-photo messages
+   * Clients that do not request attachments still receive text and meal photos.
+   * Staff see meal-photo messages
    * only while the client's Share meal photos is on; otherwise those messages
    * are left out entirely. Stored documents that are not valid messages are
    * left out too, never returned raw; a sequence that is not a whole number
@@ -568,7 +628,7 @@ export class SupportChatMessageService {
   history(
     actor: AuthenticatedUser, clientId: string, query: unknown, correlationId: string,
   ): Promise<SupportChatHistoryPage> {
-    const { before, limit } = parseHistoryQuery(query);
+    const { before, limit, includeAttachments } = parseHistoryQuery(query);
     const messages = this.db.collection(supportChatCollection).doc(clientId).collection("messages");
     return runSupportChatTransaction(this.db, async transaction => {
       await this.chat.authorize(transaction, actor, clientId, "read");
@@ -592,7 +652,8 @@ export class SupportChatMessageService {
           if (!Number.isSafeInteger(sequence) || sequence < 1) throw new SupportChatUnavailableError();
           cursor = sequence;
           const message = toSupportChatTimelineMessage(document.id, clientId, document.data());
-          if (!message || (message.type === mealPhotoMessageType && !showPhotos)) continue;
+          if (!message || (message.type === mealPhotoMessageType && !showPhotos) ||
+              (message.type === attachmentMessageType && !includeAttachments)) continue;
           visible.push(message);
           if (visible.length > limit) break;
         }

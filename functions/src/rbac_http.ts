@@ -265,7 +265,7 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   router.get("/support-chat/:clientId/messages", wrap(async (request, response) => {
     const page = await supportChat().history(actor(response), identifier(request.params.clientId), request.query,
       response.locals.correlationId);
-    response.json({ data: page });
+    response.set("Cache-Control", "no-store").json({ data: page });
   }));
   router.post("/support-chat/:clientId/messages", wrap(async (request, response) => {
     const { message, created } = await supportChat()

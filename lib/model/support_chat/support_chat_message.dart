@@ -4,6 +4,38 @@ const maxSupportChatMessageLength = 2000;
 
 int supportChatMessageLength(String text) => text.trim().runes.length;
 
+/// File metadata from chat history. Access to the file uses the message ID.
+class SupportChatAttachment {
+  const SupportChatAttachment({
+    required this.fileName,
+    required this.contentType,
+    required this.sizeBytes,
+  });
+
+  factory SupportChatAttachment.fromJson(Object? json) {
+    if (json
+        case {
+          'file_name': final String fileName,
+          'content_type': final String contentType,
+          'size_bytes': final int sizeBytes,
+        }
+        when fileName.trim().isNotEmpty &&
+            contentType.trim().isNotEmpty &&
+            sizeBytes > 0) {
+      return SupportChatAttachment(
+        fileName: fileName,
+        contentType: contentType,
+        sizeBytes: sizeBytes,
+      );
+    }
+    throw const FormatException('Invalid Support Chat attachment.');
+  }
+
+  final String fileName;
+  final String contentType;
+  final int sizeBytes;
+}
+
 /// One message of a client's Support Chat, as the API returns it. The server
 /// decides the order and which messages the reader may see.
 class SupportChatMessage {
@@ -15,6 +47,7 @@ class SupportChatMessage {
     required this.createdAt,
     this.text,
     this.photoRecordId,
+    this.attachment,
   });
 
   /// Throws a [FormatException] when a required field is missing.
@@ -30,7 +63,11 @@ class SupportChatMessage {
       final text = json['type'] == 'text' ? json['text'] : null;
       final photo = json['type'] == 'meal_photo' ? json['photo'] : null;
       final recordId = photo is Map ? photo['record_id'] : null;
-      if (createdAt != null && (text is String || recordId is String)) {
+      final attachment = json['type'] == 'attachment'
+          ? SupportChatAttachment.fromJson(json['attachment'])
+          : null;
+      if (createdAt != null &&
+          (text is String || recordId is String || attachment != null)) {
         return SupportChatMessage(
           id: id,
           senderId: senderId,
@@ -39,6 +76,7 @@ class SupportChatMessage {
           createdAt: createdAt,
           text: text is String ? text : null,
           photoRecordId: recordId is String ? recordId : null,
+          attachment: attachment,
         );
       }
     }
@@ -51,11 +89,14 @@ class SupportChatMessage {
   final String senderName;
   final DateTime createdAt;
 
-  /// The message text, or null for a meal photo.
+  /// The message text, if this is a text message.
   final String? text;
 
   /// The meal-photo record this message shows, or null for text.
   final String? photoRecordId;
+
+  /// A general chat attachment. Tracked meal photos use [photoRecordId].
+  final SupportChatAttachment? attachment;
 }
 
 /// Messages oldest first; [nextBefore] is the opaque cursor for older ones.
