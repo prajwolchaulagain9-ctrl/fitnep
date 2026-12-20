@@ -258,7 +258,7 @@ void main() {
       expect(find.text('Breakfast'), findsOneWidget);
       expect(find.text('Scheduled 07:30'), findsOneWidget);
       expect(find.text('Followed'), findsOneWidget);
-      expect(find.text('Partly Followed'), findsOneWidget);
+      expect(find.text('Partly followed'), findsOneWidget);
       expect(find.text('Replaced'), findsOneWidget);
       expect(find.text('Skipped'), findsOneWidget);
       expect(find.text('Pending'), findsOneWidget);
@@ -284,7 +284,7 @@ void main() {
 
       await tester.tap(find.text('Edit history (1)'));
       await tester.pumpAndSettle();
-      expect(find.text('Partly Followed -> Followed'), findsOneWidget);
+      expect(find.text('Partly followed -> Followed'), findsOneWidget);
       expect(find.text('Note: Half -> Ate all'), findsOneWidget);
       expect(find.text('Photo updated'), findsOneWidget);
     },

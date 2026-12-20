@@ -67,13 +67,3 @@ DietitianAgendaSummary summarizeDietitianAgenda(
     nextUpcoming: next,
   );
 }
-
-/// The first name for a greeting, skipping a leading "Dt." title.
-String? dietitianFirstName(String fullName) {
-  final words = fullName
-      .trim()
-      .split(RegExp(r'\s+'))
-      .where((word) => word.isNotEmpty && word.toLowerCase() != 'dt.')
-      .toList();
-  return words.isEmpty ? null : words.first;
-}

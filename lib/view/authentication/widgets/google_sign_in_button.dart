@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../constants/app_assets.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 class GoogleSignInButton extends StatelessWidget {
   const GoogleSignInButton({
@@ -16,18 +17,12 @@ class GoogleSignInButton extends StatelessWidget {
   Widget build(BuildContext context) => OutlinedButton.icon(
     onPressed: onPressed,
     style: OutlinedButton.styleFrom(
-      minimumSize: const Size(double.infinity, 52),
+      minimumSize: const Size(double.infinity, AppSizes.button),
       foregroundColor: Theme.of(context).colorScheme.onSurface,
-      backgroundColor: Theme.of(context).colorScheme.surface,
       side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-      textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
     icon: isLoading
-        ? const SizedBox.square(
-            dimension: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          )
+        ? const FitSpinner()
         : Image.asset(
             AppAssets.googleLogo,
             width: 20,

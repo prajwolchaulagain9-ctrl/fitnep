@@ -205,7 +205,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
           fields.add(
             NotificationDestinationField(
               label: submittedAt == null ? 'Last saved' : 'Submitted on',
-              value: DateFormat.yMMMMd().add_jm().format(savedAt.toLocal()),
+              value: DateFormat.yMMMd().add_jm().format(savedAt.toLocal()),
             ),
           );
         }

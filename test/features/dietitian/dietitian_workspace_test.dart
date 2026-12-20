@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:fitnep/view/shared/top_back_button.dart';
+import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/model/consultations/consultation.dart';
 import 'package:fitnep/model/notifications/notification_destination_record.dart';
 import 'package:fitnep/model/shared/nepal_time.dart';
@@ -7,7 +9,6 @@ import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/view/authorization/pages/assigned_clients_page.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/pages/profile_page.dart';
-import 'package:fitnep/view/authorization/pages/role_home_page.dart';
 import 'package:fitnep/view/consultations/pages/dietitian_consultation_agenda_page.dart';
 import 'package:fitnep/view/dietitian/pages/dietitian_client_page.dart';
 import 'package:fitnep/view/dietitian/pages/dietitian_home_page.dart';
@@ -17,7 +18,10 @@ import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/shared/role_dashboard_app_bar.dart';
+import 'package:fitnep/view/shared/role_menu.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/viewmodel/account/own_profile_controller.dart'
+    show greetingName;
 import 'package:fitnep/viewmodel/authorization/account_session.dart';
 import 'package:fitnep/viewmodel/dietitian/dietitian_dashboard_summary.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
@@ -68,9 +72,9 @@ void main() {
     });
 
     test('greeting name skips the Dt. title', () {
-      expect(dietitianFirstName('Dt. Pratik Ojha'), 'Pratik');
-      expect(dietitianFirstName('Anjana Gautam'), 'Anjana');
-      expect(dietitianFirstName('  '), isNull);
+      expect(greetingName('Dt. Pratik Ojha'), 'Pratik');
+      expect(greetingName('Anjana Gautam'), 'Anjana');
+      expect(greetingName('  '), isNull);
     });
   });
 
@@ -119,6 +123,12 @@ void main() {
           find.byType(DietitianBottomNavigation),
         );
         expect(bar.current, tab);
+        // Tabs are not deeper pages: no back arrow.
+        expect(
+          find.byKey(TopBackButton.buttonKey),
+          findsNothing,
+          reason: tab.label,
+        );
         expect(tester.takeException(), isNull);
       }
 
@@ -153,7 +163,6 @@ void main() {
         findsNothing,
       );
       expect(find.byType(Drawer), findsNothing);
-      expect(find.byType(RoleNavigationDrawer), findsNothing);
       expect(find.byTooltip('Open navigation menu'), findsNothing);
       expect(find.byTooltip('Sign out'), findsOneWidget);
       expect(find.text('Dietitian dashboard'), findsOneWidget);
@@ -223,12 +232,27 @@ void main() {
         DietitianApi(),
         AppRoutes.dietitianHome,
       );
+      // The avatar opens the account menu. Its Sign out asks first, like
+      // the one in Profile.
       await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ProfileAvatarButton.signOutItemKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sign_out_dialog')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sign_out_cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ProfileAvatarButton.signOutItemKey), findsNothing);
+      expect(router.routeInformationProvider.value.uri.path, '/dietitian/home');
+      await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       expect(
         router.routeInformationProvider.value.uri.path,
         '/account/profile',
       );
+      // Sign out also stays in Profile's top bar.
+      expect(find.byTooltip('Sign out'), findsOneWidget);
       expect(find.byType(ProfilePage), findsOneWidget);
       expect(
         tester
@@ -333,11 +357,11 @@ void main() {
     expect(find.text('AS'), findsOneWidget);
     expect(find.text('asha@example.test'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Meal Adherence'),
+      find.text('Meal adherence'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Meal Adherence'), findsOneWidget);
+    expect(find.text('Meal adherence'), findsOneWidget);
     expect(
       api.paths,
       contains('dietitian/assigned-clients/client-1/meal-adherence'),
@@ -362,6 +386,8 @@ void main() {
     expect(api.paths, contains('clients/client-1/onboarding'));
     expect(api.paths, contains('clients/client-1/consultations'));
 
+    await tester.ensureVisible(records);
+    await tester.pumpAndSettle();
     await tester.tap(records);
     await tester.pumpAndSettle();
     expect(find.byType(ClientRecordsPage), findsOneWidget);

@@ -192,23 +192,25 @@ class LibraryMealDraft {
 
   /// Meal content copied from a plan meal: name, note, a guessed type and
   /// each food's ID and quantity. Plan-only details (schedule slots,
-  /// nutrition refresh flags) are left out; nothing about the client is
-  /// part of a plan meal.
+  /// nutrition refresh flags, preparation notes) and manually added foods
+  /// are left out: the library holds catalogue and custom foods only.
+  /// Nothing about the client is part of a plan meal.
   factory LibraryMealDraft.fromPlanMeal(DietPlanMeal meal) => LibraryMealDraft(
     title: meal.title,
     note: meal.note,
     mealType: LibraryMealType.fromMealName(meal.title),
     foods: List.unmodifiable([
       for (final food in meal.foods)
-        DietPlanFood(
-          foodId: food.foodId,
-          name: food.name,
-          unit: food.unit,
-          amount: food.amount,
-          amountText: food.amountText,
-          nutrition: food.nutrition,
-          allergenTags: food.allergenTags,
-        ),
+        if (!food.isManual)
+          DietPlanFood(
+            foodId: food.foodId,
+            name: food.name,
+            unit: food.unit,
+            amount: food.amount,
+            amountText: food.amountText,
+            nutrition: food.nutrition,
+            allergenTags: food.allergenTags,
+          ),
     ]),
   );
 

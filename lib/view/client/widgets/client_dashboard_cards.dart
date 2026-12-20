@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../model/authorization/account.dart';
 import '../../../model/client/meal_adherence.dart';
@@ -9,128 +8,32 @@ import '../../../model/client/client_meals.dart';
 import '../../../repo/authorization/published_diet_plan_cache.dart';
 import '../../../viewmodel/client/client_daily_meals.dart';
 import '../../../viewmodel/client/offline_published_plan.dart';
-import '../../../widgets/empty_state_widget.dart';
-import '../../../widgets/loading_message.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../routes/app_routes.dart';
 import '../../authorization/widgets/diet_plan_meal_widgets.dart';
+import '../../shared/day_stepper.dart';
+import '../../shared/status_badges.dart';
 import 'meal_photo_picker_button.dart';
 
-class ClientActivityCard extends StatelessWidget {
-  const ClientActivityCard({
-    super.key,
-    required this.clientId,
-    required this.weight,
-    required this.onOpenWeightHistory,
-    required this.onOpenNutrition,
-  });
-
-  final String clientId;
-  final String? weight;
-  final VoidCallback onOpenWeightHistory;
-  final VoidCallback onOpenNutrition;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 12,
-        children: [
-          const ClientDashboardSectionTitle('Today’s activity'),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final tiles = [
-                _ActivityTile(
-                  icon: Icons.monitor_weight_outlined,
-                  title: 'Weight',
-                  value: weight ?? 'Not recorded at setup',
-                  actionLabel: 'Weight history',
-                  onTap: onOpenWeightHistory,
-                ),
-                _ActivityTile(
-                  icon: Icons.restaurant_menu_rounded,
-                  title: 'Diet plan',
-                  value: 'View nutrition',
-                  onTap: onOpenNutrition,
-                ),
-              ];
-              if (constraints.maxWidth < 246 ||
-                  MediaQuery.textScalerOf(context).scale(16) > 26) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 8,
-                  children: tiles,
-                );
-              }
-              return IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 8,
-                  children: [for (final tile in tiles) Expanded(child: tile)],
-                ),
-              );
-            },
-          ),
-          ClientDailyMealsCard(clientId: clientId),
-          const _ActivityPreview(
-            icon: Icons.directions_walk_outlined,
-            title: 'Device activity',
-            content: Text('Steps, distance and active minutes coming soon.'),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-class ClientDailyMealsCard extends StatelessWidget {
-  const ClientDailyMealsCard({
-    required this.clientId,
-    this.onOpenMeals,
-    super.key,
-  });
-
-  final String clientId;
-  final VoidCallback? onOpenMeals;
-
-  @override
-  Widget build(BuildContext context) => _ActivityPreview(
-    icon: Icons.schedule_outlined,
-    title: 'Meals',
-    onTap: onOpenMeals,
-    content: ClientDailyMeals(clientId: clientId, isPreview: true),
-  );
-}
-
+/// Opens the Meals page from My Plan, also in the saved-plan view offline.
 class ClientMealsShortcut extends StatelessWidget {
   const ClientMealsShortcut({required this.onTap, super.key});
 
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => FitCard(
-    padding: EdgeInsets.zero,
-    child: ListTile(
-      leading: const IconBadge(icon: Icons.schedule_outlined),
-      title: const Text('Meals'),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: onTap,
-    ),
+  Widget build(BuildContext context) => FitActionCard(
+    icon: Icons.schedule_outlined,
+    title: 'Meals',
+    subtitle: 'Today’s meals, how you followed them and your photos.',
+    onTap: onTap,
   );
 }
 
+/// The client's planned meals for one day, with how each one was followed.
 class ClientDailyMeals extends ConsumerStatefulWidget {
-  const ClientDailyMeals({
-    required this.clientId,
-    this.isPreview = false,
-    this.savedPlan,
-    super.key,
-  });
+  const ClientDailyMeals({required this.clientId, this.savedPlan, super.key});
 
   final String clientId;
-  final bool isPreview;
   final SavedPublishedDietPlan? savedPlan;
 
   @override
@@ -180,8 +83,7 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
           );
     final date = selectedDate ?? schedule.value?.date;
     final saved =
-        !widget.isPreview &&
-            canShowSavedPlan(schedule.asError?.error) &&
+        canShowSavedPlan(schedule.asError?.error) &&
             schedule.value?.date == date
         ? schedule.value
         : null;
@@ -205,71 +107,40 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
       spacing: 8,
       children: [
         if (calendarDate != null)
-          Row(
-            children: [
-              IconButton(
-                tooltip: 'Previous day',
-                onPressed: step(-1),
-                icon: const Icon(Icons.chevron_left),
-              ),
-              Expanded(
-                child: Semantics(
-                  liveRegion: true,
-                  child: Column(
-                    children: [
-                      Text(
-                        MaterialLocalizations.of(context)
-                            .formatFullDate(calendarDate),
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.labelLarge,
-                      ),
-                      if (planDay != null)
-                        Text(
-                          'Plan Day $planDay',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.labelMedium,
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Next day',
-                onPressed: step(1),
-                icon: const Icon(Icons.chevron_right),
-              ),
-            ],
+          DayStepper(
+            label: MaterialLocalizations.of(context)
+                .formatFullDate(calendarDate),
+            caption: planDay == null ? null : 'Plan Day $planDay',
+            onPrevious: step(-1),
+            onNext: step(1),
           ),
         if (saved != null)
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            children: [
-              const Text('Offline · showing saved meals'),
-              TextButton(
-                onPressed: () => ref.invalidate(provider),
-                child: const Text('Refresh meals'),
-              ),
-            ],
+          FitNotice(
+            tone: FitTone.warning,
+            icon: Icons.cloud_off_outlined,
+            message: 'Offline · showing saved meals',
+            action: TextButton(
+              onPressed: () => ref.invalidate(provider),
+              child: const Text('Refresh meals'),
+            ),
           ),
         (saved == null ? schedule : AsyncData(saved)).when(
           skipLoadingOnRefresh:
               schedule.hasValue && schedule.value?.date == date,
-          loading: () => const LoadingMessage(message: 'Loading meals…'),
-          error: (error, _) => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Could not load meals.'),
-              if (clientMealLoadHelp(error) case final message?) Text(message),
-              TextButton(
-                onPressed: () => ref.invalidate(provider),
-                child: const Text('Try again'),
-              ),
-            ],
-          ),
+          loading: () => const FitLoadingState(label: 'Loading meals…'),
+          error: (error, _) {
+            final help = clientMealLoadHelp(error);
+            return FitInlineError(
+              title: help == null ? null : 'Could not load meals.',
+              message: help ?? 'Could not load meals.',
+              onRetry: () => ref.invalidate(provider),
+            );
+          },
           data: (schedule) {
             if (schedule.startUnavailable) {
-              return const Text('Your diet plan start date is unavailable.');
+              return const _NoMeals(
+                'Your diet plan start date is unavailable.',
+              );
             }
             final date = schedule.date;
             final period = schedule.period;
@@ -277,28 +148,23 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
                 (date != null &&
                     period != null &&
                     date.compareTo(period.start) < 0)) {
-              return const Text('Your diet plan has not started yet.');
+              return const _NoMeals('Your diet plan has not started yet.');
             }
             if (date != null &&
                 period != null &&
                 date.compareTo(period.end) > 0) {
-              return const Text('Your diet plan has ended.');
+              return const _NoMeals('Your diet plan has ended.');
             }
             final day = schedule.day;
             if (day == null || day.meals.isEmpty) {
-              return const EmptyStateWidget(
-                icon: Icons.event_busy_outlined,
-                title: 'No meals scheduled',
-                subtitle: 'There are no meals assigned to you for this day.',
+              return const _NoMeals(
+                'No meals scheduled',
+                message: 'There are no meals assigned to you for this day.',
               );
             }
             final isToday = schedule.date == schedule.today;
-            final canMark =
-                !widget.isPreview &&
-                isToday &&
-                saved == null &&
-                savedPlan == null;
-            final editWindowMessage = !widget.isPreview && !isToday
+            final canMark = isToday && saved == null && savedPlan == null;
+            final editWindowMessage = !isToday
                 ? (date != null &&
                           schedule.today != null &&
                           date.compareTo(schedule.today!) < 0
@@ -309,12 +175,8 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
               key: ValueKey((clientId, day.planId, day.version, day.date)),
               clientId: clientId,
               day: day,
-              isPreview: widget.isPreview,
               showStatus: savedPlan == null,
               editWindowMessage: editWindowMessage,
-              readOnlyMessage: widget.isPreview
-                  ? 'Meal tracking is view-only in preview.'
-                  : editWindowMessage,
               onSave: canMark
                   ? (mealKey, adherence, note, edit) =>
                         ref.read(saveClientMealStatusProvider)(
@@ -341,20 +203,16 @@ class _DailyMealContent extends StatefulWidget {
   const _DailyMealContent({
     required this.clientId,
     required this.day,
-    required this.isPreview,
     required this.showStatus,
     required this.editWindowMessage,
-    required this.readOnlyMessage,
     required this.onSave,
     super.key,
   });
 
   final String clientId;
   final ClientMealDay day;
-  final bool isPreview;
   final bool showStatus;
   final String? editWindowMessage;
-  final String? readOnlyMessage;
   final Future<ClientMealSaveResult> Function(
     String mealKey,
     MealAdherenceStatus adherence,
@@ -368,11 +226,9 @@ class _DailyMealContent extends StatefulWidget {
 }
 
 class _DailyMealContentState extends State<_DailyMealContent> {
-  static const _previewMealCount = 4;
   static const _adherenceService = MealAdherenceService();
 
   final _confirmedRecords = <String, ClientMealRecord>{};
-  bool _showAllMeals = false;
 
   ClientMealRecord? _recordFor(String mealKey) {
     final confirmed = _confirmedRecords[mealKey];
@@ -437,10 +293,6 @@ class _DailyMealContentState extends State<_DailyMealContent> {
       overrides: _confirmedRecords.values,
     );
     final total = adherence.scheduledMeals;
-    final canExpand = widget.isPreview && total > _previewMealCount;
-    final visibleMeals = canExpand && !_showAllMeals
-        ? meals.take(_previewMealCount)
-        : meals;
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
@@ -450,11 +302,11 @@ class _DailyMealContentState extends State<_DailyMealContent> {
         if (widget.showStatus)
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 6,
+            spacing: AppSpacing.xs,
             children: [
               Semantics(
                 header: true,
-                child: Text('Daily Adherence', style: textTheme.titleSmall),
+                child: Text('Daily adherence', style: textTheme.titleSmall),
               ),
               Semantics(
                 liveRegion: true,
@@ -467,7 +319,6 @@ class _DailyMealContentState extends State<_DailyMealContent> {
               LinearProgressIndicator(
                 value: adherence.fraction,
                 minHeight: 6,
-                borderRadius: BorderRadius.circular(6),
                 semanticsLabel: 'Daily meal adherence',
               ),
               Wrap(
@@ -489,33 +340,24 @@ class _DailyMealContentState extends State<_DailyMealContent> {
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
-        if (canExpand)
-          TextButton(
-            onPressed: () => setState(() => _showAllMeals = !_showAllMeals),
-            child: Text(
-              _showAllMeals ? 'Show fewer meals' : 'Show all $total meals',
-            ),
-          ),
-        for (final meal in visibleMeals)
+        for (final meal in meals)
           _MealDetails(
             key: ValueKey(meal.key),
             meal: meal,
             showStatus: widget.showStatus,
             adherence: _adherenceFor(meal.key),
             note: _recordFor(meal.key)?.note,
-            readOnlyMessage: widget.readOnlyMessage,
-            photoPicker: widget.isPreview
-                ? null
-                : MealPhotoPickerButton(
-                    clientId: widget.clientId,
-                    mealName: meal.name,
-                    meal: (
-                      planId: widget.day.planId,
-                      planVersion: widget.day.version,
-                      scheduledDate: widget.day.date,
-                      mealKey: meal.key,
-                    ),
-                  ),
+            readOnlyMessage: widget.editWindowMessage,
+            photoPicker: MealPhotoPickerButton(
+              clientId: widget.clientId,
+              mealName: meal.name,
+              meal: (
+                planId: widget.day.planId,
+                planVersion: widget.day.version,
+                scheduledDate: widget.day.date,
+                mealKey: meal.key,
+              ),
+            ),
             canMark: save != null,
             onSave: save == null
                 ? null
@@ -541,7 +383,7 @@ class _MealDetails extends StatelessWidget {
   });
 
   final ClientMeal meal;
-  final MealPhotoPickerButton? photoPicker;
+  final MealPhotoPickerButton photoPicker;
   final bool showStatus;
   final MealAdherenceStatus? adherence;
   final String? note;
@@ -556,11 +398,8 @@ class _MealDetails extends StatelessWidget {
 
   Future<void> _openSheet(BuildContext context, {required bool editing}) async {
     final save = onSave;
-    final result = await showModalBottomSheet<_MealSheetResult>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: 480),
+    final result = await showFitSheet<_MealSheetResult>(
+      context,
       builder: (_) => _MealTrackingSheet(
         meal: meal,
         adherence: adherence,
@@ -573,15 +412,10 @@ class _MealDetails extends StatelessWidget {
     );
     if (result == null || !context.mounted) return;
     final label = result.status.label;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            result.edited ? 'Meal updated to $label.' : 'Meal saved as $label.',
-          ),
-        ),
-      );
+    ScaffoldMessenger.of(context).showMessage(
+      result.edited ? 'Meal updated to $label.' : 'Meal saved as $label.',
+      tone: FitTone.success,
+    );
   }
 
   @override
@@ -593,13 +427,13 @@ class _MealDetails extends StatelessWidget {
       children: [
         InkWell(
           key: ValueKey('meal_card_${meal.key}'),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: AppRadius.medium,
           onTap: () => _openSheet(context, editing: false),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 2,
+              spacing: AppSpacing.hairline,
               children: [
                 Wrap(
                   spacing: 8,
@@ -636,11 +470,11 @@ class _MealDetails extends StatelessWidget {
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: adherence == null
-                ? FilledButton.tonalIcon(
+                ? OutlinedButton.icon(
                     key: ValueKey('mark_meal_${meal.key}'),
                     onPressed: () => _openSheet(context, editing: true),
                     icon: const Icon(Icons.edit_note_rounded),
-                    label: const Text('Mark Meal Status'),
+                    label: const Text('Mark meal status'),
                   )
                 : TextButton.icon(
                     key: ValueKey('edit_meal_${meal.key}'),
@@ -649,7 +483,7 @@ class _MealDetails extends StatelessWidget {
                     label: const Text('Edit'),
                   ),
           ),
-        ?photoPicker,
+        photoPicker,
       ],
     );
   }
@@ -665,57 +499,17 @@ String _adherenceHelp(MealAdherenceStatus status) => switch (status) {
   MealAdherenceStatus.skipped => 'You did not eat this meal.',
 };
 
-(IconData, Color, Color) _adherenceStyle(
-  BuildContext context,
-  MealAdherenceStatus? adherence,
-) {
-  final colors = Theme.of(context).colorScheme;
-  return switch (adherence) {
-    null => (
-      Icons.schedule_outlined,
-      colors.surfaceContainerHighest,
-      colors.onSurfaceVariant,
-    ),
-    MealAdherenceStatus.followed => (
-      Icons.check_circle_outline,
-      colors.primaryContainer,
-      colors.onPrimaryContainer,
-    ),
-    MealAdherenceStatus.partlyFollowed => (
-      Icons.pie_chart_outline,
-      colors.secondaryContainer,
-      colors.onSecondaryContainer,
-    ),
-    MealAdherenceStatus.replaced => (
-      Icons.swap_horiz_rounded,
-      colors.tertiaryContainer,
-      colors.onTertiaryContainer,
-    ),
-    MealAdherenceStatus.skipped => (
-      Icons.skip_next_outlined,
-      colors.surfaceContainerHighest,
-      colors.onSurfaceVariant,
-    ),
-  };
-}
-
 class _AdherenceChip extends StatelessWidget {
   const _AdherenceChip({required this.adherence});
 
   final MealAdherenceStatus? adherence;
 
   @override
-  Widget build(BuildContext context) {
-    final (icon, background, foreground) = _adherenceStyle(context, adherence);
-    return Chip(
-      avatar: Icon(icon, size: 16, color: foreground),
-      label: Text(adherence?.label ?? 'Pending'),
-      backgroundColor: background,
-      labelStyle: TextStyle(color: foreground),
-      side: BorderSide.none,
-      visualDensity: VisualDensity.compact,
-    );
-  }
+  Widget build(BuildContext context) => StatusChip(
+    label: adherence?.label ?? 'Pending',
+    tone: mealAdherenceTone(adherence),
+    icon: mealAdherenceIcon(adherence),
+  );
 }
 
 class _MealTrackingSheet extends StatefulWidget {
@@ -814,37 +608,19 @@ class _MealTrackingSheetState extends State<_MealTrackingSheet> {
     final current = widget.adherence;
     return PopScope(
       canPop: !_saving,
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.only(bottom: 16),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      child: FitSheetBody(
+        title: 'Meal details',
+        trailing: IconButton(
+          tooltip: 'Close meal details',
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          icon: const Icon(Icons.close_rounded),
+        ),
+        children: [
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
+            spacing: AppSpacing.md,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Meal details',
-                      style: theme.textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close meal details',
-                    onPressed: _saving ? null : () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-              Text(
-                meal.name,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+              Text(meal.name, style: theme.textTheme.titleMedium),
               Text('Scheduled time: $time', style: theme.textTheme.bodyMedium),
               Text('Recommended foods', style: theme.textTheme.titleSmall),
               if (meal.foods.isEmpty)
@@ -860,14 +636,13 @@ class _MealTrackingSheetState extends State<_MealTrackingSheet> {
                     '${food.name} · ${food.portion ?? 'Portion not specified'}',
                   ),
               const Divider(height: 1),
-              Row(
+              Wrap(
+                spacing: AppSpacing.md,
+                runSpacing: AppSpacing.sm,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
-                    child: Text(
-                      'Current status',
-                      style: theme.textTheme.titleSmall,
-                    ),
-                  ),
+                  Text('Current status', style: theme.textTheme.titleSmall),
                   Semantics(
                     liveRegion: true,
                     child: _AdherenceChip(adherence: current),
@@ -875,10 +650,10 @@ class _MealTrackingSheetState extends State<_MealTrackingSheet> {
                 ],
               ),
               if (!_editing) ...buildSummary(theme, colors, current),
-              if (_editing) ...buildEditor(theme, colors),
+              if (_editing) ...buildEditor(theme),
             ],
           ),
-        ),
+        ],
       ),
     );
   }
@@ -896,7 +671,7 @@ class _MealTrackingSheetState extends State<_MealTrackingSheet> {
           key: const Key('mark_meal_status_button'),
           onPressed: () => setState(() => _editing = true),
           icon: const Icon(Icons.edit_note_rounded),
-          label: const Text('Mark Meal Status'),
+          label: const Text('Mark meal status'),
         ),
       if (widget.canEdit && current != null)
         OutlinedButton.icon(
@@ -916,7 +691,7 @@ class _MealTrackingSheetState extends State<_MealTrackingSheet> {
     ];
   }
 
-  List<Widget> buildEditor(ThemeData theme, ColorScheme colors) => [
+  List<Widget> buildEditor(ThemeData theme) => [
     Text('Select meal status', style: theme.textTheme.titleSmall),
     RadioGroup<MealAdherenceStatus>(
       groupValue: _selected,
@@ -952,15 +727,11 @@ class _MealTrackingSheetState extends State<_MealTrackingSheet> {
         counterText: '',
       ),
     ),
-    if (_error case final message?)
-      Semantics(
-        liveRegion: true,
-        child: Text(message, style: TextStyle(color: colors.error)),
-      ),
+    if (_error case final message?) FitErrorText(message),
     FilledButton(
       key: const Key('save_meal_status_button'),
       onPressed: _selected == null || _saving ? null : _save,
-      child: Text(_saving ? 'Saving…' : 'Save Meal Status'),
+      child: Text(_saving ? 'Saving…' : 'Save meal status'),
     ),
     TextButton(
       onPressed: _saving ? null : () => Navigator.pop(context),
@@ -969,235 +740,17 @@ class _MealTrackingSheetState extends State<_MealTrackingSheet> {
   ];
 }
 
-class _ActivityTile extends StatelessWidget {
-  const _ActivityTile({
-    required this.icon,
-    required this.title,
-    required this.value,
-    required this.onTap,
-    this.actionLabel,
-  });
-
-  final IconData icon;
-  final String title;
-  final String value;
-  final String? actionLabel;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-    );
-    return Material(
-      color: colors.primaryContainer,
-      shape: shape,
-      child: InkWell(
-        customBorder: shape,
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 5,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Icon(icon, size: 22, color: colors.primary),
-                  Icon(
-                    Icons.arrow_outward_rounded,
-                    size: 17,
-                    color: colors.primary,
-                  ),
-                ],
-              ),
-              Text(
-                title,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: colors.onPrimaryContainer,
-                ),
-              ),
-              Text(
-                value,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: colors.onPrimaryContainer,
-                ),
-              ),
-              if (actionLabel case final label?)
-                Text(
-                  label,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.primary,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ActivityPreview extends StatelessWidget {
-  const _ActivityPreview({
-    required this.icon,
-    required this.title,
-    required this.content,
-    this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final Widget content;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final leading = Icon(icon, color: colors.primary, size: 21);
-    final heading = Text(title, style: theme.textTheme.titleMedium);
-    final body = DefaultTextStyle.merge(
-      style: theme.textTheme.bodySmall,
-      child: content,
-    );
-    return Material(
-      color: theme.brightness == Brightness.dark
-          ? colors.surfaceContainer
-          : colors.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(14),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: onTap == null
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 10,
-                children: [
-                  leading,
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 2,
-                      children: [heading, body],
-                    ),
-                  ),
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    minTileHeight: 48,
-                    leading: leading,
-                    title: heading,
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: onTap,
-                  ),
-                  body,
-                ],
-              ),
-      ),
-    );
-  }
-}
-
-class ClientHydrationPreview extends StatelessWidget {
-  const ClientHydrationPreview({required this.clientId, super.key});
-
-  final String clientId;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 10,
-          children: [
-            const ClientDashboardSectionTitle('Water intake'),
-            Text(
-              'Log your daily water intake and track progress toward your target.',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 8),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              minTileHeight: 48,
-              leading: Icon(Icons.water_drop_outlined, color: colors.primary),
-              title: const Text('Log water intake'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push(AppRoutes.clientWaterIntake),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class ClientNutritionTip extends StatelessWidget {
-  const ClientNutritionTip({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Card(
-      color: colors.secondaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 10,
-          children: [
-            Row(
-              spacing: 8,
-              children: [
-                Icon(
-                  Icons.lightbulb_outline_rounded,
-                  color: colors.onSecondaryContainer,
-                ),
-                Expanded(
-                  child: ClientDashboardSectionTitle(
-                    'Nutrition tip',
-                    color: colors.onSecondaryContainer,
-                  ),
-                ),
-              ],
-            ),
-            Text(
-              'Use the portions in your diet plan when you prep meals for the day.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSecondaryContainer,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class ClientDashboardSectionTitle extends StatelessWidget {
-  const ClientDashboardSectionTitle(this.title, {this.color, super.key});
+/// Why there are no meals to show for the chosen day.
+class _NoMeals extends StatelessWidget {
+  const _NoMeals(this.title, {this.message});
 
   final String title;
-  final Color? color;
+  final String? message;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    header: true,
-    child: Text(
-      title,
-      style: Theme.of(context).textTheme.titleLarge
-          ?.copyWith(color: color, fontWeight: FontWeight.w700),
-    ),
+  Widget build(BuildContext context) => FitEmptyState(
+    icon: Icons.event_busy_outlined,
+    title: title,
+    message: message,
   );
 }

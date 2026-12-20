@@ -48,39 +48,21 @@ class _SavedMealPickerState extends ConsumerState<SavedMealPicker> {
             'not change your saved meal.',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
-          TextField(
+          FitSearchField(
             key: const Key('saved_meal_search'),
+            label: 'Search saved meals',
+            hint: 'Meal or food name',
             controller: _search,
-            textInputAction: TextInputAction.search,
-            decoration: const InputDecoration(
-              labelText: 'Search saved meals',
-              hintText: 'Meal or food name',
-              prefixIcon: Icon(Icons.search),
-            ),
             onChanged: (_) => setState(() {}),
           ),
-          Semantics(
-            container: true,
+          FitChoiceChips<LibraryMealType?>(
             label: 'Meal type',
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                ChoiceChip(
-                  key: const Key('saved_meal_type_all'),
-                  label: const Text('All types'),
-                  selected: _type == null,
-                  onSelected: (_) => setState(() => _type = null),
-                ),
-                for (final option in LibraryMealType.values)
-                  ChoiceChip(
-                    key: Key('saved_meal_type_${option.apiName}'),
-                    label: Text(option.label),
-                    selected: _type == option,
-                    onSelected: (_) => setState(() => _type = option),
-                  ),
-              ],
-            ),
+            options: const [null, ...LibraryMealType.values],
+            selected: _type,
+            labelOf: (option) => option?.label ?? 'All types',
+            keyOf: (option) =>
+                Key('saved_meal_type_${option?.apiName ?? 'all'}'),
+            onSelected: (option) => setState(() => _type = option),
           ),
           ...state.when(
             skipLoadingOnReload: true,

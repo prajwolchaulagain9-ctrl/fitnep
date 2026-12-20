@@ -80,8 +80,8 @@ void main() {
       find.text('Diet Plan, Workout Plan, Weekly Consultation'),
       findsOneWidget,
     );
-    expect(find.text('Starts: 31 Jan 2026, 17:45'), findsOneWidget);
-    expect(find.text('Ends: 30 Apr 2026, 17:45'), findsOneWidget);
+    expect(find.text('Starts: Jan 31, 2026 5:45\u202fPM'), findsOneWidget);
+    expect(find.text('Ends: Apr 30, 2026 5:45\u202fPM'), findsOneWidget);
     expect(find.text('Scheduled'), findsOneWidget);
     expect(find.text('Choose another package'), findsOneWidget);
   });

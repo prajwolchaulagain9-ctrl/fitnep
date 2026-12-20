@@ -87,6 +87,63 @@ Widget _gallery({VoidCallback? onTap}) => Column(
   ],
 );
 
+final _pageParts = Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  spacing: AppSpacing.md,
+  children: [
+    FitCardStrip(
+      children: [
+        for (final label in ['Assigned clients', 'Pending clients'])
+          StatTile(icon: Icons.group_outlined, label: label, value: '12'),
+      ],
+    ),
+    FitActionCard(
+      icon: Icons.restaurant_menu_rounded,
+      title: 'Meal library',
+      subtitle: 'Your saved meals',
+      onTap: () {},
+    ),
+    const FitSection(
+      title: 'Payment details',
+      children: [
+        FitDetailRow(label: 'Amount', value: 'Rs. 5,000'),
+        FitDetailRow(
+          label: 'Reference',
+          value: 'FN-2026-000123456789',
+          icon: Icons.tag_rounded,
+        ),
+        FitPanelTile(title: 'Dal bhat', details: [Text('1 plate')]),
+      ],
+    ),
+    for (final tone in FitTone.values)
+      FitNotice(
+        tone: tone,
+        title: 'Changes requested',
+        message: 'Please add a snack for the evening.',
+        action: TextButton(onPressed: () {}, child: const Text('Open plan')),
+      ),
+    const FitErrorText('Enter a valid amount.'),
+    FitInlineError(message: 'Could not load the meals.', onRetry: () {}),
+    FitChoiceChips<String>(
+      label: 'Status',
+      options: const ['Active', 'Archived'],
+      selected: 'Active',
+      labelOf: (value) => value,
+      onSelected: (_) {},
+    ),
+    FitButtonRow(
+      children: [
+        OutlinedButton(onPressed: () {}, child: const Text('Previous')),
+        FilledButton(onPressed: () {}, child: const Text('Continue')),
+      ],
+    ),
+    FitLoadMore(onPressed: () {}, error: 'No connection.'),
+    FitEmptyState(title: 'Nothing here yet', message: 'New plans show here.'),
+    FitErrorState(message: 'Try again later.', onRetry: () {}, onBack: () {}),
+    const FitErrorState.noAccess(),
+  ],
+);
+
 void main() {
   testWidgets(
     'components render in light and dark mode at 2x text on a small phone',
@@ -190,5 +247,142 @@ void main() {
         );
       }
     }
+  });
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('page parts fit a small phone at 2x text (${mode.name})', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 4000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(_host(_pageParts, mode: mode));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Assigned clients'), findsOneWidget);
+      expect(find.text('Could not load the meals.'), findsOneWidget);
+    });
+  }
+
+  testWidgets('confirmAction is true only for the confirm button', (
+    tester,
+  ) async {
+    final answers = <bool>[];
+    await tester.pumpWidget(
+      _host(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => answers.add(
+              await confirmAction(
+                context,
+                title: 'Delete this template?',
+                message: 'It cannot be restored.',
+                confirmLabel: 'Delete',
+                destructive: true,
+              ),
+            ),
+            child: const Text('Ask'),
+          ),
+        ),
+      ),
+    );
+
+    Future<void> ask() async {
+      await tester.tap(find.text('Ask'));
+      await tester.pumpAndSettle();
+    }
+
+    await ask();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await ask();
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    await ask();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(answers, [false, false, true]);
+  });
+
+  testWidgets('a bottom sheet keeps its button above the keyboard', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showFitSheet<void>(
+                context,
+                builder: (_) => FitSheetBody(
+                  title: 'Add a note',
+                  footer: FilledButton(
+                    onPressed: () {},
+                    child: const Text('Save'),
+                  ),
+                  children: const [TextField()],
+                ),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = FakeViewPadding(
+      bottom: 300 * tester.view.devicePixelRatio,
+    );
+    await tester.pumpAndSettle();
+
+    final screen =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    expect(
+      tester.getBottomLeft(find.text('Save')).dy,
+      lessThanOrEqualTo(screen - 300),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a page list is centred at the content width on a tablet', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: const Scaffold(
+          body: FitPageList(children: [FitCard(child: Text('Card'))]),
+        ),
+      ),
+    );
+    final card = tester.getRect(find.byType(FitCard));
+    expect(card.width, lessThanOrEqualTo(AppLayout.contentWidth));
+    expect(card.center.dx, 640);
+  });
+
+  testWidgets('the search field clears its text and tells the caller', (
+    tester,
+  ) async {
+    var cleared = 0;
+    await tester.pumpWidget(
+      _host(FitSearchField(label: 'Search foods', onClear: () => cleared++)),
+    );
+    expect(find.byTooltip('Clear search'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'dal');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pump();
+    expect(find.text('dal'), findsNothing);
+    expect(cleared, 1);
   });
 }

@@ -27,7 +27,7 @@ class AboutPage extends StatelessWidget {
                   context.goNamed(AppRoutes.welcome);
                 }
               },
-              icon: const Icon(Icons.arrow_back, size: 20),
+              icon: const Icon(Icons.arrow_back_rounded),
               label: const Text('Back'),
             ),
           ),

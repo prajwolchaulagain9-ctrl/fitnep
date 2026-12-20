@@ -10,7 +10,7 @@ class ClientWellnessEssentialsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Wellness Essentials')),
+      appBar: const FitAppBar(title: 'Wellness Essentials'),
       body: const SafeArea(
         top: false,
         child: FitEmptyState(

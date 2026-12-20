@@ -640,16 +640,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
   }
 
   void _announce(String message, {SnackBarAction? action}) =>
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(message),
-            action: action,
-            duration: const Duration(seconds: 5),
-            persist: false,
-          ),
-        );
+      ScaffoldMessenger.of(context).showMessage(message, action: action);
 
   bool _accessDenied(Object error) =>
       error is ClientIntakeException &&
@@ -667,8 +658,8 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(widget.bmiCheckIn ? 'BMI check-in' : 'Health intake'),
+    appBar: FitAppBar(
+      title: widget.bmiCheckIn ? 'BMI check-in' : 'Health intake',
       actions: [
         if (_workspace?.latest != null &&
             !_checking &&
@@ -680,32 +671,22 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
               await context.pushNamed(AppRoutes.ownIntakeHistoryName);
               if (mounted) await _load();
             },
-            icon: const Icon(Icons.history),
+            icon: const Icon(Icons.history_rounded),
           ),
       ],
     ),
-    body: SafeArea(top: false, child: _buildBody(context)),
+    body: _buildBody(context),
   );
 
   Widget _buildBody(BuildContext context) {
     if (_workspace == null && _checking) {
-      return const Center(child: CircularProgressIndicator());
+      return const FitLoadingState();
     }
     if (_workspace == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _loadError ?? 'Could not open your intake.',
-                textAlign: TextAlign.center,
-              ),
-              TextButton(onPressed: _load, child: const Text('Try again')),
-            ],
-          ),
-        ),
+      return FitErrorState(
+        title: 'Intake unavailable',
+        message: _loadError ?? 'Could not open your intake.',
+        onRetry: _load,
       );
     }
     final workspace = _workspace!;
@@ -733,196 +714,172 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
       autovalidateMode: _showValidation == null
           ? AutovalidateMode.disabled
           : AutovalidateMode.always,
-      child: SingleChildScrollView(
+      child: FitPageScroll(
         key: ValueKey(_step),
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            GradientHeader(
-              key: const Key('intake_step_header'),
-              borderRadius: BorderRadius.circular(24),
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          GradientHeader(
+            key: const Key('intake_step_header'),
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Step ${_step.index + 1} of ${IntakeStep.values.length}',
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    color: Theme.of(context).colorScheme.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _step.label,
+                  style: Theme.of(context).textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
+                LinearProgressIndicator(
+                  minHeight: 6,
+                  borderRadius: AppRadius.bar,
+                  value: (_step.index + 1) / IntakeStep.values.length,
+                  semanticsLabel: 'Health intake progress',
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          if (widget.bmiCheckIn && _step == IntakeStep.measurements)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'Confirm or update your height and weight, then submit '
+                'your intake to record this check-in.',
+              ),
+            ),
+          if (_loadError case final message?) ...[
+            const SizedBox(height: AppSpacing.sm),
+            FitNotice(
+              tone: FitTone.danger,
+              message: message,
+              liveRegion: true,
+              action: TextButton(
+                onPressed: _checking || _saving ? null : _load,
+                child: const Text('Reload saved intake'),
+              ),
+            ),
+          ],
+          if (latest != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            FitNotice(
+              tone: pending ? FitTone.warning : FitTone.success,
+              title: pending
+                  ? 'Pending information'
+                  : 'Submitted version ${latest.version}',
+              message: pending ? latest.reviewNote : null,
+            ),
+          ],
+          if (_newerWorkspace != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            FitNotice(
+              tone: FitTone.warning,
+              message: 'The saved intake changed while you were editing.',
+              liveRegion: true,
+              action: Wrap(
                 children: [
-                  Text(
-                    'Step ${_step.index + 1} of ${IntakeStep.values.length}',
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  TextButton(
+                    onPressed: () => _resolveNewerWorkspace(keepEdits: false),
+                    child: const Text('Use saved answers'),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _step.label,
-                    style: Theme.of(context).textTheme.headlineSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 12),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      minHeight: 8,
-                      value: (_step.index + 1) / IntakeStep.values.length,
-                      semanticsLabel: 'Health intake progress',
-                    ),
+                  TextButton(
+                    onPressed: () => _resolveNewerWorkspace(keepEdits: true),
+                    child: const Text('Keep my edits'),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 4),
-            if (widget.bmiCheckIn && _step == IntakeStep.measurements)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  'Confirm or update your height and weight, then submit '
-                  'your intake to record this check-in.',
-                ),
-              ),
-            if (_loadError case final message?)
-              Card(
-                child: ListTile(
-                  title: Text(message),
-                  subtitle: TextButton(
-                    onPressed: _checking || _saving ? null : _load,
-                    child: const Text('Reload saved intake'),
-                  ),
-                ),
-              ),
-            if (latest != null)
-              Card(
-                child: ListTile(
-                  title: Text(
-                    pending
-                        ? 'Pending information'
-                        : 'Submitted version ${latest.version}',
-                  ),
-                  subtitle: pending && latest.reviewNote != null
-                      ? Text(latest.reviewNote!)
-                      : null,
-                ),
-              ),
-            if (_newerWorkspace != null)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'The saved intake changed while you were editing.',
-                      ),
-                      Wrap(
-                        children: [
-                          TextButton(
-                            onPressed: () =>
-                                _resolveNewerWorkspace(keepEdits: false),
-                            child: const Text('Use saved answers'),
-                          ),
-                          TextButton(
-                            onPressed: () =>
-                                _resolveNewerWorkspace(keepEdits: true),
-                            child: const Text('Keep my edits'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            const SizedBox(height: 12),
-            if (_step.fields.any((field) => field.required))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(
-                  '* Required fields',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-            IntakeFormFields(
-              step: _step,
-              controllers: _controllers,
-              enabled: enabled && !_checking,
-              age: workspace.clientAge,
-              packageName: _packageName,
-              onChanged: _answerChanged,
-              validator: (field) =>
-                  _fieldError(field, complete: _showValidation == true),
-              heightInput: IntakeHeightInput(
-                centimeters: _height,
-                feet: _heightFeet,
-                inches: _heightInches,
-                useFeetAndInches: _useFeetAndInches,
-                enabled: enabled && !_checking,
-                onUnitsChanged: _chooseHeightUnits,
-                onCentimetersChanged: () => _answerChanged(IntakeField.height),
-                onFeetAndInchesChanged: _changeHeightParts,
-                validator: () => _fieldError(
-                  IntakeField.height,
-                  complete: _showValidation == true,
-                ),
-              ),
-            ),
-            if (_writeError case final error?)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    error,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ),
-              ),
-            if ((_saving || _checking) &&
-                (ModalRoute.isCurrentOf(context) ?? true))
-              const LinearProgressIndicator(),
-            if (lastStep && !workspace.paymentVerified)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 8),
-                child: Text(
-                  'You can submit once your package payment is verified.',
-                ),
-              ),
-            if (lastStep)
-              FilledButton(
-                onPressed: canSubmit ? _submit : null,
-                child: Text(
-                  widget.bmiCheckIn
-                      ? 'Save check-in'
-                      : latest == null
-                      ? 'Submit intake'
-                      : 'Submit updated intake',
-                ),
-              )
-            else
-              FilledButton(
-                onPressed: canSave ? _next : null,
-                child: const Text('Next'),
-              ),
-            if (_step != IntakeStep.measurements)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton(
-                  onPressed: canSave
-                      ? () => _goToStep(IntakeStep.values[_step.index - 1])
-                      : null,
-                  child: const Text('Back'),
-                ),
-              ),
-            const SizedBox(height: 8),
-            Text(
-              _checkpointFailed
-                  ? 'Draft could not be saved on this device.'
-                  : 'Draft saves automatically on this device.',
-              style: Theme.of(context).textTheme.bodySmall,
-              textAlign: TextAlign.center,
-            ),
           ],
-        ),
+          const SizedBox(height: 12),
+          if (_step.fields.any((field) => field.required))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                '* Required fields',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          IntakeFormFields(
+            step: _step,
+            controllers: _controllers,
+            enabled: enabled && !_checking,
+            age: workspace.clientAge,
+            packageName: _packageName,
+            onChanged: _answerChanged,
+            validator: (field) =>
+                _fieldError(field, complete: _showValidation == true),
+            heightInput: IntakeHeightInput(
+              centimeters: _height,
+              feet: _heightFeet,
+              inches: _heightInches,
+              useFeetAndInches: _useFeetAndInches,
+              enabled: enabled && !_checking,
+              onUnitsChanged: _chooseHeightUnits,
+              onCentimetersChanged: () => _answerChanged(IntakeField.height),
+              onFeetAndInchesChanged: _changeHeightParts,
+              validator: () => _fieldError(
+                IntakeField.height,
+                complete: _showValidation == true,
+              ),
+            ),
+          ),
+          if (_writeError case final error?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: FitErrorText(error),
+            ),
+          if ((_saving || _checking) &&
+              (ModalRoute.isCurrentOf(context) ?? true))
+            const LinearProgressIndicator(),
+          if (lastStep && !workspace.paymentVerified)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text(
+                'You can submit once your package payment is verified.',
+              ),
+            ),
+          if (lastStep)
+            FilledButton(
+              onPressed: canSubmit ? _submit : null,
+              child: Text(
+                widget.bmiCheckIn
+                    ? 'Save check-in'
+                    : latest == null
+                    ? 'Submit intake'
+                    : 'Submit updated intake',
+              ),
+            )
+          else
+            FilledButton(
+              onPressed: canSave ? _next : null,
+              child: const Text('Next'),
+            ),
+          if (_step != IntakeStep.measurements)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: canSave
+                    ? () => _goToStep(IntakeStep.values[_step.index - 1])
+                    : null,
+                child: const Text('Back'),
+              ),
+            ),
+          const SizedBox(height: 8),
+          Text(
+            _checkpointFailed
+                ? 'Draft could not be saved on this device.'
+                : 'Draft saves automatically on this device.',
+            style: Theme.of(context).textTheme.bodySmall,
+            textAlign: TextAlign.center,
+          ),
+        ],
       ),
     );
   }

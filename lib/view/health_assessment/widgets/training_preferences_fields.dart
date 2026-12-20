@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../model/health_assessment/client_intake_form.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 class TrainingPreferencesFields extends StatelessWidget {
   const TrainingPreferencesFields({
@@ -53,9 +54,9 @@ class TrainingPreferencesFields extends StatelessWidget {
               color: location == choice
                   ? colors.primaryContainer
                   : colors.surfaceContainerLow,
-              animationDuration: const Duration(milliseconds: 180),
+              animationDuration: AppMotion.fast,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: AppRadius.large,
                 side: BorderSide(
                   color: location == choice
                       ? colors.primary
@@ -171,19 +172,13 @@ class TrainingPreferencesFields extends StatelessWidget {
       children: [
         Text(label, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final value in values)
-              ChoiceChip(
-                label: Text(value),
-                selected: current == value,
-                onSelected: enabled
-                    ? (selected) => _select(field, selected ? value : '')
-                    : null,
-              ),
-          ],
+        FitChoiceChips<String>(
+          label: label,
+          options: values,
+          selected: current,
+          labelOf: (value) => value,
+          onSelected: enabled ? (value) => _select(field, value) : null,
+          onCleared: () => _select(field, ''),
         ),
       ],
     );

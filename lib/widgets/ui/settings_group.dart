@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../view/theme/app_tokens.dart';
 import 'fit_card.dart';
 import 'fit_tone.dart';
 import 'icon_badge.dart';
@@ -12,6 +13,9 @@ class FitSettingsGroup extends StatelessWidget {
     this.description,
     super.key,
   });
+
+  /// Where the rows' text starts, after the padding, badge and gap.
+  static const _textStart = AppSpacing.lg + AppSizes.badgeSmall + AppSpacing.md;
 
   final String title;
   final String? description;
@@ -46,7 +50,7 @@ class FitSettingsGroup extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (var i = 0; i < children.length; i++) ...[
-                if (i > 0) const Divider(height: 1, indent: 64),
+                if (i > 0) const Divider(height: 1, indent: _textStart),
                 children[i],
               ],
             ],
@@ -84,7 +88,7 @@ class FitSettingsTile extends StatelessWidget {
     return ListTile(
       minTileHeight: 56,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-      leading: IconBadge(icon: icon, tone: tone, size: 36),
+      leading: IconBadge(icon: icon, tone: tone, size: AppSizes.badgeSmall),
       title: Text(title, style: theme.textTheme.bodyLarge),
       subtitle: subtitle == null ? null : Text(subtitle!),
       trailing:

@@ -4,7 +4,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../../view/theme/app_theme.dart';
+import 'fit_tone.dart';
 
 /// One point on a [TrendLineChart].
 class TrendPoint {
@@ -155,8 +155,7 @@ class _TrendLineChartState extends State<TrendLineChart> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
-    final lineColor = dark ? AppColors.darkAccent : AppColors.accent;
+    final lineColor = fitChartAccent(context);
     final points = _ordered;
 
     if (points.isEmpty) {

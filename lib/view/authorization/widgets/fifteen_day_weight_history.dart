@@ -5,7 +5,11 @@ import 'package:intl/intl.dart';
 import '../../../model/shared/nepal_time.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/formats.dart';
 
+/// A client's recorded weights, newest first, for the dietitian who is
+/// preparing their plan.
 class FifteenDayWeightHistory extends ConsumerWidget {
   const FifteenDayWeightHistory({required this.clientId, super.key});
 
@@ -19,21 +23,14 @@ class FifteenDayWeightHistory extends ConsumerWidget {
         .when(
           skipLoadingOnRefresh: false,
           loading: () => const LinearProgressIndicator(),
-          error: (error, _) => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(friendlyErrorMessage(error, action: 'load weight history')),
-              TextButton(
-                onPressed: () =>
-                    ref.invalidate(clientMeasurementHistoryProvider(clientId)),
-                child: const Text('Try again'),
-              ),
-            ],
+          error: (error, _) => FitInlineError(
+            message: friendlyErrorMessage(error, action: 'load weight history'),
+            onRetry: () =>
+                ref.invalidate(clientMeasurementHistoryProvider(clientId)),
           ),
           data: (entries) {
             if (entries.isEmpty) return const Text('No weights recorded yet.');
             final weight = NumberFormat('0.##');
-            final date = DateFormat.yMMMd();
             return Column(
               children: [
                 for (final entry in entries.reversed)
@@ -41,7 +38,7 @@ class FifteenDayWeightHistory extends ConsumerWidget {
                     contentPadding: EdgeInsets.zero,
                     title: Text('${weight.format(entry.weightKg)} kg'),
                     subtitle: Text(
-                      date.format(nepalWallClock(entry.recordedAt)),
+                      formatDate(nepalWallClock(entry.recordedAt)),
                     ),
                   ),
               ],

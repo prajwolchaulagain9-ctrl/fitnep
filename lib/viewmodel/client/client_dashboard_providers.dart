@@ -18,13 +18,6 @@ final ownClientProfileProvider = FutureProvider.autoDispose
       retry: (_, _) => null,
     );
 
-/// The first word of a full name, or null when no name is stored.
-String? firstNameOf(String fullName) {
-  final trimmed = fullName.trim();
-  if (trimmed.isEmpty) return null;
-  return trimmed.split(RegExp(r'\s+')).first;
-}
-
 /// Whole years between an ISO `yyyy-mm-dd` birth date and [today].
 int? ageFromBirthDate(String birthDate, DateTime today) {
   final born = DateTime.tryParse(birthDate);

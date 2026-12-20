@@ -475,7 +475,7 @@ void main() {
             expect(find.text(action), findsNothing, reason: reason);
           }
           // This confirmation is for the dietitian who submitted the plan.
-          expect(find.textContaining('Successfully Submitted'), findsNothing);
+          expect(find.textContaining('successfully submitted'), findsNothing);
         }
       }
     }

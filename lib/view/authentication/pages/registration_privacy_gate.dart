@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 import '../../../repo/authentication/registration_privacy.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
@@ -57,33 +58,32 @@ class _PrivacyCheckPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Privacy check'),
-      automaticallyImplyLeading: false,
-    ),
-    body: SafeArea(
+    appBar: const FitAppBar(title: 'Privacy check', showBack: false),
+    body: FitPageBody(
+      maxWidth: AppLayout.formWidth,
       child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (errorMessage == null) ...[
-                const CircularProgressIndicator(),
-                const SizedBox(height: 16),
-              ],
-              Text(
-                errorMessage ?? 'Checking your privacy policy acceptance…',
-                textAlign: TextAlign.center,
-              ),
-              if (onRetry != null) ...[
-                const SizedBox(height: 8),
-                const Text(
-                  'Your account is saved. You can try again here or sign in later to finish.',
-                  textAlign: TextAlign.center,
+              if (errorMessage case final message?)
+                FitErrorState(
+                  title: 'Privacy check unavailable',
+                  message: message,
+                  onRetry: onRetry,
+                )
+              else
+                const FitLoadingState(
+                  label: 'Checking your privacy policy acceptance…',
                 ),
-                TextButton(onPressed: onRetry, child: const Text('Try again')),
-              ],
+              if (onRetry != null)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
+                  child: Text(
+                    'Your account is saved. You can try again here or sign in later to finish.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
               TextButton(
                 onPressed: () => context.pushNamed(AppRoutes.privacyPolicy),
                 child: const Text('Read Privacy Policy'),
@@ -108,10 +108,9 @@ class _SwitchAccount extends ConsumerWidget {
           : () async {
               final signedOut = await signOutToWelcome(context, ref);
               if (!signedOut && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Could not sign out. Please try again.'),
-                  ),
+                ScaffoldMessenger.of(context).showMessage(
+                  'Could not sign out. Please try again.',
+                  tone: FitTone.danger,
                 );
               }
             },
@@ -158,52 +157,47 @@ class _ConsentFormState extends ConsumerState<_ConsentForm> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Complete registration'),
+    appBar: FitAppBar(
+      title: 'Complete registration',
       actions: const [ThemeModeButton()],
     ),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Before you continue',
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
+    body: FitPageScroll(
+      maxWidth: AppLayout.formWidth,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Before you continue',
+                style: Theme.of(context).textTheme.headlineSmall,
               ),
-              const SizedBox(width: 12),
-              const WellnessIllustration(scene: WellnessScene.care, size: 76),
-            ],
-          ),
-          const SizedBox(height: 12),
-          const Text('Review our terms and how FitNep handles your data.'),
-          const LegalLinks(),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            title: const Text(
-              'I agree to the Terms and Conditions and Privacy Policy',
             ),
-            value: _agreed,
-            onChanged: _busy
-                ? null
-                : (value) => setState(() => _agreed = value == true),
+            const SizedBox(width: 12),
+            const WellnessIllustration(scene: WellnessScene.care, size: 76),
+          ],
+        ),
+        const SizedBox(height: 12),
+        const Text('Review our terms and how FitNep handles your data.'),
+        const LegalLinks(),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          title: const Text(
+            'I agree to the Terms and Conditions and Privacy Policy',
           ),
-          if (_error != null)
-            Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          FilledButton(
-            onPressed: _agreed && !_busy ? _save : null,
-            child: Text(_busy ? 'Saving…' : 'Agree and continue'),
-          ),
-          const _SwitchAccount(),
-        ],
-      ),
+          value: _agreed,
+          onChanged: _busy
+              ? null
+              : (value) => setState(() => _agreed = value == true),
+        ),
+        if (_error case final error?) FitErrorText(error),
+        const SizedBox(height: AppSpacing.sm),
+        FilledButton(
+          onPressed: _agreed && !_busy ? _save : null,
+          child: Text(_busy ? 'Saving…' : 'Agree and continue'),
+        ),
+        const _SwitchAccount(),
+      ],
     ),
   );
 }

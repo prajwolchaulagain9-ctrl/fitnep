@@ -10,9 +10,9 @@ import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/repo/authentication/password_recovery_service.dart';
-import 'package:fitnep/view/authentication/pages/password_recovery_pages.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fitnep/widgets/password_form_field.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/signed_out_auth.dart';
@@ -239,7 +239,7 @@ void main() {
       recovery,
       '/reset-password?mode=resetPassword&oobCode=valid_code',
     );
-    expect(find.byType(RecoveryPasswordField), findsNothing);
+    expect(find.byType(PasswordFormField), findsNothing);
     await tester.tap(find.text('Request a new reset link'));
     await tester.pumpAndSettle();
     expect(find.text('Send reset link'), findsOneWidget);

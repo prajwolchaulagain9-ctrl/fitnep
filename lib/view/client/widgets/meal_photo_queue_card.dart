@@ -5,8 +5,11 @@ import 'package:go_router/go_router.dart';
 import '../../../model/client/meal_photo.dart';
 import '../../../model/client/queued_meal_photo.dart';
 import '../../../viewmodel/client/meal_photo_queue_controller.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 
+/// Meal photos waiting on this device until they can be sent. Shows nothing
+/// while the queue is empty, and brings its own space below it.
 class MealPhotoQueueCard extends ConsumerWidget {
   const MealPhotoQueueCard({required this.clientId, super.key});
 
@@ -18,16 +21,13 @@ class MealPhotoQueueCard extends ConsumerWidget {
     final queue = ref.watch(provider);
     final state = queue.value;
     if (queue.hasError) {
-      return Card(
-        child: ListTile(
-          title: const Text('Meal photo queue unavailable'),
-          subtitle: const Text(
-            'Could not read the photos saved on this device.',
-          ),
-          trailing: IconButton(
-            tooltip: 'Reload upload queue',
-            icon: const Icon(Icons.refresh),
-            onPressed: () => ref.invalidate(provider),
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.md),
+        child: FitCard(
+          child: FitInlineError(
+            title: 'Meal photo queue unavailable',
+            message: 'Could not read the photos saved on this device.',
+            onRetry: () => ref.invalidate(provider),
           ),
         ),
       );
@@ -35,9 +35,9 @@ class MealPhotoQueueCard extends ConsumerWidget {
     if (state == null || state.entries.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final controller = ref.read(provider.notifier);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      child: FitCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 12,
@@ -101,10 +101,12 @@ class MealPhotoQueueCard extends ConsumerWidget {
     try {
       final photo = await controller.send(id);
       if (context.mounted && photo != null) {
-        _showMessage(context, 'Meal photo uploaded');
+        _showMessage(context, 'Meal photo uploaded', FitTone.success);
       }
     } on MealPhotoFailure catch (failure) {
-      if (context.mounted) _showMessage(context, failure.message);
+      if (context.mounted) {
+        _showMessage(context, failure.message, FitTone.danger);
+      }
     }
   }
 
@@ -116,11 +118,12 @@ class MealPhotoQueueCard extends ConsumerWidget {
     try {
       await controller.remove(id);
     } on MealPhotoFailure catch (failure) {
-      if (context.mounted) _showMessage(context, failure.message);
+      if (context.mounted) {
+        _showMessage(context, failure.message, FitTone.danger);
+      }
     }
   }
 
-  void _showMessage(BuildContext context, String message) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+  void _showMessage(BuildContext context, String message, FitTone tone) =>
+      ScaffoldMessenger.of(context).showMessage(message, tone: tone);
 }

@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-
-import '../../../widgets/ui/fitnep_ui.dart';
 
 import '../../routes/app_routes.dart';
+import '../../shared/workspace_tabs.dart';
 
 /// The four client destinations shown in the bottom navigation: Home, My
 /// Plan, Support Chat, Consultation (owner decision, 2026-12-13). Explore
 /// opens from its Home Quick Access card; Notifications and Profile open
 /// from the Home top bar.
-enum ClientTab {
+enum ClientTab implements WorkspaceTab {
   home('Home', Icons.home_outlined, Icons.home_rounded, AppRoutes.clientHome),
   plan(
     'My Plan',
@@ -32,69 +30,30 @@ enum ClientTab {
 
   const ClientTab(this.label, this.icon, this.selectedIcon, this.path);
 
+  @override
   final String label;
+  @override
   final IconData icon;
+  @override
   final IconData selectedIcon;
+  @override
   final String path;
 }
 
-/// Wraps a client page with the shared bottom navigation. Pages that are
-/// not tabs (Notifications, Profile) pass no [current], so no tab is
-/// highlighted but the client can still move between tabs.
-class ClientTabScaffold extends StatelessWidget {
-  const ClientTabScaffold({required this.child, this.current, super.key});
-
-  final ClientTab? current;
-  final Widget child;
+/// Wraps a client page with the shared bottom navigation.
+class ClientTabScaffold extends WorkspaceTabScaffold<ClientTab> {
+  const ClientTabScaffold({required super.child, super.current, super.key});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: child,
-    bottomNavigationBar: ClientBottomNavigation(current: current),
-  );
+  Widget buildTabBar() => ClientBottomNavigation(current: current);
 }
 
 /// The client bottom bar.
-class ClientBottomNavigation extends StatelessWidget {
+class ClientBottomNavigation extends WorkspaceTabBar<ClientTab> {
   const ClientBottomNavigation({
-    this.current = ClientTab.home,
-    this.onReselect,
-    this.onNavigate,
+    super.current = ClientTab.home,
+    super.onReselect,
+    super.onNavigate,
     super.key,
-  });
-
-  /// The highlighted tab, or null on a page that is not a tab.
-  final ClientTab? current;
-
-  /// Called when the already selected tab is tapped again.
-  final VoidCallback? onReselect;
-
-  /// Overrides navigation; defaults to `context.go(tab.path)`.
-  final ValueChanged<ClientTab>? onNavigate;
-
-  @override
-  Widget build(BuildContext context) {
-    return FitTabBar(
-      selectedIndex: current?.index ?? -1,
-      items: [
-        for (final tab in ClientTab.values)
-          FitTabItem(
-            key: ValueKey('client_tab_${tab.name}'),
-            label: tab.label,
-            icon: tab.icon,
-            selectedIcon: tab.selectedIcon,
-          ),
-      ],
-      onSelected: (index) {
-        final tab = ClientTab.values[index];
-        if (tab == current) {
-          onReselect?.call();
-        } else if (onNavigate != null) {
-          onNavigate!(tab);
-        } else {
-          context.go(tab.path);
-        }
-      },
-    );
-  }
+  }) : super(tabs: ClientTab.values, keyPrefix: 'client_tab');
 }

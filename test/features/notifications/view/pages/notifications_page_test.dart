@@ -44,7 +44,7 @@ void main() {
 
       final meal = find.text('Upcoming meal: Lunch');
       final weight = find.text('Weight Update Reminder');
-      expect(find.text('Notification History'), findsOneWidget);
+      expect(find.text('Notifications'), findsOneWidget);
       expect(
         tester.getTopLeft(weight).dy,
         lessThan(tester.getTopLeft(meal).dy),

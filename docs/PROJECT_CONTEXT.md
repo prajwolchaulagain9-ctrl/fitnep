@@ -1,14 +1,17 @@
 # FitNEP project context
 
-Last updated: 2026-12-13
+Last updated: 2026-12-20
 
 ## Repository state
 
 - Branch `barsha`. Phases 1–5C are committed and pushed (`c897706`), and
   two `development` merges are committed (`91bd130` client dashboard and
-  15-day plan creation; `2422c1e` client daily meals). Four stashes exist
-  and must be kept; `stash@{0}` is the US21 Phases 1–5 backup made before
-  the development sync.
+  15-day plan creation; `2422c1e` client daily meals). Five stashes exist
+  and must be kept; `stash@{0}` is the backup made before the 2026-12-18
+  development sync and `stash@{1}` the US21 Phases 1–5 backup.
+- 2026-12-18: `barsha` was fast-forwarded to `origin/development`
+  (`77fb75c`) and the work in progress re-applied on top (see
+  "Development sync and allergy fixes").
 - `origin/development` was pulled into `barsha` (development integration
   HEAD `03c8a69`) and the US21 work re-applied on top of it (2026-12-09).
 - Phase 5D and the intake/admin fixes are committed (`a4895ae`, `b8070ef`,
@@ -29,6 +32,9 @@ Last updated: 2026-12-13
   follow-up and `7af4744` Phase C Step 1 (Support Chat consent). Then
   `1b6d741` D2b dietitian dashboard summary endpoint (backend) and
   `c776d92` D2a dietitian Home redesign.
+- 2026-12-20: the work above is committed locally as `cac5dd2` (backend),
+  `65c41d1` (app) and `04c8dfb` (documentation). The UI standardization
+  (see "One design system") comes after it.
 - Do not commit: `.scratch_emulators/`, all `firebase-export-*` folders,
   `US-20-reference/`.
 
@@ -37,9 +43,9 @@ Last updated: 2026-12-13
 | Role | Main features |
 |---|---|
 | Client | Sign-up and email verification, packages and manual payment proof, onboarding tracker, health intake (drafts, versions), consultations (view), diet plans, notifications, privacy preferences |
-| Dietitian | Assigned clients, client records, intake review, catalogue and 15-day plan editors, plan history, consultation scheduling |
+| Dietitian | Assigned clients, client records, intake review, Diet Plan Builder and shared templates, editors for older plan layouts, plan history, consultation scheduling |
 | Admin | Staff accounts, users and roles, client accounts, packages, payment approvals, audit logs, reading diet plans of clients whose care team they are on |
-| Staff | Staff workspace (Phase 5D): Home, Clients, Payments (with payment permission), Notifications, Profile tabs; assigned clients' contact details and onboarding; review of submitted plans (approve and publish, or return with a note); payment approvals and audit log when granted |
+| Staff | Staff workspace (S1): Home, Clients, Plans, Chat, Shifts tabs; assigned clients' contact details, onboarding, diet plans, Support Chat replies and meal photos; review of submitted plans (approve and publish, or return with a note); audit log when granted. Payments are verified from the Admin dashboard |
 
 Onboarding is strictly ordered and enforced by the backend:
 registration → package → payment verified → intake submitted →
@@ -527,6 +533,33 @@ changes, backfill, migration or app screens (B6–B8, Phase C).
   damaged records, cursor tampering and cross-client cursors, staff state
   values, legacy text messages without `type` and malformed ones). Results: development log, 2026-12-12.
 
+## One design system (2026-12-20)
+
+Every role uses one theme, one set of components and one set of layouts.
+[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) is the guide. The phase summaries below
+describe each phase as it was built; where they differ from that page, for
+example on the old side menu, that page is right.
+
+- Tokens: `lib/view/theme/app_tokens.dart` (spacing, corners, widths, sizes,
+  motion) beside the colours and control styles in `app_theme.dart`.
+- Components: `lib/widgets/ui/`, including page frames (`FitPageList`,
+  `FitPageScroll`), `FitAppBar`, notices, details rows, dialogs, sheets and
+  messages. Shared app parts are in `lib/view/shared/`.
+- Role workspaces share `RoleHomeScaffold`, `RoleGreeting` and
+  `WorkspaceTabBar`. Tabs, pages and permissions are unchanged.
+- Admin management pages open from the admin Home, listed in `role_menu.dart`.
+  The side menu and `RoleHomePage` are gone.
+- `test/widgets/design_system_test.dart` fails when a screen uses its own
+  colours, corners, spacing, text sizes, cards, app bars, messages or sheets.
+- The admin sample data (`AdminLocalDatasource`) moved to `test/support/`,
+  because only tests use it.
+- Kept although unused: the staff weight pages (`staff_enter_weight_page.dart`,
+  `staff_request_weight_update_page.dart` and their controllers; no route or
+  backend) and `PrivacyPolicyPage.review` (an older consent screen). The owner
+  decides about both.
+- Not changed: backend, Firebase configuration, rules, permissions, payloads
+  and business rules.
+
 ## Dashboard redesign roadmap (owner decisions, 2026-12-13)
 
 - The client dashboard is treated as complete for this redesign (owner
@@ -565,6 +598,8 @@ changes, backfill, migration or app screens (B6–B8, Phase C).
   Notifications, Assigned clients, Consultation agenda) is reachable from
   a tab, the bell, the avatar or a Home shortcut; a test checks this.
   Appearance and sign-out (with its confirmation) are in Profile.
+  (Superseded 2026-12-18: the development sync put a Sign out icon back in
+  `RoleDashboardAppBar`, beside the avatar. The side menu is still gone.)
 - Not changed: Home content and shortcuts, agenda, client pages, plan
   editors, permissions, backend. Home still never loads `clients/assigned`.
   No Plans tab until a plans list exists (deferred). Not yet recorded as
@@ -657,7 +692,8 @@ changes, backfill, migration or app screens (B6–B8, Phase C).
 
 - Support Chat tab (`74675ac`, test follow-up `fc3fe7c`): `ClientTab` is
   Home, My Plan, Support Chat (`/client/support-chat`, chat-bubble icon),
-  Consultation. The tab opens `ClientSupportChatPage`, a UI-only
+  Consultation. (Since 2026-12-16 the tab is the real chat; see "Staff S1
+  audit".) At first the tab opened `ClientSupportChatPage`, a UI-only
   placeholder: "Support Chat is coming soon" / "You will be able to
   message your FitNep care team here. Messaging is not available yet."
   There is no message list, typing box, sending, photo upload or API call;
@@ -717,7 +753,8 @@ changes, backfill, migration or app screens (B6–B8, Phase C).
   `ProfileAvatarButton` with the client's initials (from the profile request
   Home already makes). The client side menu, privacy icon and sign-out icon
   were removed; Profile keeps privacy preferences, appearance and sign-out,
-  and Home keeps Packages and Membership.
+  and Home keeps Packages and Membership. (Superseded 2026-12-18: Home has
+  a Sign out icon beside the avatar again.)
 - The Home "Quick access" section uses `ClientQuickAccessCarousel`: all
   four cards, always shown, in one horizontally scrolling row with
   fixed-width cards (owner correction, 2026-12-11; an earlier version hid
@@ -741,6 +778,8 @@ changes, backfill, migration or app screens (B6–B8, Phase C).
 - Profile (`ProfilePage`, all roles) shows the existing sign-out icon in its
   app bar while the profile is loading or could not be loaded, because the
   client Home no longer has its own sign-out. When loaded, nothing changes.
+  (Superseded 2026-12-18: Profile always shows it; see "Stage 2: account
+  menu and sign-out".)
 - Owner corrections (2026-12-11): when the profile cannot load, Profile
   still shows the App group (Appearance, About, Privacy Policy, Terms),
   which needs no profile data. The Home "Training" image card was removed
@@ -992,9 +1031,16 @@ date, and clients see all their published plans.
 - Staff see the food warnings a dietitian accepted in 15-day plans, with the
   reasons, on the review and details pages. The app had shown them only to
   admins and dietitians; the backend already sent them to assigned staff.
+- Plan reviews (from the development sync): staff with `review_plans` get a
+  queue of submitted plans for their assigned clients
+  (`/care/plan-reviews`, `GET /admin/plan-reviews`). Its review page offers
+  the same two decisions and lists accepted warnings for every plan layout.
 
 ### Staff plan review known limitations
 
+- Accepted warnings in day-wise plans appear only on the Plan reviews page,
+  not on the client's records or the plan details page. Staff without
+  `review_plans` can decide from the records page without seeing them.
 - The warnings in a 15-day plan are inside the schedule: reviewers open
   "15-day meal schedule" and then the day. There is no summary above the
   action buttons.
@@ -1011,6 +1057,234 @@ date, and clients see all their published plans.
 - Offline, the client has only the newest published plan; daily meals always
   follow the most recently published one.
 - Not yet tested on a device.
+
+## Diet Plan Builder, account menu and back navigation (2026-12-18) summary
+
+Owner-approved three-stage UI/UX work. The backend changes are
+limited to the new shared template library.
+
+### Stage 1: one Diet Plan Builder
+
+- Records page: one "New diet plan" button (`records_new_diet_plan`)
+  replaces "Create new plan" and "New 15-day plan". It asks "Create new
+  plan" (blank) or "Use shared template", then opens `DietPlanBuilderPage`
+  for that client. Both save a draft through the existing `_savePlan` with
+  one `request_id` per new plan (a retried save never makes two plans), and
+  then follow the unchanged submit, staff approve-and-publish / return,
+  versions and restore workflow.
+- Duration: 15 days by default; 7, 30 or custom (1–60, the backend limit).
+  Shortening asks before removing days that have content. Blank days start
+  with Early Morning, Breakfast, Lunch, Snack and Dinner.
+- Meals: add from categories or a custom name, rename, remove, reorder;
+  several catalogue, custom or manual foods per meal with amount and unit;
+  meal time and preparation notes. Tools: duplicate a day, copy chosen meals to
+  other days (fill empty same-name meals or replace the day), replace one
+  meal (blank or a saved meal). The meal library and exchange-list swap
+  work as before. Preview flags meals without foods.
+- Layouts stay as stored: catalogue day plans open the builder; structured
+  15-day plans open `DietPlanEditorPage`; flat `food_items` plans open
+  `DietPlanEditor`. New plans are always catalogue day plans.
+- Stage 1 first removed `new_fifteen_day_plan_page.dart` and
+  `diet_plan_creation.dart`. The development sync kept development's version
+  of both, as the "Previous Plans" page; since Fix 2 it starts new plans in
+  the builder. See "Development sync and allergy fixes".
+
+### Shared template library (backend approved by the owner)
+
+- `functions/src/plan_templates.ts`: collection `plan_templates/{id}`,
+  per-owner counter `users/{uid}/plan_template_state/summary`; permission
+  `manage_plan_templates` (dietitian only, mirrored in
+  `role_permissions.dart`); routes `GET/POST /plan-templates`,
+  `GET/PATCH /plan-templates/:id`, `POST /plan-templates/:id/duplicate`,
+  `POST /plan-templates/:id/delete`. Errors 403 (not the owner) and 404
+  ("Template not found.").
+- Ownership is checked on the server inside each transaction. `owner_id`
+  comes from the signed-in account, is never returned (responses carry
+  `is_owner` and `owner_name`) and cannot be set or changed by any request.
+  There is no transfer route. An inactive creator's templates stay readable
+  and usable.
+- Content uses the day-wise plan parser; catalogue foods only (custom foods
+  belong to one dietitian), no e-mail addresses or phone numbers; limits
+  100 templates per owner, title 120, description 2000. Request-ID
+  idempotency on create and duplicate; revision checks on edit and delete.
+- Audit `plan_template.created|updated|duplicated|deleted`, target type
+  `plan_template`, identifiers only.
+- Independence: applying a template copies its days into a new client
+  draft with no link back. Editing or deleting the template leaves client
+  plans unchanged (emulator-tested).
+- Flutter: `PlanTemplate*` models, `PlanTemplateRepository`,
+  `planTemplatesProvider`; `PlanTemplatesPage` (`/dietitian/plan-templates`,
+  All / Mine, Home shortcut) and `PlanTemplateDetailsPage` (Duplicate for
+  everyone; Edit and Delete for the owner only).
+
+### Stage 2: account menu and sign-out
+
+- Cause of the glitch: the avatar went straight to Profile, and Profile
+  showed its app-bar Sign out only while the profile had not loaded
+  (`if (current == null)`). Sign-out appeared and then disappeared as the
+  profile loaded, and each reload repeated it.
+- Fix: `ProfileAvatarButton` is a `MenuAnchor` whose `MenuController`
+  lives in widget state. It opens on tap, stays open, closes on a second
+  tap or a tap outside, and survives app-bar rebuilds (such as a new unread
+  count). It offers Profile and Sign out (confirmed). `ProfilePage` always
+  shows Sign out in its app bar. It also starts from the cached profile and
+  doesn't overwrite fields the person is editing when the profile reloads.
+  This applies to all roles, because the client Home and
+  `RoleDashboardAppBar` share the button.
+
+### Stage 3: back navigation
+
+- `TopBackButton` is the last app-bar action on 55 app bars (49 files),
+  with `automaticallyImplyLeading: false`. It appears only when the route
+  can be dismissed, shows a close button for full-screen dialogs, and pops
+  with `Navigator.maybePop`, so unsaved-changes guards (`PopScope`) still
+  run. Tabs use `context.go`, which replaces the page, so main tabs never
+  show it. Pushed pages return to the page they came from.
+- Unchanged on purpose: forms with their own leading Close that is
+  disabled while saving (saved meal, exchange list), the intake journey's
+  own back control, and the "Privacy check" gate, which has no back button.
+
+### Verification (2026-12-18)
+
+- `flutter analyze --no-pub`: no issues. `dart format`: clean except two
+  untouched committed files (`test/widgets/app_startup_test.dart`,
+  `test/widgets/password_recovery_pages_test.dart`).
+- Flutter: 871 tests pass in 91 files (the two known hanging files
+  excluded), including new builder, template, account-menu and back-button
+  tests and the nine updated tests.
+- Backend: `npm --prefix functions test` 310 pass. Emulator suite on
+  isolated ports (Auth 9098, Firestore 18090, Functions 5011): 345 pass,
+  2 skipped by design; `test:rbac:emulator` 113 pass.
+
+## Development sync and allergy fixes (2026-12-18 to 2026-12-19) summary
+
+`origin/development` (`77fb75c`) was combined with the builder,
+template, navigation and staff work, then audited. Fixes 1–3 below followed.
+All of it is in `cac5dd2`, `65c41d1` and `04c8dfb`.
+
+### Allergy and dietary-restriction workflow
+
+- The sync replaced the outright refusal of allergy conflicts in day-wise
+  plans. The server (`diet_plan_workflow.ts`) now accepts a conflict only
+  with a written reason (up to 500 characters) and checks allergies and
+  dietary restrictions. Drafts may hold open conflicts; submit and publish
+  are blocked until each is removed or acknowledged. The app's warnings are
+  a guide; the server decides.
+- Conflict IDs are `allergy:<key>`, `restriction:avoid:<key>`,
+  `restriction:vegetarian` and `restriction:vegan`. Allergies reported in
+  English, Nepali or common romanised words match the same foods: reported
+  "दूध" or "dudh" with a food tagged `milk` gives `allergy:milk`. The key
+  comes from the food's tag or typed word, so reported "milk" with a manual
+  "दूध चिया" gives `allergy:दूध`. `allergy:reported` is the fallback when
+  typed text matches what the client wrote but no specific ID was found.
+- Foods and their checks:
+
+| Food | Checked by |
+|---|---|
+| Catalogue | Allergen tags and any preparation note. Current catalogue tags first; saved tags only when the catalogue no longer lists the food |
+| Custom | Its own stored allergen tags and any preparation note |
+| Manual (typed by the dietitian) | Entered name, preparation note and entered tags; never catalogue tags |
+
+- In the builder a conflict shows on the food with "Acknowledge", which
+  requires a reason. Reasons are sent as `food_acknowledgements`, kept in
+  later versions while the conflict remains, listed for staff on the Plan
+  reviews page and never sent to clients.
+
+### Fixes 1–3
+
+1. Conflict IDs: the builder and `DietPlanEditor` now produce the server's
+   IDs for Nepali and romanised names. Before, some conflicts could not be
+   acknowledged in the app and blocked submission. Both test suites read
+   `functions/test/fixtures/allergy_conflict_ids.json`.
+2. Previous Plans: "Continue to editor" asks "Create new plan" or "Use
+   shared template" (template option only with `manage_plan_templates`, which
+   dietitians have), then opens the full-screen builder for the selected
+   client, checked against that client's intake. It starts a new draft and
+   never opens an existing plan. Closing returns to Previous Plans without
+   saving; a successful save opens the client's records page. Existing plans
+   are edited with "Edit plan" on the records page.
+3. Catalogue allergen tags: the builder loads the catalogue once and uses
+   the current tags for the exact food ID, even when the plan has saved tags,
+   as the server does (corrected 2026-12-19; it first did this only for foods
+   without saved tags). Saved tags are used when the catalogue no longer lists
+   the food. If the catalogue cannot be loaded, or an unlisted food has no
+   saved tags, a notice says allergy warnings may be incomplete and names up
+   to three foods; a failed load offers Try again. No tags are invented.
+   The editor for older flat plans (`DietPlanEditor`) follows the same order
+   and shows the same kind of notice (2026-12-19).
+
+### Fix 5: one acknowledgement for every use of a food (2026-12-19)
+
+- The server already matched reasons by food ID and conflict ID and stored
+  them on every use with that conflict. The builder kept the reason only on
+  the row where it was written.
+- The day-wise editor now shows the reason on every use with the same food ID
+  and the same current conflict, across meals and days. The dialog says how
+  many places a reason covers. Other food IDs with the same name, and other
+  conflicts on the same food, still need their own reason.
+- Removing one use keeps the reason on the others. If every use is removed
+  before saving and the food is added again, the builder asks again. No
+  backend change.
+- Fix 7: flat plans in `DietPlanEditor` now behave the same way.
+- Fix 8 (backend): a save that sends the foods (`days` or `food_items`) keeps
+  only the reasons sent with them; omitted reasons are no longer restored from
+  the last save. A food removed everywhere and added back therefore needs a
+  new reason before submission. Both editors already send every reason they
+  hold. Submit, publish and title-only saves keep the saved reasons.
+- Fix 9 (app): the editor for the earliest plans (`_DietPlanEditor`) clears a
+  food's acknowledgement with its last use, also through "Remove meal", and
+  blocks saving until a re-added food has a new reason.
+
+### Acknowledgement consolidation (2026-12-19)
+
+- The day-wise editor and flat plans use one set of rules, `PlanFoodReasons`
+  (`lib/model/nutrition/plan_food_reasons.dart`). Reasons are shared or removed
+  only once a food's checks are confirmed: the intake has loaded and the food's
+  allergen tags are known. While checks load or have failed, saved reasons stay
+  on their own rows and are still sent.
+- When a conflict ends (changed intake, changed tags or an edited food), its
+  reason is removed; if the conflict returns, a new reason is needed. The
+  server drops such reasons on every save too.
+- A food added or swapped in through a picker no longer brings copied reasons;
+  it receives those of other confirmed uses.
+- Sharing no longer runs during a widget build, and does not cancel Undo swap.
+- The acknowledgement dialog says "covers all N places" only when every use is
+  confirmed. Otherwise it says how many places are covered for now and how many
+  still wait for their checks.
+- Earliest plans (`_DietPlanEditor`): an acknowledgement is cleared when the
+  server's food list no longer reports its conflict. A refused save now keeps
+  the editor open with its edits and written reasons; before, it closed.
+- No backend or API change; regression tests were added.
+
+### Known limitations
+
+- If a client's allergy is removed and reported again with no plan opened,
+  saved or submitted in between, neither the app nor the server can tell, and
+  the saved reason still counts.
+- If different reasons are written for the same food and conflict while checks
+  are unconfirmed, the first one in plan order is saved for every use.
+
+- The server cannot tell a newly written reason from an old one that a client
+  sends again. For the earliest plan layout (`food_ids` / `meal_days`) only the
+  app asks for a new reason after a food is removed everywhere and added back;
+  the server still reuses the saved acknowledgement.
+- App versions from before 2026-12-16 send no reasons for day-wise or flat
+  plans, so saving a draft there drops them; submission is then refused.
+- Stored structured 15-day plans (`DietPlanEditorPage`) still use
+  English-only matching in the app; the server also applies Nepali and
+  romanised names to them.
+- Dietary restrictions written in Nepali are not recognised by the app or
+  the server.
+- Dart has no Unicode NFKC normalization, so rare character forms can give a
+  different ID.
+- Closing the builder discards unsaved changes without asking.
+
+### Verification (2026-12-19)
+
+- `flutter analyze` clean; 1144 Flutter tests pass (the two known hanging
+  files excluded). Backend: 333 unit tests pass. Emulator suite with
+  triggers on isolated ports: 388 pass, 2 skipped by design.
+- Not recorded as tested on a phone.
 
 ## US41 progress charts (2026-12-18) summary
 
@@ -1090,6 +1364,64 @@ in all files but `authentication_flow_test` and `saved_plan_startup_test`
 US41: adherence counting, adherence access, weight-history access and audit)
 and 110 other emulator tests pass. `dart format` and `git diff --check`
 clean.
+
+## Staff S1 (staff dashboard redesign, 2026-12-16) summary
+
+Frontend only; no backend, permission or Firebase change. Supersedes the
+Phase 5D navigation and Home below. Not yet tested on a device.
+
+- Tabs, exactly: Home, Clients, Plans, Chat, Shifts. Bell (unread count)
+  and avatar on Home open Notifications and the account menu (Profile, Sign
+  out); Appearance is in Profile; the side menu is gone from the staff Home.
+  Since the 2026-12-18 development sync a Sign out icon sits beside the
+  avatar.
+- Home: greeting, three horizontally scrolling cards, Tools (Meal photos,
+  and Plan reviews / Audit logs when granted). No payment links for staff;
+  an existing `verify_payments` grant still passes the route gate.
+- Plans: assigned clients, each opening the existing `ClientRecordsPage`
+  (`plansOnly`) with every plan status shown, plus Plan reviews when
+  granted. Opening a client's plans is one audited read of that client.
+- Chat: assigned clients, then the conversation through the B4/B5 API:
+  history, older messages, reply, shared meal photos.
+- Meal photos: assigned clients, then the existing photo history and
+  preview. Not limited to shifts, because no shift data exists.
+- Shifts: working hours, upcoming, and history sections, all "not
+  available yet".
+
+Missing from the backend (each needs the owner's approval):
+- Total clients and Published plans for staff. `GET /clients/assigned` is
+  paged and excluded from Home; plans are readable only per client with an
+  audited read each. `GET /dietitian/dashboard-summary` is dietitian only.
+- Shifts, working hours and attendance: no collection, route, model or
+  admin screen that assigns them.
+- A staff inbox, unread chat counts and chat notifications (B6/B7).
+- Escalating a message to the dietitian (Phase D).
+
+### Staff S1 audit and client Support Chat (2026-12-16)
+
+- Support Chat is two-way: `ClientSupportChatPage` replaced the placeholder
+  and shares `SupportChatThreadView` with the staff chat. The client sees the
+  approved locked screen (B1) until their first plan is published, their
+  history with C1 in place of the message box while Share Support Chat is
+  off, and the emergency notice (D1; D2 on tap). Staff see C3 when refused.
+  C2 is not used: the chat photo button opens Meals, which already explains
+  Share meal photos. No polling, unread counts or notifications.
+- Fixed in the app: the "clients cannot open Support Chat" notice sat below
+  the newest message and is gone; overlapping requests could hide a sent
+  message or leave a gap in the history; staff messages and photo lists could
+  stay on screen after access ended while the app was in the background;
+  message length was counted in visible characters, not code points as the
+  server counts; meal photos were listed in record-ID order.
+- Backend authorization was audited and not changed. Added one emulator test
+  for meal-photo paging, URL variants and never-assigned staff.
+- Photo contention (fixed 2026-12-16): photos and texts sent together compete
+  for the client's one conversation document. When Firestore's five attempts
+  ran out (`ABORTED`), the direct photo save answered 500; it and the
+  Cloudinary reservation now answer 503 (`unavailableOnContention`,
+  `firestore_private_records_store.ts`). Nothing is saved in that case, and
+  scheduled uploads can be sent again with the same upload ID.
+- Still open: the server pages meal photos by record ID, not time (a change
+  needs owner approval); everything under "Missing from the backend" above.
 
 ## Phase 5D (staff workspace) summary
 

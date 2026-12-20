@@ -27,7 +27,8 @@ import 'package:fitnep/viewmodel/notifications/notification_destination_controll
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fitnep/view/staff/widgets/staff_bottom_navigation.dart';
+import 'package:fitnep/view/shared/role_dashboard_app_bar.dart';
+import 'package:fitnep/view/staff/pages/staff_home_page.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:intl/intl.dart';
 
@@ -432,15 +433,16 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Staff dashboard'), findsOneWidget);
-    // "Notifications" is both a Home shortcut and a staff tab.
-    await tester.tap(find.byKey(StaffTab.notifications.key));
+    // Notifications open from the bell; they are not a staff tab.
+    await tester.tap(
+      find.byKey(RoleDashboardAppBar.notificationsKey(StaffHomePage.keyPrefix)),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text(submission.message), findsOneWidget);
     expect(
       find.text(
-        DateFormat('MMM d, yyyy \u2022 h:mm a')
-            .format(submission.createdAt.toLocal()),
+        DateFormat.yMMMd().add_jm().format(submission.createdAt.toLocal()),
       ),
       findsOneWidget,
     );
@@ -450,7 +452,7 @@ void main() {
     expect(destination.lastType, NotificationType.dietPlan);
     expect(destination.lastReferenceId, 'record-99');
     expect(inbox.readIds, ['notice-1']);
-    expect(find.text('Diet Plan Details'), findsOneWidget);
+    expect(find.text('Diet plan details'), findsOneWidget);
     expect(find.text('Submitted for review'), findsOneWidget);
     expect(find.text('Read only'), findsOneWidget);
     expect(find.text('Edit plan'), findsNothing);
@@ -463,7 +465,7 @@ void main() {
       'Dietitian B',
       'dietitian-1',
       'Draft \u2192 Submitted for review',
-      DateFormat.yMMMMd().add_jm().format(submission.createdAt.toLocal()),
+      DateFormat.yMMMd().add_jm().format(submission.createdAt.toLocal()),
     ]) {
       expect(find.text(text), findsOneWidget);
     }
@@ -548,7 +550,7 @@ void main() {
         final loads = destination.requests;
         await tester.pageBack();
         await tester.pumpAndSettle();
-        expect(find.text('Diet Plan Details'), findsOneWidget);
+        expect(find.text('Diet plan details'), findsOneWidget);
         expect(destination.requests, loads + 1);
         expect(review, findsNothing);
         expect(
@@ -584,7 +586,7 @@ void main() {
         final reason = '${role.name}, $status';
         final staff = role == FitNepRole.staff;
         final waiting = status == 'submitted' || status == 'approved';
-        expect(find.text('Diet Plan Details'), findsOneWidget, reason: reason);
+        expect(find.text('Diet plan details'), findsOneWidget, reason: reason);
         expect(
           find.text('Review this plan'),
           staff && waiting ? findsOneWidget : findsNothing,
@@ -694,10 +696,10 @@ void main() {
     (
       AppRoutes.dietPlanDetailsName,
       NotificationType.dietPlan,
-      'Diet Plan Details',
+      'Diet plan details',
     ),
     (AppRoutes.messageThreadName, NotificationType.message, 'Messages'),
-    (AppRoutes.taskDetailsName, NotificationType.task, 'Task Details'),
+    (AppRoutes.taskDetailsName, NotificationType.task, 'Task details'),
   ];
 
   for (final testCase in cases) {
@@ -746,9 +748,9 @@ void main() {
         expect(find.text('Add meal'), findsNothing);
         await tester.scrollUntilVisible(find.text('Meal 1: Rice'), 150);
         expect(find.text('Meal 1: Rice'), findsOneWidget);
-        await tester.tap(find.text('Version History'));
+        await tester.tap(find.text('Version history'));
         await tester.pumpAndSettle();
-        expect(find.text('Plan Version History'), findsOneWidget);
+        expect(find.text('Plan version history'), findsOneWidget);
         expect(find.text('Current'), findsOneWidget);
         expect(find.text('Previous version'), findsNWidgets(2));
         expect(find.text('Submitted for review · Read only'), findsOneWidget);
@@ -762,15 +764,17 @@ void main() {
           ('2026-11-28T12:00:00Z', 'Updated by Dietitian A'),
           ('2026-11-25T12:00:00Z', 'Created by Dietitian B'),
         ]) {
-          final savedAt = DateFormat.yMMMMd().add_jm().format(
+          final savedAt = DateFormat.yMMMd().add_jm().format(
             DateTime.parse(date).toLocal(),
           );
           expect(find.text('$savedAt · $attribution'), findsOneWidget);
         }
+        await tester.ensureVisible(find.text('View Version 2'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('View Version 2'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Version 2 – Historical Plan'), findsOneWidget);
+        expect(find.text('Version 2 – Historical plan'), findsOneWidget);
         expect(find.text('Read only'), findsOneWidget);
         expect(
           find.text('Previous version\nEditing and deletion are disabled.'),
@@ -781,12 +785,12 @@ void main() {
         await tester.scrollUntilVisible(find.text('Rice'), 150);
         expect(find.text('Rice'), findsOneWidget);
         expect(find.text('Dietitian A'), findsOneWidget);
-        expect(find.textContaining('November 28, 2026'), findsOneWidget);
+        expect(find.textContaining('Nov 28, 2026'), findsOneWidget);
         expect(find.text('Edit plan'), findsNothing);
         expect(find.text('Revise plan'), findsNothing);
         expect(find.text('Delete plan'), findsNothing);
-        expect(find.text('Version History'), findsNothing);
-        expect(find.text('Restore as New Version'), findsNothing);
+        expect(find.text('Version history'), findsNothing);
+        expect(find.text('Restore as new version'), findsNothing);
       }
     });
   }
@@ -825,7 +829,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Version History'));
+    await tester.tap(find.text('Version history'));
     await tester.pumpAndSettle();
     expect(
       find.text('Reason for revision: Increase the lunch portion.'),
@@ -834,7 +838,7 @@ void main() {
     expect(find.text('Revised from Version 2'), findsOneWidget);
     await tester.tap(find.text('View Version 3'));
     await tester.pumpAndSettle();
-    final restore = find.text('Restore as New Version');
+    final restore = find.text('Restore as new version');
     expect(restore, findsNothing);
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -855,7 +859,7 @@ void main() {
     api.restoreResponse = Completer<void>();
     await tester.tap(restore);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Confirm Restore'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirm restore'));
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
@@ -866,7 +870,7 @@ void main() {
       find.textContaining('Could not confirm the restore'),
       findsOneWidget,
     );
-    expect(find.text('Version 1 – Historical Plan'), findsOneWidget);
+    expect(find.text('Version 1 – Historical plan'), findsOneWidget);
     expect(api.restored, isFalse);
     ScaffoldMessenger.of(tester.element(restore)).hideCurrentSnackBar();
     await tester.pumpAndSettle();
@@ -874,11 +878,11 @@ void main() {
     api.restoreResponse = null;
     await tester.tap(restore);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Confirm Restore'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirm restore'));
     await tester.pumpAndSettle();
 
     expect(api.restoreRequests, 2);
-    expect(find.text('Plan Version History'), findsOneWidget);
+    expect(find.text('Plan version history'), findsOneWidget);
     expect(find.text('View Version 4'), findsOneWidget);
     expect(find.text('Restored from Version 1'), findsOneWidget);
     expect(find.textContaining('Restored by Dietitian A'), findsOneWidget);
@@ -927,7 +931,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Version History'));
+      await tester.tap(find.text('Version history'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Compare versions'));
       await tester.pumpAndSettle();
@@ -963,11 +967,11 @@ void main() {
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
       expect(api.requestedVersions, [1, 3, 1, 3]);
-      expect(find.text('Plan Comparison'), findsOneWidget);
+      expect(find.text('Plan comparison'), findsOneWidget);
       expect(find.text('Older · Version 1'), findsOneWidget);
       expect(find.text('Newer · Version 3'), findsOneWidget);
-      expect(find.text('November 25, 2026'), findsOneWidget);
-      expect(find.text('November 30, 2026'), findsOneWidget);
+      expect(find.text('Nov 25, 2026'), findsOneWidget);
+      expect(find.text('Nov 30, 2026'), findsOneWidget);
       expect(find.text('Added items'), findsOneWidget);
       expect(find.text('fruit'), findsOneWidget);
       expect(find.text('Removed items'), findsOneWidget);
@@ -1015,7 +1019,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Version History'));
+      await tester.tap(find.text('Version history'));
       await tester.pumpAndSettle();
 
       expect(find.text('Revision activity'), findsOneWidget);
@@ -1041,10 +1045,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Submission ID: submission-2'), findsWidgets);
-      expect(
-        find.textContaining('Submitted at: November 28, 2026'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Submitted at: Nov 28, 2026'), findsOneWidget);
       expect(find.text('Submitted from: Draft'), findsOneWidget);
       expect(find.text('Submitted by: Dietitian A'), findsOneWidget);
       expect(find.text('Submitted by ID: dietitian-1'), findsOneWidget);
@@ -1055,7 +1056,7 @@ void main() {
       expect(find.text('Reviewer name: Admin Reviewer'), findsOneWidget);
       expect(find.text('Reviewer ID: staff-1'), findsWidgets);
       expect(
-        find.textContaining('Reviewer decided at: November 29, 2026'),
+        find.textContaining('Reviewer decided at: Nov 29, 2026'),
         findsOneWidget,
       );
       expect(
@@ -1107,7 +1108,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Version History'));
+    await tester.tap(find.text('Version history'));
     await tester.pumpAndSettle();
 
     expect(find.text('Compare versions'), findsOneWidget);
@@ -1116,7 +1117,7 @@ void main() {
     await tester.tap(find.text('Compare'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Plan Comparison'), findsOneWidget);
+    expect(find.text('Plan comparison'), findsOneWidget);
     expect(find.text('Older \u00b7 Version 1'), findsOneWidget);
     expect(find.text('Newer \u00b7 Version 2'), findsOneWidget);
     expect(
@@ -1194,7 +1195,7 @@ void main() {
       );
       await tester.tap(records);
       await tester.pumpAndSettle();
-      expect(find.text('Meal Plan Management'), findsOneWidget);
+      expect(find.text('Meal plan management'), findsOneWidget);
       expect(find.text('No diet plans have been assigned.'), findsOneWidget);
       router.pop();
       await tester.pumpAndSettle();

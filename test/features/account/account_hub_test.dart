@@ -32,6 +32,7 @@ import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 import 'package:fitnep/viewmodel/packages/membership_controller.dart';
 import 'package:fitnep/viewmodel/theme/theme_mode_controller.dart';
+import 'package:fitnep/widgets/ui/fitnep_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -306,10 +307,10 @@ void main() {
       final api = _HubApi(FitNepRole.client);
       await _open(tester, api, AppRoutes.ownProfile, reminderRepository: store);
 
-      final meal = find.widgetWithText(SwitchListTile, 'Meal Reminders');
+      final meal = find.widgetWithText(SwitchListTile, 'Meal reminders');
       final weight = find.widgetWithText(
         SwitchListTile,
-        'Weight Update Reminders',
+        'Weight update reminders',
       );
       final time = find.text('Meal reminder time');
       Future<void> tapSetting(Finder finder) async {
@@ -324,7 +325,7 @@ void main() {
 
       expect(store.reads, 1);
       await _scrollTo(tester, meal);
-      expect(find.text('Notification Settings'), findsOneWidget);
+      expect(find.text('Notification settings'), findsOneWidget);
       expect(enabled(meal), isFalse);
       expect(enabled(weight), isFalse);
       expect(find.text('15 minutes before'), findsOneWidget);
@@ -395,10 +396,10 @@ void main() {
         reminderRepository: store,
       );
 
-      final meal = find.widgetWithText(SwitchListTile, 'Meal Reminders');
+      final meal = find.widgetWithText(SwitchListTile, 'Meal reminders');
       final weight = find.widgetWithText(
         SwitchListTile,
-        'Weight Update Reminders',
+        'Weight update reminders',
       );
       await _scrollTo(tester, meal);
       expect(tester.widget<SwitchListTile>(meal).onChanged, isNull);
@@ -427,7 +428,7 @@ void main() {
         expect(find.text('Date of birth'), findsNothing);
         expect(find.text('Contact email (optional)'), findsNothing);
         expect(find.text('Health information'), findsNothing);
-        expect(find.text('Notification Settings'), findsNothing);
+        expect(find.text('Notification settings'), findsNothing);
         expect(find.byKey(const Key('account_membership')), findsNothing);
         expect(find.byKey(const Key('account_privacy')), findsNothing);
         expect(find.byKey(const Key('account_staff_audit')), findsNothing);
@@ -450,7 +451,7 @@ void main() {
         expect(find.text('Staff'), findsOneWidget);
         expect(find.text('Date of birth'), findsNothing);
         expect(find.byKey(const Key('account_membership')), findsNothing);
-        expect(find.text('Notification Settings'), findsNothing);
+        expect(find.text('Notification settings'), findsNothing);
         String label(bool value) => value ? 'Allowed' : 'Not allowed';
         for (final (key, value) in [
           ('account_staff_payments', payments),
@@ -543,7 +544,7 @@ void main() {
         await tester.tap(save);
         await tester.pumpAndSettle();
         expect(
-          tester.widget<Text>(error).data,
+          tester.widget<FitErrorText>(error).message,
           message,
           reason: '$key = $value',
         );

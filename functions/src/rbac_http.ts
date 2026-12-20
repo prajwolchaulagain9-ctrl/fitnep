@@ -36,6 +36,8 @@ import { createLibraryMeal, listLibraryMeals, parseMealId, setLibraryMealStatus,
   updateLibraryMeal } from "./meal_library";
 import { createExchangeList, listExchangeLists, parseExchangeListId, setExchangeListStatus,
   updateExchangeList } from "./exchange_lists";
+import { createPlanTemplate, deletePlanTemplate, duplicatePlanTemplate, getPlanTemplate, listPlanTemplates,
+  parseTemplateId, updatePlanTemplate } from "./plan_templates";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import { isSupportChatRecord } from "./support_chat";
 import { publicSupportChatMessage, SupportChatMessageService } from "./support_chat_messages";
@@ -313,6 +315,36 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       response.json({ data: { list } });
     }));
   }
+  // Shared plan templates: every dietitian reads and duplicates; only the
+  // creator edits or deletes (enforced in plan_templates.ts).
+  router.get("/plan-templates", wrap(async (request, response) => {
+    const data = await listPlanTemplates(store().firestore, actor(response), request.query);
+    response.json({ data });
+  }));
+  router.post("/plan-templates", wrap(async (request, response) => {
+    const template = await createPlanTemplate(store().firestore, actor(response), body(request),
+      response.locals.correlationId);
+    response.status(201).json({ data: { template } });
+  }));
+  router.get("/plan-templates/:id", wrap(async (request, response) => {
+    const template = await getPlanTemplate(store().firestore, actor(response), parseTemplateId(request.params.id));
+    response.json({ data: { template } });
+  }));
+  router.patch("/plan-templates/:id", wrap(async (request, response) => {
+    const template = await updatePlanTemplate(store().firestore, actor(response), parseTemplateId(request.params.id),
+      body(request), response.locals.correlationId);
+    response.json({ data: { template } });
+  }));
+  router.post("/plan-templates/:id/duplicate", wrap(async (request, response) => {
+    const template = await duplicatePlanTemplate(store().firestore, actor(response),
+      parseTemplateId(request.params.id), body(request), response.locals.correlationId);
+    response.status(201).json({ data: { template } });
+  }));
+  router.post("/plan-templates/:id/delete", wrap(async (request, response) => {
+    const result = await deletePlanTemplate(store().firestore, actor(response), parseTemplateId(request.params.id),
+      body(request), response.locals.correlationId);
+    response.json({ data: result });
+  }));
   router.get("/clients/:id/diet-plans", wrap(async (request, response) => {
     const id = identifier(request.params.id);
     const after = cursor(request);

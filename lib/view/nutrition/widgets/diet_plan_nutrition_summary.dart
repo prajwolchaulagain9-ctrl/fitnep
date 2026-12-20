@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../model/nutrition/diet_plan_nutrition.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
+/// Calories and macronutrients of a meal or a day. Only catalogue foods are
+/// calculated; what was left out is always said.
 class DietPlanNutritionSummary extends StatelessWidget {
   const DietPlanNutritionSummary({
     required this.title,
@@ -28,13 +31,14 @@ class DietPlanNutritionSummary extends StatelessWidget {
     ).format;
     final values = total.values;
     final excluded = total.excludedPortions;
+    final manual = total.manualPortions;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: isDaily ? colors.primaryContainer : colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.medium,
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: AppLayout.panelPadding,
         child: Semantics(
           liveRegion: announceChanges,
           child: Column(
@@ -55,7 +59,12 @@ class DietPlanNutritionSummary extends StatelessWidget {
               DefaultTextStyle.merge(
                 style: theme.textTheme.bodySmall?.copyWith(color: foreground),
                 child: values == null
-                    ? const Text('Nutrition totals unavailable')
+                    ? Text(
+                        manual > 0 && excluded == 0
+                            ? 'No calculated totals: manually added foods are '
+                                  'not calculated'
+                            : 'Nutrition totals unavailable',
+                      )
                     : Wrap(
                         spacing: 12,
                         runSpacing: 4,
@@ -72,6 +81,16 @@ class DietPlanNutritionSummary extends StatelessWidget {
                   excluded == 1
                       ? '1 portion excluded'
                       : '$excluded portions excluded',
+                  style: theme.textTheme.bodySmall?.copyWith(color: foreground),
+                ),
+              if (values != null && manual > 0)
+                Text(
+                  manual == 1
+                      ? 'Calculated from catalogue foods. 1 manually added '
+                            'food is not included.'
+                      : 'Calculated from catalogue foods. $manual manually '
+                            'added foods are not included.',
+                  key: const Key('nutrition_summary_manual_note'),
                   style: theme.textTheme.bodySmall?.copyWith(color: foreground),
                 ),
             ],

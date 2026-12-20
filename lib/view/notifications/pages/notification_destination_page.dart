@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../../../model/authorization/account.dart';
 import '../../../model/authorization/assigned_client.dart';
@@ -18,9 +17,9 @@ import '../../../repo/notifications/notification_destination_remote_datasource.d
 import '../../../model/notifications/notification_destination_record.dart';
 import '../../../model/notifications/notification_entity.dart';
 import '../../../viewmodel/notifications/notification_destination_controller.dart';
-import '../../../widgets/loading_message.dart';
-import 'plan_comparison_page.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../shared/formats.dart';
+import 'plan_comparison_page.dart';
 
 final _planHistoryProvider = FutureProvider.autoDispose.family((
   ref,
@@ -91,18 +90,15 @@ class NotificationDestinationPage extends ConsumerWidget {
         ref.watch(routeSessionProvider).value?.role == FitNepRole.staff;
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(
-          version == null
-              ? _pageTitle
-              : 'Version $version${_isPreviousVersion ? ' – Historical Plan' : ''}',
-        ),
+      appBar: FitAppBar(
+        title: version == null
+            ? _pageTitle
+            : 'Version $version${_isPreviousVersion ? ' – Historical plan' : ''}',
         actions: [
           if (version == null && canManagePlanVersions)
             TextButton.icon(
-              label: const Text('Version History'),
-              icon: const Icon(Icons.history),
+              label: const Text('Version history'),
+              icon: const Icon(Icons.history_rounded),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => _PlanHistoryPage(planId: referenceId),
@@ -118,58 +114,43 @@ class NotificationDestinationPage extends ConsumerWidget {
               !state.requireValue.usesStructuredPlan
           ? _RestorePlanVersionButton(planId: referenceId, version: version)
           : null,
-      body: SafeArea(
-        top: false,
-        child: state.when(
-          data: (record) => _RecordView(
-            type: type,
-            record: record,
-            versionLabel: version == null
-                ? null
-                : _isPreviousVersion
-                ? 'Previous version'
-                : 'Current version',
-            review: reviewsPlans
-                ? _PlanReview(
-                    record: record,
-                    onReviewed: () => ref.invalidate(provider),
-                  )
-                : null,
-            onOpenIntake: type == NotificationType.assignment
-                ? () => context.pushNamed(
-                    AppRoutes.dietitianClientIntakeName,
-                    pathParameters: {'id': referenceId},
-                  )
-                : null,
-            onOpenRecords: type == NotificationType.assignment
-                ? () => context.pushNamed(
-                    AppRoutes.assignedClientRecordsName,
-                    pathParameters: {'id': referenceId},
-                    extra: record.title,
-                  )
-                : null,
-            onRefresh: () async {
-              ref.invalidate(provider);
-              await ref.read(provider.future);
-            },
-          ),
-          error: (error, _) => _DestinationErrorView(
-            error: error,
-            onRetry: () => ref.invalidate(provider),
-            onBack: () => Navigator.of(context).maybePop(),
-          ),
-          loading: () => LoadingMessage(message: 'Loading $_recordLabel...'),
+      body: state.when(
+        data: (record) => _RecordView(
+          type: type,
+          record: record,
+          versionLabel: version == null
+              ? null
+              : _isPreviousVersion
+              ? 'Previous version'
+              : 'Current version',
+          review: reviewsPlans
+              ? _PlanReview(
+                  record: record,
+                  onReviewed: () => ref.invalidate(provider),
+                )
+              : null,
+          onRefresh: () async {
+            ref.invalidate(provider);
+            await ref.read(provider.future);
+          },
         ),
+        error: (error, _) => _DestinationErrorView(
+          error: error,
+          onRetry: () => ref.invalidate(provider),
+          onBack: () => Navigator.of(context).maybePop(),
+        ),
+        loading: () => FitLoadingState(label: 'Loading $_recordLabel...'),
       ),
     );
   }
 
   String get _pageTitle => switch (type) {
-    NotificationType.dietPlan => 'Diet Plan Details',
+    NotificationType.dietPlan => 'Diet plan details',
     NotificationType.message => 'Messages',
-    NotificationType.task => 'Task Details',
-    NotificationType.payment => 'Payment Details',
-    NotificationType.assignment => 'Assigned Client',
+    NotificationType.task => 'Task details',
+    NotificationType.payment => 'Payment details',
+    // An assignment opens the dietitian's client page.
+    NotificationType.assignment ||
     NotificationType.intake ||
     NotificationType.membership ||
     NotificationType.consultation ||
@@ -183,7 +164,7 @@ class NotificationDestinationPage extends ConsumerWidget {
     NotificationType.message => 'conversation',
     NotificationType.task => 'task',
     NotificationType.payment => 'payment',
-    NotificationType.assignment => 'assigned client',
+    NotificationType.assignment ||
     NotificationType.intake ||
     NotificationType.membership ||
     NotificationType.consultation ||
@@ -285,15 +266,12 @@ class _RestorePlanVersionButtonState
         child: FilledButton.icon(
           onPressed: _restoring ? null : () => _confirmRestore(revision),
           icon: _restoring
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.restore),
+              ? const FitSpinner()
+              : const Icon(Icons.restore_rounded),
           label: Text(
             _restoring
                 ? 'Restoring Version ${widget.version}…'
-                : 'Restore as New Version',
+                : 'Restore as new version',
           ),
         ),
       ),
@@ -310,30 +288,17 @@ class _RestorePlanVersionButtonState
 
   Future<void> _confirmRestore(int revision) async {
     final version = widget.version;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Restore Version $version?'),
-        scrollable: true,
-        content: Text(
+    final confirmed = await confirmAction(
+      context,
+      title: 'Restore Version $version?',
+      message:
           'Are you sure you want to restore Version $version? This will create '
           'a new version using the selected version’s data and replace the '
           'working copy with a draft. Existing versions and the published '
           'plan will remain unchanged.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Confirm Restore'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Confirm restore',
     );
-    if (!mounted || confirmed != true || _restoring) return;
+    if (!mounted || !confirmed || _restoring) return;
     setState(() => _restoring = true);
     try {
       final restoredVersion = await restoreDietPlanVersion(
@@ -345,12 +310,9 @@ class _RestorePlanVersionButtonState
       if (!mounted) return;
       ref.invalidate(_workingPlanProvider);
       ref.invalidate(_planHistoryProvider(widget.planId));
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Restored Version $version as Version $restoredVersion.',
-          ),
-        ),
+      ScaffoldMessenger.of(context).showMessage(
+        'Restored Version $version as Version $restoredVersion.',
+        tone: FitTone.success,
       );
       Navigator.pop(context);
     } catch (error) {
@@ -358,12 +320,12 @@ class _RestorePlanVersionButtonState
       setState(() => _restoring = false);
       ref.invalidate(_workingPlanProvider);
       ref.invalidate(_planHistoryProvider(widget.planId));
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            error is AuthorizationFailure ? error.toString() : 'Could not confirm the restore. Check Version History before trying again.',
-          ),
-        ),
+      ScaffoldMessenger.of(context).showMessage(
+        error is AuthorizationFailure
+            ? error.message
+            : 'Could not confirm the restore. Check Version history before '
+                  'trying again.',
+        tone: FitTone.danger,
       );
     }
   }
@@ -378,44 +340,46 @@ class _PlanHistoryPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = _planHistoryProvider(planId);
     return Scaffold(
-      appBar: AppBar(title: const Text('Plan Version History')),
-      body: SafeArea(
-        child: ref
-            .watch(provider)
-            .when(
-              loading: () =>
-                  const LoadingMessage(message: 'Loading plan versions...'),
-              error: (error, _) => _DestinationErrorView(
-                error: error,
-                onRetry: () => ref.invalidate(provider),
-                onBack: () => Navigator.of(context).maybePop(),
-              ),
-              data: (versions) => versions.isEmpty
-                  ? const Center(
-                      child: Text('No submitted or published versions yet.'),
-                    )
-                  : ListView(
-                      key: ValueKey(
-                        'plan_history_${versions.length}_${versions.first['version']}',
-                      ),
-                      children: [
-                        if (versions.length >= 2)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                            child: OutlinedButton.icon(
-                              onPressed: () =>
-                                  _compareVersions(context, versions),
-                              icon: const Icon(Icons.compare_arrows),
-                              label: const Text('Compare versions'),
-                            ),
-                          ),
-                        for (final (index, entry) in versions.indexed)
-                          _versionTile(context, entry, isCurrent: index == 0),
-                        _RevisionActivityTimeline(versions: versions),
-                      ],
-                    ),
+      appBar: const FitAppBar(title: 'Plan version history'),
+      body: ref
+          .watch(provider)
+          .when(
+            loading: () =>
+                const FitLoadingState(label: 'Loading plan versions...'),
+            error: (error, _) => _DestinationErrorView(
+              error: error,
+              onRetry: () => ref.invalidate(provider),
+              onBack: () => Navigator.of(context).maybePop(),
             ),
-      ),
+            data: (versions) => versions.isEmpty
+                ? const FitEmptyState(
+                    icon: Icons.history_rounded,
+                    title: 'No submitted or published versions yet.',
+                  )
+                : FitPageList(
+                    listKey: ValueKey(
+                      'plan_history_${versions.length}_${versions.first['version']}',
+                    ),
+                    children: [
+                      if (versions.length >= 2) ...[
+                        OutlinedButton.icon(
+                          onPressed: () => _compareVersions(context, versions),
+                          icon: const Icon(Icons.compare_arrows_rounded),
+                          label: const Text('Compare versions'),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                      ],
+                      FitCardColumn(
+                        children: [
+                          for (final (index, entry) in versions.indexed)
+                            _versionCard(context, entry, isCurrent: index == 0),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.section),
+                      _RevisionActivityTimeline(versions: versions),
+                    ],
+                  ),
+          ),
     );
   }
 
@@ -488,7 +452,7 @@ class _PlanHistoryPage extends ConsumerWidget {
     );
   }
 
-  Widget _versionTile(
+  Widget _versionCard(
     BuildContext context,
     Map<String, dynamic> entry, {
     required bool isCurrent,
@@ -498,7 +462,7 @@ class _PlanHistoryPage extends ConsumerWidget {
     final savedAt = dietPlanVersionSavedAt(entry);
     final dateLabel = savedAt == null
         ? 'Date not recorded'
-        : DateFormat.yMMMMd().add_jm().format(savedAt.toLocal());
+        : formatDateTime(savedAt.toLocal());
     final name = entry['saved_by_name'] as String?;
     final sourceVersion = entry['restored_from_version'];
     final revisedFrom = entry['previous_version'];
@@ -520,18 +484,26 @@ class _PlanHistoryPage extends ConsumerWidget {
     final decisionAt = DateTime.tryParse(
       review?['decided_at'] as String? ?? '',
     );
-    return ListTile(
-      title: Wrap(
-        spacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text('Version $version'),
-          Badge(label: Text(isCurrent ? 'Current' : 'Previous version')),
-        ],
-      ),
-      subtitle: Column(
+    return FitCard(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.xxs,
         children: [
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xxs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Version $version',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              StatusChip(
+                label: isCurrent ? 'Current' : 'Previous version',
+                tone: isCurrent ? FitTone.brand : FitTone.neutral,
+              ),
+            ],
+          ),
           Text('$dateLabel · $attribution'),
           Text('${status.label} · Read only'),
           if (entry['saved_by_id'] case final String id
@@ -549,8 +521,7 @@ class _PlanHistoryPage extends ConsumerWidget {
             Text(
               [
                 reviewer == null ? decision : '$decision by $reviewer',
-                if (decisionAt != null)
-                  DateFormat.yMMMMd().add_jm().format(decisionAt.toLocal()),
+                if (decisionAt != null) formatDateTime(decisionAt.toLocal()),
               ].join(' · '),
             ),
             if (review?['decided_by_id'] case final String id
@@ -589,9 +560,7 @@ class _PlanHistoryPage extends ConsumerWidget {
 
 String _auditDateLabel(Object? value) {
   final date = value is String ? DateTime.tryParse(value) : null;
-  return date == null
-      ? 'Date not recorded'
-      : DateFormat.yMMMMd().add_jm().format(date.toLocal());
+  return date == null ? 'Date not recorded' : formatDateTime(date.toLocal());
 }
 
 class _RevisionActivityTimeline extends StatelessWidget {
@@ -604,27 +573,21 @@ class _RevisionActivityTimeline extends StatelessWidget {
     if (versions.isEmpty) return const SizedBox.shrink();
     final entries = [...versions]..sort(_compareVersionActivity);
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Divider(height: 24),
-          Text('Revision activity', style: theme.textTheme.titleLarge),
-          const SizedBox(height: 4),
-          Text(
-            'Audit history from oldest to newest.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 12),
-          for (final entry in entries) ...[
-            _RevisionActivityCard(entry: entry),
-            const SizedBox(height: 10),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionHeader(title: 'Revision activity'),
+        Text(
+          'Audit history from oldest to newest.',
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        FitCardColumn(
+          children: [
+            for (final entry in entries) _RevisionActivityCard(entry: entry),
           ],
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -732,23 +695,20 @@ class _RevisionActivityCard extends StatelessWidget {
         lines.add('Reviewer comments: ${comments.trim()}');
       }
     }
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 4,
-          children: [
-            Text(
-              version is int
-                  ? 'Revision to Version $version'
-                  : 'Revision activity',
-              style: theme.textTheme.titleSmall,
-            ),
-            for (final line in lines)
-              Text(line, style: theme.textTheme.bodySmall),
-          ],
-        ),
+    return FitCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.xxs,
+        children: [
+          Text(
+            version is int
+                ? 'Revision to Version $version'
+                : 'Revision activity',
+            style: theme.textTheme.titleSmall,
+          ),
+          for (final line in lines)
+            Text(line, style: theme.textTheme.bodySmall),
+        ],
       ),
     );
   }
@@ -760,8 +720,6 @@ class _RecordView extends StatelessWidget {
   final String? versionLabel;
   final Future<void> Function() onRefresh;
   final Widget? review;
-  final VoidCallback? onOpenIntake;
-  final VoidCallback? onOpenRecords;
 
   const _RecordView({
     required this.type,
@@ -769,163 +727,82 @@ class _RecordView extends StatelessWidget {
     required this.versionLabel,
     required this.onRefresh,
     required this.review,
-    required this.onOpenIntake,
-    required this.onOpenRecords,
   });
 
   @override
   Widget build(BuildContext context) {
-    return RefreshIndicator(
-      color: Theme.of(context).colorScheme.primary,
+    final theme = Theme.of(context);
+    return FitPageList(
       onRefresh: onRefresh,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(
-          16,
-          16,
-          16,
-          24 + MediaQuery.paddingOf(context).bottom,
-        ),
-        children: [
-          if (review case final review?) ...[
-            review,
-            const SizedBox(height: 16),
-          ],
-          if (versionLabel != null || record.readOnly) ...[
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.lock_outline),
-                title: const Text('Read only'),
-                subtitle: Text(
-                  versionLabel != null
-                      ? '$versionLabel\nEditing and deletion are disabled.'
-                      : 'This plan cannot be edited while it is under review.',
-                ),
-                isThreeLine: versionLabel != null,
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          if (onOpenRecords != null) ...[
-            FilledButton.icon(
-              onPressed: onOpenRecords,
-              icon: const Icon(Icons.folder_open_outlined),
-              label: const Text('Records and diet plans'),
-            ),
-            const SizedBox(height: 16),
-          ],
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: Theme.of(context).colorScheme.outlineVariant,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                IconBadge(icon: _icon, tone: _tone, size: 52),
-                const SizedBox(height: 18),
-                Text(
-                  record.title,
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(height: 1.3),
-                ),
-                if (record.description != null) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    record.description!,
-                    style: Theme.of(context).textTheme.bodyMedium
-                        ?.copyWith(height: 1.5),
-                  ),
-                ],
-                if (record.catalogueDays.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  DietPlanDaysView(days: record.catalogueDays),
-                ] else if (record.planFoods.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  DietPlanPortions(foods: record.planFoods),
-                ],
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    'Reference: ${record.id}',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      letterSpacing: 0,
+      children: [
+        if (review case final review?) ...[
+          review,
+          const SizedBox(height: AppSpacing.lg),
+        ],
+        if (versionLabel != null || record.readOnly) ...[
+          FitNotice(
+            icon: Icons.lock_outline_rounded,
+            tone: FitTone.neutral,
+            title: 'Read only',
+            message: versionLabel != null
+                ? '$versionLabel\nEditing and deletion are disabled.'
+                : 'This plan cannot be edited while it is under review.',
+          ),
+          const SizedBox(height: AppSpacing.lg),
+        ],
+        FitCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                spacing: AppSpacing.md,
+                children: [
+                  IconBadge(icon: _icon, tone: _tone),
+                  Expanded(
+                    child: Text(
+                      record.title,
+                      style: theme.textTheme.headlineSmall,
                     ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          if (onOpenIntake != null) ...[
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: onOpenIntake,
-              icon: const Icon(Icons.assignment_outlined),
-              label: const Text('Open full intake form'),
-            ),
-          ],
-          if (onOpenRecords != null)
-            OutlinedButton.icon(
-              onPressed: onOpenRecords,
-              icon: const Icon(Icons.folder_open_outlined),
-              label: const Text('Open records and diet plans'),
-            ),
-          if (record.planDays.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Text(
-              'Meal schedule',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            DietPlanSchedule(
-              days: record.planDays,
-              // Reviewers see accepted food warnings before they decide.
-              showAcknowledgements: review != null,
-            ),
-          ],
-          if (record.fields.isNotEmpty) ...[
-            const SizedBox(height: 18),
-            Text('Details', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 10),
-            Container(
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
-              ),
-              child: Column(
-                children: [
-                  for (
-                    var index = 0;
-                    index < record.fields.length;
-                    index++
-                  ) ...[
-                    _DetailRow(field: record.fields[index]),
-                    if (index < record.fields.length - 1)
-                      const Divider(indent: 16, endIndent: 16),
-                  ],
                 ],
               ),
-            ),
-          ],
+              if (record.description case final description?) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(description),
+              ],
+              if (record.catalogueDays.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.lg),
+                DietPlanDaysView(days: record.catalogueDays),
+              ] else if (record.planFoods.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.lg),
+                DietPlanPortions(foods: record.planFoods),
+              ],
+              const SizedBox(height: AppSpacing.md),
+              Text('Reference: ${record.id}', style: theme.textTheme.bodySmall),
+            ],
+          ),
+        ),
+        if (record.planDays.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.section),
+          const SectionHeader(title: 'Meal schedule'),
+          const SizedBox(height: AppSpacing.sm),
+          DietPlanSchedule(
+            days: record.planDays,
+            // Reviewers see accepted food warnings before they decide.
+            showAcknowledgements: review != null,
+          ),
         ],
-      ),
+        if (record.fields.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.section),
+          FitSection(
+            title: 'Details',
+            children: [
+              for (final field in record.fields)
+                FitDetailRow(label: field.label, value: field.value),
+            ],
+          ),
+        ],
+      ],
     );
   }
 
@@ -957,42 +834,6 @@ class _RecordView extends StatelessWidget {
   };
 }
 
-class _DetailRow extends StatelessWidget {
-  final NotificationDestinationField field;
-
-  const _DetailRow({required this.field});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 112,
-            child: Text(
-              field.label,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              field.value,
-              textAlign: TextAlign.right,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurface,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _DestinationErrorView extends StatelessWidget {
   final Object error;
   final VoidCallback onRetry;
@@ -1011,26 +852,12 @@ class _DestinationErrorView extends StatelessWidget {
         : null;
     final canRetry = destinationError?.canRetry ?? true;
 
-    final title = _title(destinationError?.failure);
-    final icon = _icon(destinationError?.failure);
-    final message = friendlyErrorMessage(error, action: 'open this item');
-    if (canRetry) {
-      return FitErrorState(
-        icon: icon,
-        title: title,
-        message: message,
-        onRetry: onRetry,
-      );
-    }
-    return FitEmptyState(
-      icon: icon,
-      title: title,
-      message: message,
-      action: OutlinedButton.icon(
-        onPressed: onBack,
-        icon: const Icon(Icons.arrow_back_rounded, size: 18),
-        label: const Text('Go back'),
-      ),
+    return FitErrorState(
+      icon: _icon(destinationError?.failure),
+      title: _title(destinationError?.failure),
+      message: friendlyErrorMessage(error, action: 'open this item'),
+      onRetry: canRetry ? onRetry : null,
+      onBack: canRetry ? null : onBack,
     );
   }
 

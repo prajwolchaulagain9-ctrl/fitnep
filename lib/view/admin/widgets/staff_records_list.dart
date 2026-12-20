@@ -2,18 +2,27 @@ import 'package:flutter/material.dart';
 
 import '../../../repo/admin/staff_account_repository.dart';
 import '../../../model/admin/staff_account_entity.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
+/// A page of admin records that loads more on request, with its loading, empty
+/// and error states.
 class StaffRecordsList<T> extends StatefulWidget {
   const StaffRecordsList({
     required this.load,
     required this.buildItem,
     required this.emptyMessage,
+    this.emptyIcon = Icons.inbox_outlined,
+    this.hasFab = false,
     super.key,
   });
 
   final Future<StaffPage<T>> Function(String? cursor) load;
   final Widget Function(T item) buildItem;
   final String emptyMessage;
+  final IconData emptyIcon;
+
+  /// Leaves room under the list for a floating action button.
+  final bool hasFab;
 
   @override
   State<StaffRecordsList<T>> createState() => _StaffRecordsListState<T>();
@@ -61,43 +70,25 @@ class _StaffRecordsListState<T> extends State<StaffRecordsList<T>> {
   }
 
   @override
-  Widget build(BuildContext context) => RefreshIndicator(
+  Widget build(BuildContext context) => FitPageList.builder(
     onRefresh: () => _load(reset: true),
-    child: ListView.builder(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      itemCount: _items.length + 1,
-      itemBuilder: (context, index) {
-        if (index < _items.length) return widget.buildItem(_items[index]);
-        if (_loading) {
-          return const Padding(
-            padding: EdgeInsets.all(16),
-            child: Center(child: CircularProgressIndicator()),
-          );
-        }
-        if (_error case final failure?) {
-          return Column(
-            children: [
-              Text(failure.message, textAlign: TextAlign.center),
-              TextButton(
-                onPressed: () => _load(reset: failure.reset),
-                child: const Text('Try again'),
-              ),
-            ],
-          );
-        }
-        if (_cursor != null) {
-          return Center(
-            child: TextButton(
-              onPressed: () => _load(reset: false),
-              child: const Text('Load more'),
-            ),
-          );
-        }
-        return _items.isEmpty
-            ? Center(child: Text(widget.emptyMessage))
-            : const SizedBox.shrink();
-      },
-    ),
+    hasFab: widget.hasFab,
+    itemCount: _items.length + 1,
+    itemBuilder: (context, index) {
+      if (index < _items.length) return widget.buildItem(_items[index]);
+      if (_loading) return const FitLoadingState();
+      if (_error case final failure?) {
+        return FitErrorState(
+          message: failure.message,
+          onRetry: () => _load(reset: failure.reset),
+        );
+      }
+      if (_cursor != null) {
+        return FitLoadMore(onPressed: () => _load(reset: false));
+      }
+      return _items.isEmpty
+          ? FitEmptyState(title: widget.emptyMessage, icon: widget.emptyIcon)
+          : const SizedBox.shrink();
+    },
   );
 }

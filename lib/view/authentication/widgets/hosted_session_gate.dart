@@ -7,6 +7,7 @@ import '../../../repo/authentication/hosted_session_service.dart';
 import '../../../repo/shared/firebase_providers.dart';
 import '../../../viewmodel/authentication/hosted_session_ready.dart';
 import '../../../viewmodel/client/offline_published_plan.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 class HostedSessionGate extends ConsumerStatefulWidget {
   const HostedSessionGate({
@@ -59,24 +60,13 @@ class _HostedSessionGateState extends ConsumerState<HostedSessionGate> {
       // Returning from a platform picker must keep the current form mounted
       // while the session is checked. A forced reload still shows loading.
       skipLoadingOnRefresh: true,
-      loading: () =>
-          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      loading: () => const Scaffold(body: FitLoadingState()),
       error: (_, _) => Scaffold(
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'FitNep could not confirm your session. Check your connection and try again.',
-                ),
-                TextButton(
-                  onPressed: () => ref.invalidate(ready),
-                  child: const Text('Try again'),
-                ),
-              ],
-            ),
+        body: SafeArea(
+          child: FitErrorState(
+            title: 'Session not confirmed',
+            message: 'FitNep could not confirm your session. Check your connection and try again.',
+            onRetry: () => ref.invalidate(ready),
           ),
         ),
       ),

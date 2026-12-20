@@ -9,7 +9,9 @@ import 'package:fitnep/model/health_assessment/client_intake.dart';
 import 'package:fitnep/model/notifications/notification_entity.dart';
 import 'package:fitnep/model/packages/package_models.dart';
 import 'package:fitnep/model/packages/payment_models.dart' as packages;
-import 'package:fitnep/repo/admin/admin_local_datasource.dart';
+
+import '../support/admin_local_datasource.dart';
+
 import 'package:fitnep/model/authentication/privacy_preferences.dart';
 import 'package:fitnep/repo/authentication/privacy_preferences_repository.dart';
 import 'package:fitnep/repo/health_assessment/intake_history_repository.dart';
@@ -181,15 +183,15 @@ void main() {
         );
         for (final title in ['Allergies', 'Medical conditions']) {
           final text = tester.widget<Text>(find.text(title));
-          final card = tester.widget<Container>(
+          final card = tester.widget<DecoratedBox>(
             find
                 .ancestor(
                   of: find.text(title),
-                  matching: find.byType(Container),
+                  matching: find.byType(DecoratedBox),
                 )
-                .last,
+                .first,
           );
-          final background = (card.decoration! as BoxDecoration).color!;
+          final background = (card.decoration as BoxDecoration).color!;
           expect(
             _contrast(text.style!.color!, background),
             greaterThanOrEqualTo(4.5),

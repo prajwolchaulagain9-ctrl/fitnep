@@ -2,15 +2,14 @@ import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../widgets/ui/fitnep_ui.dart';
+
 Future<int?> showPlanDayPicker(
   BuildContext context, {
   required int dayCount,
   required int selectedIndex,
-}) => showModalBottomSheet<int>(
-  context: context,
-  showDragHandle: true,
-  isScrollControlled: true,
-  useSafeArea: true,
+}) => showFitSheet<int>(
+  context,
   builder: (_) =>
       _PlanDayPicker(dayCount: dayCount, initialIndex: selectedIndex),
 );
@@ -40,50 +39,39 @@ class _PlanDayPickerState extends State<_PlanDayPicker> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final itemHeight = MediaQuery.textScalerOf(context).scale(24) + 24;
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 12,
-          children: [
-            Text('Select plan day', style: theme.textTheme.titleLarge),
-            SizedBox(
-              height: (itemHeight * 4).clamp(144.0, 230.0),
-              child: CupertinoPicker(
-                scrollController: _controller,
-                itemExtent: itemHeight,
-                onSelectedItemChanged: null,
-                selectionOverlay: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: .10),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+    return FitSheetBody(
+      title: 'Select plan day',
+      children: [
+        SizedBox(
+          height: (itemHeight * 4).clamp(144.0, 230.0),
+          child: CupertinoPicker(
+            scrollController: _controller,
+            itemExtent: itemHeight,
+            onSelectedItemChanged: null,
+            selectionOverlay: DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primary.withValues(alpha: .10),
+                borderRadius: AppRadius.medium,
+              ),
+            ),
+            children: [
+              for (var day = 1; day <= widget.dayCount; day++)
+                Center(
+                  child: Text('Day $day', style: theme.textTheme.titleMedium),
                 ),
-                children: [
-                  for (var day = 1; day <= widget.dayCount; day++)
-                    Center(
-                      child: Text(
-                        'Day $day',
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(
-                _controller.hasClients
-                    ? _controller.selectedItem
-                    : widget.initialIndex,
-              ),
-              child: const Text('Select day'),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
+        const SizedBox(height: AppSpacing.md),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(
+            _controller.hasClients
+                ? _controller.selectedItem
+                : widget.initialIndex,
+          ),
+          child: const Text('Select day'),
+        ),
+      ],
     );
   }
 }

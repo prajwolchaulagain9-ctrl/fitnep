@@ -10,9 +10,9 @@ import '../../../model/shared/nepal_time.dart';
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../viewmodel/client/weight_record.dart';
 import '../../../viewmodel/staff/weight_entry_controller.dart';
-import '../../../widgets/app_page.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/route_access_gate.dart';
+import '../widgets/staff_client_directory.dart';
 
 /// Screen where authorized staff enters a client's weight with explicit
 /// consent.
@@ -174,10 +174,7 @@ class _StaffEnterWeightPageState extends ConsumerState<StaffEnterWeightPage> {
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(content: Text('Weight entered successfully.')),
-        );
+          .showMessage('Weight entered successfully.', tone: FitTone.success);
       context.pop();
     } catch (error) {
       if (!mounted) return;
@@ -207,255 +204,155 @@ class _StaffEnterWeightPageState extends ConsumerState<StaffEnterWeightPage> {
 
   @override
   Widget build(BuildContext context) {
-    return AppPage(
-      title: 'Enter client weight',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: const FitAppBar(title: 'Enter client weight'),
+      body: _loading
+          ? const FitLoadingState(label: 'Loading your clients')
+          : _clients.isEmpty
+          ? const FitEmptyState(
+              icon: Icons.people_outline_rounded,
+              title: 'No assigned clients',
+              message: 'Clients assigned to you will appear here.',
             )
-          else if (_clients.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: Text('No assigned clients available.')),
-            )
-          else
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Enter a weight measurement on behalf of a client.',
-                    style: Theme.of(context).textTheme.titleMedium,
+          : FitPageScroll(
+              children: [
+                Text(
+                  'Enter a weight measurement on behalf of a client.',
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: AppSpacing.xxs),
+                Text(
+                  'Explicit client consent is required before a staff member '
+                  'can enter a weight. Consent is recorded with a timestamp '
+                  'and permission reference.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Explicit client consent is required before a staff member '
-                    'can enter a weight. Consent is recorded with a timestamp '
-                    'and permission reference.',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Expanded(
-                    child: ListView.builder(
-                      itemCount: _clients.length,
-                      itemBuilder: (context, index) {
-                        final client = _clients[index];
-                        final isSelected = _selectedClient?.id == client.id;
-                        return FitCard(
-                          key: ValueKey(
-                            'staff_weight_entry_client_${client.id}',
-                          ),
-                          onTap: () {
-                            setState(() => _selectedClient = client);
-                            _checkPermission();
-                          },
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: Theme.of(context)
-                                  .colorScheme
-                                  .primaryContainer,
-                              child: Text(
-                                _initials(
-                                  client.fullName.isEmpty
-                                      ? client.email
-                                      : client.fullName,
-                                ),
-                                style: Theme.of(context).textTheme.titleSmall
-                                    ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onPrimaryContainer,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                              ),
-                            ),
-                            title: Text(
-                              client.fullName.isEmpty
-                                  ? client.email
-                                  : client.fullName,
-                            ),
-                            subtitle: Text(client.email),
-                            trailing: isSelected
-                                ? (_activePermission == null
-                                      ? Icon(
-                                          Icons.error_outline,
-                                          color: fitToneColors(
-                                            context,
-                                            FitTone.warning,
-                                          ).foreground,
-                                        )
-                                      : Icon(
-                                          Icons.check_circle,
-                                          color: fitToneColors(
-                                            context,
-                                            FitTone.success,
-                                          ).foreground,
-                                        ))
-                                : const Icon(Icons.chevron_right_rounded),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  if (_selectedClient != null) ...[
-                    const SizedBox(height: 16),
-                    if (_checkingPermission)
-                      const Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Center(child: CircularProgressIndicator()),
-                      )
-                    else if (_activePermission == null) ...[
-                      FitCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          spacing: 12,
-                          children: [
-                            Text(
-                              'Consent required for ${_selectedClient!.fullName}',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'You need explicit consent from this client '
-                              'before entering their weight. Request consent '
-                              'to proceed.',
-                              style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                  ),
-                            ),
-                            const SizedBox(height: 16),
-                            FilledButton(
-                              onPressed: _checkingPermission
-                                  ? null
-                                  : _requestConsent,
-                              child: _checkingPermission
-                                  ? const SizedBox(
-                                      height: 20,
-                                      width: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Text('Request consent'),
-                            ),
-                          ],
-                        ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                FitCardColumn(
+                  children: [
+                    for (final client in _clients)
+                      StaffClientRow(
+                        key: ValueKey('staff_weight_entry_client_${client.id}'),
+                        client: client,
+                        onTap: () {
+                          setState(() => _selectedClient = client);
+                          _checkPermission();
+                        },
+                        trailing: _selectedClient?.id == client.id
+                            ? _ConsentIcon(granted: _activePermission != null)
+                            : const Icon(Icons.chevron_right_rounded),
                       ),
-                    ] else ...[
-                      FitCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          spacing: 12,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    'Consent granted for '
-                                    '${_selectedClient!.fullName}',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium,
-                                  ),
-                                ),
-                                const StatusChip(
-                                  label: 'Consent active',
-                                  tone: FitTone.success,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Consent recorded on '
-                              '${_formatDate(_activePermission!.grantedAt)}.',
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                  ),
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'Weight (kg)',
-                              style: Theme.of(context).textTheme.labelMedium,
-                            ),
-                            TextField(
-                              controller: _weightController,
-                              decoration: const InputDecoration(
-                                hintText: '70',
-                                suffixText: 'kg',
-                                border: OutlineInputBorder(),
-                              ),
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                            ),
-                            const SizedBox(height: 16),
-                            ListTile(
-                              leading: const Icon(
-                                Icons.calendar_today_outlined,
-                              ),
-                              title: const Text('Measurement date'),
-                              subtitle: Text(_selectedDate),
-                              trailing: const Icon(Icons.chevron_right_rounded),
-                              onTap: _pickDate,
-                            ),
-                            if (_error != null) ...[
-                              const SizedBox(height: 8),
-                              Text(
-                                _error!,
-                                style: TextStyle(
-                                  color: Theme.of(context).colorScheme.error,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 24),
-                            FilledButton(
-                              onPressed: _submitting ? null : _submit,
-                              child: _submitting
-                                  ? const SizedBox(
-                                      height: 20,
-                                      width: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Text('Enter weight'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                   ],
+                ),
+                if (_selectedClient case final client?) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  if (_checkingPermission)
+                    const FitLoadingState(label: 'Checking consent')
+                  else if (_activePermission case final permission?)
+                    _entryCard(client, permission)
+                  else
+                    _consentCard(client),
                 ],
-              ),
+              ],
             ),
-        ],
-      ),
     );
   }
+
+  Widget _consentCard(AssignedClient client) => FitCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AppSpacing.md,
+      children: [
+        Text(
+          'Consent required for ${client.fullName}',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        Text(
+          'You need explicit consent from this client before entering their '
+          'weight. Request consent to proceed.',
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
+        FilledButton(
+          onPressed: _requestConsent,
+          child: const Text('Request consent'),
+        ),
+      ],
+    ),
+  );
+
+  Widget _entryCard(
+    AssignedClient client,
+    WeightEntryPermission permission,
+  ) => FitCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AppSpacing.md,
+      children: [
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              'Consent granted for ${client.fullName}',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const StatusChip(label: 'Consent active', tone: FitTone.success),
+          ],
+        ),
+        Text(
+          'Consent recorded on ${_formatDate(permission.grantedAt)}.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        TextField(
+          controller: _weightController,
+          decoration: const InputDecoration(
+            labelText: 'Weight (kg)',
+            hintText: '70',
+            suffixText: 'kg',
+          ),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.calendar_today_outlined),
+          title: const Text('Measurement date'),
+          subtitle: Text(_selectedDate),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: _pickDate,
+        ),
+        if (_error case final error?) FitErrorText(error),
+        FilledButton(
+          onPressed: _submitting ? null : _submit,
+          child: _submitting ? const FitSpinner() : const Text('Enter weight'),
+        ),
+      ],
+    ),
+  );
 
   String _formatDate(DateTime date) {
     return '${date.year.toString().padLeft(4, '0')}-'
         '${date.month.toString().padLeft(2, '0')}-'
         '${date.day.toString().padLeft(2, '0')}';
   }
+}
 
-  static String _initials(String name) {
-    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
-    final letters = words.take(2).map((word) => word[0].toUpperCase()).join();
-    return letters.isEmpty ? '?' : letters;
-  }
+class _ConsentIcon extends StatelessWidget {
+  const _ConsentIcon({required this.granted});
+
+  final bool granted;
+
+  @override
+  Widget build(BuildContext context) => Icon(
+    granted ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+    color: fitToneColors(
+      context,
+      granted ? FitTone.success : FitTone.warning,
+    ).foreground,
+    semanticLabel: granted ? 'Consent active' : 'Consent required',
+  );
 }

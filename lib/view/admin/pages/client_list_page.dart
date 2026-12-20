@@ -2,16 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../viewmodel/admin/client_list_controller.dart';
-import '../widgets/client_card.dart';
-import '../../../widgets/empty_state_widget.dart';
-import '../../../widgets/loading_message.dart';
 import '../../../model/admin/client_entity.dart';
-import '../../routes/app_routes.dart';
-import '../../authentication/confirm_sign_out.dart';
-import '../../shared/status_badges.dart';
+import '../../../viewmodel/admin/client_list_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../authentication/confirm_sign_out.dart';
+import '../../routes/app_routes.dart';
+import '../../shared/status_badges.dart';
+import '../widgets/client_card.dart';
 
+/// The admin Clients tab. Its app bar holds search, filters and the links to
+/// the admin's other tools, and scrolls away with the list.
 class ClientListPage extends ConsumerStatefulWidget {
   const ClientListPage({super.key});
 
@@ -21,7 +21,7 @@ class ClientListPage extends ConsumerStatefulWidget {
 
 class _ClientListPageState extends ConsumerState<ClientListPage> {
   final _searchController = TextEditingController();
-  bool _searchExpanded = false;
+  bool _searching = false;
 
   @override
   void dispose() {
@@ -29,114 +29,139 @@ class _ClientListPageState extends ConsumerState<ClientListPage> {
     super.dispose();
   }
 
+  void _clearFilters(ClientListController controller) {
+    controller.clearFilters();
+    _searchController.clear();
+    setState(() => _searching = false);
+  }
+
+  void _open(_ClientListAction action) {
+    final path = action.path;
+    if (path == null) {
+      confirmAndSignOut(context, ref);
+    } else {
+      context.push(path);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(clientListControllerProvider);
     final controller = ref.read(clientListControllerProvider.notifier);
-
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: NestedScrollView(
-        headerSliverBuilder: (context, innerBoxIsScrolled) => [
-          _buildSliverAppBar(context, state, controller, innerBoxIsScrolled),
+        headerSliverBuilder: (context, _) => [
+          _buildAppBar(context, state, controller),
         ],
         body: _buildBody(context, state, controller),
       ),
     );
   }
 
-  Widget _buildSliverAppBar(
+  Widget _buildAppBar(
     BuildContext context,
     ClientListState state,
     ClientListController controller,
-    bool innerBoxIsScrolled,
   ) {
-    final isCompact = MediaQuery.sizeOf(context).width < 480;
-
+    final theme = Theme.of(context);
+    final compact = MediaQuery.sizeOf(context).width < 480;
+    final filterCount = state.filters.activeCount;
     return SliverAppBar(
+      automaticallyImplyLeading: false,
       floating: true,
       snap: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      expandedHeight: 0,
-      pinned: false,
-      title: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 200),
-        child: _searchExpanded
-            ? _SearchField(
-                key: const ValueKey('search'),
-                controller: _searchController,
-                onChanged: controller.updateSearch,
-                onClose: () {
-                  setState(() => _searchExpanded = false);
-                  _searchController.clear();
-                  controller.updateSearch('');
-                },
-              )
-            : _AppBarTitle(
-                key: const ValueKey('title'),
-                clientCount: state.filteredClients.length,
-                totalCount: state.allClients.length,
+      title: _searching
+          ? TextField(
+              controller: _searchController,
+              autofocus: true,
+              textInputAction: TextInputAction.search,
+              onChanged: controller.updateSearch,
+              decoration: InputDecoration(
+                hintText: 'Search by name...',
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon: IconButton(
+                  tooltip: 'Close search',
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () {
+                    setState(() => _searching = false);
+                    _searchController.clear();
+                    controller.updateSearch('');
+                  },
+                ),
               ),
-      ),
-      actions: _searchExpanded
-          ? const [SizedBox(width: 8)]
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Clients'),
+                Text(
+                  '${state.filteredClients.length} of '
+                  '${state.allClients.length} clients',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+      actions: _searching
+          ? const [SizedBox(width: AppSpacing.sm)]
           : [
               IconButton(
                 icon: const Icon(Icons.search_rounded),
                 tooltip: 'Search clients',
-                onPressed: () => setState(() => _searchExpanded = true),
+                onPressed: () => setState(() => _searching = true),
               ),
-              _FilterButton(
-                state: state,
-                onFilter: () => _showFilterMenu(context, state, controller),
+              IconButton(
+                icon: Badge.count(
+                  count: filterCount,
+                  isLabelVisible: filterCount > 0,
+                  child: const Icon(Icons.tune_rounded),
+                ),
+                tooltip: 'Filter',
+                onPressed: () => showFitSheet<void>(
+                  context,
+                  builder: (_) =>
+                      _FilterSheet(state: state, controller: controller),
+                ),
               ),
-              if (isCompact)
-                _ClientAppBarOverflow(
-                  onPackages: () => context.push(AppRoutes.adminPackages),
-                  onStaffAccounts: () =>
-                      context.push(AppRoutes.adminStaffAccounts),
-                  onNotifications: () => context.push(AppRoutes.notifications),
-                  onAuditLog: () => context.push(AppRoutes.auditLog),
+              if (compact)
+                PopupMenuButton<_ClientListAction>(
+                  tooltip: 'More options',
+                  icon: const Icon(Icons.more_vert_rounded),
+                  onSelected: _open,
+                  itemBuilder: (_) => [
+                    for (final action in _ClientListAction.values) ...[
+                      if (action == _ClientListAction.signOut)
+                        const PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: action,
+                        child: Row(
+                          spacing: AppSpacing.md,
+                          children: [
+                            Icon(action.icon),
+                            Flexible(child: Text(action.label)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
                 )
-              else ...[
-                IconButton(
-                  icon: const Icon(Icons.inventory_2_outlined),
-                  tooltip: 'Package Management',
-                  onPressed: () => context.push(AppRoutes.adminPackages),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.manage_accounts_outlined),
-                  tooltip: 'Manage staff accounts',
-                  onPressed: () => context.push(AppRoutes.adminStaffAccounts),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.notifications_none_rounded),
-                  tooltip: 'Notifications',
-                  onPressed: () => context.push(AppRoutes.notifications),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.history_rounded),
-                  tooltip: 'Audit Log',
-                  onPressed: () => context.push(AppRoutes.auditLog),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.logout_rounded),
-                  tooltip: 'Sign out',
-                  onPressed: () => confirmAndSignOut(context, ref),
-                ),
-              ],
-              const SizedBox(width: 4),
+              else
+                for (final action in _ClientListAction.values)
+                  IconButton(
+                    icon: Icon(action.icon),
+                    tooltip: action.label,
+                    onPressed: () => _open(action),
+                  ),
             ],
-      bottom: state.filters.activeCount > 0 || state.searchQuery.isNotEmpty
+      bottom: filterCount > 0 || state.searchQuery.isNotEmpty
           ? PreferredSize(
-              preferredSize: const Size.fromHeight(48),
+              preferredSize: const Size.fromHeight(AppSizes.tapTarget),
               child: _ActiveFiltersBar(
                 state: state,
-                onClear: () {
-                  controller.clearFilters();
-                  _searchController.clear();
-                  setState(() => _searchExpanded = false);
-                },
+                onClear: () => _clearFilters(controller),
               ),
             )
           : null,
@@ -149,293 +174,72 @@ class _ClientListPageState extends ConsumerState<ClientListPage> {
     ClientListController controller,
   ) {
     if (state.isLoading) {
-      return LoadingMessage(
-        message: 'Loading clients...',
-        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
-      );
+      return const FitLoadingState(label: 'Loading clients...');
     }
-
-    if (state.errorMessage != null) {
+    if (state.errorMessage case final message?) {
       return FitErrorState(
         icon: Icons.wifi_off_rounded,
         title: 'Failed to load clients',
-        message: state.errorMessage!,
+        message: message,
         onRetry: controller.refresh,
       );
     }
-
-    if (state.filteredClients.isEmpty) {
-      return EmptyStateWidget(
+    final clients = state.filteredClients;
+    if (clients.isEmpty) {
+      final narrowed = state.searchQuery.isNotEmpty || !state.filters.isEmpty;
+      return FitEmptyState(
         icon: Icons.person_search_rounded,
         title: 'No clients found',
-        subtitle: state.searchQuery.isNotEmpty || !state.filters.isEmpty
+        message: narrowed
             ? 'Try different search terms or clear the active filters.'
             : 'There are no clients registered yet.',
-        actionLabel: state.searchQuery.isNotEmpty || !state.filters.isEmpty
-            ? 'Clear Filters'
-            : null,
-        onAction: state.searchQuery.isNotEmpty || !state.filters.isEmpty
-            ? () {
-                controller.clearFilters();
-                _searchController.clear();
-                setState(() => _searchExpanded = false);
-              }
+        action: narrowed
+            ? OutlinedButton.icon(
+                onPressed: () => _clearFilters(controller),
+                icon: const Icon(Icons.filter_alt_off_outlined),
+                label: const Text('Clear filters'),
+              )
             : null,
       );
     }
-
-    return RefreshIndicator(
-      color: Theme.of(context).colorScheme.primary,
-      backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
+    return FitPageList.builder(
       onRefresh: controller.refresh,
-      child: ListView.builder(
-        padding: const EdgeInsets.only(top: 8, bottom: 24),
-        itemCount: state.filteredClients.length,
-        itemBuilder: (context, index) {
-          final client = state.filteredClients[index];
-          return ClientCard(
-            client: client,
-            onTap: () => context.push('/admin/clients/${client.id}'),
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _showFilterMenu(
-    BuildContext context,
-    ClientListState state,
-    ClientListController controller,
-  ) async {
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => _FilterMenuSheet(
-        state: state,
-        onApply: controller.updateFilters,
-        onClear: controller.clearFilters,
+      itemCount: clients.length,
+      itemBuilder: (context, index) => ClientCard(
+        client: clients[index],
+        onTap: () => context.push('/admin/clients/${clients[index].id}'),
       ),
     );
   }
 }
 
-// ── Sub-widgets ─────────────────────────────────────────────────────────────
+/// The admin's other tools: icons on a wide screen, a menu on a phone.
+enum _ClientListAction {
+  packages(
+    'Package management',
+    Icons.inventory_2_outlined,
+    AppRoutes.adminPackages,
+  ),
+  staffAccounts(
+    'Manage staff accounts',
+    Icons.manage_accounts_outlined,
+    AppRoutes.adminStaffAccounts,
+  ),
+  notifications(
+    'Notifications',
+    Icons.notifications_none_rounded,
+    AppRoutes.notifications,
+  ),
+  auditLog('Audit log', Icons.history_rounded, AppRoutes.auditLog),
+  signOut('Sign out', Icons.logout_rounded, null);
 
-class _AppBarTitle extends StatelessWidget {
-  final int clientCount;
-  final int totalCount;
+  const _ClientListAction(this.label, this.icon, this.path);
 
-  const _AppBarTitle({
-    super.key,
-    required this.clientCount,
-    required this.totalCount,
-  });
+  final String label;
+  final IconData icon;
 
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Row(
-          children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primary,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 8),
-            const Flexible(
-              child: Text(
-                'Client Management',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-        Text(
-          '$clientCount of $totalCount clients',
-          style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-        ),
-      ],
-    );
-  }
-}
-
-class _SearchField extends StatelessWidget {
-  final TextEditingController controller;
-  final ValueChanged<String> onChanged;
-  final VoidCallback onClose;
-
-  const _SearchField({
-    super.key,
-    required this.controller,
-    required this.onChanged,
-    required this.onClose,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      autofocus: true,
-      onChanged: onChanged,
-      decoration: InputDecoration(
-        hintText: 'Search by name...',
-        prefixIcon: const Icon(Icons.search_rounded, size: 20),
-        suffixIcon: IconButton(
-          tooltip: 'Close search',
-          icon: const Icon(Icons.close_rounded, size: 20),
-          onPressed: onClose,
-        ),
-      ),
-    );
-  }
-}
-
-class _FilterButton extends StatelessWidget {
-  final ClientListState state;
-  final VoidCallback onFilter;
-
-  const _FilterButton({required this.state, required this.onFilter});
-
-  @override
-  Widget build(BuildContext context) {
-    final count = state.filters.activeCount;
-    return Stack(
-      alignment: Alignment.topRight,
-      children: [
-        IconButton(
-          icon: const Icon(Icons.tune_rounded),
-          tooltip: 'Filter',
-          onPressed: onFilter,
-        ),
-        if (count > 0)
-          Positioned(
-            top: 6,
-            right: 6,
-            child: Container(
-              width: 16,
-              height: 16,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primary,
-                shape: BoxShape.circle,
-              ),
-              child: Text(
-                '$count',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onPrimary,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-enum _ClientAppBarAction {
-  packages,
-  staffAccounts,
-  notifications,
-  auditLog,
-  signOut,
-}
-
-class _ClientAppBarOverflow extends ConsumerWidget {
-  final VoidCallback onPackages;
-  final VoidCallback onStaffAccounts;
-  final VoidCallback onNotifications;
-  final VoidCallback onAuditLog;
-
-  const _ClientAppBarOverflow({
-    required this.onPackages,
-    required this.onStaffAccounts,
-    required this.onNotifications,
-    required this.onAuditLog,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return PopupMenuButton<_ClientAppBarAction>(
-      tooltip: 'More options',
-      icon: const Icon(Icons.more_vert_rounded),
-      onSelected: (action) {
-        if (action == _ClientAppBarAction.packages) {
-          onPackages();
-        } else if (action == _ClientAppBarAction.staffAccounts) {
-          onStaffAccounts();
-        } else if (action == _ClientAppBarAction.notifications) {
-          onNotifications();
-        } else if (action == _ClientAppBarAction.auditLog) {
-          onAuditLog();
-        } else if (action == _ClientAppBarAction.signOut) {
-          confirmAndSignOut(context, ref);
-        }
-      },
-      itemBuilder: (context) => const [
-        PopupMenuItem(
-          value: _ClientAppBarAction.packages,
-          child: Row(
-            children: [
-              Icon(Icons.inventory_2_outlined),
-              SizedBox(width: 12),
-              Flexible(child: Text('Package Management')),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: _ClientAppBarAction.staffAccounts,
-          child: Row(
-            children: [
-              Icon(Icons.manage_accounts_outlined),
-              SizedBox(width: 12),
-              Flexible(child: Text('Manage staff accounts')),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: _ClientAppBarAction.notifications,
-          child: Row(
-            children: [
-              Icon(Icons.notifications_none_rounded),
-              SizedBox(width: 12),
-              Text('Notifications'),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: _ClientAppBarAction.auditLog,
-          child: Row(
-            children: [
-              Icon(Icons.history_rounded),
-              SizedBox(width: 12),
-              Text('Audit Log'),
-            ],
-          ),
-        ),
-        PopupMenuDivider(),
-        PopupMenuItem(
-          value: _ClientAppBarAction.signOut,
-          child: Row(
-            children: [
-              Icon(Icons.logout_rounded),
-              SizedBox(width: 12),
-              Text('Sign out'),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
+  /// The page it opens; null signs out.
+  final String? path;
 }
 
 class _ActiveFiltersBar extends StatelessWidget {
@@ -445,325 +249,129 @@ class _ActiveFiltersBar extends StatelessWidget {
   const _ActiveFiltersBar({required this.state, required this.onClear});
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+  Widget build(BuildContext context) => SizedBox(
+    height: AppSizes.tapTarget,
+    child: Padding(
+      padding: const EdgeInsets.only(
+        left: AppSpacing.lg,
+        right: AppSpacing.xxs,
+      ),
       child: Row(
         children: [
           Expanded(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
+                spacing: AppSpacing.xs,
                 children: [
                   if (state.searchQuery.isNotEmpty)
-                    _FilterTag(
+                    StatusChip(
                       label: '"${state.searchQuery}"',
                       icon: Icons.search_rounded,
                     ),
-                  ...state.filters.packages.map(
-                    (p) =>
-                        _FilterTag(label: p, icon: Icons.inventory_2_outlined),
-                  ),
-                  ...state.filters.statuses.map(
-                    (s) => _FilterTag(
-                      label: s == ClientStatus.active ? 'Active' : 'Inactive',
-                      icon: Icons.circle,
-                      tone: accountStatusTone(active: s == ClientStatus.active),
+                  for (final package in state.filters.packages)
+                    StatusChip(
+                      label: package,
+                      icon: Icons.inventory_2_outlined,
+                      tone: FitTone.info,
                     ),
-                  ),
-                  ...state.filters.dietitians.map(
-                    (d) => _FilterTag(
-                      label: d,
+                  for (final status in state.filters.statuses)
+                    AccountStatusChip(active: status == ClientStatus.active),
+                  for (final dietitian in state.filters.dietitians)
+                    StatusChip(
+                      label: dietitian,
                       icon: Icons.person_outline_rounded,
                     ),
-                  ),
                 ],
               ),
             ),
           ),
-          TextButton.icon(
-            onPressed: onClear,
-            icon: const Icon(Icons.close_rounded, size: 14),
-            label: const Text('Clear all'),
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-            ),
-          ),
+          TextButton(onPressed: onClear, child: const Text('Clear all')),
         ],
       ),
-    );
-  }
-}
-
-class _FilterTag extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final FitTone tone;
-
-  const _FilterTag({
-    required this.label,
-    required this.icon,
-    this.tone = FitTone.brand,
-  });
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(right: 6),
-    child: StatusChip(label: label, icon: icon, tone: tone),
+    ),
   );
 }
 
-// ── Filter Menu Sheet ───────────────────────────────────────────────────────
-
-class _FilterMenuSheet extends ConsumerStatefulWidget {
+class _FilterSheet extends StatefulWidget {
   final ClientListState state;
-  final ValueChanged<ClientFilters> onApply;
-  final VoidCallback onClear;
+  final ClientListController controller;
 
-  const _FilterMenuSheet({
-    required this.state,
-    required this.onApply,
-    required this.onClear,
-  });
+  const _FilterSheet({required this.state, required this.controller});
 
   @override
-  ConsumerState<_FilterMenuSheet> createState() => _FilterMenuSheetState();
+  State<_FilterSheet> createState() => _FilterSheetState();
 }
 
-class _FilterMenuSheetState extends ConsumerState<_FilterMenuSheet> {
-  late Set<String> _packages;
-  late Set<ClientStatus> _statuses;
-  late Set<String> _dietitians;
+class _FilterSheetState extends State<_FilterSheet> {
+  late final Set<String> _packages = {...widget.state.filters.packages};
+  late final Set<ClientStatus> _statuses = {...widget.state.filters.statuses};
+  late final Set<String> _dietitians = {...widget.state.filters.dietitians};
 
-  @override
-  void initState() {
-    super.initState();
-    _packages = Set.from(widget.state.filters.packages);
-    _statuses = Set.from(widget.state.filters.statuses);
-    _dietitians = Set.from(widget.state.filters.dietitians);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final availablePackages = widget.state.availablePackages.toList()..sort();
-    final availableDietitians = widget.state.availableDietitians.toList()
-      ..sort();
-
-    return DraggableScrollableSheet(
-      initialChildSize: 0.7,
-      minChildSize: 0.4,
-      maxChildSize: 0.95,
-      expand: false,
-      builder: (ctx, scrollController) => Column(
-        children: [
-          // Handle
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.only(top: 12, bottom: 4),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.outlineVariant,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          // Header
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            child: Row(
-              children: [
-                Text(
-                  'Filter Clients',
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: () {
-                    setState(() {
-                      _packages.clear();
-                      _statuses.clear();
-                      _dietitians.clear();
-                    });
-                  },
-                  child: const Text('Clear All'),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          // Scrollable content
-          Expanded(
-            child: ListView(
-              controller: scrollController,
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              children: [
-                _SectionHeader('Package'),
-                ...availablePackages.map(
-                  (pkg) => CheckboxListTile(
-                    title: Text(
-                      pkg,
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
-                    ),
-                    value: _packages.contains(pkg),
-                    onChanged: (v) => setState(() {
-                      if (v == true) {
-                        _packages.add(pkg);
-                      } else {
-                        _packages.remove(pkg);
-                      }
-                    }),
-                    activeColor: Theme.of(context).colorScheme.primary,
-                    checkColor: Theme.of(context).colorScheme.onPrimary,
-                    side: BorderSide(
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Divider(indent: 16, endIndent: 16),
-                _SectionHeader('Account Status'),
-                CheckboxListTile(
-                  title: Text(
-                    'Active',
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurface,
-                    ),
-                  ),
-                  value: _statuses.contains(ClientStatus.active),
-                  onChanged: (v) => setState(() {
-                    if (v == true) {
-                      _statuses.add(ClientStatus.active);
-                    } else {
-                      _statuses.remove(ClientStatus.active);
-                    }
-                  }),
-                  activeColor: Theme.of(context).colorScheme.primary,
-                  checkColor: Theme.of(context).colorScheme.onPrimary,
-                  side: BorderSide(
-                    color: Theme.of(context).colorScheme.outlineVariant,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-                CheckboxListTile(
-                  title: Text(
-                    'Inactive',
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurface,
-                    ),
-                  ),
-                  value: _statuses.contains(ClientStatus.inactive),
-                  onChanged: (v) => setState(() {
-                    if (v == true) {
-                      _statuses.add(ClientStatus.inactive);
-                    } else {
-                      _statuses.remove(ClientStatus.inactive);
-                    }
-                  }),
-                  activeColor: Theme.of(context).colorScheme.primary,
-                  checkColor: Theme.of(context).colorScheme.onPrimary,
-                  side: BorderSide(
-                    color: Theme.of(context).colorScheme.outlineVariant,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Divider(indent: 16, endIndent: 16),
-                _SectionHeader('Assigned Dietitian'),
-                ...availableDietitians.map(
-                  (diet) => CheckboxListTile(
-                    title: Text(
-                      diet,
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
-                    ),
-                    value: _dietitians.contains(diet),
-                    onChanged: (v) => setState(() {
-                      if (v == true) {
-                        _dietitians.add(diet);
-                      } else {
-                        _dietitians.remove(diet);
-                      }
-                    }),
-                    activeColor: Theme.of(context).colorScheme.primary,
-                    checkColor: Theme.of(context).colorScheme.onPrimary,
-                    side: BorderSide(
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 80),
-              ],
-            ),
-          ),
-          // Apply button
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 20,
-              vertical: 16,
-            ).copyWith(bottom: MediaQuery.of(context).viewInsets.bottom + 16),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
-              border: Border(
-                top: BorderSide(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
-              ),
-            ),
-            child: SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () {
-                  widget.onApply(
-                    ClientFilters(
-                      packages: _packages,
-                      statuses: _statuses,
-                      dietitians: _dietitians,
-                    ),
-                  );
-                  Navigator.pop(context);
-                },
-                child: const Text('Apply Filters'),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  final String title;
-  const _SectionHeader(this.title);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      child: Text(
-        title.toUpperCase(),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-          letterSpacing: 1.2,
-          fontWeight: FontWeight.w600,
+  List<Widget> _group<T>(
+    String title,
+    Iterable<T> options,
+    Set<T> selected, [
+    String Function(T option)? label,
+  ]) => [
+    const SizedBox(height: AppSpacing.sm),
+    Semantics(
+      header: true,
+      child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+    ),
+    for (final option in options)
+      CheckboxListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(label?.call(option) ?? '$option'),
+        value: selected.contains(option),
+        onChanged: (checked) => setState(
+          () =>
+              checked == true ? selected.add(option) : selected.remove(option),
         ),
       ),
-    );
-  }
+  ];
+
+  @override
+  Widget build(BuildContext context) => FitSheetBody(
+    title: 'Filter clients',
+    trailing: TextButton(
+      onPressed: () => setState(() {
+        _packages.clear();
+        _statuses.clear();
+        _dietitians.clear();
+      }),
+      child: const Text('Clear all'),
+    ),
+    footer: FilledButton(
+      onPressed: () {
+        widget.controller.updateFilters(
+          ClientFilters(
+            packages: _packages,
+            statuses: _statuses,
+            dietitians: _dietitians,
+          ),
+        );
+        Navigator.pop(context);
+      },
+      child: const Text('Apply filters'),
+    ),
+    children: [
+      ..._group(
+        'Package',
+        widget.state.availablePackages.toList()..sort(),
+        _packages,
+      ),
+      ..._group(
+        'Account status',
+        ClientStatus.values,
+        _statuses,
+        (status) => status == ClientStatus.active ? 'Active' : 'Inactive',
+      ),
+      ..._group(
+        'Assigned dietitian',
+        widget.state.availableDietitians.toList()..sort(),
+        _dietitians,
+      ),
+    ],
+  );
 }

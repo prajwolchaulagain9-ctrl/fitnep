@@ -3,7 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/model/authorization/account.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
-import 'package:fitnep/view/authorization/pages/role_home_page.dart';
+import 'package:fitnep/view/shared/role_menu.dart';
 import 'package:fitnep/view/consultations/pages/dietitian_consultation_agenda_page.dart';
 import 'package:fitnep/model/authorization/role_permissions.dart';
 import 'package:flutter/material.dart';

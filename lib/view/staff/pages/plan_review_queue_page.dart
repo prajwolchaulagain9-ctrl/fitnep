@@ -6,7 +6,6 @@ import 'package:timeago/timeago.dart' as timeago;
 import '../../../model/authorization/plan_review.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/authorization/plan_review_controller.dart';
-import '../../authorization/pages/role_home_page.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -24,115 +23,72 @@ class PlanReviewQueuePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(routeSessionProvider).value;
     final allowed =
-        ref
-            .watch(routeSessionProvider)
-            .value
-            ?.authorization
-            .hasPermission('review_plans') ??
-        false;
+        session?.authorization.hasPermission('review_plans') ?? false;
     if (!allowed) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Plan reviews')),
-        body: const Center(
-          child: Text('You do not have permission to access this feature.'),
-        ),
+      return const Scaffold(
+        appBar: FitAppBar(title: 'Plan reviews'),
+        body: FitErrorState.noAccess(),
       );
     }
     final reviews = ref.watch(planReviewQueueProvider);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Plan reviews'),
+      appBar: FitAppBar(
+        title: 'Plan reviews',
         actions: [
           IconButton(
             tooltip: 'Refresh plans waiting for review',
             onPressed: () => _refresh(ref),
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
           ),
         ],
       ),
-      drawer: const RoleNavigationDrawer(),
-      body: SafeArea(
-        top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: RefreshIndicator(
-              onRefresh: () => _refresh(ref),
-              child: reviews.when(
-                loading: () => ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  children: const [
-                    SizedBox(height: 120),
-                    Center(child: CircularProgressIndicator()),
-                  ],
-                ),
-                error: (error, _) => ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    FitErrorState(
-                      title: 'Could not load the review queue',
-                      message: friendlyErrorMessage(
-                        error,
-                        action: 'load plans waiting for review',
-                      ),
-                      onRetry: () => _refresh(ref),
-                    ),
-                  ],
-                ),
-                data: (items) => ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    16,
-                    16,
-                    16 + MediaQuery.paddingOf(context).bottom,
-                  ),
-                  children: [
-                    Text(
-                      items.isEmpty
-                          ? 'Plans waiting for review'
-                          : '${items.length} ${items.length == 1 ? 'plan' : 'plans'} waiting',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Oldest submissions appear first.',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    if (items.isEmpty)
-                      const FitCard(
-                        key: Key('plan_reviews_empty'),
-                        child: Row(
-                          children: [
-                            IconBadge(
-                              icon: Icons.task_alt_rounded,
-                              tone: FitTone.success,
-                            ),
-                            SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                'No plans are waiting for review right now.',
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      for (final review in items)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: _ReviewCard(review: review),
-                        ),
-                  ],
-                ),
+      body: FitPageList(
+        onRefresh: () => _refresh(ref),
+        children: reviews.when(
+          loading: () => const [
+            FitLoadingState(label: 'Loading plans waiting for review…'),
+          ],
+          error: (error, _) => [
+            FitErrorState(
+              title: 'Could not load the review queue',
+              message: friendlyErrorMessage(
+                error,
+                action: 'load plans waiting for review',
+              ),
+              onRetry: () => _refresh(ref),
+            ),
+          ],
+          data: (items) => [
+            SectionHeader(
+              title: items.isEmpty
+                  ? 'Plans waiting for review'
+                  : '${items.length} ${items.length == 1 ? 'plan' : 'plans'} '
+                        'waiting',
+            ),
+            const SizedBox(height: AppSpacing.xxs),
+            Text(
+              'Oldest submissions appear first.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
-          ),
+            const SizedBox(height: AppSpacing.lg),
+            if (items.isEmpty)
+              const FitNotice(
+                key: Key('plan_reviews_empty'),
+                tone: FitTone.success,
+                icon: Icons.task_alt_rounded,
+                message: 'No plans are waiting for review right now.',
+              )
+            else
+              FitCardColumn(
+                children: [
+                  for (final review in items) _ReviewCard(review: review),
+                ],
+              ),
+          ],
         ),
       ),
     );

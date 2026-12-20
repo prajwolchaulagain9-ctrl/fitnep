@@ -141,7 +141,7 @@ void main() {
       repository.completeCreate();
       await tester.pumpAndSettle();
 
-      expect(find.text('Package Management'), findsOneWidget);
+      expect(find.text('Package management'), findsOneWidget);
       expect(find.text('Premium Fitness'), findsOneWidget);
       expect(find.text('3 months'), findsOneWidget);
       expect(
@@ -184,12 +184,12 @@ void main() {
     await tester.tap(find.byKey(const Key('package_history_button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Package History'), findsOneWidget);
+    expect(find.text('Package history'), findsOneWidget);
     expect(find.text('Package updated'), findsOneWidget);
     expect(find.text('Premium Fitness'), findsOneWidget);
     expect(find.text('By FitNep CEO'), findsOneWidget);
-    expect(find.text('NPR 5,000'), findsOneWidget);
-    expect(find.text('NPR 6,500'), findsOneWidget);
+    expect(find.text('Rs. 5,000'), findsOneWidget);
+    expect(find.text('Rs. 6,500'), findsOneWidget);
   });
 }
 

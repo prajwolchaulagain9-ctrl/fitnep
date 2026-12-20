@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../../widgets/ui/fitnep_ui.dart';
+
+/// The dialog of the food and plan forms: a title, scrolling fields and the
+/// buttons, which stay visible while there is room for them.
 class NutritionFormDialog extends StatelessWidget {
   const NutritionFormDialog({
     super.key,
@@ -8,9 +12,12 @@ class NutritionFormDialog extends StatelessWidget {
     required this.actions,
   });
 
-  static const inset = EdgeInsets.symmetric(horizontal: 16, vertical: 20);
-  static const horizontalPadding = 20.0;
-  static const maxWidth = 480.0;
+  static const inset = EdgeInsets.symmetric(
+    horizontal: AppSpacing.lg,
+    vertical: AppSpacing.xl,
+  );
+  static const horizontalPadding = AppSpacing.xl;
+  static const maxWidth = AppLayout.formWidth;
 
   final String title;
   final Widget content;
@@ -31,8 +38,8 @@ class NutritionFormDialog extends StatelessWidget {
                 MediaQuery.textScalerOf(context).scale(16) * 10;
             final buttons = OverflowBar(
               alignment: MainAxisAlignment.end,
-              spacing: 8,
-              overflowSpacing: 8,
+              spacing: AppSpacing.sm,
+              overflowSpacing: AppSpacing.sm,
               overflowAlignment: OverflowBarAlignment.end,
               children: actions,
             );
@@ -44,13 +51,13 @@ class NutritionFormDialog extends StatelessWidget {
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(
                       horizontalPadding,
-                      20,
+                      AppSpacing.xl,
                       horizontalPadding,
-                      16,
+                      AppSpacing.lg,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 16,
+                      spacing: AppSpacing.lg,
                       children: [
                         Semantics(
                           header: true,
@@ -71,7 +78,7 @@ class NutritionFormDialog extends StatelessWidget {
                       horizontalPadding,
                       0,
                       horizontalPadding,
-                      20,
+                      AppSpacing.xl,
                     ),
                     child: buttons,
                   ),

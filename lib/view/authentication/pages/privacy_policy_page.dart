@@ -4,6 +4,7 @@ import '../../../model/shared/privacy_policy.dart' show PrivacyPolicyText;
 
 import '../../../widgets/app_page.dart';
 import '../../../widgets/legal_document.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 import '../../../model/authentication/registration_consent.dart';
 
@@ -68,14 +69,16 @@ class _PrivacyPolicyAcceptanceState extends State<_PrivacyPolicyAcceptance> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Privacy Policy')),
+      appBar: const FitAppBar(title: 'Privacy Policy'),
       body: SafeArea(
         child: Column(
           children: [
             Expanded(
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 528),
+                  constraints: const BoxConstraints(
+                    maxWidth: AppLayout.formWidth + AppSpacing.xxl * 2,
+                  ),
                   child: ListView(
                     key: const Key('registration_policy_scroll'),
                     controller: _scroll,
@@ -114,7 +117,9 @@ class _PrivacyPolicyAcceptanceState extends State<_PrivacyPolicyAcceptance> {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
+                constraints: const BoxConstraints(
+                  maxWidth: AppLayout.formWidth,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

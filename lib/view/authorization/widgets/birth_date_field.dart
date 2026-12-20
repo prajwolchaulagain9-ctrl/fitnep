@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:nepali_utils/nepali_utils.dart';
 
 import '../../../model/authorization/profile_age.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 class BirthDateField extends StatelessWidget {
   const BirthDateField({
@@ -30,10 +31,8 @@ class BirthDateField extends StatelessWidget {
 
   Future<void> _chooseDate(BuildContext context) async {
     FocusScope.of(context).unfocus();
-    final picked = await showModalBottomSheet<DateTime>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final picked = await showFitSheet<DateTime>(
+      context,
       builder: (_) => _BirthDatePicker(initialDate: controller.text.trim()),
     );
     if (picked == null || !context.mounted) return;
@@ -99,7 +98,6 @@ class _BirthDatePickerState extends State<_BirthDatePicker> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final earliestNepali = NepaliDateTime.utc(NepaliDateTime.minYear);
     final canConvert = !_date.isBefore(earliestNepali.toDateTime());
     final nepaliFirst = _first.isBefore(earliestNepali.toDateTime())
@@ -107,82 +105,67 @@ class _BirthDatePickerState extends State<_BirthDatePicker> {
         : _first.toNepaliDateTime();
     final nepaliDate = canConvert ? _date.toNepaliDateTime() : nepaliFirst;
     final nepaliSelected = _calendar == _BirthCalendar.nepali;
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Choose your date of birth',
-              style: theme.textTheme.titleLarge,
+    return FitSheetBody(
+      title: 'Choose your date of birth',
+      children: [
+        SegmentedButton<_BirthCalendar>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(
+              value: _BirthCalendar.english,
+              label: Text('English (A.D.)'),
             ),
-            const SizedBox(height: 12),
-            SegmentedButton<_BirthCalendar>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: _BirthCalendar.english,
-                  label: Text('English (A.D.)'),
-                ),
-                ButtonSegment(
-                  value: _BirthCalendar.nepali,
-                  label: Text('Nepali (B.S.)'),
-                ),
-              ],
-              selected: {_calendar},
-              onSelectionChanged: (selection) =>
-                  setState(() => _calendar = selection.single),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 180,
-              child: nepaliSelected
-                  ? _NepaliDateWheels(
-                      first: nepaliFirst,
-                      last: _last.toNepaliDateTime(),
-                      date: nepaliDate,
-                      onChanged: (value) =>
-                          setState(() => _date = value.toDateTime()),
-                    )
-                  : CupertinoDatePicker(
-                      mode: CupertinoDatePickerMode.date,
-                      dateOrder: DatePickerDateOrder.ymd,
-                      initialDateTime: _localDate(_date),
-                      minimumDate: _localDate(_first),
-                      maximumDate: _localDate(_last),
-                      minimumYear: _first.year,
-                      maximumYear: _last.year,
-                      onDateTimeChanged: (value) => setState(() {
-                        _date = DateTime.utc(
-                          value.year,
-                          value.month,
-                          value.day,
-                        );
-                      }),
-                    ),
-            ),
-            Text(
-              canConvert
-                  ? '${_isoDate(_date)} A.D.  /  ${_isoDate(nepaliDate)} B.S.'
-                  : '${_isoDate(_date)} A.D. is outside the Nepali calendar range.',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: nepaliSelected && !canConvert
-                  ? null
-                  : () => Navigator.of(context).pop(_date),
-              child: const Text('Use date'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
+            ButtonSegment(
+              value: _BirthCalendar.nepali,
+              label: Text('Nepali (B.S.)'),
             ),
           ],
+          selected: {_calendar},
+          onSelectionChanged: (selection) =>
+              setState(() => _calendar = selection.single),
         ),
-      ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 180,
+          child: nepaliSelected
+              ? _NepaliDateWheels(
+                  first: nepaliFirst,
+                  last: _last.toNepaliDateTime(),
+                  date: nepaliDate,
+                  onChanged: (value) =>
+                      setState(() => _date = value.toDateTime()),
+                )
+              : CupertinoDatePicker(
+                  mode: CupertinoDatePickerMode.date,
+                  dateOrder: DatePickerDateOrder.ymd,
+                  initialDateTime: _localDate(_date),
+                  minimumDate: _localDate(_first),
+                  maximumDate: _localDate(_last),
+                  minimumYear: _first.year,
+                  maximumYear: _last.year,
+                  onDateTimeChanged: (value) => setState(() {
+                    _date = DateTime.utc(value.year, value.month, value.day);
+                  }),
+                ),
+        ),
+        Text(
+          canConvert
+              ? '${_isoDate(_date)} A.D.  /  ${_isoDate(nepaliDate)} B.S.'
+              : '${_isoDate(_date)} A.D. is outside the Nepali calendar range.',
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: nepaliSelected && !canConvert
+              ? null
+              : () => Navigator.of(context).pop(_date),
+          child: const Text('Use date'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+      ],
     );
   }
 }

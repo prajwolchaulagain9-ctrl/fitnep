@@ -2,7 +2,9 @@ import 'package:fitnep/view/admin/pages/client_list_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fitnep/repo/admin/admin_local_datasource.dart';
+
+import '../../../../support/admin_local_datasource.dart';
+
 import 'package:fitnep/viewmodel/admin/client_list_controller.dart';
 
 void main() {
@@ -30,7 +32,7 @@ void main() {
 
     await tester.tap(find.byTooltip('More options'));
     await tester.pumpAndSettle();
-    expect(find.text('Package Management'), findsOneWidget);
+    expect(find.text('Package management'), findsOneWidget);
     await tester.tapAt(const Offset(8, 300));
     await tester.pumpAndSettle();
 

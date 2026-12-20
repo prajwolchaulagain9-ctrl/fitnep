@@ -237,6 +237,62 @@ void main() {
     });
   }
 
+  testWidgets('staff photo history is newest first, hides on revocation and '
+      'returns no stale list', (tester) async {
+    final repository = _Photos()..oldestFirst = true;
+    await _open(
+      tester,
+      repository,
+      ThemeMode.light,
+      path: AppRoutes.staffClientMealPhotos(_uid),
+      role: FitNepRole.staff,
+      viewerId: 'staff-1',
+    );
+    expect(repository.listRequests, [(_uid, null, 'staff-1')]);
+    expect(find.textContaining('a newer one may be missing'), findsOneWidget);
+    expect(find.text('Meal 2'), findsNothing);
+    await _tap(tester, find.text('Load more photos'));
+    expect(find.textContaining('a newer one may be missing'), findsNothing);
+    expect(
+      tester.getTopLeft(find.text('Meal 2')).dy,
+      lessThan(tester.getTopLeft(find.text('Meal photo')).dy),
+    );
+
+    // Consent is withdrawn while the app is in the background.
+    repository.sharingEnabled = false;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Meal 2'), findsNothing);
+    expect(find.textContaining('Share meal photos enabled'), findsOneWidget);
+    expect(repository.previewRequests, isEmpty);
+  });
+
+  for (final role in [FitNepRole.dietitian, FitNepRole.admin]) {
+    testWidgets('a ${role.name} cannot open the staff photo or chat pages', (
+      tester,
+    ) async {
+      for (final path in [
+        AppRoutes.staffMealPhotos,
+        AppRoutes.staffClientMealPhotos(_uid),
+        AppRoutes.staffClientChat(_uid),
+      ]) {
+        final repository = _Photos();
+        await _open(
+          tester,
+          repository,
+          ThemeMode.light,
+          path: path,
+          role: role,
+          viewerId: '${role.name}-1',
+        );
+        expect(find.text('Access denied'), findsOneWidget, reason: path);
+        expect(repository.listRequests, isEmpty);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+  }
+
   testWidgets('an unassigned staff member cannot open a direct photo link', (
     tester,
   ) async {
@@ -353,6 +409,9 @@ class _Photos extends Fake implements MealPhotoRepository {
   bool sharingEnabled = true;
   bool assigned = true;
 
+  /// Pages in record-ID order, as the server does: the older photo first.
+  bool oldestFirst = false;
+
   void _checkAccess(String clientId, String? viewerId) {
     if (clientId != viewerId && (!assigned || !sharingEnabled)) {
       throw const MealPhotoFailure(
@@ -390,12 +449,15 @@ class _Photos extends Fake implements MealPhotoRepository {
       );
     }
     final recent = _scheduledPhoto;
-    if (after == null) return (records: [recent], nextCursor: 'photo-1');
+    if (after == null && !oldestFirst) {
+      return (records: [recent], nextCursor: 'photo-1');
+    }
     final legacy = MealPhoto.fromJson({
       'id': 'legacy-photo',
       'recorded_at': '2026-12-09T06:15:00Z',
       'details': {'content_type': 'image/png'},
     });
+    if (after == null) return (records: [legacy], nextCursor: 'legacy-photo');
     return (records: [recent, legacy], nextCursor: null);
   }
 

@@ -159,18 +159,42 @@ class DietPlanChecks {
       _conflicts(allergenTags: food.allergenTags, dietaryTag: food.dietaryTag);
 
   /// Checks a catalogue food used by the structured day-wise or flat editor.
+  ///
+  /// [typedAllergenTags] are allergen names written in a manual food's name
+  /// or a preparation note: checked like tags, but they never change the
+  /// food's dietary tag (as on the server).
   Map<String, String> structuredConflicts({
     required String foodId,
     required String name,
     required List<String> allergenTags,
+    List<String> typedAllergenTags = const [],
   }) => _conflicts(
-    allergenTags: allergenTags,
+    allergenTags: [...allergenTags, ...typedAllergenTags],
     dietaryTag: structuredDietaryTag(
       foodId: foodId,
       name: name,
       allergenTags: allergenTags,
     ),
   );
+
+  /// The server's `dietPlanAllergenKey` (`functions/src/diet_plan_conflicts.ts`):
+  /// the English name of a known allergen group ("दूध" stays "दूध", "Eggs"
+  /// becomes "egg"), else the singular normalized tag. Conflict IDs are
+  /// `allergy:<key>`, so this must stay identical to the server.
+  static String allergenKey(String value) {
+    final tag = _normalize(value);
+    if (tag.isEmpty) return '';
+    final group = _aliases
+        .where(
+          (group) => group.any(
+            (alias) =>
+                _variants(alias).contains(tag) ||
+                _variants(alias).contains(_singular(tag)),
+          ),
+        )
+        .firstOrNull;
+    return group?.first ?? _singular(tag);
+  }
 
   /// Mirrors the server's dietary-tag inference for catalogue foods.
   static DietFoodCompatibility? structuredDietaryTag({

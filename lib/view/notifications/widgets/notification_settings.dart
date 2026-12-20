@@ -46,11 +46,14 @@ class NotificationSettings extends ConsumerWidget {
         notificationAccess == MealReminderAccess.notificationsBlocked;
     final exactAlarmsForWeight = weightAccess == MealReminderAccess.exactAlarms;
     return FitSettingsGroup(
-      title: 'Notification Settings',
+      title: 'Notification settings',
       children: [
         SwitchListTile.adaptive(
-          secondary: const IconBadge(icon: Icons.restaurant_outlined, size: 36),
-          title: const Text('Meal Reminders'),
+          secondary: const IconBadge(
+            icon: Icons.restaurant_outlined,
+            size: AppSizes.badgeSmall,
+          ),
+          title: const Text('Meal reminders'),
           value: settings?.mealEnabled ?? false,
           onChanged: canEdit
               ? (enabled) => _save(context, ref, mealEnabled: enabled)
@@ -59,9 +62,9 @@ class NotificationSettings extends ConsumerWidget {
         SwitchListTile.adaptive(
           secondary: const IconBadge(
             icon: Icons.monitor_weight_outlined,
-            size: 36,
+            size: AppSizes.badgeSmall,
           ),
-          title: const Text('Weight Update Reminders'),
+          title: const Text('Weight update reminders'),
           value: settings?.weightEnabled ?? false,
           onChanged: canEdit
               ? (enabled) => _save(context, ref, weightEnabled: enabled)
@@ -167,10 +170,9 @@ class NotificationSettings extends ConsumerWidget {
           : reminders.requestAccess());
     } catch (_) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not open Android reminder settings.'),
-          ),
+        ScaffoldMessenger.of(context).showMessage(
+          'Could not open Android reminder settings.',
+          tone: FitTone.danger,
         );
       }
     } finally {
@@ -211,10 +213,9 @@ class NotificationSettings extends ConsumerWidget {
       );
     } catch (_) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not save the weight update schedule.'),
-          ),
+        ScaffoldMessenger.of(context).showMessage(
+          'Could not save the weight update schedule.',
+          tone: FitTone.danger,
         );
       }
     }
@@ -270,12 +271,9 @@ class NotificationSettings extends ConsumerWidget {
           );
     } catch (_) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Could not save reminder settings. Please try again.',
-            ),
-          ),
+        ScaffoldMessenger.of(context).showMessage(
+          'Could not save reminder settings. Please try again.',
+          tone: FitTone.danger,
         );
       }
     }

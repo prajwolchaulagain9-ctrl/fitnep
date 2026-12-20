@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/wellness_illustration.dart';
@@ -23,20 +24,14 @@ class ClientOnboardingPage extends ConsumerWidget {
     return ref
         .watch(progress)
         .when(
-          loading: () => const AppPage(
-            title: 'Set up FitNep',
-            child: Center(child: CircularProgressIndicator()),
-          ),
+          loading: () =>
+              const AppPage(title: 'Set up FitNep', child: FitLoadingState()),
           error: (error, _) => AppPage(
             title: 'Set up FitNep',
-            child: Column(
-              children: [
-                Text(_onboardingError(error), textAlign: TextAlign.center),
-                TextButton(
-                  onPressed: () => ref.invalidate(progress),
-                  child: const Text('Try again'),
-                ),
-              ],
+            child: FitErrorState(
+              title: 'Setup unavailable',
+              message: _onboardingError(error),
+              onRetry: () => ref.invalidate(progress),
             ),
           ),
           data: (saved) => _OnboardingJourney(
@@ -290,14 +285,14 @@ class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
             value: (_step.index + 1) / _Step.values.length,
             semanticsLabel: 'Setup progress',
             minHeight: 6,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: AppRadius.bar,
           ),
           const SizedBox(height: 24),
           if (_step == _Step.welcome) ...[
             DecoratedBox(
               decoration: BoxDecoration(
                 color: theme.colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: AppRadius.hero,
               ),
               child: const Center(
                 child: WellnessIllustration(
@@ -360,13 +355,7 @@ class _OnboardingJourneyState extends ConsumerState<_OnboardingJourney> {
           if (_error case final error?)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  error,
-                  style: TextStyle(color: theme.colorScheme.error),
-                ),
-              ),
+              child: FitErrorText(error),
             ),
           FilledButton.icon(
             onPressed: _saving ? null : next,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../model/shared/nepal_time.dart';
 import '../../../repo/notifications/reminder_preferences_repository.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 class WeightReminderScheduleDialog extends StatefulWidget {
   const WeightReminderScheduleDialog({required this.current, super.key});
@@ -85,51 +86,46 @@ class _WeightReminderScheduleDialogState
     final localizations = MaterialLocalizations.of(context);
     return AlertDialog(
       title: const Text('Weight update schedule'),
-      content: SingleChildScrollView(
-        child: Form(
-          key: _form,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextFormField(
-                initialValue: widget.current?.everyDays.toString(),
-                decoration: const InputDecoration(
-                  labelText: 'Repeat every (days)',
-                ),
-                keyboardType: TextInputType.number,
-                validator: (value) {
-                  final days = int.tryParse(value?.trim() ?? '');
-                  return days == null || days < 1 || days > 365
-                      ? 'Enter 1 to 365 days.'
-                      : null;
-                },
-                onSaved: (value) => _days = int.parse(value!.trim()),
+      scrollable: true,
+      content: Form(
+        key: _form,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: AppSpacing.md,
+          children: [
+            TextFormField(
+              initialValue: widget.current?.everyDays.toString(),
+              decoration: const InputDecoration(
+                labelText: 'Repeat every (days)',
               ),
-              const SizedBox(height: 12),
-              OutlinedButton(
-                onPressed: _pickDate,
-                child: Text(
-                  _date == null
-                      ? 'Choose first due date'
-                      : localizations.formatMediumDate(_date!),
-                ),
+              keyboardType: TextInputType.number,
+              validator: (value) {
+                final days = int.tryParse(value?.trim() ?? '');
+                return days == null || days < 1 || days > 365
+                    ? 'Enter 1 to 365 days.'
+                    : null;
+              },
+              onSaved: (value) => _days = int.parse(value!.trim()),
+            ),
+            OutlinedButton(
+              onPressed: _pickDate,
+              child: Text(
+                _date == null
+                    ? 'Choose first due date'
+                    : localizations.formatMediumDate(_date!),
               ),
-              OutlinedButton(
-                onPressed: _pickTime,
-                child: Text(
-                  _time == null
-                      ? 'Choose first due time (NPT)'
-                      : '${_time!.format(context)} NPT',
-                ),
+            ),
+            OutlinedButton(
+              onPressed: _pickTime,
+              child: Text(
+                _time == null
+                    ? 'Choose first due time (NPT)'
+                    : '${_time!.format(context)} NPT',
               ),
-              if (_dueError case final error?)
-                Text(
-                  error,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-            ],
-          ),
+            ),
+            if (_dueError case final error?) FitErrorText(error),
+          ],
         ),
       ),
       actions: [
@@ -137,7 +133,7 @@ class _WeightReminderScheduleDialogState
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        TextButton(onPressed: _save, child: const Text('Save schedule')),
+        FilledButton(onPressed: _save, child: const Text('Save schedule')),
       ],
     );
   }

@@ -15,6 +15,8 @@ import 'package:fitnep/repo/notifications/reminder_preferences_repository.dart';
 import 'package:fitnep/view/client/pages/client_wellness_page.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/widgets/ui/fitnep_ui.dart';
+import 'package:fitnep/viewmodel/account/own_profile_controller.dart'
+    show greetingName;
 import 'package:fitnep/viewmodel/client/client_dashboard_providers.dart';
 import 'package:fitnep/viewmodel/client/meal_adherence_provider.dart';
 import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
@@ -122,8 +124,8 @@ void main() {
     expect(ageFromBirthDate('2000-06-15', DateTime(2026, 6, 15)), 26);
     expect(ageFromBirthDate('', DateTime(2026)), isNull);
     expect(ageFromBirthDate('2030-01-01', DateTime(2026)), isNull);
-    expect(firstNameOf('  Asha  Kumari Rai '), 'Asha');
-    expect(firstNameOf(' '), isNull);
+    expect(greetingName('  Asha  Kumari Rai '), 'Asha');
+    expect(greetingName(' '), isNull);
     const snapshot = ClientHealthSnapshot(heightCm: 160, weightKg: 64, age: 30);
     expect(snapshot.bmi!.bmi, 25);
     const teen = ClientHealthSnapshot(heightCm: 160, weightKg: 56, age: 17);
@@ -758,7 +760,7 @@ void main() {
     expect(find.textContaining('No measurements yet'), findsOneWidget);
     expect(find.text('No weight update schedule set.'), findsOneWidget);
     expect(
-      find.text('Set a schedule in Notification Settings'),
+      find.text('Set a schedule in Notification settings'),
       findsOneWidget,
     );
     expect(find.byType(FilledButton), findsNothing);

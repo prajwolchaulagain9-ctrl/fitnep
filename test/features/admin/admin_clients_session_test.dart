@@ -5,7 +5,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/model/admin/client_entity.dart';
 import 'package:fitnep/model/authorization/account.dart';
 import 'package:fitnep/model/packages/payment_models.dart';
-import 'package:fitnep/repo/admin/admin_local_datasource.dart';
+
+import '../../support/admin_local_datasource.dart';
+
 import 'package:fitnep/repo/admin/client_assignment_repository.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/packages/package_repository.dart';

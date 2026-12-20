@@ -83,6 +83,14 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   @override
   void initState() {
     super.initState();
+    // Show the profile already loaded this session at once, then refresh it.
+    // Starting from an empty page every time made the page (and its top bar)
+    // jump from a loading state to the profile on each visit.
+    final cached = ref.read(ownProfileProvider).value;
+    if (cached != null) {
+      _applyAccount(cached.data);
+      loading = false;
+    }
     _load();
   }
 
@@ -101,7 +109,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       final profile = await ref.read(ownProfileProvider.notifier).refresh();
       if (mounted) {
         setState(() {
-          _applyAccount(profile.data);
+          // Never overwrite details the person started editing meanwhile.
+          if (account == null || !_dirty) _applyAccount(profile.data);
           loading = false;
           loadError = null;
           error = null;
@@ -225,7 +234,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       ref.read(ownProfileProvider.notifier).replace(updated);
       setState(() => _applyAccount(updated));
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Profile updated.')));
+          .showMessage('Profile updated.', tone: FitTone.success);
     } catch (failure) {
       if (mounted) {
         setState(() {
@@ -241,19 +250,15 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   Widget build(BuildContext context) {
     final current = account;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('My profile'),
-        // The account hub is the client's only sign-out, so it stays
-        // available while the profile is loading or could not be loaded
-        // (for example offline).
-        actions: [if (current == null) const DashboardSignOutButton()],
+      appBar: FitAppBar(
+        title: 'My profile',
+        actions: const [DashboardSignOutButton()],
       ),
       body: switch ((loading, current)) {
         (true, null) => const FitLoadingState(label: 'Loading your profile'),
         // Appearance and the About, Privacy Policy and Terms pages need no
         // profile data, so they stay available when it cannot load.
-        (_, null) => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        (_, null) => FitPageList(
           children: [
             FitErrorState(
               title: 'Profile unavailable',
@@ -264,8 +269,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             _app(context),
           ],
         ),
-        (_, final FitNepAccount current) => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        (_, final FitNepAccount current) => FitPageList(
           children: [
             AccountHeader(account: current),
             const SizedBox(height: 24),
@@ -365,27 +369,11 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
               ],
               if (error != null) ...[
                 const SizedBox(height: 12),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    error!,
-                    key: const Key('profile_error'),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.error,
-                    ),
-                  ),
-                ),
+                FitErrorText(error!, key: const Key('profile_error')),
               ],
               if (loadError != null) ...[
                 const SizedBox(height: 12),
-                Text(loadError!),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton(
-                    onPressed: _load,
-                    child: const Text('Try again'),
-                  ),
-                ),
+                FitInlineError(message: loadError!, onRetry: _load),
               ],
               const SizedBox(height: 16),
               FilledButton(

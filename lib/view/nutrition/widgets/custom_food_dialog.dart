@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../repo/nutrition/food_catalogue_repository.dart';
-import 'nutrition_form_dialog.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import 'nutrition_form_dialog.dart';
 
 class CustomFoodDialog extends ConsumerStatefulWidget {
   const CustomFoodDialog({required this.initialName, super.key});
@@ -152,14 +153,7 @@ class _CustomFoodDialogState extends ConsumerState<CustomFoodDialog> {
                 },
                 onSaved: (value) => _details['allergen_tags'] = _tags(value),
               ),
-              if (_error case final String message)
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    message,
-                    style: TextStyle(color: theme.colorScheme.error),
-                  ),
-                ),
+              if (_error case final String message) FitErrorText(message),
             ],
           ),
         ),

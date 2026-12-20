@@ -16,7 +16,11 @@ typedef DietPlanDayNutrition = ({
 });
 
 class NutritionTotal {
-  const NutritionTotal._(this.values, this.excludedPortions);
+  const NutritionTotal._(
+    this.values,
+    this.excludedPortions, [
+    this.manualPortions = 0,
+  ]);
 
   const NutritionTotal.unavailable() : this._(null, 0);
 
@@ -24,10 +28,21 @@ class NutritionTotal {
   final NutritionValues? values;
   final int excludedPortions;
 
-  factory NutritionTotal.fromFoods(Iterable<DietPlanFood> foods) =>
-      NutritionTotal._sum([
-        for (final food in foods) DietPlanNutrition.forPortion(food, null),
-      ]);
+  /// Manually added foods: never part of the calculated totals. Values a
+  /// dietitian entered for them are shown on each food, labelled as entered.
+  final int manualPortions;
+
+  factory NutritionTotal.fromFoods(Iterable<DietPlanFood> foods) {
+    final calculated = NutritionTotal._sum([
+      for (final food in foods)
+        if (!food.isManual) DietPlanNutrition.forPortion(food, null),
+    ]);
+    return NutritionTotal._(
+      calculated.values,
+      calculated.excludedPortions,
+      foods.where((food) => food.isManual).length,
+    );
+  }
 
   factory NutritionTotal._sum(List<NutritionValues?> portions) {
     var calories = 0.0;

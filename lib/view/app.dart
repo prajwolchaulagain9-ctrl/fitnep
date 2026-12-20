@@ -6,6 +6,7 @@ import '../repo/notifications/android_meal_reminders.dart';
 import '../repo/shared/firebase_providers.dart';
 import '../viewmodel/authentication/authentication_controller.dart';
 import '../viewmodel/notifications/meal_reminder_sync.dart';
+import '../widgets/ui/fitnep_ui.dart';
 import 'authentication/widgets/password_reset_session_observer.dart';
 import 'authentication/widgets/hosted_session_gate.dart';
 import 'authentication/sign_out_to_welcome.dart';
@@ -39,9 +40,7 @@ class FitNepApp extends ConsumerWidget {
           (previous?.isLoading == true ||
               next.noticeMessage != previous?.noticeMessage)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          _messengerKey.currentState?.showSnackBar(
-            SnackBar(content: Text(next.noticeMessage!)),
-          );
+          _messengerKey.currentState?.showMessage(next.noticeMessage!);
         });
       }
     });
@@ -141,26 +140,21 @@ class FitNepApp extends ConsumerWidget {
           final connectionCheck = Scaffold(
             body: SafeArea(
               child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
+                child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (passwordChange.isLoading)
-                        const CircularProgressIndicator(),
-                      const SizedBox(height: 16),
-                      Text(
-                        passwordChange.hasError
-                            ? 'We couldn’t connect.'
-                            : 'Checking your account…',
-                      ),
                       if (passwordChange.hasError)
-                        TextButton(
-                          onPressed: () => ref.invalidate(
+                        FitErrorState(
+                          title: 'We couldn’t connect.',
+                          message:
+                              'Please check your connection and try again.',
+                          onRetry: () => ref.invalidate(
                             staffPasswordChangeRequiredProvider,
                           ),
-                          child: const Text('Try again'),
-                        ),
+                        )
+                      else
+                        const FitLoadingState(label: 'Checking your account…'),
                       ?switchAccount,
                     ],
                   ),

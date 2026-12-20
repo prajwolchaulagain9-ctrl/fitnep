@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../viewmodel/notifications/notification_controller.dart';
-import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../../shared/workspace_tabs.dart';
 
 /// The five admin destinations shown in the bottom navigation. Other admin
-/// pages (users and roles, staff accounts, packages, audit log) stay in the
-/// drawer and the dashboard shortcuts.
-enum AdminTab {
+/// pages (users and roles, staff accounts, packages, audit log) open from
+/// the dashboard shortcuts.
+enum AdminTab implements WorkspaceTab {
   home('Home', Icons.home_outlined, Icons.home_rounded, AppRoutes.adminHome),
   clients(
     'Clients',
@@ -38,31 +37,30 @@ enum AdminTab {
 
   const AdminTab(this.label, this.icon, this.selectedIcon, this.path);
 
+  @override
   final String label;
+  @override
   final IconData icon;
+  @override
   final IconData selectedIcon;
+  @override
   final String path;
 }
 
 /// Wraps an admin page with the shared bottom navigation. The router uses it
 /// for the admin role only, so staff keep their existing pages.
-class AdminTabScaffold extends StatelessWidget {
+class AdminTabScaffold extends WorkspaceTabScaffold<AdminTab> {
   const AdminTabScaffold({
-    required this.current,
-    required this.child,
+    required super.child,
+    required AdminTab super.current,
     super.key,
   });
 
-  final AdminTab current;
-  final Widget child;
-
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: child,
-    bottomNavigationBar: AdminBottomNavigation(current: current),
-  );
+  Widget buildTabBar() => AdminBottomNavigation(current: current!);
 }
 
+/// The admin bottom bar, with the unread count on the Notifications tab.
 class AdminBottomNavigation extends ConsumerWidget {
   const AdminBottomNavigation({
     this.current = AdminTab.home,
@@ -76,27 +74,13 @@ class AdminBottomNavigation extends ConsumerWidget {
   final VoidCallback? onReselect;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => FitTabBar(
-    selectedIndex: current.index,
-    items: [
-      for (final tab in AdminTab.values)
-        FitTabItem(
-          key: ValueKey('admin_tab_${tab.name}'),
-          label: tab.label,
-          icon: tab.icon,
-          selectedIcon: tab.selectedIcon,
-          badgeCount: tab == AdminTab.notifications
-              ? ref.watch(unreadNotificationCountProvider)
-              : 0,
-        ),
-    ],
-    onSelected: (index) {
-      final tab = AdminTab.values[index];
-      if (tab == current) {
-        onReselect?.call();
-      } else {
-        context.go(tab.path);
-      }
+  Widget build(BuildContext context, WidgetRef ref) => WorkspaceTabBar(
+    tabs: AdminTab.values,
+    keyPrefix: 'admin_tab',
+    current: current,
+    badges: {
+      AdminTab.notifications: ref.watch(unreadNotificationCountProvider),
     },
+    onReselect: onReselect,
   );
 }
