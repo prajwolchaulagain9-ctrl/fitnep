@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../follow_up_dashboard.dart';
+import '../../../repo/follow_ups.dart';
 
 import '../../../viewmodel/account/own_profile_controller.dart';
 import '../../../viewmodel/notifications/notification_controller.dart';
@@ -35,8 +37,10 @@ class StaffHomePage extends ConsumerWidget {
     ),
     tabBar: (scrollToTop) =>
         StaffBottomNavigation(current: StaffTab.home, onReselect: scrollToTop),
-    onRefresh: () =>
-        ref.read(notificationControllerProvider.notifier).refresh(),
+    onRefresh: () {
+      ref.invalidate(followUpsProvider);
+      return ref.read(notificationControllerProvider.notifier).refresh();
+    },
     children: [
       RoleGreeting(
         name: greetingName(ownDisplayName(ref)),
@@ -48,6 +52,7 @@ class StaffHomePage extends ConsumerWidget {
       ),
       const SizedBox(height: AppSpacing.lg),
       const _SummaryCards(),
+      const FollowUpDashboard(),
       const SizedBox(height: AppSpacing.section),
       const SectionHeader(title: 'Tools'),
       const SizedBox(height: AppSpacing.md),
