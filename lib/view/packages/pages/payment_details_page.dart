@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
-import '../../../widgets/app_page.dart';
 import '../../../viewmodel/admin/client_list_controller.dart';
 import '../../../viewmodel/admin/client_profile_controller.dart';
 import '../../../model/notifications/notification_entity.dart';
@@ -19,6 +18,7 @@ import '../../../viewmodel/packages/membership_controller.dart';
 import '../widgets/package_card_header.dart';
 import '../widgets/payment_widgets.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/formats.dart';
 import '../../shared/status_badges.dart';
 
 class PaymentDetailsPage extends ConsumerWidget {
@@ -36,13 +36,13 @@ class PaymentDetailsPage extends ConsumerWidget {
         referenceId: paymentId,
       );
     }
-    return AppPage(
-      title: 'Payment details',
-      alignment: Alignment.topCenter,
-      child: details.when(
+    return Scaffold(
+      appBar: const FitAppBar(title: 'Payment details'),
+      body: details.when(
         skipLoadingOnRefresh: false,
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stack) => PackageLoadError(
+        loading: () => const FitLoadingState(),
+        error: (error, stack) => FitErrorState(
+          title: 'Payment unavailable',
           message: packageErrorMessage(error, 'We couldn’t load this payment.'),
           onRetry: () => ref.invalidate(paymentDetailsProvider(paymentId)),
         ),
@@ -143,27 +143,14 @@ class _PaymentRecordState extends ConsumerState<_PaymentRecord> {
   Future<void> _completeGoal() async {
     if (_busy || !widget.canAdjust) return;
     setState(() => _busy = true);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Complete this program?'),
-        content: const Text(
-          'Confirm that the client reached their agreed goal. This ends their membership.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Confirm completion'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: 'Complete this program?',
+      message: 'Confirm that the client reached their agreed goal. This ends their membership.',
+      confirmLabel: 'Confirm completion',
     );
     if (!mounted) return;
-    if (confirmed != true || !widget.canAdjust) {
+    if (!confirmed || !widget.canAdjust) {
       setState(() => _busy = false);
       return;
     }
@@ -224,8 +211,7 @@ class _PaymentRecordState extends ConsumerState<_PaymentRecord> {
         identical(_viewableProof, proof.asData?.value);
     final canApprove =
         widget.canReview && payment.status == PaymentStatus.pending;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return FitPageScroll(
       children: [
         FitCard(
           child: Column(
@@ -240,7 +226,7 @@ class _PaymentRecordState extends ConsumerState<_PaymentRecord> {
                 children: [
                   Expanded(
                     child: Text(
-                      packagePrice(payment.amountNpr),
+                      formatMoney(payment.amountNpr),
                       style: theme.textTheme.headlineMedium,
                     ),
                   ),
@@ -252,7 +238,7 @@ class _PaymentRecordState extends ConsumerState<_PaymentRecord> {
                             ref.invalidate(proofProvider);
                             ref.invalidate(paymentDetailsProvider(payment.id));
                           },
-                    icon: const Icon(Icons.refresh),
+                    icon: const Icon(Icons.refresh_rounded),
                   ),
                 ],
               ),
@@ -283,30 +269,34 @@ class _PaymentRecordState extends ConsumerState<_PaymentRecord> {
           ),
         ],
         if (payment.rejectionReason case final reason?) ...[
-          const SizedBox(height: 12),
-          Text('Rejection reason', style: theme.textTheme.titleMedium),
-          Text(reason),
-          if (!widget.canReview)
-            TextButton(
-              onPressed: () => context.pushNamed(
-                AppRoutes.clientCheckoutName,
-                pathParameters: {'membershipId': payment.membershipId},
-              ),
-              child: const Text('Open checkout'),
-            ),
+          const SizedBox(height: AppSpacing.md),
+          FitNotice(
+            tone: FitTone.danger,
+            title: 'Rejection reason',
+            message: reason,
+            action: widget.canReview
+                ? null
+                : OutlinedButton(
+                    onPressed: () => context.pushNamed(
+                      AppRoutes.clientCheckoutName,
+                      pathParameters: {'membershipId': payment.membershipId},
+                    ),
+                    child: const Text('Open checkout'),
+                  ),
+          ),
         ],
         const SizedBox(height: 16),
         PaymentReference(
           reference: payment.reference,
           qrPayload: payment.qrPayload,
         ),
-        const SizedBox(height: 20),
-        Text('Submitted proof', style: theme.textTheme.titleLarge),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.section),
+        const SectionHeader(title: 'Submitted proof'),
+        const SizedBox(height: AppSpacing.md),
         proof.when(
           skipLoadingOnRefresh: false,
-          loading: () => const LinearProgressIndicator(),
-          error: (error, stack) => PackageLoadError(
+          loading: () => const FitLoadingState(),
+          error: (error, stack) => FitInlineError(
             message: packageErrorMessage(
               error,
               'We couldn’t load the proof image.',
@@ -314,7 +304,7 @@ class _PaymentRecordState extends ConsumerState<_PaymentRecord> {
             onRetry: () => ref.invalidate(proofProvider),
           ),
           data: (bytes) => ClipRRect(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: AppRadius.medium,
             child: Image.memory(
               bytes,
               fit: BoxFit.contain,
@@ -386,14 +376,19 @@ class _PaymentRecordState extends ConsumerState<_PaymentRecord> {
         ],
         if (payment.status == PaymentStatus.verified &&
             (widget.canAdjust || widget.details.adjustments.isNotEmpty)) ...[
-          const SizedBox(height: 24),
-          Text('Payment adjustments', style: theme.textTheme.titleLarge),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.section),
+          SectionHeader(
+            title: 'Payment adjustments',
+            subtitle: widget.canAdjust
+                ? 'Add a logged correction. This does not send a charge or refund.'
+                : null,
+          ),
+          const SizedBox(height: AppSpacing.sm),
           for (final adjustment in widget.details.adjustments)
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(
-                '${adjustment.amountDeltaNpr > 0 ? '+' : '−'}${packagePrice(adjustment.amountDeltaNpr.abs())}',
+                '${adjustment.amountDeltaNpr > 0 ? '+' : '−'}${formatMoney(adjustment.amountDeltaNpr.abs())}',
               ),
               subtitle: Text(
                 [
@@ -403,18 +398,17 @@ class _PaymentRecordState extends ConsumerState<_PaymentRecord> {
                 ].join('\n'),
               ),
             ),
-          if (widget.canAdjust) ...[
-            const Text(
-              'Add a logged correction. This does not send a charge or refund.',
-            ),
+          if (widget.canAdjust)
             OutlinedButton(
               onPressed: _busy ? null : _adjust,
               child: const Text('Log adjustment'),
             ),
-          ],
         ],
         if (_saving) const LinearProgressIndicator(),
-        if (_error != null) PackageLoadError(message: _error!),
+        if (_error case final error?) ...[
+          const SizedBox(height: AppSpacing.md),
+          FitErrorText(error),
+        ],
       ],
     );
   }

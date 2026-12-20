@@ -5,7 +5,9 @@ import 'package:fitnep/model/admin/audit_log_entity.dart';
 import 'package:fitnep/model/admin/client_entity.dart';
 import 'package:fitnep/model/admin/staff_account_entity.dart';
 import 'package:fitnep/repo/admin/admin_datasource.dart';
-import 'package:fitnep/repo/admin/admin_local_datasource.dart';
+
+import '../../../support/admin_local_datasource.dart';
+
 import 'package:fitnep/repo/admin/client_assignment_repository.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/viewmodel/admin/client_list_controller.dart';

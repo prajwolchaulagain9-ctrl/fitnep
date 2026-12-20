@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../../model/admin/client_entity.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/formats.dart';
 import '../../shared/status_badges.dart';
 
 class PaymentHistoryTile extends StatelessWidget {
@@ -20,96 +20,52 @@ class PaymentHistoryTile extends StatelessWidget {
     this.onTap,
   });
 
-  FitTone get _tone => paymentHistoryTone(payment.status);
+  String get _statusLabel => switch (payment.status) {
+    PaymentStatus.paid => 'Paid',
+    PaymentStatus.pending => 'Pending',
+    PaymentStatus.overdue => 'Overdue',
+    PaymentStatus.rejected => 'Rejected',
+  };
 
-  String get _statusLabel {
-    switch (payment.status) {
-      case PaymentStatus.paid:
-        return 'Paid';
-      case PaymentStatus.pending:
-        return 'Pending';
-      case PaymentStatus.overdue:
-        return 'Overdue';
-      case PaymentStatus.rejected:
-        return 'Rejected';
-    }
-  }
-
-  IconData get _statusIcon {
-    switch (payment.status) {
-      case PaymentStatus.paid:
-        return Icons.check_circle_outline_rounded;
-      case PaymentStatus.pending:
-        return Icons.schedule_rounded;
-      case PaymentStatus.overdue:
-      case PaymentStatus.rejected:
-        return Icons.warning_amber_rounded;
-    }
-  }
+  IconData get _statusIcon => switch (payment.status) {
+    PaymentStatus.paid => Icons.check_circle_outline_rounded,
+    PaymentStatus.pending => Icons.schedule_rounded,
+    PaymentStatus.overdue ||
+    PaymentStatus.rejected => Icons.warning_amber_rounded,
+  };
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final row = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
       child: Row(
         children: [
-          // Timeline dot + line
-          Column(
-            children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: fitToneColors(context, _tone).foreground,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              if (!isLast)
-                Container(
-                  width: 1.5,
-                  height: 44,
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
-            ],
-          ),
-          const SizedBox(width: 14),
-
           // Content: amount and status wrap under the description so they
           // never squeeze it at narrow widths or with large text.
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: AppSpacing.xxs,
               children: [
+                Text(payment.description, style: theme.textTheme.titleSmall),
                 Text(
-                  payment.description,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurface,
-                    fontWeight: FontWeight.w500,
-                  ),
+                  formatDate(payment.date),
+                  style: theme.textTheme.bodySmall,
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  DateFormat('dd MMM yyyy').format(payment.date),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 6),
                 Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      'Rs. ${payment.amount.toStringAsFixed(0)}',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurface,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      formatMoney(payment.amount),
+                      style: theme.textTheme.titleMedium,
                     ),
                     StatusChip(
                       label: _statusLabel,
-                      tone: _tone,
+                      tone: paymentHistoryTone(payment.status),
                       icon: _statusIcon,
                     ),
                   ],
@@ -117,25 +73,28 @@ class PaymentHistoryTile extends StatelessWidget {
               ],
             ),
           ),
-          if (onTap != null) ...[
-            const SizedBox(width: 8),
-            Icon(
-              Icons.chevron_right_rounded,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ],
+          if (onTap != null)
+            Icon(Icons.chevron_right_rounded, color: colors.onSurfaceVariant),
         ],
       ),
     );
-    if (onTap == null) return row;
-    return Semantics(
-      button: true,
-      hint: 'Opens payment details',
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: row,
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (onTap == null)
+          row
+        else
+          Semantics(
+            button: true,
+            hint: 'Opens payment details',
+            child: InkWell(
+              borderRadius: AppRadius.medium,
+              onTap: onTap,
+              child: row,
+            ),
+          ),
+        if (!isLast) const Divider(height: 1),
+      ],
     );
   }
 }

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../../model/authorization/diet_plan.dart';
 import '../../../model/authorization/plan_review.dart';
@@ -8,6 +7,7 @@ import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/authorization/plan_review_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/formats.dart';
 
 /// Reviewers and dietitians discuss a plan before it is delivered. Comments
 /// target a day or a meal and are never returned to the client endpoints.
@@ -93,94 +93,54 @@ class _PlanCommentsSectionState extends ConsumerState<PlanCommentsSection> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final discussion = ref.watch(planCommentsProvider(widget.planId));
     final meals = discussion.value?.mealsByDay[_day] ?? const <String>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
-        Row(
-          children: [
-            const IconBadge(icon: Icons.forum_outlined),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Plan comments', style: theme.textTheme.titleMedium),
-                  Text(
-                    'Only the assigned care team can read these comments.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        const SectionHeader(
+          title: 'Plan comments',
+          subtitle: 'Only the assigned care team can read these comments.',
         ),
         if (discussion.value?.canAdd == true)
           FitCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 10,
+              spacing: AppSpacing.md,
               children: [
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    SizedBox(
-                      width: 150,
-                      child: DropdownButtonFormField<int>(
-                        key: const Key('plan_comment_day'),
-                        isExpanded: true,
-                        initialValue: _day,
-                        decoration: const InputDecoration(
-                          labelText: 'Plan day',
-                        ),
-                        items: [
-                          for (var day = 1; day <= DietPlanDay.count; day++)
-                            DropdownMenuItem(
-                              value: day,
-                              child: Text('Day $day'),
-                            ),
-                        ],
-                        onChanged: _saving
-                            ? null
-                            : (day) => setState(() {
-                                _day = day ?? 1;
-                                _meal = '';
-                              }),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 200,
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey('plan_comment_meal_$_day'),
-                        isExpanded: true,
-                        initialValue: meals.contains(_meal) ? _meal : '',
-                        decoration: const InputDecoration(labelText: 'Meal'),
-                        items: [
-                          const DropdownMenuItem(
-                            value: '',
-                            child: Text('Whole day'),
-                          ),
-                          for (final meal in meals)
-                            DropdownMenuItem(
-                              value: meal,
-                              child: Text(
-                                meal,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: _saving
-                            ? null
-                            : (meal) => setState(() => _meal = meal ?? ''),
-                      ),
-                    ),
+                DropdownButtonFormField<int>(
+                  key: const Key('plan_comment_day'),
+                  isExpanded: true,
+                  initialValue: _day,
+                  decoration: const InputDecoration(labelText: 'Plan day'),
+                  items: [
+                    for (var day = 1; day <= DietPlanDay.count; day++)
+                      DropdownMenuItem(value: day, child: Text('Day $day')),
                   ],
+                  onChanged: _saving
+                      ? null
+                      : (day) => setState(() {
+                          _day = day ?? 1;
+                          _meal = '';
+                        }),
+                ),
+                DropdownButtonFormField<String>(
+                  key: ValueKey('plan_comment_meal_$_day'),
+                  isExpanded: true,
+                  initialValue: meals.contains(_meal) ? _meal : '',
+                  decoration: const InputDecoration(labelText: 'Meal'),
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('Whole day')),
+                    for (final meal in meals)
+                      DropdownMenuItem(
+                        value: meal,
+                        child: Text(meal, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (meal) => setState(() => _meal = meal ?? ''),
                 ),
                 TextField(
                   key: const Key('plan_comment_field'),
@@ -204,26 +164,16 @@ class _PlanCommentsSectionState extends ConsumerState<PlanCommentsSection> {
                             if (!meals.contains(_meal)) _meal = '';
                             _send();
                           },
-                    icon: const Icon(Icons.send_outlined),
+                    icon: const Icon(Icons.send_rounded),
                     label: Text(_saving ? 'Sending…' : 'Add comment'),
                   ),
                 ),
               ],
             ),
           ),
-        if (_error case final error?)
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              error,
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
-          ),
+        if (_error case final error?) FitErrorText(error),
         discussion.when(
-          loading: () => const Padding(
-            padding: EdgeInsets.all(16),
-            child: Center(child: CircularProgressIndicator()),
-          ),
+          loading: () => const FitLoadingState(),
           error: (error, _) => FitErrorState(
             title: 'Could not load comments',
             message: friendlyErrorMessage(
@@ -233,16 +183,14 @@ class _PlanCommentsSectionState extends ConsumerState<PlanCommentsSection> {
             onRetry: () => ref.invalidate(planCommentsProvider(widget.planId)),
           ),
           data: (data) => data.comments.isEmpty
-              ? FitCard(
-                  key: const Key('plan_comments_empty'),
-                  child: Text(
-                    'No comments yet.',
-                    style: theme.textTheme.bodyMedium,
-                  ),
+              ? const FitEmptyState(
+                  key: Key('plan_comments_empty'),
+                  icon: Icons.forum_outlined,
+                  title: 'No comments yet',
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 10,
+                  spacing: AppSpacing.md,
                   children: [
                     for (final comment in data.comments)
                       _CommentCard(
@@ -268,7 +216,7 @@ class _CommentCard extends StatelessWidget {
     final theme = Theme.of(context);
     final created = comment.createdAt == null
         ? 'Time unavailable'
-        : DateFormat.yMMMd().add_jm().format(comment.createdAt!.toLocal());
+        : formatDateTime(comment.createdAt!.toLocal());
     return FitCard(
       key: ValueKey('plan_comment_${comment.id}'),
       child: Column(
@@ -307,7 +255,7 @@ class _CommentCard extends StatelessWidget {
               child: TextButton.icon(
                 key: ValueKey('resolve_plan_comment_${comment.id}'),
                 onPressed: onResolve,
-                icon: const Icon(Icons.check_circle_outline),
+                icon: const Icon(Icons.check_circle_outline_rounded),
                 label: const Text('Mark resolved'),
               ),
             ),

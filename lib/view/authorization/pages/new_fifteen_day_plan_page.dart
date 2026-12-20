@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../../../model/authorization/assigned_client.dart';
 import '../../../model/shared/nepal_time.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/authorization/diet_plan_creation.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../nutrition/widgets/diet_plan_editor.dart';
+import '../../nutrition/pages/diet_plan_builder_page.dart';
+import '../../nutrition/widgets/plan_start_chooser.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
+import '../../shared/formats.dart';
 import '../widgets/diet_plan_client_context.dart';
 import '../widgets/fifteen_day_weight_history.dart';
 
@@ -66,19 +67,43 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
     super.dispose();
   }
 
+  /// Starts a new draft for the chosen client in the Diet Plan Builder,
+  /// blank or from a shared template, like "New diet plan" on the records
+  /// page. The builder checks foods against this client's intake.
   Future<void> _openEditor(String clientId) async {
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (_) => DietPlanEditor(
-        plan: null,
-        onSave: (plan) async {
-          try {
-            await widget.onSave(clientId, plan);
-            return null;
-          } catch (error) {
-            return friendlyErrorMessage(error, action: 'save the diet plan');
-          }
-        },
+    final start = await choosePlanStart(
+      context,
+      templatesAllowed: AuthorizationService(FitNepRole.dietitian)
+          .hasPermission('manage_plan_templates'),
+    );
+    if (start == null || !mounted) return;
+    final template = start.template;
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => DietPlanBuilderPage(
+          clientId: clientId,
+          viewerId: widget.viewerId,
+          title: template?.title ?? '',
+          description: template?.description ?? '',
+          initialDays: template?.days,
+          sourceTemplateTitle: template?.title,
+          onSave: (result) async {
+            final acknowledgements = planFoodAcknowledgements(result.days);
+            try {
+              await widget.onSave(clientId, {
+                'title': result.title,
+                'description': result.description,
+                'days': [for (final day in result.days) day.toJson()],
+                if (acknowledgements.isNotEmpty)
+                  'food_acknowledgements': acknowledgements,
+              });
+              return null;
+            } catch (error) {
+              return friendlyErrorMessage(error, action: 'save the diet plan');
+            }
+          },
+        ),
       ),
     );
     if (mounted && saved == true) Navigator.of(context).pop(clientId);
@@ -90,102 +115,96 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
     if (session?.uid != widget.viewerId ||
         session?.role != FitNepRole.dietitian) {
       return const Scaffold(
-        body: Center(
-          child: Text('You do not have permission to create diet plans.'),
+        appBar: FitAppBar(title: NewFifteenDayPlanPage.title),
+        body: FitErrorState.noAccess(
+          message: 'You do not have permission to create diet plans.',
         ),
       );
     }
     final clients = dietPlanClientsProvider(widget.viewerId);
     return Scaffold(
-      appBar: AppBar(title: const Text(NewFifteenDayPlanPage.title)),
-      body: SafeArea(
-        top: false,
-        child: ref
-            .watch(clients)
-            .when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (_, _) => Center(
-                child: _retry(
-                  'Could not load assigned clients.',
-                  () => ref.invalidate(clients),
-                ),
-              ),
-              data: _buildClients,
+      appBar: const FitAppBar(title: NewFifteenDayPlanPage.title),
+      body: ref
+          .watch(clients)
+          .when(
+            loading: () => const FitLoadingState(),
+            error: (_, _) => FitErrorState(
+              title: 'Could not load your clients',
+              message: 'Could not load assigned clients.',
+              onRetry: () => ref.invalidate(clients),
             ),
-      ),
+            data: _buildClients,
+          ),
     );
   }
 
   Widget _buildClients(List<AssignedClient> clients) {
     if (clients.isEmpty) {
-      return const Center(child: Text('You have no assigned clients.'));
+      return const FitEmptyState(
+        icon: Icons.people_outline_rounded,
+        title: 'You have no assigned clients.',
+      );
     }
     final selected = clients
         .where((client) => client.id == _clientId)
         .firstOrNull;
     final theme = Theme.of(context);
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            DropdownButtonFormField<String>(
-              key: ValueKey(selected?.id),
-              initialValue: selected?.id,
-              isExpanded: true,
-              itemHeight: null,
-              decoration: const InputDecoration(
-                labelText: 'Assigned client',
-                prefixIcon: Icon(Icons.person_outline),
+    return FitPageList(
+      children: [
+        DropdownButtonFormField<String>(
+          key: ValueKey(selected?.id),
+          initialValue: selected?.id,
+          isExpanded: true,
+          itemHeight: null,
+          decoration: const InputDecoration(
+            labelText: 'Assigned client',
+            prefixIcon: Icon(Icons.person_outline_rounded),
+          ),
+          selectedItemBuilder: (_) => [
+            for (final client in clients)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  client.fullName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              selectedItemBuilder: (_) => [
-                for (final client in clients)
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      client.fullName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
-              items: [
-                for (final client in clients)
-                  DropdownMenuItem(
-                    value: client.id,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(client.fullName),
-                          Text(client.email, style: theme.textTheme.bodySmall),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-              onChanged: (id) => setState(() => _selectedClientId = id),
-            ),
-            if (selected != null) ...[
-              const SizedBox(height: 6),
-              Text(selected.email, style: theme.textTheme.bodySmall),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: () => _openEditor(selected.id),
-                icon: const Icon(Icons.edit_calendar_outlined),
-                label: const Text('Continue to editor'),
-              ),
-              const SizedBox(height: 24),
-              _buildHistory(),
-              const SizedBox(height: 16),
-              _buildReview(selected.id),
-            ],
           ],
+          items: [
+            for (final client in clients)
+              DropdownMenuItem(
+                value: client.id,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(client.fullName),
+                      Text(client.email, style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+          onChanged: (id) => setState(() => _selectedClientId = id),
         ),
-      ),
+        if (selected != null) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(selected.email, style: theme.textTheme.bodySmall),
+          const SizedBox(height: AppSpacing.lg),
+          FilledButton.icon(
+            onPressed: () => _openEditor(selected.id),
+            icon: const Icon(Icons.edit_calendar_outlined),
+            label: const Text('Continue to editor'),
+          ),
+          const SizedBox(height: AppSpacing.section),
+          _buildHistory(),
+          const SizedBox(height: AppSpacing.section),
+          _buildReview(selected.id),
+        ],
+      ],
     );
   }
 
@@ -193,7 +212,7 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
     return Column(
       key: ValueKey('review-$clientId'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
+      spacing: AppSpacing.md,
       children: [
         const SectionHeader(title: 'Client review'),
         DietPlanClientContext(
@@ -208,16 +227,17 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
               AppRoutes.dietitianIntakeHistoryName,
               pathParameters: {'id': clientId},
             ),
-            icon: const Icon(Icons.history),
+            icon: const Icon(Icons.history_rounded),
             label: const Text('View intake history'),
           ),
         ),
-        Card.filled(
-          margin: EdgeInsets.zero,
+        FitCard(
+          padding: EdgeInsets.zero,
           child: ExpansionTile(
-            title: const Text('Weight history'),
-            leading: const Icon(Icons.monitor_weight_outlined),
-            shape: const Border(),
+            title: Text(
+              'Weight history',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             children: [FifteenDayWeightHistory(clientId: clientId)],
           ),
@@ -231,25 +251,25 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
     final plansState = ref.watch(history);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
+      spacing: AppSpacing.md,
       children: [
-        Row(
-          children: [
-            const Expanded(child: SectionHeader(title: 'Plan history')),
-            IconButton(
-              tooltip: 'Refresh plan history',
-              onPressed: plansState.isLoading
-                  ? null
-                  : () => ref.invalidate(history),
-              icon: const Icon(Icons.refresh_rounded),
-            ),
-          ],
+        SectionHeader(
+          title: 'Plan history',
+          trailing: IconButton(
+            tooltip: 'Refresh plan history',
+            onPressed: plansState.isLoading
+                ? null
+                : () => ref.invalidate(history),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
         ),
         plansState.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, _) => _retry(
-            'Could not load previous plans.',
-            () => ref.invalidate(history),
+          loading: () => const FitLoadingState(),
+          error: (_, _) => FitCard(
+            child: FitInlineError(
+              message: 'Could not load previous plans.',
+              onRetry: () => ref.invalidate(history),
+            ),
           ),
           data: _planTiles,
         ),
@@ -258,22 +278,24 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
   }
 
   Widget _planTiles(List<Map<String, dynamic>> plans) {
-    if (plans.isEmpty) return const Text('No plans for this client yet.');
+    if (plans.isEmpty) {
+      return const FitEmptyState(
+        icon: Icons.restaurant_menu_rounded,
+        title: 'No plans for this client yet.',
+      );
+    }
     final active = plans.where(isVisiblePublishedPlan).firstOrNull;
     return Column(
-      spacing: 8,
+      spacing: AppSpacing.md,
       children: [
         for (final plan in plans)
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.calendar_today_outlined),
-              title: Text(plan['title'] as String? ?? 'Diet plan'),
-              subtitle: Text(_historyCaption(plan, active: plan == active)),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.pushNamed(
-                AppRoutes.dietPlanDetailsName,
-                pathParameters: {'id': plan['id'] as String},
-              ),
+          FitActionCard(
+            icon: Icons.calendar_today_outlined,
+            title: plan['title'] as String? ?? 'Diet plan',
+            subtitle: _historyCaption(plan, active: plan == active),
+            onTap: () => context.pushNamed(
+              AppRoutes.dietPlanDetailsName,
+              pathParameters: {'id': plan['id'] as String},
             ),
           ),
       ],
@@ -287,16 +309,7 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
     final date = dietPlanHistoryDate(plan);
     return [
       if (active) 'Active plan' else status.label,
-      if (date != null) DateFormat.yMMMd().format(nepalWallClock(date)),
+      if (date != null) formatDate(nepalWallClock(date)),
     ].join(' · ');
   }
-
-  Widget _retry(String message, VoidCallback onRetry) => Wrap(
-    spacing: 8,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    children: [
-      Text(message),
-      TextButton(onPressed: onRetry, child: const Text('Try again')),
-    ],
-  );
 }

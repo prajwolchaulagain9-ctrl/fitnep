@@ -13,7 +13,7 @@ class ClientWorkoutRoutinePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Workout Routine')),
+      appBar: const FitAppBar(title: 'Workout Routine'),
       body: SafeArea(
         top: false,
         child: FitEmptyState(

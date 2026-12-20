@@ -26,7 +26,7 @@ class IntakeCountryField extends StatelessWidget {
         titlePadding: const EdgeInsets.all(16),
         searchInputDecoration: const InputDecoration(
           hintText: 'Start typing to search',
-          prefixIcon: Icon(Icons.search),
+          prefixIcon: Icon(Icons.search_rounded),
         ),
         isSearchable: true,
         onValuePicked: (Country country) =>

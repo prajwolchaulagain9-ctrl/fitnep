@@ -1,8 +1,11 @@
 import 'dart:convert';
 
+import 'package:fitnep/view/shared/top_back_button.dart';
 import 'package:fitnep/model/packages/payment_models.dart';
 import 'package:dio/dio.dart';
-import 'package:fitnep/repo/admin/admin_local_datasource.dart';
+
+import '../../support/admin_local_datasource.dart';
+
 import 'package:fitnep/repo/admin/client_assignment_repository.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/packages/package_repository.dart';
@@ -19,6 +22,8 @@ import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/viewmodel/account/own_profile_controller.dart'
+    show greetingName;
 import 'package:fitnep/viewmodel/admin/admin_dashboard_summary.dart';
 import 'package:fitnep/model/admin/client_entity.dart' show ClientEntity;
 import 'package:fitnep/viewmodel/admin/client_list_controller.dart';
@@ -111,6 +116,12 @@ void main() {
         find.byType(AdminBottomNavigation),
       );
       expect(bar.current, tab);
+      // Tabs are not deeper pages: no back arrow.
+      expect(
+        find.byKey(TopBackButton.buttonKey),
+        findsNothing,
+        reason: tab.label,
+      );
       expect(tester.takeException(), isNull);
     }
 
@@ -133,10 +144,10 @@ void main() {
   });
 
   testWidgets(
-    'staff who verify payments use the staff workspace, not admin tabs',
+    'staff who verify payments use the staff workspace, without payment links',
     (tester) async {
       final api = AdminApi(role: 'staff', paymentsVerify: true);
-      await _pumpRouter(
+      final (router, _) = await _pumpRouter(
         tester,
         api,
         AppRoutes.staffHome,
@@ -148,15 +159,15 @@ void main() {
       expect(find.byType(AdminHomePage), findsNothing);
       expect(find.byType(AdminBottomNavigation), findsNothing);
       expect(find.byType(StaffBottomNavigation), findsOneWidget);
-      expect(find.text('Payment approvals'), findsOneWidget);
+      expect(find.textContaining('ayment'), findsNothing);
 
-      await tester.ensureVisible(find.text('Payment approvals'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Payment approvals'));
+      // The existing grant is still honoured on the route itself, outside
+      // the staff workspace.
+      router.go(AppRoutes.adminPackageApprovals);
       await tester.pumpAndSettle();
       expect(find.byType(PackageApprovalsPage), findsOneWidget);
       expect(find.byType(AdminBottomNavigation), findsNothing);
-      expect(find.byType(StaffBottomNavigation), findsOneWidget);
+      expect(find.byType(StaffBottomNavigation), findsNothing);
       expect(find.text('Users and roles'), findsNothing);
     },
   );

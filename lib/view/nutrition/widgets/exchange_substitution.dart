@@ -41,23 +41,14 @@ Future<PlanFoodSwap?> swapFoodFromExchangeList(
   try {
     offered = choice.alternative.toPlanFood(planFoods: planFoods);
   } on ExchangeUnitConflict catch (conflict) {
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        key: const Key('plan_exchange_conflict'),
-        title: const Text('Cannot use this alternative'),
-        content: Text(
+    await explainInDialog(
+      context,
+      dialogKey: const Key('plan_exchange_conflict'),
+      title: 'Cannot use this alternative',
+      message:
           '“${conflict.foodName}” is measured in ${conflict.planUnit} in this '
           'plan but in ${conflict.listUnit} in “${choice.list.name}”. Add that '
           'food with Add food instead.',
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
     );
     return null;
   }
@@ -74,18 +65,39 @@ Future<PlanFoodSwap?> swapFoodFromExchangeList(
     (entry) =>
         entry.$1 != choice.index && entry.$2.foodId == replacement.foodId,
   );
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (context) => _SwapReviewDialog(
-      original: original,
-      replacement: replacement,
-      listName: choice.list.name,
-      allergenTags: choice.alternative.allergenTags,
-      mealLabel: mealLabel,
-      alreadyInMeal: alreadyInMeal,
+  final small = Theme.of(context).textTheme.bodySmall;
+  // Step 4: the dietitian reviews the exact change and confirms it.
+  final confirmed = await confirmAction(
+    context,
+    dialogKey: const Key('plan_exchange_review'),
+    confirmKey: const Key('plan_exchange_confirm'),
+    title: 'Replace food?',
+    confirmLabel: 'Replace',
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: AppSpacing.sm,
+      children: [
+        Text('Replace: ${original.name} · ${original.portionLabel}'),
+        Text('With: ${replacement.name} · ${replacement.portionLabel}'),
+        Text('From: ${choice.list.name}', style: small),
+        Text('In: $mealLabel', style: small),
+        if (choice.alternative.allergenTags.isNotEmpty)
+          Text('Contains: ${choice.alternative.allergenTags.join(', ')}'),
+        if (alreadyInMeal)
+          Text(
+            '${replacement.name} is already in this meal.',
+            key: const Key('plan_exchange_already_in_meal'),
+          ),
+        Text(
+          'You chose this alternative. Check the plan’s allergy warnings '
+          'when you save.',
+          style: small,
+        ),
+      ],
     ),
   );
-  if (confirmed != true) return null;
+  if (!confirmed) return null;
   return (index: choice.index, food: replacement);
 }
 
@@ -211,21 +223,18 @@ class _ExchangeSwapDialogState extends ConsumerState<ExchangeSwapDialog> {
         style: theme.textTheme.bodyMedium,
       ),
       Text(exchangeListDisclaimer, style: theme.textTheme.bodySmall),
-      TextField(
+      FitSearchField(
         key: const Key('plan_exchange_search'),
+        label: 'Search lists',
+        hint: 'List or food name',
         controller: _search,
-        textInputAction: TextInputAction.search,
-        decoration: const InputDecoration(
-          labelText: 'Search lists',
-          hintText: 'List or food name',
-          prefixIcon: Icon(Icons.search),
-        ),
         onChanged: (_) => setState(() {}),
+        onClear: () => setState(() {}),
       ),
       if (containing.isEmpty)
         const FitEmptyState(
           key: Key('plan_exchange_empty'),
-          icon: Icons.swap_horiz,
+          icon: Icons.swap_horiz_rounded,
           title: 'No matching lists',
           message: 'Try another list or food name.',
         ),
@@ -254,69 +263,5 @@ class _ExchangeSwapDialogState extends ConsumerState<ExchangeSwapDialog> {
           ),
       ],
     ];
-  }
-}
-
-/// Step 4: the dietitian reviews the exact change and confirms it.
-class _SwapReviewDialog extends StatelessWidget {
-  const _SwapReviewDialog({
-    required this.original,
-    required this.replacement,
-    required this.listName,
-    required this.allergenTags,
-    required this.mealLabel,
-    required this.alreadyInMeal,
-  });
-
-  final DietPlanFood original;
-  final DietPlanFood replacement;
-  final String listName;
-  final List<String> allergenTags;
-  final String mealLabel;
-  final bool alreadyInMeal;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AlertDialog(
-      key: const Key('plan_exchange_review'),
-      title: const Text('Replace food?'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 8,
-          children: [
-            Text('Replace: ${original.name} · ${original.portionLabel}'),
-            Text('With: ${replacement.name} · ${replacement.portionLabel}'),
-            Text('From: $listName', style: theme.textTheme.bodySmall),
-            Text('In: $mealLabel', style: theme.textTheme.bodySmall),
-            if (allergenTags.isNotEmpty)
-              Text('Contains: ${allergenTags.join(', ')}'),
-            if (alreadyInMeal)
-              Text(
-                '${replacement.name} is already in this meal.',
-                key: const Key('plan_exchange_already_in_meal'),
-              ),
-            Text(
-              'You chose this alternative. Check the plan’s allergy warnings '
-              'when you save.',
-              style: theme.textTheme.bodySmall,
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const Key('plan_exchange_confirm'),
-          onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Replace'),
-        ),
-      ],
-    );
   }
 }

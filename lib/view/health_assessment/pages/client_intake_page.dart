@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../../routes/app_routes.dart';
 import '../../../repo/health_assessment/client_intake_remote_datasource.dart';
@@ -11,6 +10,7 @@ import '../../../viewmodel/health_assessment/client_intake_controller.dart';
 import '../widgets/intake_priority_card.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../shared/formats.dart';
 
 class ClientIntakePage extends ConsumerStatefulWidget {
   const ClientIntakePage({
@@ -66,14 +66,12 @@ class _ClientIntakePageState extends ConsumerState<ClientIntakePage> {
     final intake = ref.watch(_provider);
     final version = widget.version;
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          version != null
-              ? 'Intake version $version'
-              : widget.readOnly
-              ? 'Your intake form'
-              : 'Client intake form',
-        ),
+      appBar: FitAppBar(
+        title: version != null
+            ? 'Intake version $version'
+            : widget.readOnly
+            ? 'Your intake form'
+            : 'Client intake form',
         actions: [
           if (version == null &&
               intake.hasValue &&
@@ -81,7 +79,7 @@ class _ClientIntakePageState extends ConsumerState<ClientIntakePage> {
               !intake.hasError)
             IconButton(
               tooltip: 'Intake history',
-              icon: const Icon(Icons.history),
+              icon: const Icon(Icons.history_rounded),
               onPressed: () => context.pushNamed(
                 widget.readOnly
                     ? AppRoutes.ownIntakeHistoryName
@@ -92,64 +90,55 @@ class _ClientIntakePageState extends ConsumerState<ClientIntakePage> {
           IconButton(
             onPressed: _isSaving ? null : _reload,
             tooltip: 'Refresh intake',
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
           ),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: intake.when(
-          skipLoadingOnRefresh: false,
-          skipLoadingOnReload: false,
-          data: (value) => _IntakeView(
-            intake: value,
-            isSaving: _isSaving,
-            readOnly: widget.readOnly,
-            showingOwnIntake: widget.viewerId == widget.clientId,
-            onOpenEditor: widget.readOnly && version == null
-                ? () async {
-                    await context.push(AppRoutes.ownProfile);
-                    if (mounted) _reload();
-                  }
-                : null,
-            onMarkReviewed: () => _markReviewed(value),
-            onRequestMissingInformation: () => _requestInformation(
-              value,
-              ClientIntakeReviewAction.missingInformation,
-            ),
-            onRequestClarification: () => _requestInformation(
-              value,
-              ClientIntakeReviewAction.clarificationRequested,
-            ),
+      body: intake.when(
+        skipLoadingOnRefresh: false,
+        skipLoadingOnReload: false,
+        data: (value) => _IntakeView(
+          intake: value,
+          isSaving: _isSaving,
+          readOnly: widget.readOnly,
+          showingOwnIntake: widget.viewerId == widget.clientId,
+          onOpenEditor: widget.readOnly && version == null
+              ? () async {
+                  await context.push(AppRoutes.ownProfile);
+                  if (mounted) _reload();
+                }
+              : null,
+          onMarkReviewed: () => _markReviewed(value),
+          onRequestMissingInformation: () => _requestInformation(
+            value,
+            ClientIntakeReviewAction.missingInformation,
           ),
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, _) => _IntakeError(error: error, onRetry: _reload),
+          onRequestClarification: () => _requestInformation(
+            value,
+            ClientIntakeReviewAction.clarificationRequested,
+          ),
+        ),
+        loading: () => const FitLoadingState(),
+        error: (error, _) => FitErrorState(
+          icon: Icons.description_outlined,
+          title: 'Intake unavailable',
+          message: friendlyErrorMessage(error, action: 'load the intake'),
+          onRetry: error is ClientIntakeException && !error.canRetry
+              ? null
+              : _reload,
         ),
       ),
     );
   }
 
   Future<void> _markReviewed(ClientIntake intake) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Mark form as reviewed?'),
-        content: const Text(
-          'This confirms that the submitted intake information has been reviewed.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Mark reviewed'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: 'Mark form as reviewed?',
+      message: 'This confirms that the submitted intake information has been reviewed.',
+      confirmLabel: 'Mark reviewed',
     );
-    if (confirmed == true && mounted) {
+    if (confirmed && mounted) {
       await _saveReview(intake, ClientIntakeReviewAction.reviewed);
     }
   }
@@ -184,23 +173,19 @@ class _ClientIntakePageState extends ConsumerState<ClientIntakePage> {
           );
       if (!mounted) return;
       _reload();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            action == ClientIntakeReviewAction.reviewed
-                ? 'Intake form marked as reviewed.'
-                : 'Information request saved.',
-          ),
-        ),
+      ScaffoldMessenger.of(context).showMessage(
+        action == ClientIntakeReviewAction.reviewed
+            ? 'Intake form marked as reviewed.'
+            : 'Information request saved.',
+        tone: FitTone.success,
       );
     } catch (error) {
       if (!mounted) return;
       // The server may have saved the review before the response was lost.
       _reload();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(friendlyErrorMessage(error, action: 'save the review')),
-        ),
+      ScaffoldMessenger.of(context).showMessage(
+        friendlyErrorMessage(error, action: 'save the review'),
+        tone: FitTone.danger,
       );
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -239,13 +224,7 @@ class _IntakeView extends StatelessWidget {
                 ClientIntakeSection(title: section.title, fields: fields),
           ]
         : intake.sections;
-    return ListView(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        16,
-        16,
-        24 + MediaQuery.paddingOf(context).bottom,
-      ),
+    return FitPageList(
       children: [
         _ReviewStatusCard(intake: intake),
         if (onOpenEditor case final edit?) ...[
@@ -275,9 +254,7 @@ class _IntakeView extends StatelessWidget {
           tone: FitTone.warning,
         ),
         const SizedBox(height: 24),
-        Text('Complete intake', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 6),
-        Text(_dateSummary, style: Theme.of(context).textTheme.bodySmall),
+        SectionHeader(title: 'Complete intake', subtitle: _dateSummary),
         const SizedBox(height: 12),
         for (final section in sections) ...[
           _IntakeSectionCard(section: section),
@@ -308,7 +285,7 @@ class _IntakeView extends StatelessWidget {
     final date = intake.updatedAt ?? intake.submittedAt;
     if (date == null) return 'Submitted intake information';
     final prefix = intake.updatedAt == null ? 'Submitted' : 'Last updated';
-    return '$prefix ${DateFormat('dd MMM yyyy, h:mm a').format(date)}';
+    return '$prefix ${formatDateTime(date)}';
   }
 }
 
@@ -339,52 +316,26 @@ class _ReviewStatusCard extends StatelessWidget {
         FitTone.info,
       ),
     };
-    // Tone colours keep the title at WCAG AA contrast in light and dark mode.
-    final colors = fitToneColors(context, tone);
-    final color = colors.foreground;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colors.background,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: color),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
+    return FitNotice(
+      tone: tone,
+      icon: icon,
+      title: title,
+      message: description,
+      child: intake.reviewNote == null && intake.reviewUpdatedAt == null
+          ? null
+          : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: AppSpacing.xxs,
               children: [
-                Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(color: color),
-                ),
-                const SizedBox(height: 4),
-                Text(description),
-                if (intake.reviewNote case final note?) ...[
-                  const SizedBox(height: 8),
+                if (intake.reviewNote case final note?)
                   Text(
                     note,
-                    style: Theme.of(context).textTheme.bodyMedium
-                        ?.copyWith(fontWeight: FontWeight.w600),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
-                ],
-                if (intake.reviewUpdatedAt case final date?) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    'Updated ${DateFormat('dd MMM yyyy, h:mm a').format(date)}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
+                if (intake.reviewUpdatedAt case final date?)
+                  Text('Updated ${formatDateTime(date)}'),
               ],
             ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -447,13 +398,13 @@ class _ReviewActionsCard extends StatelessWidget {
             icon: const Icon(Icons.check_rounded),
             label: const Text('Mark as reviewed'),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.sm),
           OutlinedButton.icon(
             onPressed: isSaving ? null : onRequestMissingInformation,
             icon: const Icon(Icons.playlist_add_rounded),
             label: const Text('Request missing information'),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.sm),
           OutlinedButton.icon(
             onPressed: isSaving ? null : onRequestClarification,
             icon: const Icon(Icons.help_outline_rounded),
@@ -541,73 +492,15 @@ class _IntakeSectionCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(section.title, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.xxs),
           for (var index = 0; index < section.fields.length; index++) ...[
-            _IntakeFieldRow(field: section.fields[index]),
-            if (index < section.fields.length - 1) const Divider(height: 24),
+            FitDetailRow(
+              label: section.fields[index].label,
+              value: section.fields[index].value,
+            ),
+            if (index < section.fields.length - 1) const Divider(height: 1),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _IntakeFieldRow extends StatelessWidget {
-  const _IntakeFieldRow({required this.field});
-
-  final ClientIntakeField field;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(field.label, style: Theme.of(context).textTheme.bodySmall),
-        const SizedBox(height: 4),
-        Text(
-          field.value,
-          style: Theme.of(context).textTheme.bodyMedium
-              ?.copyWith(fontWeight: FontWeight.w600),
-        ),
-      ],
-    );
-  }
-}
-
-class _IntakeError extends StatelessWidget {
-  const _IntakeError({required this.error, required this.onRetry});
-
-  final Object error;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final intakeError = error is ClientIntakeException
-        ? error as ClientIntakeException
-        : null;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.description_outlined, size: 52),
-            const SizedBox(height: 16),
-            Text(
-              friendlyErrorMessage(error, action: 'load the intake'),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyLarge,
-            ),
-            if (intakeError?.canRetry ?? true) ...[
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: onRetry,
-                icon: const Icon(Icons.refresh_rounded),
-                label: const Text('Try again'),
-              ),
-            ],
-          ],
-        ),
       ),
     );
   }

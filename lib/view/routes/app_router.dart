@@ -14,7 +14,6 @@ import '../authentication/pages/change_staff_password_page.dart';
 import '../admin/pages/staff_accounts_page.dart';
 import '../admin/pages/staff_account_history_page.dart';
 import '../../viewmodel/authentication/authentication_controller.dart';
-import '../authorization/pages/role_home_page.dart';
 import '../authorization/pages/profile_page.dart';
 import '../authorization/pages/user_management_page.dart';
 import '../authorization/pages/assigned_clients_page.dart';
@@ -54,11 +53,16 @@ import '../dietitian/pages/dietitian_client_page.dart';
 import '../dietitian/pages/dietitian_home_page.dart';
 import '../dietitian/widgets/dietitian_bottom_navigation.dart';
 import '../nutrition/pages/exchange_lists_page.dart';
+import '../nutrition/pages/plan_templates_page.dart';
 import '../nutrition/pages/meal_library_page.dart';
 import '../staff/pages/staff_home_page.dart';
 import '../staff/pages/plan_review_queue_page.dart';
 import '../staff/pages/plan_review_page.dart';
 import '../nutrition/pages/plan_comments_page.dart';
+import '../staff/pages/staff_chat_page.dart';
+import '../staff/pages/staff_meal_photos_page.dart';
+import '../staff/pages/staff_plans_page.dart';
+import '../staff/pages/staff_shifts_page.dart';
 import '../staff/widgets/staff_bottom_navigation.dart';
 import '../client/pages/client_wellness_page.dart';
 import '../client/pages/client_record_weight_page.dart';
@@ -72,6 +76,7 @@ import '../notifications/pages/notification_destination_page.dart';
 import '../packages/pages/checkout_page.dart';
 import '../packages/pages/payment_details_page.dart';
 import '../packages/pages/membership_page.dart';
+import '../../widgets/ui/fitnep_ui.dart';
 import 'app_routes.dart';
 import 'route_access_gate.dart';
 import '../../viewmodel/notifications/notification_controller.dart';
@@ -194,8 +199,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             return home;
           }
         }
-        if (path == AppRoutes.dashboard ||
-            path == AppRoutes.appUnderDevelopmentPath) {
+        if (path == AppRoutes.dashboard) {
           return home;
         }
         if (permission != null &&
@@ -292,7 +296,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   );
                   if (version == null || version < 1) {
                     return const Scaffold(
-                      body: Center(child: Text('Intake version unavailable.')),
+                      appBar: FitAppBar(title: 'Intake'),
+                      body: FitErrorState(
+                        title: 'Intake unavailable',
+                        message: 'Intake version unavailable.',
+                      ),
                     );
                   }
                   return ClientIntakePage(
@@ -351,10 +359,93 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   state.uri.path == AppRoutes.staffHome) {
                 return const StaffHomePage();
               }
-              return RoleHomePage(role: role);
+              // The redirect above sends every other path here to the
+              // role's own Home; this only shows until it has run.
+              return const Scaffold(body: FitLoadingState());
             },
           ),
         ),
+      GoRoute(
+        path: AppRoutes.staffPlans,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const StaffTabScaffold(
+            current: StaffTab.plans,
+            child: StaffPlansPage(),
+          ),
+        ),
+        routes: [
+          GoRoute(
+            path: ':id',
+            builder: (context, state) => RouteAccessGate(
+              requiredPermission: permissionForRoute(state.uri.path)!,
+              builder: (_) => ClientRecordsPage(
+                clientId: state.pathParameters['id']!,
+                plansOnly: true,
+              ),
+            ),
+          ),
+        ],
+      ),
+      GoRoute(
+        path: AppRoutes.staffChat,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const StaffTabScaffold(
+            current: StaffTab.chat,
+            child: StaffChatPage(),
+          ),
+        ),
+        routes: [
+          GoRoute(
+            path: ':id',
+            builder: (context, state) => RouteAccessGate(
+              requiredPermission: permissionForRoute(state.uri.path)!,
+              builder: (_) => StaffChatThreadPage(
+                clientId: state.pathParameters['id']!,
+                viewerId: ref.read(routeSessionProvider).requireValue!.uid,
+                clientName: switch (state.extra) {
+                  final String name => name,
+                  _ => null,
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+      GoRoute(
+        path: AppRoutes.staffShifts,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const StaffTabScaffold(
+            current: StaffTab.shifts,
+            child: StaffShiftsPage(),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.staffMealPhotos,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const StaffMealPhotosPage(),
+        ),
+        routes: [
+          GoRoute(
+            path: ':id',
+            builder: (context, state) => RouteAccessGate(
+              requiredPermission: permissionForRoute(state.uri.path)!,
+              builder: (_) => StaffClientMealPhotosPage(
+                clientId: state.pathParameters['id']!,
+                viewerId: ref.read(routeSessionProvider).requireValue!.uid,
+                clientName: switch (state.extra) {
+                  final String name => name,
+                  _ => null,
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
       GoRoute(
         path: AppRoutes.ownProfile,
         builder: (context, state) => RouteAccessGate(
@@ -370,10 +461,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               current: AdminTab.profile,
               child: ProfilePage(),
             ),
-            FitNepRole.staff => const StaffTabScaffold(
-              current: StaffTab.profile,
-              child: ProfilePage(),
-            ),
+            // Profile and Notifications open from Home; not staff tabs.
+            FitNepRole.staff => const StaffTabScaffold(child: ProfilePage()),
             _ => const ProfilePage(),
           },
         ),
@@ -521,23 +610,29 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: AppRoutes.dietitianPlanTemplates,
+        name: AppRoutes.dietitianPlanTemplatesName,
+        builder: (context, state) => RouteAccessGate(
+          // Dietitian only. Every dietitian sees the shared library; the
+          // backend lets only a template's creator edit or delete it.
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const PlanTemplatesPage(),
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.adminPackageApprovals,
         name: 'admin-package-approvals',
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
-          // The gate checks verify_payments first, so the staff bar only
-          // wraps the page while the permission is held.
-          builder: (_) => switch (ref.read(routeSessionProvider).value?.role) {
-            FitNepRole.admin => const AdminTabScaffold(
-              current: AdminTab.payments,
-              child: PackageApprovalsPage(),
-            ),
-            FitNepRole.staff => const StaffTabScaffold(
-              current: StaffTab.payments,
-              child: PackageApprovalsPage(),
-            ),
-            _ => const PackageApprovalsPage(),
-          },
+          // Part of the Admin dashboard only: the staff workspace has no link
+          // here, although an existing verify_payments grant is still honoured.
+          builder: (_) =>
+              ref.read(routeSessionProvider).value?.role == FitNepRole.admin
+              ? const AdminTabScaffold(
+                  current: AdminTab.payments,
+                  child: PackageApprovalsPage(),
+                )
+              : const PackageApprovalsPage(),
         ),
       ),
       GoRoute(
@@ -569,11 +664,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: AppRoutes.verifyEmail,
         path: AppRoutes.verifyEmailPath,
         builder: (context, state) => const VerifyEmailPage(),
-      ),
-      GoRoute(
-        name: AppRoutes.appUnderDevelopment,
-        path: AppRoutes.appUnderDevelopmentPath,
-        redirect: (context, state) => AppRoutes.dashboard,
       ),
       GoRoute(
         name: AppRoutes.privacyPolicy,
@@ -676,9 +766,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.clientSupportChat,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
-          builder: (_) => const ClientTabScaffold(
+          builder: (_) => ClientTabScaffold(
             current: ClientTab.supportChat,
-            child: ClientSupportChatPage(),
+            child: ClientSupportChatPage(
+              clientId: ref.read(routeSessionProvider).requireValue!.uid,
+            ),
           ),
         ),
       ),
@@ -781,7 +873,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               child: NotificationsPage(),
             ),
             FitNepRole.staff => const StaffTabScaffold(
-              current: StaffTab.notifications,
               child: NotificationsPage(),
             ),
             _ => const NotificationsPage(),
@@ -938,18 +1029,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     package.id == state.pathParameters['packageId']) {
                   return EditPackagePage(package: package);
                 }
-                return AppPage(
-                  title: 'Edit package',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Text('Select a package from the list to edit it.'),
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        onPressed: () => context.go(AppRoutes.adminPackages),
-                        child: const Text('Manage packages'),
-                      ),
-                    ],
+                return Scaffold(
+                  appBar: const FitAppBar(title: 'Edit package'),
+                  body: FitEmptyState(
+                    icon: Icons.inventory_2_outlined,
+                    title: 'No package selected',
+                    message: 'Select a package from the list to edit it.',
+                    action: FilledButton(
+                      onPressed: () => context.go(AppRoutes.adminPackages),
+                      child: const Text('Manage packages'),
+                    ),
                   ),
                 );
               },

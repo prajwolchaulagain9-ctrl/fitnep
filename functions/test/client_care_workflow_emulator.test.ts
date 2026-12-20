@@ -789,6 +789,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       clients: [{
         id: "client", full_name: "Hari Sharma", email: "client@fitnep.test",
         package_status: "active", plan_status: "locked", intake_status: "submitted",
+        plan_count: 2,
         last_activity_at: activity.toDate().toISOString(),
         onboarding: {
           completed_count: 4, current_step: "consultation",

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../view/theme/app_tokens.dart';
 import 'fit_tone.dart';
 
 /// A compact pill that labels a status such as "Healthy range" or "Pending".
@@ -26,7 +27,10 @@ class StatusChip extends StatelessWidget {
         shape: const StadiumBorder(),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.xxs,
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

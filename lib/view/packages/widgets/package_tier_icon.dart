@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../../widgets/ui/fitnep_ui.dart';
+
+/// The icon of a package, chosen from the first word of its name.
 class PackageTierIcon extends StatelessWidget {
   const PackageTierIcon({
     required this.packageName,
@@ -12,30 +15,16 @@ class PackageTierIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final tier = packageName.trim().toLowerCase().split(RegExp(r'\s+')).first;
-    final icon = switch (tier) {
-      'basic' || 'one' => Icons.spa_outlined,
-      'standard' || '3' => Icons.insights_rounded,
-      'premium' || '6' => Icons.diamond_outlined,
-      'elite' || 'transformation' => Icons.emoji_events_outlined,
-      _ => Icons.inventory_2_outlined,
-    };
-
-    return Container(
-      width: 44,
-      height: 44,
-      decoration: BoxDecoration(
-        color: active
-            ? colors.primaryContainer
-            : colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Icon(
-        icon,
-        color: active ? colors.primary : colors.onSurfaceVariant,
-        size: 22,
-      ),
+    return IconBadge(
+      icon: switch (tier) {
+        'basic' || 'one' => Icons.spa_outlined,
+        'standard' || '3' => Icons.insights_rounded,
+        'premium' || '6' => Icons.diamond_outlined,
+        'elite' || 'transformation' => Icons.emoji_events_outlined,
+        _ => Icons.inventory_2_outlined,
+      },
+      tone: active ? FitTone.brand : FitTone.neutral,
     );
   }
 }

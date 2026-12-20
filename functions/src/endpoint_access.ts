@@ -16,7 +16,8 @@ const resources: Partial<Record<Permission, string>> = {
   manage_consultations: "client_consultations", view_consultations: "consultation_details",
   view_consultation_agenda: "dietitian_consultations", review_plans: "plan_review_queue",
   discuss_diet_plans: "plan_comments", manage_meal_library: "own_meal_library",
-  manage_exchange_lists: "own_exchange_lists", use_support_chat: "support_chat",
+  manage_exchange_lists: "own_exchange_lists", manage_plan_templates: "shared_plan_templates",
+  use_support_chat: "support_chat",
   log_own_water_intake: "own_water_intake", view_own_water_intake: "own_water_intake",
 };
 const endpoints: [string, RegExp, Permission][] = [
@@ -65,6 +66,11 @@ const endpoints: [string, RegExp, Permission][] = [
   ["POST", /^\/exchange-lists$/, "manage_exchange_lists"],
   ["PATCH", /^\/exchange-lists\/([^/]+)$/, "manage_exchange_lists"],
   ["POST", /^\/exchange-lists\/([^/]+)\/(?:archive|restore)$/, "manage_exchange_lists"],
+  ["GET", /^\/plan-templates$/, "manage_plan_templates"],
+  ["POST", /^\/plan-templates$/, "manage_plan_templates"],
+  ["GET", /^\/plan-templates\/([^/]+)$/, "manage_plan_templates"],
+  ["PATCH", /^\/plan-templates\/([^/]+)$/, "manage_plan_templates"],
+  ["POST", /^\/plan-templates\/([^/]+)\/(?:duplicate|delete)$/, "manage_plan_templates"],
   ["GET", /^\/clients\/([^/]+)\/diet-plans\/food-options$/, "manage_diet_plans"],
   ["GET", /^\/admin\/plan-reviews$/, "review_plans"],
   ["GET", /^\/admin\/plan-reviews\/([^/]+)$/, "review_plans"],

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../view/theme/app_tokens.dart';
+
 /// One band of a [RangeScaleBar], e.g. "Healthy" from 18.5 to 25.
 class RangeBand {
   const RangeBand({
@@ -52,7 +54,7 @@ class RangeScaleBar extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   children: [
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: AppRadius.bar,
                       child: Row(
                         children: [
                           for (final band in bands)

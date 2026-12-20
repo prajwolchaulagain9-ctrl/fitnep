@@ -3,9 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
-import '../../../widgets/app_page.dart';
 import '../../../repo/packages/package_repository.dart';
 import '../../../model/packages/package_models.dart';
+import '../../shared/formats.dart';
 import '../widgets/package_card_header.dart';
 import '../widgets/payment_widgets.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -21,10 +21,12 @@ class PackagesPage extends ConsumerWidget {
       .when(
         skipLoadingOnRefresh: false,
         data: (user) => user == null
-            ? const AppPage(
-                title: 'Packages',
-                child: Text(
-                  'Sign in to view available packages and your membership.',
+            ? const _PackagesFrame(
+                child: FitEmptyState(
+                  icon: Icons.lock_outline_rounded,
+                  title: 'Sign in to continue',
+                  message:
+                      'Sign in to view available packages and your membership.',
                 ),
               )
             : _PackageContent(
@@ -32,13 +34,10 @@ class PackagesPage extends ConsumerWidget {
                 clientId: user.uid,
                 showDoItLater: showDoItLater,
               ),
-        loading: () => const AppPage(
-          title: 'Packages',
-          child: Center(child: CircularProgressIndicator()),
-        ),
-        error: (error, stack) => AppPage(
-          title: 'Packages',
-          child: PackageLoadError(
+        loading: () => const _PackagesFrame(child: FitLoadingState()),
+        error: (error, stack) => _PackagesFrame(
+          child: FitErrorState(
+            title: 'Packages unavailable',
             message: packageErrorMessage(
               error,
               'We couldn’t load your packages.',
@@ -47,6 +46,18 @@ class PackagesPage extends ConsumerWidget {
           ),
         ),
       );
+}
+
+class _PackagesFrame extends StatelessWidget {
+  const _PackagesFrame({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: const FitAppBar(title: 'Packages'),
+    body: FitPageBody(child: child),
+  );
 }
 
 class _PackageContent extends ConsumerStatefulWidget {
@@ -71,28 +82,16 @@ class _PackageContentState extends ConsumerState<_PackageContent> {
   Future<void> _select(PackageOption item, {required bool isUpgrade}) async {
     if (_busyId != null) return;
     setState(() => _busyId = item.id);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Choose ${item.name}?'),
-        content: Text(
-          '${packagePrice(item.priceNpr)} for ${item.durationLabel}. '
+    final confirmed = await confirmAction(
+      context,
+      title: 'Choose ${item.name}?',
+      message:
+          '${formatMoney(item.priceNpr)} for ${item.durationLabel}. '
           '${isUpgrade ? 'You’re selecting a new package at its full price. Once verified, it starts after your current paid packages end.' : 'Your package stays pending until your payment proof is verified.'}',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Confirm selection'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Confirm selection',
     );
     if (!mounted) return;
-    if (confirmed != true ||
+    if (!confirmed ||
         ref.read(packageAccountProvider).asData?.value?.uid !=
             widget.clientId) {
       setState(() => _busyId = null);
@@ -150,11 +149,33 @@ class _PackageContentState extends ConsumerState<_PackageContent> {
           item.status == MembershipStatus.scheduled,
     );
     final openGoal = records.any((member) => member.isOpenGoal);
-    return AppPage(
-      title: 'Packages',
-      alignment: Alignment.topCenter,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final note = pendingGoal
+        ? 'Finish checkout for your goal-based program. You can choose another plan after completing it.'
+        : hasPending
+        ? 'Finish checkout and wait for verification before choosing another package.'
+        : openGoal
+        ? 'You can choose another plan once your goal-based program is complete.'
+        : hasPaid
+        ? 'A new package costs its full listed price. Once verified, it starts after your current paid packages end.'
+        : null;
+    return Scaffold(
+      appBar: FitAppBar(
+        title: 'Packages',
+        actions: [
+          IconButton(
+            tooltip: 'Refresh packages and membership',
+            onPressed: _busyId == null
+                ? () {
+                    ref.invalidate(availablePackagesProvider);
+                    ref.invalidate(packageMembershipsProvider);
+                    ref.invalidate(paymentCheckoutProvider);
+                  }
+                : null,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: FitPageScroll(
         children: [
           if (widget.showDoItLater) ...[
             Align(
@@ -163,13 +184,8 @@ class _PackageContentState extends ConsumerState<_PackageContent> {
                 onPressed: _busyId == null
                     ? () => context.goNamed(AppRoutes.clientHomeName)
                     : null,
-                style: TextButton.styleFrom(
-                  backgroundColor: theme.colorScheme.primaryContainer,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  shape: const StadiumBorder(),
-                ),
                 iconAlignment: IconAlignment.end,
-                icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                icon: const Icon(Icons.arrow_forward_rounded),
                 label: const Text('Do it later'),
               ),
             ),
@@ -177,8 +193,7 @@ class _PackageContentState extends ConsumerState<_PackageContent> {
           ],
           GradientHeader(
             key: const Key('packages_intro'),
-            borderRadius: BorderRadius.circular(24),
-            padding: const EdgeInsets.all(20),
+            padding: AppLayout.cardPadding,
             child: Row(
               children: [
                 const IconBadge(icon: Icons.workspace_premium_outlined),
@@ -198,7 +213,7 @@ class _PackageContentState extends ConsumerState<_PackageContent> {
           ),
           const SizedBox(height: 16),
           if (hasPending || hasPaid) ...[
-            Text('Your membership', style: theme.textTheme.titleLarge),
+            const SectionHeader(title: 'Your membership'),
             const SizedBox(height: 12),
             for (final member in records.where(
               (member) => member.status != MembershipStatus.expired,
@@ -213,63 +228,27 @@ class _PackageContentState extends ConsumerState<_PackageContent> {
             icon: const Icon(Icons.receipt_long_outlined),
             label: const Text('Membership and payment history'),
           ),
-          if (memberships.isLoading) const LinearProgressIndicator(),
-          if (memberships.hasError)
-            PackageLoadError(
+          if (memberships.isLoading) const FitLoadingState(),
+          if (memberships.hasError) ...[
+            const SizedBox(height: AppSpacing.md),
+            FitInlineError(
               message: packageErrorMessage(
                 memberships.error!,
                 'We couldn’t load your membership.',
               ),
               onRetry: () => ref.invalidate(packageMembershipsProvider),
             ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Available packages',
-                  style: theme.textTheme.titleLarge,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Refresh packages and membership',
-                onPressed: _busyId == null
-                    ? () {
-                        ref.invalidate(availablePackagesProvider);
-                        ref.invalidate(packageMembershipsProvider);
-                        ref.invalidate(paymentCheckoutProvider);
-                      }
-                    : null,
-                icon: const Icon(Icons.refresh),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          if (pendingGoal)
-            const Text(
-              'Finish checkout for your goal-based program. You can choose another plan after completing it.',
-            )
-          else if (hasPending)
-            const Text(
-              'Finish checkout and wait for verification before choosing another package.',
-            )
-          else if (openGoal)
-            const Text(
-              'You can choose another plan once your goal-based program is complete.',
-            )
-          else if (hasPaid)
-            const Text(
-              'A new package costs its full listed price. Once verified, it starts after your current paid packages end.',
-            ),
-          if (_error != null) PackageLoadError(message: _error!),
+          ],
+          const SizedBox(height: AppSpacing.section),
+          SectionHeader(title: 'Available packages', subtitle: note),
+          const SizedBox(height: AppSpacing.md),
+          if (_error case final error?) ...[
+            FitErrorText(error),
+            const SizedBox(height: AppSpacing.md),
+          ],
           catalog.when(
-            loading: () => const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: CircularProgressIndicator(),
-              ),
-            ),
-            error: (error, stack) => PackageLoadError(
+            loading: () => const FitLoadingState(),
+            error: (error, stack) => FitInlineError(
               message: packageErrorMessage(
                 error,
                 'We couldn’t load available packages.',
@@ -277,26 +256,24 @@ class _PackageContentState extends ConsumerState<_PackageContent> {
               onRetry: () => ref.invalidate(availablePackagesProvider),
             ),
             data: (items) => items.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 24),
-                    child: Text(
-                      'No packages are available right now. Please check back soon.',
-                    ),
+                ? const FitEmptyState(
+                    icon: Icons.inventory_2_outlined,
+                    title: 'No packages yet',
+                    message: 'No packages are available right now. Please check back soon.',
                   )
                 : Column(
                     children: [
                       for (final item in items)
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.only(bottom: 12),
                           child: FitCard(
-                            padding: const EdgeInsets.all(20),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 PackageCardHeader(packageName: item.name),
                                 const SizedBox(height: 12),
                                 Text(
-                                  packagePrice(item.priceNpr),
+                                  formatMoney(item.priceNpr),
                                   style: theme.textTheme.headlineMedium
                                       ?.copyWith(
                                         color: theme.colorScheme.primary,
@@ -323,11 +300,11 @@ class _PackageContentState extends ConsumerState<_PackageContent> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Icon(
-                                          Icons.check_circle_outline,
-                                          size: 20,
+                                          Icons.check_circle_outline_rounded,
+                                          size: AppSizes.iconSmall,
                                           color: theme.colorScheme.primary,
                                         ),
-                                        const SizedBox(width: 10),
+                                        const SizedBox(width: AppSpacing.sm),
                                         Expanded(child: Text(feature)),
                                       ],
                                     ),

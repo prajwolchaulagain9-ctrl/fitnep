@@ -9,7 +9,9 @@ import '../../../model/client/queued_meal_photo.dart';
 import '../../../repo/client/meal_photo_picker.dart';
 import '../../../viewmodel/client/meal_photo_queue_controller.dart';
 import '../../../viewmodel/client/meal_photo_upload_controller.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../../shared/photo_preview.dart';
 
 class MealPhotoPickerButton extends ConsumerWidget {
   const MealPhotoPickerButton({
@@ -42,13 +44,9 @@ class MealPhotoPickerButton extends ConsumerWidget {
         TextButton.icon(
           onPressed: queued && !hasDraft
               ? null
-              : () => showModalBottomSheet<void>(
-                  context: context,
-                  isScrollControlled: true,
-                  useSafeArea: true,
-                  isDismissible: false,
-                  enableDrag: false,
-                  constraints: const BoxConstraints(maxWidth: 480),
+              : () => showFitSheet<void>(
+                  context,
+                  dismissible: false,
                   builder: (_) =>
                       _MealPhotoPickerSheet(target: target, mealName: mealName),
                 ),
@@ -66,9 +64,9 @@ class MealPhotoPickerButton extends ConsumerWidget {
         if (state.result.value != null)
           Semantics(
             liveRegion: true,
-            child: Text(
-              'Photo uploaded',
-              style: TextStyle(color: Theme.of(context).colorScheme.primary),
+            child: const StatusChip(
+              label: 'Photo uploaded',
+              tone: FitTone.success,
             ),
           ),
       ],
@@ -141,7 +139,6 @@ class _MealPhotoPickerSheetState extends ConsumerState<_MealPhotoPickerSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final state = ref.watch(mealPhotoUploadControllerProvider(widget.target));
     final photo = state.draft;
     final queue = ref
@@ -175,53 +172,28 @@ class _MealPhotoPickerSheetState extends ConsumerState<_MealPhotoPickerSheet> {
     );
     return PopScope(
       canPop: !busy,
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.only(bottom: 16),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      child: FitSheetBody(
+        title: 'Meal photo',
+        trailing: IconButton(
+          tooltip: 'Close meal photo',
+          onPressed: busy ? null : () => Navigator.pop(context),
+          icon: const Icon(Icons.close_rounded),
+        ),
+        children: [
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
+            spacing: AppSpacing.md,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Meal photo',
-                      style: theme.textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close meal photo',
-                    onPressed: busy ? null : () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
               Text(
                 '${widget.mealName} · ${MaterialLocalizations.of(context).formatMediumDate(date)}',
                 style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
               if (photo != null)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: ColoredBox(
-                    color: colors.surfaceContainerHighest,
-                    child: Image.memory(
-                      photo.bytes,
-                      height: 176,
-                      fit: BoxFit.contain,
-                      semanticLabel: 'Selected meal photo',
-                      errorBuilder: (context, _, _) => const Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Text('Could not preview this photo.'),
-                      ),
-                    ),
-                  ),
+                SelectedPhoto(
+                  bytes: photo.bytes,
+                  semanticLabel: 'Selected meal photo',
                 ),
               if (busy)
                 LinearProgressIndicator(
@@ -229,11 +201,7 @@ class _MealPhotoPickerSheetState extends ConsumerState<_MealPhotoPickerSheet> {
                       ? 'Uploading photo'
                       : 'Opening photo',
                 ),
-              if (message != null)
-                Semantics(
-                  liveRegion: true,
-                  child: Text(message, style: TextStyle(color: colors.error)),
-                ),
+              if (message != null) FitErrorText(message),
               if (sharingRequired && GoRouter.maybeOf(context) != null)
                 TextButton.icon(
                   onPressed: busy
@@ -276,7 +244,7 @@ class _MealPhotoPickerSheetState extends ConsumerState<_MealPhotoPickerSheet> {
               ],
             ],
           ),
-        ),
+        ],
       ),
     );
   }

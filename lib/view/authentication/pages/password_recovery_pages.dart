@@ -39,22 +39,12 @@ class RecoveryPage extends StatelessWidget {
             vertical: 12,
           ),
         ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(double.infinity, 52),
-            shape: const StadiumBorder(),
-            textStyle: base.textTheme.labelLarge?.copyWith(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
       ),
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: base.appBarTheme.systemOverlayStyle ?? SystemUiOverlayStyle.dark,
         child: AppPage(
           alignment: Alignment.topCenter,
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -69,7 +59,7 @@ class RecoveryPage extends StatelessWidget {
                           context.goNamed(AppRoutes.welcome);
                         }
                       },
-                      icon: const Icon(Icons.arrow_back, size: 20),
+                      icon: const Icon(Icons.arrow_back_rounded),
                       label: const Text('Back'),
                     ),
                   const Spacer(),
@@ -79,8 +69,6 @@ class RecoveryPage extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               GradientHeader(
-                borderRadius: BorderRadius.circular(24),
-                padding: const EdgeInsets.all(20),
                 child: Row(
                   children: [
                     Expanded(
@@ -116,7 +104,7 @@ class RecoveryPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              FitCard(padding: const EdgeInsets.all(20), child: child),
+              FitCard(child: child),
             ],
           ),
         ),
@@ -130,22 +118,11 @@ class RecoveryMessage extends StatelessWidget {
   final String message;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    liveRegion: true,
-    child: Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Text(
-        message,
-        style: TextStyle(
-          color: Theme.of(context).colorScheme.error,
-          height: 1.5,
-        ),
-      ),
-    ),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+    child: FitErrorText(message),
   );
 }
-
-typedef RecoveryPasswordField = PasswordFormField;
 
 class ForgotPasswordPage extends ConsumerStatefulWidget {
   const ForgotPasswordPage({super.key});
@@ -228,7 +205,7 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
                   decoration: const InputDecoration(
                     labelText: 'Email address',
                     hintText: 'you@example.com',
-                    prefixIcon: Icon(Icons.mail_outline),
+                    prefixIcon: Icon(Icons.mail_outline_rounded),
                   ),
                   validator: PasswordRecoveryService.emailError,
                   onFieldSubmitted: (_) => _send(),
@@ -428,7 +405,7 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
             textInputAction: TextInputAction.done,
             decoration: const InputDecoration(
               labelText: 'Reset link or code',
-              prefixIcon: Icon(Icons.link),
+              prefixIcon: Icon(Icons.link_rounded),
             ),
             onSubmitted: (_) => _verify(),
           ),

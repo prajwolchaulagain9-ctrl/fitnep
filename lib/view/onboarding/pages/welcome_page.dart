@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../routes/app_routes.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
-import '../../theme/app_theme.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
 class WelcomePage extends StatefulWidget {
   const WelcomePage({super.key});
@@ -53,7 +53,7 @@ class _WelcomePageState extends State<WelcomePage> {
       page,
       duration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
-          : const Duration(milliseconds: 280),
+          : AppMotion.medium,
       curve: Curves.easeOutCubic,
     );
   }
@@ -62,7 +62,6 @@ class _WelcomePageState extends State<WelcomePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
     final lastPage = _page == _slides.length - 1;
 
     return Scaffold(
@@ -70,7 +69,7 @@ class _WelcomePageState extends State<WelcomePage> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
+            constraints: const BoxConstraints(maxWidth: AppLayout.formWidth),
             child: Column(
               children: [
                 Padding(
@@ -78,7 +77,7 @@ class _WelcomePageState extends State<WelcomePage> {
                   child: Row(
                     children: [
                       const FitNepWordmark(width: 38),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
                           'FitNep',
@@ -159,21 +158,10 @@ class _WelcomePageState extends State<WelcomePage> {
                                         child: DecoratedBox(
                                           decoration: BoxDecoration(
                                             shape: BoxShape.circle,
-                                            gradient: LinearGradient(
+                                            gradient: fitHeroGradient(
+                                              context,
                                               begin: Alignment.topLeft,
                                               end: Alignment.bottomRight,
-                                              colors: dark
-                                                  ? const [
-                                                      AppColors
-                                                          .darkHeroGradientStart,
-                                                      AppColors
-                                                          .darkHeroGradientEnd,
-                                                    ]
-                                                  : const [
-                                                      AppColors
-                                                          .heroGradientStart,
-                                                      AppColors.heroGradientEnd,
-                                                    ],
                                             ),
                                             border: Border.all(
                                               color: colors.outlineVariant,
@@ -194,16 +182,10 @@ class _WelcomePageState extends State<WelcomePage> {
                                     child: Text(
                                       slide.title,
                                       textAlign: TextAlign.center,
-                                      style: theme.textTheme.headlineLarge
-                                          ?.copyWith(
-                                            fontSize: 28,
-                                            height: 1.2,
-                                            letterSpacing: -0.5,
-                                            fontWeight: FontWeight.w700,
-                                          ),
+                                      style: theme.textTheme.headlineMedium,
                                     ),
                                   ),
-                                  const SizedBox(height: 14),
+                                  const SizedBox(height: AppSpacing.md),
                                   Text(
                                     slide.description,
                                     textAlign: TextAlign.center,
@@ -222,7 +204,7 @@ class _WelcomePageState extends State<WelcomePage> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -237,11 +219,11 @@ class _WelcomePageState extends State<WelcomePage> {
                               selected: index == _page,
                               label: 'Page ${index + 1}',
                               child: InkWell(
-                                borderRadius: BorderRadius.circular(24),
+                                borderRadius: AppRadius.hero,
                                 onTap: () => _showPage(index),
                                 child: SizedBox(
-                                  width: 48,
-                                  height: 48,
+                                  width: AppSizes.tapTarget,
+                                  height: AppSizes.tapTarget,
                                   child: Center(
                                     child: AnimatedContainer(
                                       duration:
@@ -249,14 +231,14 @@ class _WelcomePageState extends State<WelcomePage> {
                                             context,
                                           )
                                           ? Duration.zero
-                                          : const Duration(milliseconds: 180),
+                                          : AppMotion.fast,
                                       width: index == _page ? 24 : 8,
                                       height: 8,
                                       decoration: BoxDecoration(
                                         color: index == _page
                                             ? colors.primary
                                             : colors.outlineVariant,
-                                        borderRadius: BorderRadius.circular(8),
+                                        borderRadius: AppRadius.bar,
                                       ),
                                     ),
                                   ),
@@ -273,7 +255,7 @@ class _WelcomePageState extends State<WelcomePage> {
                             ? context.pushNamed(AppRoutes.signup)
                             : _showPage(_page + 1),
                         label: Text(lastPage ? 'Get started' : 'Next'),
-                        icon: const Icon(Icons.arrow_forward_rounded, size: 20),
+                        icon: const Icon(Icons.arrow_forward_rounded),
                         iconAlignment: IconAlignment.end,
                       ),
                       const SizedBox(height: 8),

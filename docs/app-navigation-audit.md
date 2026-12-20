@@ -1,17 +1,16 @@
-# Current app pages and unused UI — updated 24 November 2026
+# Current app pages and unused UI — updated 20 December 2026
 
 This inventory follows the normal live app (`USE_FIREBASE_EMULATORS=false`),
-the router registrations, the role navigation drawer and notification destinations.
+the router registrations, the bottom tabs and Home pages of each role, and
+notification destinations. There is no navigation drawer.
 Unrelated work has been retained.
 
 ## Not used in the normal app
 
 | File or UI | Current status |
 | --- | --- |
-| `lib/view/authentication/pages/app_under_development_page.dart` | `AppUnderDevelopmentPage` has no caller. `/app-under-development` redirects to the appropriate current flow instead. |
-| `lib/view/onboarding/pages/demo_entry_page.dart` | `/demo` is registered only with Firebase emulator mode enabled. No live-app entry. |
 | `PrivacyPolicyPage.review` and its private acceptance screen in `privacy_policy_page.dart` | Legacy age/guardian review UI has no current caller. Normal signup and consent use explicit agreement and public policy links; the legacy implementation is retained. |
-| `lib/repo/admin/admin_local_datasource.dart` | Mock admin datasource used by tests only. Production uses `AdminRemoteDatasource`. |
+| `staff_enter_weight_page.dart`, `staff_request_weight_update_page.dart` and their two controllers in `lib/viewmodel/staff/` | No route opens them and the weight workflow has no backend. Kept until the owner decides. |
 
 ## Public navigation
 
@@ -37,29 +36,29 @@ it deliberately has no independent route.
 
 | Page | Path | Entry |
 | --- | --- | --- |
-| Package selection (`lib/view/packages/pages/packages_page.dart`) | `/client/packages` | Client onboarding, dashboard, and drawer |
-| Temporary client dashboard | `/client/home` | Saved package selection, empty-catalog continue action, drawer |
-| Membership | `/client/membership` | Dashboard and drawer |
-| Notifications | `/client/notifications`, `/notifications` | Dashboard bell and drawer |
-| Privacy preferences | `/client/privacy-preferences` | Drawer and dashboard |
-| Own profile | `/account/profile` | Drawer |
-| Own records | `/client/records` | Drawer |
+| Package selection (`lib/view/packages/pages/packages_page.dart`) | `/client/packages` | Client onboarding and My membership |
+| Client Home | `/client/home` | Home tab, saved package selection, empty-catalog continue action |
+| Membership | `/client/membership` | Home and Profile |
+| Notifications | `/client/notifications`, `/notifications` | Home bell |
+| Privacy preferences | `/client/privacy-preferences` | Profile |
+| Own profile | `/account/profile` | Avatar menu on Home |
+| Own records | `/client/records` | My Plan tab |
 
 ## Admin, staff and dietitian navigation
 
 | Page | Path | Allowed role and entry |
 | --- | --- | --- |
-| Role dashboard | `/admin/home`, `/staff/home`, `/dietitian/home` | Matching role login and drawer |
-| Staff accounts and history | `/admin/staff-accounts`, `/admin/staff-accounts/history` | Admin dashboard/drawer |
-| Users and roles | `/admin/users` | Admin dashboard/drawer |
-| Client list and profile | `/admin/clients`, `/admin/clients/:id` | Admin dashboard/drawer, then selected client |
-| Audit log | `/admin/audit-log` | Admin dashboard/drawer |
-| Package management | `/admin/packages` | Admin dashboard/drawer |
+| Role dashboard | `/admin/home`, `/staff/home`, `/dietitian/home` | Matching role login and Home tab |
+| Staff accounts and history | `/admin/staff-accounts`, `/admin/staff-accounts/history` | Admin Home |
+| Users and roles | `/admin/users` | Admin Home |
+| Client list and profile | `/admin/clients`, `/admin/clients/:id` | Admin Home, then selected client |
+| Audit log | `/admin/audit-log` | Admin Home |
+| Package management | `/admin/packages` | Admin Home |
 | Create package | `/admin/packages/create` | Create package action |
 | Edit package | `/admin/packages/:packageId/edit` | Selected package. A direct link without the selected object returns an instruction to use the list. |
-| Package history | `/admin/packages/history` | Package management and drawer |
-| Payment approvals | `/admin/package-approvals` | Admin dashboard/drawer. Manual verification is disabled in the hosted runner until enabled through the existing workflow. |
-| Assigned clients | `/care/clients` | Staff/dietitian dashboard/drawer |
+| Package history | `/admin/packages/history` | Package management and admin Home |
+| Payment approvals | `/admin/package-approvals` | Admin Home. Manual verification is disabled in the hosted runner until enabled through the existing workflow. |
+| Assigned clients | `/care/clients` | Clients tab |
 | Assigned client records | `/care/clients/:id/records` | Assigned client selection, with current assignment and privacy authorization |
 
 ## Requires real records or notifications

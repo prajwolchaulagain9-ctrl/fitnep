@@ -12,6 +12,7 @@ import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_prefe
 import { PrivateRecordAccessService, PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
 import { isPhotoMimeType, PhotoMimeType, PrivatePhotoStorage } from "./cloudinary_photo_storage";
+import { isTransactionContention } from "./support_chat";
 import { SupportChatPhotoMessageWriter } from "./support_chat_messages";
 import {
   PhotoUpload,
@@ -113,7 +114,7 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
       return {
         id: reference.id, recorded_at: recordedAt.toDate().toISOString(), details,
       };
-    });
+    }).catch(error => unavailableOnContention(error, category));
   }
 
   private async prepareRecord(transaction: Transaction, actor: AuthenticatedUser, clientId: string,
@@ -203,7 +204,7 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
       // The reservation is private and invisible to the record list until upload completes.
       transaction.create(ref, { ...reservation, retry_at: retryAt });
       return { reservation, bytes: photo.photo, retry: false };
-    });
+    }).catch(error => unavailableOnContention(error, category));
     if (prepared.saved) return prepared.saved;
     const { reservation, bytes, retry } = prepared;
     try {
@@ -385,6 +386,18 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
 
 function unavailablePhoto() {
   return new PrivateRecordsError(503, "Photo storage is temporarily unavailable.");
+}
+
+/**
+ * Every new meal photo updates its client's one conversation document, so
+ * photos and texts sent together compete for it. Firestore already retries a
+ * contended transaction; if that runs out nothing was saved, and the same
+ * upload can be sent again. Any other failure passes through unchanged.
+ */
+function unavailableOnContention(error: unknown, category: RecordCategory): never {
+  if (!isTransactionContention(error)) throw error;
+  throw isPhotoCategory(category) ? unavailablePhoto()
+    : new PrivateRecordsError(503, "Private record storage is temporarily unavailable.");
 }
 
 function photoRecordId(clientId: string, category: RecordCategory, uploadId: string) {

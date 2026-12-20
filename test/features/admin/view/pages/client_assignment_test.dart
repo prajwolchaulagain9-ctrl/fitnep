@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
-import 'package:fitnep/repo/admin/admin_local_datasource.dart';
+
+import '../../../../support/admin_local_datasource.dart';
+
 import 'package:fitnep/repo/admin/client_assignment_repository.dart';
 import 'package:fitnep/model/admin/client_entity.dart';
 import 'package:fitnep/model/admin/staff_account_entity.dart';

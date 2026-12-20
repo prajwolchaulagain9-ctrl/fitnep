@@ -6,7 +6,6 @@ abstract final class AppRoutes {
   static const changeStaffPassword = 'change-staff-password';
   static const changeStaffPasswordPath = '/change-staff-password';
   static const verifyEmail = 'verifyEmail';
-  static const appUnderDevelopment = 'appUnderDevelopment';
   static const forgotPassword = 'forgotPassword';
   static const resetPassword = 'resetPassword';
   static const privacyPolicy = 'privacyPolicy';
@@ -16,13 +15,22 @@ abstract final class AppRoutes {
   static const loginPath = '/login';
   static const signupPath = '/signup';
   static const verifyEmailPath = '/verify-email';
-  static const appUnderDevelopmentPath = '/app-under-development';
   static const forgotPasswordPath = '/forgot-password';
   static const resetPasswordPath = '/reset-password';
   static const privacyPolicyPath = '/privacy-policy';
   static const termsPath = '/terms-and-conditions';
   static const dashboard = '/dashboard';
   static const staffHome = '/staff/home';
+  static const staffPlans = '/staff/plans';
+  static String staffClientPlans(String clientId) =>
+      '$staffPlans/${Uri.encodeComponent(clientId)}';
+  static const staffChat = '/staff/chat';
+  static String staffClientChat(String clientId) =>
+      '$staffChat/${Uri.encodeComponent(clientId)}';
+  static const staffShifts = '/staff/shifts';
+  static const staffMealPhotos = '/staff/meal-photos';
+  static String staffClientMealPhotos(String clientId) =>
+      '$staffMealPhotos/${Uri.encodeComponent(clientId)}';
   static const dietitianHome = '/dietitian/home';
   static const adminHome = '/admin/home';
   static const ownProfile = '/account/profile';
@@ -66,6 +74,8 @@ abstract final class AppRoutes {
   static const dietitianMealLibraryName = 'dietitian-meal-library';
   static const dietitianExchangeLists = '/dietitian/exchange-lists';
   static const dietitianExchangeListsName = 'dietitian-exchange-lists';
+  static const dietitianPlanTemplates = '/dietitian/plan-templates';
+  static const dietitianPlanTemplatesName = 'dietitian-plan-templates';
 
   // Client
   static const clientHome = '/client/home';

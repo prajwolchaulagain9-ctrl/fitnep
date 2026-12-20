@@ -5,7 +5,10 @@ import '../../../model/authorization/diet_plan_conflicts.dart';
 import '../../../model/health_assessment/client_intake.dart';
 import '../../../repo/health_assessment/client_intake_remote_datasource.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
+/// What a dietitian needs from the client's intake while preparing a plan:
+/// allergies, restrictions, preferences and goals.
 class DietPlanClientContext extends ConsumerWidget {
   const DietPlanClientContext({
     required this.clientId,
@@ -29,42 +32,35 @@ class DietPlanClientContext extends ConsumerWidget {
       skipLoadingOnRefresh: false,
       data: (intake) => _IntakeSummary(intake: intake),
       loading: () => const LinearProgressIndicator(),
-      error: (error, _) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            error is ClientIntakeException
-                ? error.message
-                : 'Could not load client intake.',
-          ),
-          if (error is! ClientIntakeException || error.canRetry)
-            TextButton(
-              onPressed: () => ref.invalidate(provider),
-              child: const Text('Retry intake'),
-            ),
-        ],
+      error: (error, _) => FitInlineError(
+        message: error is ClientIntakeException
+            ? error.message
+            : 'Could not load client intake.',
+        onRetry: error is! ClientIntakeException || error.canRetry
+            ? () => ref.invalidate(provider)
+            : null,
       ),
     );
     final title = Text(
       'Client intake',
       style: Theme.of(context).textTheme.titleMedium,
     );
-    return Card.filled(
-      margin: EdgeInsets.zero,
+    return FitCard(
+      padding: EdgeInsets.zero,
       child: collapsible
           ? ExpansionTile(
               initiallyExpanded: true,
-              shape: const Border(),
               title: title,
               childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               expandedCrossAxisAlignment: CrossAxisAlignment.start,
               children: [body],
             )
           : Padding(
-              padding: const EdgeInsets.all(16),
+              padding: AppLayout.cardPadding,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [title, const SizedBox(height: 12), body],
+                spacing: AppSpacing.md,
+                children: [title, body],
               ),
             ),
     );

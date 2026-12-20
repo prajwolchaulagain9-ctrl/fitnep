@@ -6,6 +6,7 @@ import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/nutrition/exchange_lists.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../shared/status_badges.dart';
+import '../widgets/library_widgets.dart';
 import 'exchange_list_details_page.dart';
 import 'exchange_list_form_page.dart';
 
@@ -25,6 +26,12 @@ class _NoGroup extends _GroupFilter {
 class _OneGroup extends _GroupFilter {
   const _OneGroup(this.group);
   final ExchangeFoodGroup group;
+
+  @override
+  bool operator ==(Object other) => other is _OneGroup && other.group == group;
+
+  @override
+  int get hashCode => group.hashCode;
 }
 
 /// The signed-in dietitian's own exchange lists (US21): food alternatives
@@ -68,7 +75,7 @@ class _ExchangeListsPageState extends ConsumerState<ExchangeListsPage> {
     if (saved == null || !mounted) return;
     ref.invalidate(exchangeListsProvider);
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('List saved.')));
+        .showMessage('List saved.', tone: FitTone.success);
   }
 
   Future<void> _open(ExchangeList list) async {
@@ -87,126 +94,84 @@ class _ExchangeListsPageState extends ConsumerState<ExchangeListsPage> {
         collection != null &&
         !collection.activeFull;
     return Scaffold(
-      appBar: AppBar(title: const Text('Exchange lists')),
+      appBar: const FitAppBar(title: 'Exchange lists'),
       floatingActionButton: canCreate
           ? FloatingActionButton.extended(
               key: const Key('exchange_lists_new'),
               onPressed: _create,
-              icon: const Icon(Icons.add),
+              icon: const Icon(Icons.add_rounded),
               label: const Text('New list'),
             )
           : null,
-      body: SafeArea(
-        top: false,
-        child: RefreshIndicator(
-          onRefresh: _refresh,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(
-              16,
-              16,
-              16,
-              96 + MediaQuery.paddingOf(context).bottom,
-            ),
-            children: [
-              Text(
-                'Food alternatives you choose for your plans. Your lists are '
-                'private to you.',
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-              const SizedBox(height: 12),
-              if (collection != null) ...[
-                _ListCounts(collection: collection),
-                const SizedBox(height: 12),
-              ],
-              _Filters(
-                status: _status,
-                group: _group,
-                onStatus: (status) => setState(() => _status = status),
-                onGroup: (group) => setState(() => _group = group),
-              ),
-              const SizedBox(height: 16),
-              ...state.when(
-                skipLoadingOnReload: true,
-                loading: () => [
-                  const FitLoadingState(label: 'Loading your exchange lists…'),
-                ],
-                error: (error, _) => [
-                  FitErrorState(
-                    key: const Key('exchange_lists_error'),
-                    title: 'Exchange lists unavailable',
-                    message: friendlyErrorMessage(
-                      error,
-                      action: 'load your exchange lists',
-                    ),
-                    onRetry: () => ref.invalidate(exchangeListsProvider),
-                  ),
-                ],
-                data: (collection) {
-                  final lists = [
-                    for (final list in collection.lists)
-                      if (_group is! _NoGroup || list.foodGroup == null) list,
-                  ];
-                  if (lists.isEmpty) {
-                    return [_EmptyLists(status: _status, group: _group)];
-                  }
-                  return [
-                    for (final list in lists)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: ExchangeListCard(
-                          list: list,
-                          onTap: () => _open(list),
-                        ),
-                      ),
-                  ];
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ListCounts extends StatelessWidget {
-  const _ListCounts({required this.collection});
-
-  final ExchangeListCollection collection;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return FitCard(
-      key: const Key('exchange_lists_counts'),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      body: FitPageList(
+        onRefresh: _refresh,
+        hasFab: canCreate,
         children: [
-          const IconBadge(icon: Icons.swap_horiz),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 4,
-              children: [
-                Text(
-                  'Active: ${collection.activeCount} of ${collection.activeMax}',
-                  style: theme.textTheme.titleSmall,
-                ),
-                Text(
+          Text(
+            'Food alternatives you choose for your plans. Your lists are '
+            'private to you.',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 12),
+          if (collection != null) ...[
+            LibraryUsageCard(
+              key: const Key('exchange_lists_counts'),
+              icon: Icons.swap_horiz_rounded,
+              title:
+                  'Active: ${collection.activeCount} of '
+                  '${collection.activeMax}',
+              subtitle:
                   'Archived: ${collection.archivedCount} of '
                   '${collection.archivedMax}',
-                  style: theme.textTheme.bodyMedium,
-                ),
-                if (collection.activeFull)
-                  Text(
-                    'You have the most active lists allowed. Archive a list '
-                    'before adding another.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-              ],
+              fullMessage: collection.activeFull
+                  ? 'You have the most active lists allowed. Archive a '
+                        'list before adding another.'
+                  : null,
             ),
+            const SizedBox(height: 12),
+          ],
+          _Filters(
+            status: _status,
+            group: _group,
+            onStatus: (status) => setState(() => _status = status),
+            onGroup: (group) => setState(() => _group = group),
+          ),
+          const SizedBox(height: 16),
+          ...state.when(
+            skipLoadingOnReload: true,
+            loading: () => [
+              const FitLoadingState(label: 'Loading your exchange lists…'),
+            ],
+            error: (error, _) => [
+              FitErrorState(
+                key: const Key('exchange_lists_error'),
+                title: 'Exchange lists unavailable',
+                message: friendlyErrorMessage(
+                  error,
+                  action: 'load your exchange lists',
+                ),
+                onRetry: () => ref.invalidate(exchangeListsProvider),
+              ),
+            ],
+            data: (collection) {
+              final lists = [
+                for (final list in collection.lists)
+                  if (_group is! _NoGroup || list.foodGroup == null) list,
+              ];
+              if (lists.isEmpty) {
+                return [_EmptyLists(status: _status, group: _group)];
+              }
+              return [
+                for (final list in lists)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: ExchangeListCard(
+                      list: list,
+                      onTap: () => _open(list),
+                    ),
+                  ),
+              ];
+            },
           ),
         ],
       ),
@@ -232,54 +197,33 @@ class _Filters extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     spacing: 8,
     children: [
-      Semantics(
-        container: true,
+      FitChoiceChips(
         label: 'Status',
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final option in ExchangeListStatus.values)
-              ChoiceChip(
-                key: Key('exchange_lists_status_${option.apiName}'),
-                label: Text(option.label),
-                selected: status == option,
-                onSelected: (_) => onStatus(option),
-              ),
-          ],
-        ),
+        options: ExchangeListStatus.values,
+        selected: status,
+        labelOf: (option) => option.label,
+        keyOf: (option) => Key('exchange_lists_status_${option.apiName}'),
+        onSelected: onStatus,
       ),
-      Semantics(
-        container: true,
+      FitChoiceChips<_GroupFilter>(
         label: 'Food group',
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            ChoiceChip(
-              key: const Key('exchange_lists_group_all'),
-              label: const Text('All groups'),
-              selected: group is _AllGroups,
-              onSelected: (_) => onGroup(const _AllGroups()),
-            ),
-            ChoiceChip(
-              key: const Key('exchange_lists_group_none'),
-              label: const Text('No group'),
-              selected: group is _NoGroup,
-              onSelected: (_) => onGroup(const _NoGroup()),
-            ),
-            for (final option in ExchangeFoodGroup.values)
-              ChoiceChip(
-                key: Key('exchange_lists_group_${option.apiName}'),
-                label: Text(option.label),
-                selected: switch (group) {
-                  _OneGroup(group: final chosen) => chosen == option,
-                  _ => false,
-                },
-                onSelected: (_) => onGroup(_OneGroup(option)),
-              ),
-          ],
-        ),
+        options: [
+          const _AllGroups(),
+          const _NoGroup(),
+          for (final option in ExchangeFoodGroup.values) _OneGroup(option),
+        ],
+        selected: group,
+        labelOf: (option) => switch (option) {
+          _AllGroups() => 'All groups',
+          _NoGroup() => 'No group',
+          _OneGroup(:final group) => group.label,
+        },
+        keyOf: (option) => Key(switch (option) {
+          _AllGroups() => 'exchange_lists_group_all',
+          _NoGroup() => 'exchange_lists_group_none',
+          _OneGroup(:final group) => 'exchange_lists_group_${group.apiName}',
+        }),
+        onSelected: onGroup,
       ),
     ],
   );
@@ -294,7 +238,7 @@ class _EmptyLists extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FitEmptyState(
     key: const Key('exchange_lists_empty'),
-    icon: Icons.swap_horiz,
+    icon: Icons.swap_horiz_rounded,
     title: group is! _AllGroups
         ? 'No lists in this group'
         : status == ExchangeListStatus.active
@@ -318,35 +262,20 @@ class ExchangeListCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final count = list.alternatives.length;
-    return FitCard(
+    return LibraryItemCard(
       key: Key('exchange_list_${list.id}'),
+      title: list.name,
+      chips: [
+        if (list.foodGroup case final group?)
+          StatusChip(label: group.label, tone: FitTone.brand),
+        StatusChip(
+          label: list.status.label,
+          tone: exchangeListStatusTone(list.status),
+        ),
+      ],
+      caption: count == 1 ? '1 alternative' : '$count alternatives',
       onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 8,
-        children: [
-          Text(list.name, style: theme.textTheme.titleMedium),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (list.foodGroup case final group?)
-                StatusChip(label: group.label, tone: FitTone.brand),
-              StatusChip(
-                label: list.status.label,
-                tone: exchangeListStatusTone(list.status),
-              ),
-            ],
-          ),
-          Text(
-            count == 1 ? '1 alternative' : '$count alternatives',
-            style: theme.textTheme.bodyMedium,
-          ),
-        ],
-      ),
     );
   }
 }

@@ -6,9 +6,9 @@ import '../../../model/authorization/account.dart';
 import '../../../model/authorization/assigned_client.dart';
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../viewmodel/staff/weight_request_controller.dart';
-import '../../../widgets/app_page.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/route_access_gate.dart';
+import '../widgets/staff_client_directory.dart';
 
 /// Screen where authorized staff requests that a client record a weight update.
 ///
@@ -92,15 +92,10 @@ class _StaffRequestWeightUpdatePageState
         ),
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              'Weight update request sent to ${_selectedClient!.fullName}.',
-            ),
-          ),
-        );
+      ScaffoldMessenger.of(context).showMessage(
+        'Weight update request sent to ${_selectedClient!.fullName}.',
+        tone: FitTone.success,
+      );
       context.pop();
     } catch (error) {
       if (!mounted) return;
@@ -117,151 +112,85 @@ class _StaffRequestWeightUpdatePageState
 
   @override
   Widget build(BuildContext context) {
-    return AppPage(
-      title: 'Request weight update',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (_loadingClients)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: const FitAppBar(title: 'Request weight update'),
+      body: _loadingClients
+          ? const FitLoadingState(label: 'Loading your clients')
+          : _clients.isEmpty
+          ? const FitEmptyState(
+              icon: Icons.people_outline_rounded,
+              title: 'No assigned clients',
+              message: 'Clients assigned to you will appear here.',
             )
-          else if (_clients.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(
-                child: Text(
-                  'No assigned clients available to request a weight update from.',
+          : FitPageScroll(
+              children: [
+                Text(
+                  'Select a client to request a weight update from.',
+                  style: theme.textTheme.titleMedium,
                 ),
-              ),
-            )
-          else
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Select a client to request a weight update from.',
-                    style: Theme.of(context).textTheme.titleMedium,
+                const SizedBox(height: AppSpacing.xxs),
+                Text(
+                  'The client will receive a notification and can record '
+                  'their weight in response.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'The client will receive a notification and can record '
-                    'their weight in response.',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Expanded(
-                    child: ListView.builder(
-                      itemCount: _clients.length,
-                      itemBuilder: (context, index) {
-                        final client = _clients[index];
-                        final isSelected = _selectedClient?.id == client.id;
-                        return FitCard(
-                          key: ValueKey(
-                            'staff_weight_request_client_${client.id}',
-                          ),
-                          onTap: () => setState(() => _selectedClient = client),
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: Theme.of(context)
-                                  .colorScheme
-                                  .primaryContainer,
-                              child: Text(
-                                _initials(
-                                  client.fullName.isEmpty
-                                      ? client.email
-                                      : client.fullName,
-                                ),
-                                style: Theme.of(context).textTheme.titleSmall
-                                    ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onPrimaryContainer,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                              ),
-                            ),
-                            title: Text(
-                              client.fullName.isEmpty
-                                  ? client.email
-                                  : client.fullName,
-                            ),
-                            subtitle: Text(client.email),
-                            trailing: isSelected
-                                ? Icon(
-                                    Icons.check_circle,
-                                    color: fitToneColors(
-                                      context,
-                                      FitTone.success,
-                                    ).foreground,
-                                  )
-                                : const Icon(Icons.chevron_right_rounded),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  if (_selectedClient != null) ...[
-                    const SizedBox(height: 16),
-                    FitCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 12,
-                        children: [
-                          Text(
-                            'Message to ${_selectedClient!.fullName} (optional)',
-                            style: Theme.of(context).textTheme.labelMedium,
-                          ),
-                          TextField(
-                            controller: _messageController,
-                            maxLines: 3,
-                            decoration: const InputDecoration(
-                              hintText: 'For example: Please record your weight this morning.',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                          if (_error != null) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              _error!,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                                fontSize: 14,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 24),
-                          FilledButton(
-                            onPressed: _submitting ? null : _submit,
-                            child: _submitting
-                                ? const SizedBox(
-                                    height: 20,
-                                    width: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Text('Send request'),
-                          ),
-                        ],
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                FitCardColumn(
+                  children: [
+                    for (final client in _clients)
+                      StaffClientRow(
+                        key: ValueKey(
+                          'staff_weight_request_client_${client.id}',
+                        ),
+                        client: client,
+                        onTap: () => setState(() => _selectedClient = client),
+                        trailing: _selectedClient?.id == client.id
+                            ? Icon(
+                                Icons.check_circle_rounded,
+                                color: fitToneColors(
+                                  context,
+                                  FitTone.success,
+                                ).foreground,
+                                semanticLabel: 'Selected',
+                              )
+                            : const Icon(Icons.chevron_right_rounded),
                       ),
-                    ),
                   ],
+                ),
+                if (_selectedClient case final client?) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  FitCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: AppSpacing.md,
+                      children: [
+                        TextField(
+                          controller: _messageController,
+                          maxLines: 3,
+                          decoration: InputDecoration(
+                            labelText:
+                                'Message to ${client.fullName} (optional)',
+                            hintText:
+                                'For example: Please record your weight this '
+                                'morning.',
+                          ),
+                        ),
+                        if (_error case final error?) FitErrorText(error),
+                        FilledButton(
+                          onPressed: _submitting ? null : _submit,
+                          child: _submitting
+                              ? const FitSpinner()
+                              : const Text('Send request'),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
-              ),
+              ],
             ),
-        ],
-      ),
     );
-  }
-
-  static String _initials(String name) {
-    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
-    final letters = words.take(2).map((word) => word[0].toUpperCase()).join();
-    return letters.isEmpty ? '?' : letters;
   }
 }

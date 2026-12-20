@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../model/client/weight_record.dart';
 import '../../../model/shared/nepal_time.dart';
-import '../../../view/theme/app_theme.dart';
 import '../../../repo/client/weight_repository.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
@@ -13,14 +12,10 @@ import '../../../viewmodel/client/weight_history.dart';
 import '../../../viewmodel/client/weight_queue_controller.dart';
 import '../../../viewmodel/client/weight_record.dart';
 import '../../../viewmodel/shared/connection_status.dart';
-import '../../../widgets/app_page.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/formats.dart';
 
 /// Screen for recording a client's weight for a chosen day.
-///
-/// Follows the existing FitNep design system ([AppPage], [FitCard],
-/// [FilledButton], themed [InputDecoration]) and reuses the existing
-/// [weightRepositoryProvider] to persist to Firestore.
 ///
 /// When the device is offline, the record is saved to a local queue and
 /// synchronized to Firestore when the connection returns.
@@ -90,13 +85,10 @@ class _ClientRecordWeightPageState
             .queue(record);
         if (!mounted) return;
         _weightController.clear();
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(
-              content: Text('Saved locally. Will sync when online.'),
-            ),
-          );
+        ScaffoldMessenger.of(context).showMessage(
+          'Saved locally. Will sync when online.',
+          tone: FitTone.info,
+        );
         _refreshWeightHistory();
         context.pop(true);
         return;
@@ -117,10 +109,7 @@ class _ClientRecordWeightPageState
         if (!mounted) return;
         _weightController.clear();
         ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(content: Text('Weight saved successfully.')),
-          );
+            .showMessage('Weight saved successfully.', tone: FitTone.success);
         _refreshWeightHistory();
         context.pop(true);
         return;
@@ -150,10 +139,7 @@ class _ClientRecordWeightPageState
       if (!mounted) return;
       _weightController.clear();
       ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(content: Text('Weight replaced successfully.')),
-        );
+          .showMessage('Weight replaced successfully.', tone: FitTone.success);
       _refreshWeightHistory();
       context.pop(true);
     } catch (error) {
@@ -177,24 +163,18 @@ class _ClientRecordWeightPageState
             .queue(record);
         if (!mounted) return;
         _weightController.clear();
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(
-              content: Text('Saved locally. Will sync when online.'),
-            ),
-          );
+        ScaffoldMessenger.of(context).showMessage(
+          'Saved locally. Will sync when online.',
+          tone: FitTone.info,
+        );
         _refreshWeightHistory();
         context.pop(true);
         return;
       }
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(friendlyErrorMessage(error, action: 'save weight')),
-          ),
-        );
+      ScaffoldMessenger.of(context).showMessage(
+        friendlyErrorMessage(error, action: 'save weight'),
+        tone: FitTone.danger,
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -213,54 +193,29 @@ class _ClientRecordWeightPageState
     required double newWeight,
     required String date,
   }) {
-    return showDialog<bool>(
-      context: context,
-      barrierDismissible: true,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Replace existing weight?'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'A weight of ${_formatWeight(existingWeight)} kg is already '
-                'recorded for $date.',
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  const Text('Existing: '),
-                  Text(
-                    '${_formatWeight(existingWeight)} kg',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  const Text('New: '),
-                  Text(
-                    '${_formatWeight(newWeight)} kg',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
-            ],
+    return confirmAction(
+      context,
+      title: 'Replace existing weight?',
+      confirmLabel: 'Replace',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.md,
+        children: [
+          Text(
+            'A weight of ${formatMeasurement(existingWeight)} kg is already '
+            'recorded for $date.',
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Replace'),
-            ),
-          ],
-        );
-      },
+          FitDetailRow(
+            label: 'Existing',
+            value: '${formatMeasurement(existingWeight)} kg',
+          ),
+          FitDetailRow(
+            label: 'New',
+            value: '${formatMeasurement(newWeight)} kg',
+          ),
+        ],
+      ),
     );
   }
 
@@ -271,9 +226,7 @@ class _ClientRecordWeightPageState
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context).showMessage(message, tone: FitTone.warning);
   }
 
   Future<void> _pickDate() async {
@@ -289,83 +242,56 @@ class _ClientRecordWeightPageState
     }
   }
 
-  String _formatWeight(double weight) {
-    return weight == weight.roundToDouble()
-        ? weight.toStringAsFixed(0)
-        : weight.toStringAsFixed(1);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final connection = ref.watch(connectionStatusProvider);
     final isOffline = connection != ConnectionStatus.online;
-    return AppPage(
-      title: 'Record weight',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Scaffold(
+      appBar: const FitAppBar(title: 'Record weight'),
+      body: FitPageScroll(
         children: [
           FitCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
+              spacing: AppSpacing.lg,
               children: [
-                Text('Record your weight', style: theme.textTheme.titleMedium),
-                const SizedBox(height: 4),
-                Text(
-                  'Enter your weight in kilograms and the date it was measured.',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
+                const SectionHeader(
+                  title: 'Record your weight',
+                  subtitle:
+                      'Enter your weight in kilograms and the date it was '
+                      'measured.',
                 ),
-                const SizedBox(height: 16),
                 TextField(
                   controller: _weightController,
                   decoration: const InputDecoration(
                     labelText: 'Weight (kg)',
                     hintText: '70',
-                    border: OutlineInputBorder(),
                     suffixText: 'kg',
                   ),
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
                 ),
-                const SizedBox(height: 16),
                 ListTile(
+                  contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.calendar_today_outlined),
                   title: const Text('Measurement date'),
                   subtitle: Text(_selectedDate),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: _pickDate,
                 ),
-                if (isOffline) ...[
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      const Icon(Icons.cloud_off, size: 16),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'You are offline. This weight will be saved '
-                          'locally and synced when you reconnect.',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: AppColors.warning,
-                          ),
-                        ),
-                      ),
-                    ],
+                if (isOffline)
+                  const FitNotice(
+                    tone: FitTone.warning,
+                    icon: Icons.cloud_off_outlined,
+                    message:
+                        'You are offline. This weight will be saved locally '
+                        'and synced when you reconnect.',
                   ),
-                ],
-                const SizedBox(height: 24),
                 FilledButton(
                   onPressed: _saving ? null : _save,
                   child: _saving
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
+                      ? const FitSpinner()
                       : const Text('Save weight'),
                 ),
               ],

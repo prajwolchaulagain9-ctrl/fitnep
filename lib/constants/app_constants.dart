@@ -32,6 +32,12 @@ class AppConstants {
   static String exchangeListEndpoint(String listId) =>
       '$exchangeListsEndpoint/${Uri.encodeComponent(listId)}';
 
+  /// Diet plan templates shared by all dietitians.
+  static const planTemplatesEndpoint = 'plan-templates';
+
+  static String planTemplateEndpoint(String templateId) =>
+      '$planTemplatesEndpoint/${Uri.encodeComponent(templateId)}';
+
   static String notificationReadEndpoint(String notificationId) =>
       '$notificationsEndpoint/${Uri.encodeComponent(notificationId)}/read';
 

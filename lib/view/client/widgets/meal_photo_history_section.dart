@@ -62,37 +62,41 @@ class _MealPhotoList extends StatelessWidget {
   final ValueChanged<String> onOpenPhoto;
   final VoidCallback onLoadMore;
 
+  /// The server pages photos by record ID, not by time, so newest first holds
+  /// for the photos loaded so far.
+  List<MealPhoto> get _newestFirst => [...history.photos]
+    ..sort((first, second) => second.recordedAt.compareTo(first.recordedAt));
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 8,
+    spacing: AppSpacing.md,
     children: [
-      for (final photo in history.photos)
+      if (history.nextCursor != null)
+        const Text(
+          'Not every photo is loaded yet, so a newer one may be missing.',
+        ),
+      for (final photo in _newestFirst)
         _MealPhotoRow(
           key: ValueKey(photo.id),
           photo: photo,
           onTap: () => onOpenPhoto(photo.id),
         ),
-      if (history.moreError case final error?)
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            mealPhotoReadError(error, assignedClient: assignedClient),
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
+      if (history.nextCursor != null || history.moreError != null)
+        FitLoadMore(
+          label: history.moreError == null
+              ? 'Load more photos'
+              : 'Retry loading more photos',
+          loading: history.loadingMore,
+          loadingLabel: 'Loading more photos',
+          error: history.moreError == null
+              ? null
+              : mealPhotoReadError(
+                  history.moreError!,
+                  assignedClient: assignedClient,
+                ),
+          onPressed: history.nextCursor == null ? null : onLoadMore,
         ),
-      if (history.nextCursor != null)
-        if (history.loadingMore)
-          const FitLoadingState(label: 'Loading more photos')
-        else
-          OutlinedButton(
-            onPressed: onLoadMore,
-            child: Text(
-              history.moreError == null
-                  ? 'Load more photos'
-                  : 'Retry loading more photos',
-            ),
-          ),
     ],
   );
 }
@@ -112,13 +116,10 @@ class _MealPhotoRow extends StatelessWidget {
       alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
     );
     final meal = photo.meal;
-    return Card(
-      clipBehavior: Clip.antiAlias,
+    return FitCard(
+      padding: EdgeInsets.zero,
       child: ListTile(
-        leading: const IconBadge(
-          icon: Icons.photo_outlined,
-          tone: FitTone.brand,
-        ),
+        leading: const IconBadge(icon: Icons.photo_outlined),
         title: Text(_mealTitle(photo)),
         subtitle: Text(
           [
@@ -127,7 +128,7 @@ class _MealPhotoRow extends StatelessWidget {
             'Uploaded ${localizations.formatMediumDate(uploaded)} · $uploadedTime',
           ].join('\n'),
         ),
-        trailing: const Icon(Icons.chevron_right),
+        trailing: const Icon(Icons.chevron_right_rounded),
         onTap: onTap,
       ),
     );

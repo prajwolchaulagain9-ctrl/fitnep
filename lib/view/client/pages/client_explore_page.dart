@@ -13,7 +13,7 @@ class ClientExplorePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Explore')),
+      appBar: const FitAppBar(title: 'Explore'),
       body: const SafeArea(
         top: false,
         child: FitEmptyState(

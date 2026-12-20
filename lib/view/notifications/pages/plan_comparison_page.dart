@@ -1,19 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../../model/authorization/diet_plan_comparison.dart';
 import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/authorization/diet_plan_versions.dart';
-import '../../../widgets/loading_message.dart';
-import '../../routes/route_access_gate.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../routes/route_access_gate.dart';
+import '../../shared/formats.dart';
 
 String dietPlanVersionDateLabel(Map<String, dynamic> version) {
   final date = dietPlanVersionSavedAt(version);
-  return date == null
-      ? 'Date not recorded'
-      : DateFormat.yMMMMd().format(date.toLocal());
+  return date == null ? 'Date not recorded' : formatDate(date.toLocal());
 }
 
 final _comparisonProvider = FutureProvider.autoDispose.family((
@@ -72,50 +69,49 @@ class PlanComparisonPage extends ConsumerWidget {
     final allowed =
         ref.watch(routeSessionProvider).value?.role == FitNepRole.dietitian;
     return Scaffold(
-      appBar: AppBar(title: const Text('Plan Comparison')),
-      body: SafeArea(
-        top: false,
-        child: !allowed
-            ? const Center(
-                child: Text('Only dietitians can compare plan versions.'),
-              )
-            : ref
-                  .watch(request)
-                  .when(
-                    loading: () => const LoadingMessage(
-                      message: 'Loading saved plan versions...',
-                    ),
-                    error: (_, _) => FitErrorState(
-                      title: 'Versions unavailable',
-                      message: 'One or both saved versions are unavailable.',
-                      onRetry: () => ref.invalidate(request),
-                    ),
-                    data: (comparison) => ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        for (final (index, version)
-                            in comparison.versions.indexed)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: _VersionSummaryCard(
+      appBar: const FitAppBar(title: 'Plan comparison'),
+      body: !allowed
+          ? const FitErrorState.noAccess(
+              message: 'Only dietitians can compare plan versions.',
+            )
+          : ref
+                .watch(request)
+                .when(
+                  loading: () => const FitLoadingState(
+                    label: 'Loading saved plan versions...',
+                  ),
+                  error: (_, _) => FitErrorState(
+                    title: 'Versions unavailable',
+                    message: 'One or both saved versions are unavailable.',
+                    onRetry: () => ref.invalidate(request),
+                  ),
+                  data: (comparison) => FitPageList(
+                    children: [
+                      FitCardColumn(
+                        children: [
+                          for (final (index, version)
+                              in comparison.versions.indexed)
+                            _VersionSummaryCard(
                               label: index == 0 ? 'Older' : 'Newer',
                               version: version,
                             ),
-                          ),
-                        const SizedBox(height: 8),
-                        if (comparison.comparison.changes.isEmpty)
-                          const ListTile(
-                            title: Text(
-                              'No differences between these versions.',
-                            ),
-                          ),
-                        for (final kind in const [
-                          DietPlanChangeKind.added,
-                          DietPlanChangeKind.removed,
-                          DietPlanChangeKind.changed,
-                          DietPlanChangeKind.unchanged,
-                        ])
-                          _ChangeSection(
+                        ],
+                      ),
+                      if (comparison.comparison.changes.isEmpty) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        const FitNotice(
+                          message: 'No differences between these versions.',
+                        ),
+                      ],
+                      for (final kind in const [
+                        DietPlanChangeKind.added,
+                        DietPlanChangeKind.removed,
+                        DietPlanChangeKind.changed,
+                        DietPlanChangeKind.unchanged,
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.md),
+                          child: _ChangeSection(
                             kind: kind,
                             changes: kind == DietPlanChangeKind.unchanged
                                 ? comparison.comparison.unchanged
@@ -123,10 +119,10 @@ class PlanComparisonPage extends ConsumerWidget {
                                       .where((change) => change.kind == kind)
                                       .toList(),
                           ),
-                      ],
-                    ),
+                        ),
+                    ],
                   ),
-      ),
+                ),
     );
   }
 }
@@ -143,7 +139,8 @@ class _VersionSummaryCard extends StatelessWidget {
     final status = version['status'];
     final savedBy = version['saved_by_name'];
     final reason = version['revision_reason'];
-    return Card(
+    return FitCard(
+      padding: EdgeInsets.zero,
       child: ListTile(
         title: Text('$label \u00b7 Version ${version['version']}'),
         subtitle: Column(
@@ -177,12 +174,12 @@ class _ChangeSection extends StatelessWidget {
     final (title, icon, tone) = switch (kind) {
       DietPlanChangeKind.added => (
         'Added items',
-        Icons.add_circle_outline,
+        Icons.add_circle_outline_rounded,
         FitTone.success,
       ),
       DietPlanChangeKind.removed => (
         'Removed items',
-        Icons.remove_circle_outline,
+        Icons.remove_circle_outline_rounded,
         FitTone.danger,
       ),
       DietPlanChangeKind.changed => (
@@ -192,88 +189,53 @@ class _ChangeSection extends StatelessWidget {
       ),
       DietPlanChangeKind.unchanged => (
         'Unchanged items',
-        Icons.check_circle_outline,
+        Icons.check_circle_outline_rounded,
         FitTone.info,
       ),
     };
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Card(
-        child: Column(
-          children: [
-            ListTile(
-              leading: IconBadge(icon: icon, tone: tone, size: 36),
-              title: Text(
-                title,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
+    final theme = Theme.of(context);
+    return FitCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          ListTile(
+            leading: IconBadge(
+              icon: icon,
+              tone: tone,
+              size: AppSizes.badgeSmall,
             ),
-            if (changes.isEmpty)
-              const ListTile(title: Text('None'))
-            else
-              for (final change in changes) ...[
-                const Divider(),
-                ListTile(
-                  dense: true,
-                  title: Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(change.label),
-                      _ChangeBadge(label: kind.label, tone: tone),
-                      if (change.category != DietPlanChangeCategory.plan)
-                        Text(
-                          change.category.label,
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
-                        ),
-                    ],
-                  ),
-                  subtitle: Text(switch (kind) {
-                    DietPlanChangeKind.added => change.after!,
-                    DietPlanChangeKind.removed => change.before!,
-                    DietPlanChangeKind.changed =>
-                      'Before: ${change.before}\nAfter: ${change.after}',
-                    DietPlanChangeKind.unchanged => change.after ?? 'Unchanged',
-                  }),
+            title: Text(title, style: theme.textTheme.titleMedium),
+          ),
+          if (changes.isEmpty)
+            const ListTile(title: Text('None'))
+          else
+            for (final change in changes) ...[
+              const Divider(),
+              ListTile(
+                title: Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xxs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(change.label),
+                    StatusChip(label: kind.label, tone: tone),
+                    if (change.category != DietPlanChangeCategory.plan)
+                      Text(
+                        change.category.label,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                  ],
                 ),
-              ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ChangeBadge extends StatelessWidget {
-  const _ChangeBadge({required this.label, required this.tone});
-
-  final String label;
-  final FitTone tone;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = switch (tone) {
-      FitTone.success => Theme.of(context).colorScheme.primary,
-      FitTone.danger => Theme.of(context).colorScheme.error,
-      FitTone.warning => const Color(0xFF9A5B00),
-      _ => Theme.of(context).colorScheme.secondary,
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall
-            ?.copyWith(color: color, fontWeight: FontWeight.w700),
+                subtitle: Text(switch (kind) {
+                  DietPlanChangeKind.added => change.after!,
+                  DietPlanChangeKind.removed => change.before!,
+                  DietPlanChangeKind.changed =>
+                    'Before: ${change.before}\nAfter: ${change.after}',
+                  DietPlanChangeKind.unchanged => change.after ?? 'Unchanged',
+                }),
+              ),
+            ],
+        ],
       ),
     );
   }

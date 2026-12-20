@@ -50,26 +50,17 @@ class _StaffAccountsPageState extends ConsumerState<StaffAccountsPage> {
   ) async {
     final active = !account.isActive;
     final label = active ? 'Reactivate' : 'Deactivate';
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('$label ${account.displayName}?'),
-        content: Text(
-          active ? 'They will be able to sign in again.' : 'They will lose access immediately. Their account and history will be kept.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(label),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: '$label ${account.displayName}?',
+      message: active
+          ? 'They will be able to sign in again.'
+          : 'They will lose access immediately. Their account and history '
+                'will be kept.',
+      confirmLabel: label,
+      destructive: !active,
     );
-    if (!mounted || confirmed != true || _changingStatus) return;
+    if (!mounted || !confirmed || _changingStatus) return;
 
     final operation = (account.uid, active);
     final requestId = _statusRequestIds.putIfAbsent(operation, _newRequestId);
@@ -91,7 +82,7 @@ class _StaffAccountsPageState extends ConsumerState<StaffAccountsPage> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(_saveError(error))));
+            .showMessage(_saveError(error), tone: FitTone.danger);
       }
     } finally {
       if (mounted) setState(() => _changingStatus = false);
@@ -105,8 +96,8 @@ class _StaffAccountsPageState extends ConsumerState<StaffAccountsPage> {
     final adminUid = ref.watch(routeSessionProvider).requireValue!.uid;
     final repository = ref.watch(staffAccountRepositoryProvider(adminUid));
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Staff accounts'),
+      appBar: FitAppBar(
+        title: 'Staff accounts',
         actions: [
           IconButton(
             onPressed: _changingStatus ? null : _reload,
@@ -120,88 +111,75 @@ class _StaffAccountsPageState extends ConsumerState<StaffAccountsPage> {
           ),
         ],
       ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: FilledButton.icon(
-                onPressed: _changingStatus
-                    ? null
-                    : () => _edit(repository, adminUid),
-                icon: const Icon(Icons.person_add_alt_1_rounded),
-                label: const Text('Create staff account'),
-              ),
-            ),
-            if (_changingStatus) const LinearProgressIndicator(),
-            Expanded(
-              child: StaffRecordsList<StaffAccount>(
-                key: ValueKey(_revision),
-                load: repository.list,
-                emptyMessage: 'No staff accounts found.',
-                buildItem: (account) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: FitCard(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: ListTile(
-                      leading: IconBadge(
-                        icon: Icons.badge_outlined,
-                        tone: account.isActive
-                            ? FitTone.brand
-                            : FitTone.neutral,
-                      ),
-                      title: Text(account.displayName),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _changingStatus ? null : () => _edit(repository, adminUid),
+        icon: const Icon(Icons.person_add_alt_1_rounded),
+        label: const Text('Create staff account'),
+      ),
+      body: Column(
+        children: [
+          if (_changingStatus) const LinearProgressIndicator(),
+          Expanded(
+            child: StaffRecordsList<StaffAccount>(
+              key: ValueKey(_revision),
+              load: repository.list,
+              emptyMessage: 'No staff accounts found.',
+              emptyIcon: Icons.badge_outlined,
+              hasFab: true,
+              buildItem: (account) => FitCard(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: ListTile(
+                  leading: IconBadge(
+                    icon: Icons.badge_outlined,
+                    tone: account.isActive ? FitTone.brand : FitTone.neutral,
+                  ),
+                  title: Text(account.displayName),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (account.email case final email?
+                          when email != account.displayName)
+                        Text(email),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
                         children: [
-                          if (account.email case final email?
-                              when email != account.displayName)
-                            Text(email),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            children: [
-                              StatusChip(
-                                label: account.role.label,
-                                tone: roleTone,
-                              ),
-                              AccountStatusChip(active: account.isActive),
-                            ],
-                          ),
+                          StatusChip(label: account.role.label, tone: roleTone),
+                          AccountStatusChip(active: account.isActive),
                         ],
                       ),
-                      trailing: PopupMenuButton<bool>(
-                        enabled: !_changingStatus,
-                        tooltip: 'Manage ${account.displayName}',
-                        onSelected: (edit) {
-                          if (edit) {
-                            _edit(repository, adminUid, account);
-                          } else {
-                            _changeStatus(repository, account);
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(
-                            value: true,
-                            child: Text('Edit account'),
-                          ),
-                          if (account.uid != adminUid)
-                            PopupMenuItem(
-                              value: false,
-                              child: Text(
-                                account.isActive ? 'Deactivate' : 'Reactivate',
-                              ),
-                            ),
-                        ],
+                    ],
+                  ),
+                  trailing: PopupMenuButton<bool>(
+                    enabled: !_changingStatus,
+                    tooltip: 'Manage ${account.displayName}',
+                    onSelected: (edit) {
+                      if (edit) {
+                        _edit(repository, adminUid, account);
+                      } else {
+                        _changeStatus(repository, account);
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: true,
+                        child: Text('Edit account'),
                       ),
-                    ),
+                      if (account.uid != adminUid)
+                        PopupMenuItem(
+                          value: false,
+                          child: Text(
+                            account.isActive ? 'Deactivate' : 'Reactivate',
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -357,10 +335,7 @@ class _StaffAccountEditorState extends State<_StaffAccountEditor> {
               ],
               if (_error case final message?) ...[
                 const SizedBox(height: 12),
-                Text(
-                  message,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
+                FitErrorText(message),
               ],
             ],
           ),

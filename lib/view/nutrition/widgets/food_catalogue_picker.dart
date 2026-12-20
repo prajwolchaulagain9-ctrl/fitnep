@@ -6,16 +6,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../model/nutrition/diet_plan_food.dart';
 import '../../../model/nutrition/food_catalogue_item.dart';
 import '../../../repo/nutrition/food_catalogue_repository.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import 'custom_food_dialog.dart';
 import 'nutrition_form_dialog.dart';
 import '../../../repo/shared/friendly_error.dart';
 
+/// The food catalogue in a dialog: search, then choose a food and its amount.
 class FoodCataloguePicker extends ConsumerStatefulWidget {
   const FoodCataloguePicker({
     this.savedFoods = const {},
     this.initialSlot,
     this.replacing,
     this.allowScheduling = true,
+    this.allowPreparation = false,
     this.hideNutrition = false,
     super.key,
   });
@@ -24,6 +27,9 @@ class FoodCataloguePicker extends ConsumerStatefulWidget {
   final DietPlanMealSlot? initialSlot;
   final DietPlanFood? replacing;
   final bool allowScheduling;
+
+  /// Offers an optional preparation note in the amount dialog.
+  final bool allowPreparation;
 
   /// Hides calories, protein, carbohydrates and fat in the search results
   /// (US21 exchange lists, which never show nutrition). Off everywhere else.
@@ -98,8 +104,12 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
         slot: widget.initialSlot,
         allergenTags: food.allergenTags,
         acknowledgements: saved?.acknowledgements ?? const {},
+        preparation: replacing?.foodId == food.id
+            ? replacing?.preparation
+            : null,
       ),
       allowScheduling: widget.allowScheduling,
+      allowPreparation: widget.allowPreparation,
     );
     if (item != null && mounted) Navigator.of(context).pop(item);
   }
@@ -136,9 +146,12 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
             slivers: [
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 12, bottom: 16),
+                  padding: const EdgeInsets.only(
+                    top: AppSpacing.md,
+                    bottom: AppSpacing.lg,
+                  ),
                   child: Column(
-                    spacing: 12,
+                    spacing: AppSpacing.md,
                     children: [
                       Row(
                         children: [
@@ -154,44 +167,29 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
                           IconButton(
                             tooltip: 'Add a custom food',
                             onPressed: _createCustom,
-                            icon: const Icon(Icons.add),
+                            icon: const Icon(Icons.add_rounded),
                           ),
                           IconButton(
                             tooltip: 'Close catalogue',
                             onPressed: () => Navigator.of(context).pop(),
-                            icon: const Icon(Icons.close),
+                            icon: const Icon(Icons.close_rounded),
                           ),
                         ],
                       ),
-                      TextField(
+                      FitSearchField(
+                        label: 'Search foods',
+                        hint: 'e.g. chiura, चिउरा, or beaten rice',
                         controller: _query,
-                        maxLength: 120,
-                        textInputAction: TextInputAction.search,
                         onChanged: _scheduleSearch,
                         onSubmitted: (_) => _search(),
-                        decoration: InputDecoration(
-                          labelText: 'Search foods',
-                          hintText: 'e.g. chiura, चिउरा, or beaten rice',
-                          counterText: '',
-                          prefixIcon: const Icon(Icons.search),
-                          suffixIcon: _query.text.isEmpty
-                              ? null
-                              : IconButton(
-                                  tooltip: 'Clear search',
-                                  onPressed: () {
-                                    _query.clear();
-                                    _search();
-                                  },
-                                  icon: const Icon(Icons.clear),
-                                ),
-                        ),
+                        onClear: _search,
                       ),
                     ],
                   ),
                 ),
               ),
               SliverPadding(
-                padding: const EdgeInsets.only(bottom: 20),
+                padding: const EdgeInsets.only(bottom: AppSpacing.xl),
                 sliver: FutureBuilder<List<FoodCatalogueItem>>(
                   future: _results,
                   builder: (_, snapshot) => _resultsView(snapshot),
@@ -207,50 +205,32 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
   Widget _resultsView(AsyncSnapshot<List<FoodCatalogueItem>> snapshot) {
     if (_pendingSearch || snapshot.connectionState == ConnectionState.waiting) {
       return const SliverToBoxAdapter(
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 16),
-          child: Center(
-            child: CircularProgressIndicator(semanticsLabel: 'Searching foods'),
-          ),
-        ),
+        child: FitLoadingState(label: 'Searching foods…'),
       );
     }
     if (snapshot.hasError) {
       return SliverToBoxAdapter(
-        child: Column(
-          spacing: 12,
-          children: [
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                friendlyErrorMessage(
-                  snapshot.error,
-                  action: 'load the food catalogue',
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ),
-            TextButton(onPressed: _search, child: const Text('Try again')),
-          ],
+        child: FitInlineError(
+          message: friendlyErrorMessage(
+            snapshot.error,
+            action: 'load the food catalogue',
+          ),
+          onRetry: _search,
         ),
       );
     }
     final foods = snapshot.data ?? const <FoodCatalogueItem>[];
     if (foods.isEmpty) {
       return SliverToBoxAdapter(
-        child: Column(
-          spacing: 12,
-          children: [
-            const Text(
-              'No foods found. Try another name or spelling.',
-              textAlign: TextAlign.center,
-            ),
-            FilledButton.tonalIcon(
-              onPressed: _createCustom,
-              icon: const Icon(Icons.add),
-              label: const Text('Add custom food'),
-            ),
-          ],
+        child: FitEmptyState(
+          icon: Icons.search_off_rounded,
+          title: 'No foods found',
+          message: 'Try another name or spelling.',
+          action: OutlinedButton.icon(
+            onPressed: _createCustom,
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Add custom food'),
+          ),
         ),
       );
     }
@@ -282,60 +262,47 @@ class _FoodResult extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final portion = formatFoodNumber(food.standardPortionSize);
-    const shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.all(Radius.circular(12)),
-    );
     String grams(double? amount, String label) => amount == null
         ? '$label unavailable'
         : '${formatFoodNumber(amount)} g $label';
 
-    return Material(
-      color: theme.colorScheme.surfaceContainerLow,
-      shape: shape,
-      child: ListTile(
-        shape: shape,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        title: Text(food.name, style: theme.textTheme.titleSmall),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 4,
-          children: [
-            if (food.isCustom)
+    return FitPanelTile(
+      title: food.name,
+      details: [
+        if (food.isCustom)
+          Text(
+            'Custom',
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.primary,
+            ),
+          ),
+        if (hideNutrition)
+          Text('Measured in ${food.standardPortionUnit}')
+        else ...[
+          Text('Per $portion ${food.standardPortionUnit}'),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xxs,
+            children: [
               Text(
-                'Custom',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.primary,
-                ),
+                food.caloriesKcal == null
+                    ? 'Calories unavailable'
+                    : '${formatFoodNumber(food.caloriesKcal!)} kcal',
               ),
-            if (hideNutrition)
-              Text('Measured in ${food.standardPortionUnit}')
-            else ...[
-              Text('Per $portion ${food.standardPortionUnit}'),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  Text(
-                    food.caloriesKcal == null
-                        ? 'Calories unavailable'
-                        : '${formatFoodNumber(food.caloriesKcal!)} kcal',
-                  ),
-                  Text(grams(food.proteinGrams, 'protein')),
-                  Text(grams(food.carbohydrateGrams, 'carbs')),
-                  Text(grams(food.fatGrams, 'fat')),
-                ],
-              ),
+              Text(grams(food.proteinGrams, 'protein')),
+              Text(grams(food.carbohydrateGrams, 'carbs')),
+              Text(grams(food.fatGrams, 'fat')),
             ],
-            if (food.allergenTags.isNotEmpty)
-              Text('Allergens: ${food.allergenTags.join(', ')}'),
-          ],
-        ),
-        trailing: Icon(
-          Icons.add_circle_outline,
-          color: theme.colorScheme.primary,
-        ),
-        onTap: onTap,
+          ),
+        ],
+        if (food.allergenTags.isNotEmpty)
+          Text('Allergens: ${food.allergenTags.join(', ')}'),
+      ],
+      trailing: Icon(
+        Icons.add_circle_outline_rounded,
+        color: theme.colorScheme.primary,
       ),
+      onTap: onTap,
     );
   }
 }
@@ -348,12 +315,14 @@ Future<DietPlanFood?> showFoodAmountDialog(
   BuildContext context,
   DietPlanFood food, {
   bool allowScheduling = true,
+  bool allowPreparation = false,
   Future<DietPlanFood?> Function(DietPlanMealSlot?)? pickReplacement,
 }) => showDialog<DietPlanFood>(
   context: context,
   builder: (_) => _FoodAmountDialog(
     food: food,
     allowScheduling: allowScheduling,
+    allowPreparation: allowPreparation,
     pickReplacement: pickReplacement,
   ),
 );
@@ -362,11 +331,15 @@ class _FoodAmountDialog extends StatefulWidget {
   const _FoodAmountDialog({
     required this.food,
     required this.allowScheduling,
+    this.allowPreparation = false,
     this.pickReplacement,
   });
 
   final DietPlanFood food;
   final bool allowScheduling;
+
+  /// Shows an optional preparation field (day-wise client plans).
+  final bool allowPreparation;
   final Future<DietPlanFood?> Function(DietPlanMealSlot?)? pickReplacement;
 
   @override
@@ -383,6 +356,9 @@ class _FoodAmountDialogState extends State<_FoodAmountDialog> {
   late final _quantity = TextEditingController(
     text: widget.food.amountText ?? '',
   );
+  late final _preparation = TextEditingController(
+    text: widget.food.preparation ?? '',
+  );
   late bool _textMode = widget.food.amountText != null;
   late int _day = widget.food.slot?.day ?? 0;
   late DietPlanMeal? _meal = widget.food.slot?.meal;
@@ -393,6 +369,7 @@ class _FoodAmountDialogState extends State<_FoodAmountDialog> {
   void dispose() {
     _amount.dispose();
     _quantity.dispose();
+    _preparation.dispose();
     super.dispose();
   }
 
@@ -418,17 +395,14 @@ class _FoodAmountDialogState extends State<_FoodAmountDialog> {
 
   void _submit() {
     if (!_form.currentState!.validate()) return;
-    final quantity = DietPlanFood(
-      foodId: widget.food.foodId,
-      name: widget.food.name,
-      unit: widget.food.unit,
+    final preparation = _preparation.text.trim();
+    final quantity = widget.food.withPortion(
       amount: _textMode ? null : double.parse(_amount.text.trim()),
       amountText: _textMode ? _quantity.text.trim() : null,
       slot: _slot,
-      nutrition: widget.food.nutrition,
-      refreshNutrition: widget.food.refreshNutrition,
-      allergenTags: widget.food.allergenTags,
-      acknowledgements: widget.food.acknowledgements,
+      preparation: widget.allowPreparation
+          ? (preparation.isEmpty ? null : preparation)
+          : widget.food.preparation,
     );
     Navigator.of(context).pop(quantity);
   }
@@ -480,6 +454,24 @@ class _FoodAmountDialogState extends State<_FoodAmountDialog> {
                   suffixText: widget.food.unit,
                 ),
                 validator: _validateAmount,
+              ),
+            if (widget.allowPreparation)
+              TextFormField(
+                key: const Key('food_amount_preparation'),
+                controller: _preparation,
+                maxLength: DietPlanFood.maxPreparationLength,
+                minLines: 1,
+                maxLines: 3,
+                keyboardType: TextInputType.text,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Preparation instructions (optional)',
+                  hintText: 'e.g. Soaked for 10 minutes',
+                ),
+                validator: (value) =>
+                    RegExp(r'[\x00-\x1F\x7F]').hasMatch(value ?? '')
+                    ? 'Remove line breaks or control characters.'
+                    : null,
               ),
             if (widget.allowScheduling)
               DropdownButtonFormField<int>(

@@ -1,3 +1,42 @@
+/// Owner-approved wording inside the chat (Phase C, 2026-12-13): the locked
+/// chat (B1), sharing turned off (C1), chat unavailable to staff (C3) and the
+/// emergency notice (D1, D2). Change only with the owner's approval.
+abstract final class SupportChatScreenText {
+  /// B1: the client's chat before their first diet plan is published.
+  static const lockedTitle = 'Support Chat opens soon';
+  static const lockedMessage =
+      'Your chat with FitNep support staff opens once your first diet plan is '
+      'published. Until then, you can follow your progress on the Home page.';
+
+  /// C1: replaces the message box while Share Support Chat is off.
+  static const sharingOff =
+      'Support Chat sharing is off, so you can’t send messages and your '
+      'support staff can’t see this chat. Turn it on in Privacy preferences to '
+      'continue.';
+  static const openPrivacyPreferences = 'Open privacy preferences';
+
+  /// C3: staff who may not see this client's chat.
+  static const staffUnavailableTitle = 'Chat not available';
+  static const staffUnavailableMessage =
+      'You can’t view this client’s Support Chat. They may have turned off '
+      'chat sharing, or you may no longer be on their care team.';
+
+  /// D1: always shown above the client's message box; opens D2 when tapped.
+  static const emergencyNotice =
+      'Not for emergencies. If you need urgent medical help, call your local '
+      'emergency number or go to the nearest hospital.';
+
+  /// D2: shown only when the client taps D1, never by itself.
+  static const emergencyTitle = 'Support Chat is not an emergency service';
+  static const emergencyMessage =
+      'Messages are not monitored around the clock and may not be answered '
+      'right away. Support Chat is not a substitute for medical care. If you '
+      'have chest pain, difficulty breathing, severe bleeding, fainting, a '
+      'severe allergic reaction or any other urgent symptoms, call your local '
+      'emergency number or go to the nearest hospital immediately.';
+  static const emergencyConfirm = 'I understand';
+}
+
 /// Owner-approved Support Chat consent wording (Phase C, 2026-12-13).
 /// Change only with the owner's approval; tests match it exactly.
 abstract final class SupportChatConsentText {

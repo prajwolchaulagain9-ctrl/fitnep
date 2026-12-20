@@ -5,8 +5,71 @@ import '../../../model/consultations/consultation.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../shared/status_badges.dart';
 
-/// The shared consultation summary used by the client/staff card and by the
-/// consultation details page reached from a notification.
+/// One consultation as a card: who or what it is, its status and its
+/// details. The same card is used in the client's list, the dietitian's
+/// agenda and on the details page.
+class ConsultationTile extends StatelessWidget {
+  const ConsultationTile({
+    required this.consultation,
+    required this.title,
+    this.action,
+    super.key,
+  });
+
+  final Consultation consultation;
+
+  /// The client's name in the agenda, otherwise "Consultation".
+  final String title;
+
+  /// Below the details, for example "Mark completed".
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => FitCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: AppSpacing.md,
+      children: [
+        Row(
+          spacing: AppSpacing.md,
+          children: [
+            IconBadge(
+              icon: Icons.event_note_outlined,
+              size: AppSizes.badgeSmall,
+              tone: consultationStatusTone(consultation.status),
+            ),
+            Expanded(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xxs,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  ConsultationStatusChip(
+                    status: consultation.status,
+                    upcoming: consultation.isUpcoming,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        ConsultationDetailsView(consultation: consultation),
+        if (action case final action?)
+          Align(alignment: AlignmentDirectional.centerEnd, child: action),
+      ],
+    ),
+  );
+}
+
+/// When, how and with whom a consultation takes place.
 class ConsultationDetailsView extends StatelessWidget {
   const ConsultationDetailsView({required this.consultation, super.key});
 
@@ -39,7 +102,7 @@ class ConsultationDetailsView extends StatelessWidget {
               children: [
                 Icon(
                   Icons.link_rounded,
-                  size: 18,
+                  size: AppSizes.iconSmall,
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 8),
@@ -52,15 +115,17 @@ class ConsultationDetailsView extends StatelessWidget {
                 IconButton(
                   tooltip: 'Copy meeting link',
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  icon: const Icon(
+                    Icons.copy_rounded,
+                    size: AppSizes.iconSmall,
+                  ),
                   onPressed: () async {
                     await Clipboard.setData(ClipboardData(text: link));
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(
-                          const SnackBar(content: Text('Meeting link copied.')),
-                        );
+                      ScaffoldMessenger.of(context).showMessage(
+                        'Meeting link copied.',
+                        tone: FitTone.success,
+                      );
                     }
                   },
                 ),
@@ -106,7 +171,11 @@ class _DetailLine extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+          Icon(
+            icon,
+            size: AppSizes.iconSmall,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

@@ -9,6 +9,7 @@ import '../../repo/authorization/authorization_repository.dart';
 import '../../model/authorization/account.dart';
 import '../../viewmodel/authorization/account_session.dart';
 import '../../viewmodel/authentication/authentication_controller.dart';
+import '../../widgets/ui/fitnep_ui.dart';
 import '../authentication/pages/registration_privacy_gate.dart';
 import '../authentication/widgets/hosted_session_gate.dart';
 import '../../model/onboarding/client_onboarding_status.dart';
@@ -133,8 +134,7 @@ class RouteAccessGate extends ConsumerWidget {
         );
   }
 
-  Widget _loading() =>
-      const Scaffold(body: Center(child: CircularProgressIndicator()));
+  Widget _loading() => const Scaffold(body: FitLoadingState());
 }
 
 class _ClientOnboardingGate extends ConsumerWidget {
@@ -150,8 +150,7 @@ class _ClientOnboardingGate extends ConsumerWidget {
         .watch(progress)
         .when(
           skipLoadingOnRefresh: false,
-          loading: () =>
-              const Scaffold(body: Center(child: CircularProgressIndicator())),
+          loading: () => const Scaffold(body: FitLoadingState()),
           error: (_, _) => _AccessMessage(
             title: 'Could not load your setup',
             message: 'Check your connection and try again.',
@@ -167,9 +166,7 @@ class _ClientOnboardingGate extends ConsumerWidget {
                 context.goNamed(AppRoutes.clientOnboardingName);
               }
             });
-            return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
-            );
+            return const Scaffold(body: FitLoadingState());
           },
         );
   }
@@ -188,26 +185,23 @@ class _AccessMessage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: AppBar(title: const Text('FitNep')),
-    body: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
+    appBar: const FitAppBar(title: 'FitNep'),
+    body: FitPageBody(
+      maxWidth: AppLayout.messageWidth,
+      child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(title, style: Theme.of(context).textTheme.headlineSmall),
-              const SizedBox(height: 12),
-              Text(message),
-              const SizedBox(height: 20),
-              if (onRetry case final retry?)
-                OutlinedButton(
-                  onPressed: retry,
-                  child: const Text('Try again'),
-                ),
-              FilledButton(
+              FitErrorState(
+                icon: onRetry == null
+                    ? Icons.lock_outline_rounded
+                    : Icons.error_outline_rounded,
+                title: title,
+                message: message,
+                onRetry: onRetry,
+              ),
+              OutlinedButton(
                 onPressed: () => context.go(AppRoutes.dashboard),
                 child: const Text('Back to FitNep'),
               ),
@@ -216,7 +210,7 @@ class _AccessMessage extends ConsumerWidget {
                   onPressed: () => ref
                       .read(authenticationControllerProvider.notifier)
                       .signOut(),
-                  child: const Text('Logout'),
+                  child: const Text('Sign out'),
                 ),
             ],
           ),

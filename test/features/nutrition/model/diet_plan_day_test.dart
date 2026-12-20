@@ -1,4 +1,5 @@
 import 'package:fitnep/model/nutrition/diet_plan_day.dart';
+import 'package:fitnep/model/nutrition/diet_plan_food.dart' show DietPlanFood;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -187,6 +188,98 @@ void main() {
           reason: '$value',
         );
       }
+    });
+
+    test('reads a manually added food and re-saves every detail', () {
+      // Stored by the server since Phase 1 (2026-12-18). Only the plan holds
+      // a manual food's details, so the app sends them all back (Phase 2).
+      final days = DietPlanDay.readList([
+        {
+          'meals': [
+            {
+              'title': 'Breakfast',
+              'items': [
+                {
+                  'food_id': 'manual-a1b2c3d4',
+                  'source': 'manual',
+                  'name': 'Homemade millet porridge',
+                  'unit': 'bowl',
+                  'amount': 1,
+                  'preparation': 'Cooked with water, no added sugar.',
+                  'allergen_tags': ['Millet'],
+                  'entered_nutrition': {'calories_kcal': 210},
+                },
+              ],
+            },
+          ],
+        },
+      ]);
+      final food = days.single.meals.single.foods.single;
+      expect(food.name, 'Homemade millet porridge');
+      expect(food.unit, 'bowl');
+      expect(food.nutrition, isNull);
+      expect(food.isManual, isTrue);
+      expect(food.preparation, 'Cooked with water, no added sugar.');
+      expect(food.allergenTags, ['Millet']);
+      expect(food.enteredNutrition?.caloriesKcal, 210);
+      expect(food.enteredNutrition?.label, '210 kcal');
+      expect(days.single.toJson(), {
+        'meals': [
+          {
+            'title': 'Breakfast',
+            'items': [
+              {
+                'food_id': 'manual-a1b2c3d4',
+                'source': 'manual',
+                'name': 'Homemade millet porridge',
+                'unit': 'bowl',
+                'amount': 1.0,
+                'preparation': 'Cooked with water, no added sugar.',
+                'allergen_tags': ['Millet'],
+                'entered_nutrition': {'calories_kcal': 210.0},
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    test('keeps a catalogue food\'s preparation note and tags on edits', () {
+      final food = DietPlanDay.readList([
+        {
+          'meals': [
+            {
+              'title': 'Breakfast',
+              'items': [
+                {
+                  'food_id': 'chiura-taichin',
+                  'name': 'Chiura',
+                  'unit': 'g',
+                  'amount_text': '50–60 gms',
+                  'preparation': 'Soaked for 10 minutes',
+                  'allergen_tags': ['rice'],
+                },
+              ],
+            },
+          ],
+        },
+      ]).single.meals.single.foods.single;
+      expect(food.isManual, isFalse);
+      expect(food.toSelection(), {
+        'food_id': 'chiura-taichin',
+        'amount_text': '50–60 gms',
+        'preparation': 'Soaked for 10 minutes',
+      });
+      final edited = food.withPortion(amount: 50, preparation: null);
+      expect(edited.allergenTags, ['rice']);
+      expect(edited.toSelection(), {
+        'food_id': 'chiura-taichin',
+        'amount': 50.0,
+      });
+      final typed = DietPlanFood.manual(name: 'Tea', unit: 'cup', amount: 1);
+      expect(typed.isManual, isTrue);
+      expect(typed.foodId, matches(RegExp(r'^manual-[a-z0-9]{24}$')));
+      expect(typed.enteredNutrition, isNull);
     });
   });
 }

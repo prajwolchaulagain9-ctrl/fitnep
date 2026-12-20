@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../view/theme/app_tokens.dart';
 import 'fit_tone.dart';
 
 /// A round, tinted icon used in stat tiles, list rows and headers.
@@ -7,7 +8,7 @@ class IconBadge extends StatelessWidget {
   const IconBadge({
     required this.icon,
     this.tone = FitTone.brand,
-    this.size = 40,
+    this.size = AppSizes.badge,
     super.key,
   });
 

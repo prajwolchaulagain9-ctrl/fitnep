@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../../model/client/published_diet_plan.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../nutrition/widgets/diet_plan_days_view.dart';
 import '../../nutrition/widgets/diet_plan_nutrition_summary.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
+import '../../shared/formats.dart';
 import 'diet_plan_meal_widgets.dart';
 
 /// Shown above a client's published plans.
@@ -54,7 +54,7 @@ class _ClientPlanCardState extends State<ClientPlanCard> {
     final published = plan.publishedAt;
     final publicationLabel = published == null
         ? 'Published'
-        : 'Published ${DateFormat.yMMMd().format(published.toLocal())}';
+        : 'Published ${formatDate(published.toLocal())}';
     return FitCard(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Column(
@@ -81,19 +81,13 @@ class _ClientPlanCardState extends State<ClientPlanCard> {
           const SizedBox(height: 8),
           // Pill tabs wrap onto a second line at narrow widths and large
           // text, so every section stays reachable without sideways scrolling.
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final option in _PlanTab.values)
-                ChoiceChip(
-                  key: ValueKey('client_plan_tab_${option.name}'),
-                  label: Text(option.label),
-                  selected: option == tab,
-                  showCheckmark: false,
-                  onSelected: (_) => setState(() => _tab = option),
-                ),
-            ],
+          FitChoiceChips(
+            label: 'Plan section',
+            options: _PlanTab.values,
+            selected: tab,
+            labelOf: (option) => option.label,
+            keyOf: (option) => ValueKey('client_plan_tab_${option.name}'),
+            onSelected: (option) => setState(() => _tab = option),
           ),
           const SizedBox(height: 12),
           switch (tab) {
@@ -221,7 +215,7 @@ class _Meals extends StatelessWidget {
           AnimatedSwitcher(
             duration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
-                : const Duration(milliseconds: 180),
+                : AppMotion.fast,
             child: Column(
               key: ValueKey(day),
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -297,7 +291,7 @@ class _Tips extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            IconBadge(icon: icon, size: 32),
+            IconBadge(icon: icon, size: AppSizes.badgeSmall),
             const SizedBox(width: 12),
             Expanded(child: Text(text)),
           ],

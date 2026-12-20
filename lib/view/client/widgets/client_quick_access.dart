@@ -117,7 +117,7 @@ class ClientQuickAccessCard extends StatelessWidget {
     final status = item.status;
     return FitCard(
       key: ValueKey('client_quick_access_${item.name}'),
-      padding: const EdgeInsets.all(14),
+      padding: AppLayout.cardPadding,
       semanticLabel: [item.title, item.description, ?status].join('. '),
       onTap: () => context.push(item.path),
       child: Column(
@@ -137,11 +137,11 @@ class ClientQuickAccessCard extends StatelessWidget {
             style: theme.textTheme.bodySmall?.copyWith(color: muted),
           ),
           const Spacer(),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.sm),
           Row(
             children: [
               if (status != null) ...[
-                Icon(item.statusIcon, size: 16, color: muted),
+                Icon(item.statusIcon, size: AppSizes.iconSmall, color: muted),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
@@ -153,7 +153,7 @@ class ClientQuickAccessCard extends StatelessWidget {
                 const Spacer(),
                 Icon(
                   Icons.arrow_forward_rounded,
-                  size: 18,
+                  size: AppSizes.iconSmall,
                   color: theme.colorScheme.primary,
                 ),
               ],

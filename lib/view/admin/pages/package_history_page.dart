@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
-
-import '../../../widgets/ui/fitnep_ui.dart';
 
 import '../../../model/admin/package_history_entity.dart';
 import '../../../viewmodel/admin/package_history_controller.dart';
-import '../../../widgets/empty_state_widget.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/formats.dart';
 
 class PackageHistoryPage extends ConsumerWidget {
   const PackageHistoryPage({super.key});
@@ -16,18 +14,9 @@ class PackageHistoryPage extends ConsumerWidget {
     final state = ref.watch(packageHistoryControllerProvider);
     final controller = ref.read(packageHistoryControllerProvider.notifier);
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Package History'),
-            Text(
-              '${state.history.length} changes recorded',
-              style: Theme.of(context).textTheme.labelSmall,
-            ),
-          ],
-        ),
+      appBar: FitAppBar(
+        title: 'Package history',
+        subtitle: '${state.history.length} changes recorded',
         actions: [
           IconButton(
             tooltip: 'Refresh history',
@@ -49,38 +38,30 @@ class _PackageHistoryBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (state.isLoading && state.history.isEmpty) {
-      return const FitLoadingState(label: 'Loading package history');
-    }
-    if (state.errorMessage != null && state.history.isEmpty) {
-      return FitErrorState(
-        icon: Icons.cloud_off_rounded,
-        title: 'Failed to load package history',
-        message: state.errorMessage!,
-        onRetry: onRefresh,
-      );
-    }
-    if (state.history.isEmpty) {
-      return const EmptyStateWidget(
+    final history = state.history;
+    if (history.isEmpty) {
+      if (state.isLoading) {
+        return const FitLoadingState(label: 'Loading package history');
+      }
+      if (state.errorMessage case final message?) {
+        return FitErrorState(
+          icon: Icons.cloud_off_rounded,
+          title: 'Failed to load package history',
+          message: message,
+          onRetry: onRefresh,
+        );
+      }
+      return const FitEmptyState(
         icon: Icons.history_rounded,
         title: 'No package changes yet',
-        subtitle: 'Package creation and changes will appear here.',
+        message: 'Package creation and changes will appear here.',
       );
     }
-    return RefreshIndicator(
+    return FitPageList.builder(
       onRefresh: onRefresh,
-      child: ListView.separated(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          12,
-          16,
-          24 + MediaQuery.paddingOf(context).bottom,
-        ),
-        itemCount: state.history.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 12),
-        itemBuilder: (context, index) =>
-            _PackageHistoryCard(history: state.history[index]),
-      ),
+      itemCount: history.length,
+      itemBuilder: (context, index) =>
+          _PackageHistoryCard(history: history[index]),
     );
   }
 }
@@ -92,73 +73,46 @@ class _PackageHistoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tone = _actionTone(history.action);
+    final theme = Theme.of(context);
     final changes = _changes(history);
     return FitCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: AppSpacing.md,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AppSpacing.md,
             children: [
-              IconBadge(icon: _actionIcon(history.action), tone: tone),
-              const SizedBox(width: 12),
+              IconBadge(
+                icon: _actionIcon(history.action),
+                tone: _actionTone(history.action),
+              ),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: AppSpacing.hairline,
                   children: [
                     Text(
                       history.action.label,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: fitToneColors(context, tone).foreground,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: theme.textTheme.titleMedium,
                     ),
-                    const SizedBox(height: 2),
+                    Text(history.packageName, style: theme.textTheme.bodyLarge),
                     Text(
-                      history.packageName,
-                      style: Theme.of(context).textTheme.titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w700),
+                      formatDateTime(history.changedAt.toLocal()),
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    Text(
+                      'By ${history.adminName}',
+                      style: theme.textTheme.bodySmall,
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Text(
-                DateFormat('dd MMM yyyy\nHH:mm')
-                    .format(history.changedAt.toLocal()),
-                textAlign: TextAlign.right,
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
             ],
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              const Icon(Icons.admin_panel_settings_outlined, size: 17),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'By ${history.adminName}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurface,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (changes.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            const Divider(),
-            const SizedBox(height: 12),
-            ...changes.map(
-              (change) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _ChangeRow(change: change),
-              ),
-            ),
-          ],
+          if (changes.isNotEmpty) const Divider(height: 1),
+          for (final change in changes) _ChangeRow(change: change),
         ],
       ),
     );
@@ -171,39 +125,28 @@ class _ChangeRow extends StatelessWidget {
   const _ChangeRow({required this.change});
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          change.label,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: Theme.of(context).colorScheme.onSurface,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 5),
-        if (change.previous == null)
-          _ValueBox(label: 'New value', value: change.current)
-        else
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _ValueBox(label: 'Previous', value: change.previous!),
-              ),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(8, 24, 8, 0),
-                child: Icon(Icons.arrow_forward_rounded, size: 16),
-              ),
-              Expanded(
-                child: _ValueBox(label: 'New', value: change.current),
-              ),
-            ],
-          ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: AppSpacing.xs,
+    children: [
+      Text(change.label, style: Theme.of(context).textTheme.titleSmall),
+      if (change.previous case final previous?)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: AppSpacing.sm,
+          children: [
+            Expanded(
+              child: _ValueBox(label: 'Previous', value: previous),
+            ),
+            Expanded(
+              child: _ValueBox(label: 'New', value: change.current),
+            ),
+          ],
+        )
+      else
+        _ValueBox(label: 'New value', value: change.current),
+    ],
+  );
 }
 
 class _ValueBox extends StatelessWidget {
@@ -214,28 +157,22 @@ class _ValueBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: Theme.of(context).textTheme.labelSmall),
-        const SizedBox(height: 3),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: Theme.of(context).colorScheme.outlineVariant,
-            ),
-          ),
-          child: Text(
-            value,
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: Theme.of(context).colorScheme.onSurface),
-          ),
+    final theme = Theme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: AppRadius.small,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: theme.textTheme.labelSmall),
+            Text(value, style: theme.textTheme.bodyMedium),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
@@ -279,13 +216,7 @@ List<_DisplayChange> _changes(PackageHistoryEntity history) {
 }
 
 String _formatValue(String field, Object? value) {
-  if (field == 'price' && value is num) {
-    return NumberFormat.currency(
-      locale: 'en_NP',
-      symbol: 'NPR ',
-      decimalDigits: value % 1 == 0 ? 0 : 2,
-    ).format(value);
-  }
+  if (field == 'price' && value is num) return formatMoney(value);
   if (field == 'duration_months') {
     if (value == null) return 'Goal-based';
     if (value is num) {
@@ -299,28 +230,16 @@ String _formatValue(String field, Object? value) {
   return value?.toString() ?? 'Not set';
 }
 
-FitTone _actionTone(PackageHistoryAction action) {
-  switch (action) {
-    case PackageHistoryAction.created:
-      return FitTone.info;
-    case PackageHistoryAction.updated:
-      return FitTone.brand;
-    case PackageHistoryAction.activated:
-      return FitTone.success;
-    case PackageHistoryAction.deactivated:
-      return FitTone.danger;
-  }
-}
+FitTone _actionTone(PackageHistoryAction action) => switch (action) {
+  PackageHistoryAction.created => FitTone.info,
+  PackageHistoryAction.updated => FitTone.brand,
+  PackageHistoryAction.activated => FitTone.success,
+  PackageHistoryAction.deactivated => FitTone.danger,
+};
 
-IconData _actionIcon(PackageHistoryAction action) {
-  switch (action) {
-    case PackageHistoryAction.created:
-      return Icons.add_box_outlined;
-    case PackageHistoryAction.updated:
-      return Icons.edit_outlined;
-    case PackageHistoryAction.activated:
-      return Icons.check_circle_outline_rounded;
-    case PackageHistoryAction.deactivated:
-      return Icons.block_rounded;
-  }
-}
+IconData _actionIcon(PackageHistoryAction action) => switch (action) {
+  PackageHistoryAction.created => Icons.add_box_outlined,
+  PackageHistoryAction.updated => Icons.edit_outlined,
+  PackageHistoryAction.activated => Icons.check_circle_outline_rounded,
+  PackageHistoryAction.deactivated => Icons.block_rounded,
+};

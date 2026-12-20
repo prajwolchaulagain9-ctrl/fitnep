@@ -65,3 +65,22 @@ double _contrast(Color a, Color b) {
   final x = a.computeLuminance(), y = b.computeLuminance();
   return x > y ? (x + .05) / (y + .05) : (y + .05) / (x + .05);
 }
+
+/// The soft green background of hero panels, lightest first.
+LinearGradient fitHeroGradient(
+  BuildContext context, {
+  Alignment begin = Alignment.topCenter,
+  Alignment end = Alignment.bottomCenter,
+}) => LinearGradient(
+  begin: begin,
+  end: end,
+  colors: Theme.of(context).brightness == Brightness.dark
+      ? const [AppColors.darkHeroGradientStart, AppColors.darkHeroGradientEnd]
+      : const [AppColors.heroGradientStart, AppColors.heroGradientEnd],
+);
+
+/// The line and ring colour of charts.
+Color fitChartAccent(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? AppColors.darkAccent
+    : AppColors.accent;

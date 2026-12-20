@@ -5,7 +5,6 @@ import '../../../model/client/water_intake.dart';
 import '../../../model/shared/nepal_time.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/client/water_intake.dart';
-import '../../../widgets/app_page.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 
 /// The client's daily water intake tracker. Clients log water amounts and see
@@ -34,15 +33,12 @@ class _ClientWaterIntakePageState extends ConsumerState<ClientWaterIntakePage> {
 
   @override
   Widget build(BuildContext context) {
-    return AppPage(
-      title: 'Water intake',
-      alignment: Alignment.topCenter,
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Scaffold(
+      appBar: const FitAppBar(title: 'Water intake'),
+      body: FitPageScroll(
         children: [
           WaterIntakeGoalCard(clientId: widget.clientId, date: _selectedDate),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.md),
           WaterIntakeLogForm(
             clientId: widget.clientId,
             selectedDate: _selectedDate,
@@ -57,7 +53,7 @@ class _ClientWaterIntakePageState extends ConsumerState<ClientWaterIntakePage> {
               _amountController.clear();
             },
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.md),
           WaterIntakeEntriesList(
             clientId: widget.clientId,
             date: _selectedDate,
@@ -80,6 +76,10 @@ class WaterIntakeGoalCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     final state = ref.watch(
       waterIntakeDayProvider((clientId: clientId, date: date)),
     );
@@ -94,76 +94,52 @@ class WaterIntakeGoalCard extends ConsumerWidget {
         ),
       ),
       data: (day) => FitCard(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.water_drop_outlined, size: 32),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Daily water target',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        Text(
-                          '${day.targetMl ~/ 1000} L per day',
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
-                        ),
-                      ],
-                    ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: AppSpacing.md,
+          children: [
+            Row(
+              spacing: AppSpacing.md,
+              children: [
+                const IconBadge(icon: Icons.water_drop_outlined),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Daily water target',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      Text('${day.targetMl ~/ 1000} L per day', style: muted),
+                    ],
                   ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  '${day.totalMl} ml of ${day.targetMl} ml',
-                  style: Theme.of(context).textTheme.headlineMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                '${day.totalMl} ml of ${day.targetMl} ml',
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-              LinearProgressIndicator(
-                value: day.progress.clamp(0.0, 1.0),
-                minHeight: 8,
-                borderRadius: BorderRadius.circular(4),
-                backgroundColor: Theme.of(context)
-                    .colorScheme
-                    .surfaceContainerLow,
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  day.totalMl >= day.targetMl
-                      ? Theme.of(context).colorScheme.primary
-                      : Theme.of(context).colorScheme.secondary,
-                ),
-              ),
-              Text(
-                day.totalMl >= day.targetMl
-                    ? 'Target reached'
-                    : '${day.remaining} ml remaining',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-              Text(
-                '${day.entries.length} ${day.entries.length == 1 ? 'entry' : 'entries'} today',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
+            ),
+            LinearProgressIndicator(
+              value: day.progress.clamp(0.0, 1.0),
+              minHeight: 8,
+            ),
+            Text(
+              day.totalMl >= day.targetMl
+                  ? 'Target reached'
+                  : '${day.remaining} ml remaining',
+              style: muted,
+            ),
+            Text(
+              '${day.entries.length} ${day.entries.length == 1 ? 'entry' : 'entries'} today',
+              style: muted,
+            ),
+          ],
         ),
       ),
     );
@@ -195,13 +171,10 @@ class _WaterIntakeLogFormState extends ConsumerState<WaterIntakeLogForm> {
     final amount = int.tryParse(widget.amountController.text);
     final messenger = ScaffoldMessenger.of(context);
     if (amount == null || amount < 1 || amount > maxWaterEntryMl) {
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('Enter a valid amount between 1 and 10,000 ml.'),
-          ),
-        );
+      messenger.showMessage(
+        'Enter a valid amount between 1 and 10,000 ml.',
+        tone: FitTone.warning,
+      );
       return;
     }
     setState(() => _saving = true);
@@ -214,12 +187,9 @@ class _WaterIntakeLogFormState extends ConsumerState<WaterIntakeLogForm> {
       if (mounted) widget.onLogged();
     } catch (error) {
       if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorMessage(error, action: 'log water intake'),
-          ),
-        ),
+      messenger.showMessage(
+        friendlyErrorMessage(error, action: 'log water intake'),
+        tone: FitTone.danger,
       );
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -230,35 +200,25 @@ class _WaterIntakeLogFormState extends ConsumerState<WaterIntakeLogForm> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return FitCard(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 12,
-          children: [
-            Text('Log water', style: theme.textTheme.titleMedium),
-            TextField(
-              controller: widget.amountController,
-              decoration: const InputDecoration(
-                labelText: 'Amount (ml)',
-                hintText: '250',
-                border: OutlineInputBorder(),
-                suffixText: 'ml',
-              ),
-              keyboardType: TextInputType.number,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: AppSpacing.md,
+        children: [
+          Text('Log water', style: theme.textTheme.titleMedium),
+          TextField(
+            controller: widget.amountController,
+            decoration: const InputDecoration(
+              labelText: 'Amount (ml)',
+              hintText: '250',
+              suffixText: 'ml',
             ),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton(
-                    onPressed: _saving ? null : _add,
-                    child: const Text('Add'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+            keyboardType: TextInputType.number,
+          ),
+          FilledButton(
+            onPressed: _saving ? null : _add,
+            child: const Text('Add'),
+          ),
+        ],
       ),
     );
   }
@@ -280,28 +240,31 @@ class WaterIntakeEntriesList extends ConsumerWidget {
       waterIntakeDayProvider((clientId: clientId, date: date)),
     );
     return state.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, _) => Center(child: Text('Could not load entries.')),
+      // The goal card above already shows that the day is loading or why it
+      // could not be loaded, with its Try again button.
+      loading: () => const SizedBox.shrink(),
+      error: (_, _) => const SizedBox.shrink(),
       data: (day) {
         if (day.entries.isEmpty) {
-          return const Center(
-            child: Text('No water logged yet. Add your first entry above.'),
+          return const FitEmptyState(
+            icon: Icons.water_drop_outlined,
+            title: 'No water logged yet',
+            message: 'Add your first entry above.',
           );
         }
-        return ListView.separated(
-          itemCount: day.entries.length,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          separatorBuilder: (_, _) => const Divider(height: 1),
-          itemBuilder: (context, index) {
-            final entry = day.entries[index];
-            final time = TimeOfDay.fromDateTime(entry.recordedAt);
-            return ListTile(
-              leading: const Icon(Icons.water_drop_outlined),
-              title: Text('${entry.amountMl} ml'),
-              subtitle: Text('${time.format(context)} · ${entry.date}'),
-            );
-          },
+        return FitSettingsGroup(
+          title: 'Logged today',
+          children: [
+            for (final entry in day.entries)
+              ListTile(
+                leading: const Icon(Icons.water_drop_outlined),
+                title: Text('${entry.amountMl} ml'),
+                subtitle: Text(
+                  '${TimeOfDay.fromDateTime(entry.recordedAt).format(context)} '
+                  '· ${entry.date}',
+                ),
+              ),
+          ],
         );
       },
     );

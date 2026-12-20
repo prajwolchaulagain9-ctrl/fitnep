@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../widgets/ui/fitnep_ui.dart';
+
 Future<Set<int>?> showCopyPlanDay(
   BuildContext context, {
   required int sourceIndex,
@@ -33,7 +35,7 @@ class _CopyPlanDayDialogState extends State<_CopyPlanDayDialog> {
       scrollable: true,
       title: Text('Copy day ${widget.sourceIndex + 1}'),
       content: SizedBox(
-        width: 420,
+        width: AppLayout.dialogWidth,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -46,7 +48,7 @@ class _CopyPlanDayDialogState extends State<_CopyPlanDayDialog> {
             ),
             Wrap(
               spacing: 8,
-              runSpacing: 4,
+              runSpacing: 8,
               children: [
                 for (final (index, hasMeals) in days)
                   FilterChip(

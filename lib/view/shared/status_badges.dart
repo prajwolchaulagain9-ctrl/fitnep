@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../model/admin/client_entity.dart' as admin;
 import '../../model/authorization/assigned_client.dart';
+import '../../model/client/client_meal_record.dart';
 import '../../model/consultations/consultation.dart';
 import '../../model/health_assessment/client_intake.dart';
 import '../../model/nutrition/exchange_list.dart';
@@ -125,4 +126,22 @@ class AccountStatusChip extends StatelessWidget {
 FitTone exchangeListStatusTone(ExchangeListStatus status) => switch (status) {
   ExchangeListStatus.active => FitTone.success,
   ExchangeListStatus.archived => FitTone.neutral,
+};
+
+/// How the client reported one planned meal. Null means not reported yet.
+FitTone mealAdherenceTone(MealAdherenceStatus? status) => switch (status) {
+  MealAdherenceStatus.followed => FitTone.success,
+  MealAdherenceStatus.partlyFollowed => FitTone.warning,
+  MealAdherenceStatus.replaced => FitTone.info,
+  MealAdherenceStatus.skipped => FitTone.danger,
+  null => FitTone.neutral,
+};
+
+/// The icon beside a meal's status, so the states differ without colour.
+IconData mealAdherenceIcon(MealAdherenceStatus? status) => switch (status) {
+  MealAdherenceStatus.followed => Icons.check_circle_outline_rounded,
+  MealAdherenceStatus.partlyFollowed => Icons.adjust_rounded,
+  MealAdherenceStatus.replaced => Icons.swap_horiz_rounded,
+  MealAdherenceStatus.skipped => Icons.block_rounded,
+  null => Icons.schedule_rounded,
 };

@@ -5,12 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
-import '../../../widgets/app_page.dart';
 import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../repo/packages/package_repository.dart';
 import '../../../model/packages/payment_models.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
+import '../../shared/formats.dart';
 import '../widgets/package_card_header.dart';
 import '../widgets/payment_widgets.dart';
 
@@ -28,13 +29,13 @@ class CheckoutPage extends ConsumerWidget {
     final user = ref.watch(packageAccountProvider).asData?.value;
     final checkout = ref.watch(paymentCheckoutProvider);
 
-    return AppPage(
-      title: 'Checkout',
-      alignment: Alignment.topCenter,
-      child: checkout.when(
+    return Scaffold(
+      appBar: const FitAppBar(title: 'Checkout'),
+      body: checkout.when(
         skipLoadingOnRefresh: false,
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stack) => PackageLoadError(
+        loading: () => const FitLoadingState(),
+        error: (error, stack) => FitErrorState(
+          title: 'Checkout unavailable',
           message: packageErrorMessage(
             error,
             'We couldn’t load this checkout.',
@@ -45,15 +46,14 @@ class CheckoutPage extends ConsumerWidget {
             record == null ||
                 record.membershipId != membershipId ||
                 user == null
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('This checkout is no longer available.'),
-                  TextButton(
-                    onPressed: () => context.go(AppRoutes.clientMembership),
-                    child: const Text('View membership'),
-                  ),
-                ],
+            ? FitEmptyState(
+                icon: Icons.receipt_long_outlined,
+                title: 'Checkout unavailable',
+                message: 'This checkout is no longer available.',
+                action: OutlinedButton(
+                  onPressed: () => context.go(AppRoutes.clientMembership),
+                  child: const Text('View membership'),
+                ),
               )
             : _CheckoutForm(
                 key: ValueKey((
@@ -187,8 +187,7 @@ class _CheckoutFormState extends ConsumerState<_CheckoutForm> {
     final checkout = widget.checkout;
     final pending = checkout.paymentStatus == PaymentStatus.pending;
     final replacing = checkout.paymentStatus == PaymentStatus.rejected;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return FitPageScroll(
       children: [
         PackageCardHeader(
           packageName: checkout.package.name,
@@ -197,7 +196,7 @@ class _CheckoutFormState extends ConsumerState<_CheckoutForm> {
         const SizedBox(height: 16),
         Text('Full package price', style: theme.textTheme.labelLarge),
         Text(
-          packagePrice(checkout.amountNpr),
+          formatMoney(checkout.amountNpr),
           style: theme.textTheme.headlineMedium,
         ),
         const SizedBox(height: 16),
@@ -205,9 +204,9 @@ class _CheckoutFormState extends ConsumerState<_CheckoutForm> {
           reference: checkout.reference,
           qrPayload: checkout.qrPayload,
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: AppSpacing.section),
         if (pending) ...[
-          Text('Awaiting verification', style: theme.textTheme.titleLarge),
+          const SectionHeader(title: 'Awaiting verification'),
           const SizedBox(height: 8),
           const Text(
             'Your proof was submitted. An administrator will review it before your package is confirmed.',
@@ -226,9 +225,8 @@ class _CheckoutFormState extends ConsumerState<_CheckoutForm> {
             child: const Text('Refresh checkout'),
           ),
         ] else ...[
-          Text(
-            replacing ? 'Replace rejected proof' : 'Payment proof',
-            style: theme.textTheme.titleLarge,
+          SectionHeader(
+            title: replacing ? 'Replace rejected proof' : 'Payment proof',
           ),
           const SizedBox(height: 8),
           Text(
@@ -263,13 +261,19 @@ class _CheckoutFormState extends ConsumerState<_CheckoutForm> {
               _proof == null ? 'Choose proof image' : 'Change proof image',
             ),
           ),
-          if (_error != null) PackageLoadError(message: _error!),
+          if (_error case final error?) ...[
+            const SizedBox(height: AppSpacing.sm),
+            FitErrorText(error),
+          ],
           const SizedBox(height: 8),
           FilledButton(
             onPressed: _busy || _proof == null ? null : _submit,
             child: const Text('Submit proof for review'),
           ),
-          if (_busy) const LinearProgressIndicator(),
+          if (_busy) ...[
+            const SizedBox(height: AppSpacing.sm),
+            const LinearProgressIndicator(),
+          ],
         ],
       ],
     );

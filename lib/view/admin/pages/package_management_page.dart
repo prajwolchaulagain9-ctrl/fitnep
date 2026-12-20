@@ -1,16 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
-import '../../routes/app_routes.dart';
-import '../../packages/widgets/package_card_header.dart';
 import '../../../model/admin/package_entity.dart';
-import '../../../viewmodel/admin/package_management_controller.dart';
-import '../../../widgets/empty_state_widget.dart';
-import '../../../widgets/loading_message.dart';
-import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../../viewmodel/admin/package_management_controller.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../packages/widgets/package_card_header.dart';
+import '../../routes/app_routes.dart';
+import '../../shared/formats.dart';
 import '../../shared/status_badges.dart';
 
 class PackageManagementPage extends ConsumerWidget {
@@ -22,9 +20,8 @@ class PackageManagementPage extends ConsumerWidget {
     final controller = ref.read(packageManagementControllerProvider.notifier);
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text('Package Management'),
+      appBar: FitAppBar(
+        title: 'Package management',
         actions: [
           IconButton(
             tooltip: 'Package approvals',
@@ -52,8 +49,9 @@ class PackageManagementPage extends ConsumerWidget {
                   AppRoutes.adminCreatePackage,
                 );
                 if (packageName != null && context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('$packageName was created.')),
+                  ScaffoldMessenger.of(context).showMessage(
+                    '$packageName was created.',
+                    tone: FitTone.success,
                   );
                 }
               },
@@ -73,42 +71,30 @@ class _PackageListBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (state.isLoading && state.packages.isEmpty) {
-      return LoadingMessage(
-        message: 'Loading packages...',
-        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
-      );
-    }
-    if (state.errorMessage != null && state.packages.isEmpty) {
-      return FitErrorState(
-        icon: Icons.cloud_off_rounded,
-        title: 'Failed to load packages',
-        message: state.errorMessage!,
-        onRetry: onRefresh,
-      );
-    }
-    if (state.packages.isEmpty) {
-      return const EmptyStateWidget(
+    final packages = state.packages;
+    if (packages.isEmpty) {
+      if (state.isLoading) {
+        return const FitLoadingState(label: 'Loading packages...');
+      }
+      if (state.errorMessage case final message?) {
+        return FitErrorState(
+          icon: Icons.cloud_off_rounded,
+          title: 'Failed to load packages',
+          message: message,
+          onRetry: onRefresh,
+        );
+      }
+      return const FitEmptyState(
         icon: Icons.inventory_2_outlined,
         title: 'No packages yet',
-        subtitle: 'Create the first fitness package for FitNep customers.',
+        message: 'Create the first fitness package for FitNep customers.',
       );
     }
-
-    return RefreshIndicator(
+    return FitPageList.builder(
       onRefresh: onRefresh,
-      child: ListView.separated(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          12,
-          16,
-          96 + MediaQuery.paddingOf(context).bottom,
-        ),
-        itemCount: state.packages.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 12),
-        itemBuilder: (context, index) =>
-            _PackageCard(package: state.packages[index]),
-      ),
+      hasFab: true,
+      itemCount: packages.length,
+      itemBuilder: (context, index) => _PackageCard(package: packages[index]),
     );
   }
 }
@@ -118,191 +104,122 @@ class _PackageCard extends ConsumerWidget {
 
   const _PackageCard({required this.package});
 
+  Future<void> _edit(BuildContext context) async {
+    final updated = await context.push<PackageEntity>(
+      AppRoutes.adminEditPackage(package.id),
+      extra: package,
+    );
+    if (updated != null && context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showMessage('${updated.name} was updated.', tone: FitTone.success);
+    }
+  }
+
+  Future<void> _toggleActive(
+    BuildContext context,
+    PackageManagementController controller,
+  ) async {
+    final willDeactivate = package.isActive;
+    final confirmed = await confirmAction(
+      context,
+      title: willDeactivate ? 'Deactivate package?' : 'Reactivate package?',
+      message: willDeactivate
+          ? 'Customers will no longer see "${package.name}" in the package '
+                'list. Existing purchases will remain intact.'
+          : 'Customers will be able to see and purchase "${package.name}" '
+                'again.',
+      confirmLabel: willDeactivate ? 'Deactivate' : 'Reactivate',
+      destructive: willDeactivate,
+    );
+    if (!confirmed || !context.mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await controller.setPackageActiveStatus(
+        id: package.id,
+        isActive: !package.isActive,
+      );
+      if (!context.mounted) return;
+      messenger.showMessage(
+        willDeactivate
+            ? '${package.name} was deactivated.'
+            : '${package.name} was reactivated.',
+        tone: FitTone.success,
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      messenger.showMessage(
+        friendlyErrorMessage(error, action: 'update the package'),
+        tone: FitTone.danger,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.read(packageManagementControllerProvider.notifier);
     final isSaving = ref.watch(
       packageManagementControllerProvider.select((s) => s.isSaving),
     );
-
-    final currency = NumberFormat.currency(
-      locale: 'en_NP',
-      symbol: 'NPR ',
-      decimalDigits: package.price % 1 == 0 ? 0 : 2,
-    );
-
-    // Inactive packages are marked by their status pill rather than faded,
-    // so their text keeps full contrast.
-    final toggleTone = fitToneColors(
-      context,
-      package.isActive ? FitTone.danger : FitTone.success,
-    ).foreground;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final months = package.durationMonths;
     return FitCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: AppSpacing.md,
         children: [
+          // Inactive packages are marked by their status pill rather than
+          // faded, so their text keeps full contrast.
           PackageCardHeader(
             packageName: package.name,
             active: package.isActive,
-            titleStyle: Theme.of(context).textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.w700),
             subtitle: Text(
-              package.durationMonths == null
+              months == null
                   ? 'Goal-based'
-                  : '${package.durationMonths} ${package.durationMonths == 1 ? 'month' : 'months'}',
-              style: Theme.of(context).textTheme.bodySmall,
+                  : '$months ${months == 1 ? 'month' : 'months'}',
+              style: theme.textTheme.bodySmall,
             ),
-            trailing: Wrap(
-              spacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                StatusChip(
-                  label: package.isActive ? 'Active' : 'Inactive',
-                  tone: catalogueStatusTone(active: package.isActive),
-                ),
-                Text(
-                  currency.format(package.price),
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.primary,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
+            trailing: StatusChip(
+              label: package.isActive ? 'Active' : 'Inactive',
+              tone: catalogueStatusTone(active: package.isActive),
             ),
           ),
-          const SizedBox(height: 14),
-          const Divider(),
-          const SizedBox(height: 12),
+          Text(
+            formatMoney(package.price),
+            style: theme.textTheme.titleLarge?.copyWith(color: colors.primary),
+          ),
           Text(
             package.featureDescription,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 14),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 8,
-            runSpacing: 8,
+          FitButtonRow(
             children: [
-              // Edit button
-              OutlinedButton.icon(
-                onPressed: isSaving
-                    ? null
-                    : () async {
-                        final updated = await context.push<PackageEntity>(
-                          AppRoutes.adminEditPackage(package.id),
-                          extra: package,
-                        );
-                        if (updated != null && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('${updated.name} was updated.'),
-                            ),
-                          );
-                        }
-                      },
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('Edit'),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                ),
-              ),
-              // Deactivate / Activate button
               TextButton.icon(
+                style: package.isActive
+                    ? TextButton.styleFrom(foregroundColor: colors.error)
+                    : null,
                 onPressed: isSaving
                     ? null
-                    : () => _confirmToggleActive(context, controller, package),
+                    : () => _toggleActive(context, controller),
                 icon: Icon(
                   package.isActive
                       ? Icons.block_rounded
                       : Icons.check_circle_outline_rounded,
-                  size: 16,
-                  color: toggleTone,
                 ),
-                label: Text(
-                  package.isActive ? 'Deactivate' : 'Reactivate',
-                  style: TextStyle(color: toggleTone),
-                ),
+                label: Text(package.isActive ? 'Deactivate' : 'Reactivate'),
+              ),
+              OutlinedButton.icon(
+                onPressed: isSaving ? null : () => _edit(context),
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('Edit'),
               ),
             ],
           ),
         ],
       ),
     );
-  }
-
-  Future<void> _confirmToggleActive(
-    BuildContext context,
-    PackageManagementController controller,
-    PackageEntity package,
-  ) async {
-    final willDeactivate = package.isActive;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          willDeactivate ? 'Deactivate Package?' : 'Reactivate Package?',
-        ),
-        content: Text(
-          willDeactivate
-              ? 'Customers will no longer see "${package.name}" in the package list. '
-                    'Existing purchases will remain intact.'
-              : 'Customers will be able to see and purchase "${package.name}" again.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: willDeactivate
-                  ? Theme.of(ctx).colorScheme.error
-                  : null,
-              foregroundColor: willDeactivate
-                  ? Theme.of(ctx).colorScheme.onError
-                  : null,
-              minimumSize: Size.zero,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(willDeactivate ? 'Deactivate' : 'Reactivate'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !context.mounted) return;
-
-    try {
-      await controller.setPackageActiveStatus(
-        id: package.id,
-        isActive: !package.isActive,
-      );
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              willDeactivate
-                  ? '${package.name} was deactivated.'
-                  : '${package.name} was reactivated.',
-            ),
-          ),
-        );
-      }
-    } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              friendlyErrorMessage(error, action: 'update the package'),
-            ),
-          ),
-        );
-      }
-    }
   }
 }

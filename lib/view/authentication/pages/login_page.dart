@@ -8,6 +8,7 @@ import '../../../widgets/legal_links.dart';
 import '../../../widgets/password_form_field.dart';
 import '../../../repo/authentication/password_recovery_service.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../widgets/google_sign_in_button.dart';
 import 'password_recovery_pages.dart';
 
@@ -103,7 +104,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 decoration: const InputDecoration(
                   labelText: 'Email address',
                   hintText: 'you@example.com',
-                  prefixIcon: Icon(Icons.mail_outline),
+                  prefixIcon: Icon(Icons.mail_outline_rounded),
                 ),
                 validator: PasswordRecoveryService.emailError,
                 onChanged: (_) => _clearError(),
@@ -128,7 +129,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 runSpacing: 4,
                 children: [
                   InkWell(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: AppRadius.medium,
                     onTap: busy ? null : () => _setRememberMe(!_rememberMe),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,

@@ -145,12 +145,24 @@ function planState(statuses: readonly PlanStatus[]): OnboardingStepState {
  * enabled nutrition-record sharing, matching the existing assigned-client list.
  */
 export async function readClientOnboardingProgress(
-  db: Firestore, clientId: string, { respectSharing = false, transaction }: {
+  db: Firestore, clientId: string, options: {
     respectSharing?: boolean; transaction?: Transaction;
   } = {},
 ): Promise<ClientOnboardingProgress> {
+  return (await readClientOnboardingOverview(db, clientId, options)).progress;
+}
+
+/**
+ * Onboarding progress plus the number of diet plans read for it: null when
+ * sharing is respected and the client does not share nutrition records.
+ */
+export async function readClientOnboardingOverview(
+  db: Firestore, clientId: string, { respectSharing = false, transaction }: {
+    respectSharing?: boolean; transaction?: Transaction;
+  } = {},
+): Promise<{ progress: ClientOnboardingProgress; planCount: number | null }> {
   if (!transaction) {
-    return db.runTransaction(tx => readClientOnboardingProgress(db, clientId, {
+    return db.runTransaction(tx => readClientOnboardingOverview(db, clientId, {
       respectSharing, transaction: tx,
     }), { readOnly: true });
   }
@@ -162,12 +174,13 @@ export async function readClientOnboardingProgress(
     readOnboardingRecords(db, clientId, transaction, shared),
     shared ? readOnboardingPlans(db, clientId, transaction) : [],
   ]);
-  return deriveClientOnboardingProgress({
+  const progress = deriveClientOnboardingProgress({
     ...records.facts,
     registered: account.exists && account.get("role") === "client" && account.get("account_status") === "active",
     planStatuses: plans.map(plan => onboardingPlanStatus(plan, records.publicationAfter)),
     shared,
   });
+  return { progress, planCount: shared ? plans.length : null };
 }
 
 export async function readOnboardingRecords(
