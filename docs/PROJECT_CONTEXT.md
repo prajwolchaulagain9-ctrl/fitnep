@@ -1,6 +1,6 @@
 # FitNEP project context
 
-Last updated: 2026-12-19
+Last updated: 2026-12-20
 
 ## Repository state
 
@@ -10,9 +10,8 @@ Last updated: 2026-12-19
   and must be kept; `stash@{0}` is the backup made before the 2026-12-18
   development sync and `stash@{1}` the US21 Phases 1–5 backup.
 - 2026-12-18: `barsha` was fast-forwarded to `origin/development`
-  (`77fb75c`) and the uncommitted work re-applied on top. That work and
-  Fixes 1–3 are still uncommitted (see "Development sync and allergy
-  fixes").
+  (`77fb75c`) and the work in progress re-applied on top (see
+  "Development sync and allergy fixes").
 - `origin/development` was pulled into `barsha` (development integration
   HEAD `03c8a69`) and the US21 work re-applied on top of it (2026-12-09).
 - Phase 5D and the intake/admin fixes are committed (`a4895ae`, `b8070ef`,
@@ -33,6 +32,9 @@ Last updated: 2026-12-19
   follow-up and `7af4744` Phase C Step 1 (Support Chat consent). Then
   `1b6d741` D2b dietitian dashboard summary endpoint (backend) and
   `c776d92` D2a dietitian Home redesign.
+- 2026-12-20: the work above is committed locally as `cac5dd2` (backend),
+  `65c41d1` (app) and `04c8dfb` (documentation). The UI standardization
+  (see "One design system") comes after it.
 - Do not commit: `.scratch_emulators/`, all `firebase-export-*` folders,
   `US-20-reference/`.
 
@@ -530,6 +532,33 @@ changes, backfill, migration or app screens (B6–B8, Phase C).
   locked fallback, visibility under both consents, hidden-photo paging,
   damaged records, cursor tampering and cross-client cursors, staff state
   values, legacy text messages without `type` and malformed ones). Results: development log, 2026-12-12.
+
+## One design system (2026-12-20)
+
+Every role uses one theme, one set of components and one set of layouts.
+[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) is the guide. The phase summaries below
+describe each phase as it was built; where they differ from that page, for
+example on the old side menu, that page is right.
+
+- Tokens: `lib/view/theme/app_tokens.dart` (spacing, corners, widths, sizes,
+  motion) beside the colours and control styles in `app_theme.dart`.
+- Components: `lib/widgets/ui/`, including page frames (`FitPageList`,
+  `FitPageScroll`), `FitAppBar`, notices, details rows, dialogs, sheets and
+  messages. Shared app parts are in `lib/view/shared/`.
+- Role workspaces share `RoleHomeScaffold`, `RoleGreeting` and
+  `WorkspaceTabBar`. Tabs, pages and permissions are unchanged.
+- Admin management pages open from the admin Home, listed in `role_menu.dart`.
+  The side menu and `RoleHomePage` are gone.
+- `test/widgets/design_system_test.dart` fails when a screen uses its own
+  colours, corners, spacing, text sizes, cards, app bars, messages or sheets.
+- The admin sample data (`AdminLocalDatasource`) moved to `test/support/`,
+  because only tests use it.
+- Kept although unused: the staff weight pages (`staff_enter_weight_page.dart`,
+  `staff_request_weight_update_page.dart` and their controllers; no route or
+  backend) and `PrivacyPolicyPage.review` (an older consent screen). The owner
+  decides about both.
+- Not changed: backend, Firebase configuration, rules, permissions, payloads
+  and business rules.
 
 ## Dashboard redesign roadmap (owner decisions, 2026-12-13)
 
@@ -1031,7 +1060,7 @@ date, and clients see all their published plans.
 
 ## Diet Plan Builder, account menu and back navigation (2026-12-18) summary
 
-Owner-approved three-stage UI/UX work, uncommitted. The backend changes are
+Owner-approved three-stage UI/UX work. The backend changes are
 limited to the new shared template library.
 
 ### Stage 1: one Diet Plan Builder
@@ -1129,9 +1158,9 @@ limited to the new shared template library.
 
 ## Development sync and allergy fixes (2026-12-18 to 2026-12-19) summary
 
-`origin/development` (`77fb75c`) was combined with the uncommitted builder,
+`origin/development` (`77fb75c`) was combined with the builder,
 template, navigation and staff work, then audited. Fixes 1–3 below followed.
-All of it is uncommitted.
+All of it is in `cac5dd2`, `65c41d1` and `04c8dfb`.
 
 ### Allergy and dietary-restriction workflow
 

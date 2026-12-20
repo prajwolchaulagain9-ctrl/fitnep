@@ -304,7 +304,6 @@ and device sign-in validation remain deployment steps, not emulator results.
 - `lib/view/authorization/pages/assigned_clients_page.dart`
 - `lib/view/authorization/pages/client_records_page.dart`
 - `lib/view/authorization/pages/profile_page.dart`
-- `lib/view/authorization/pages/role_home_page.dart`
 - `lib/view/authorization/pages/user_management_page.dart`
 - `test/support/denied_permission_repository.dart`
 - `test/support/empty_notifications.dart`
@@ -340,7 +339,7 @@ and device sign-in validation remain deployment steps, not emulator results.
 - `lib/view/routes/route_access_gate.dart`
 - `lib/repo/shared/api_client.dart`
 - `lib/repo/shared/api_client_provider.dart`
-- `lib/repo/admin/admin_local_datasource.dart`
+- `test/support/admin_local_datasource.dart` (sample data for tests only)
 - `lib/model/admin/client_model.dart`
 - `lib/repo/admin/admin_repository_impl.dart`
 - `lib/model/admin/audit_log_entity.dart`

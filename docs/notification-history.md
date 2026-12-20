@@ -2,7 +2,7 @@
 
 Open the dashboard bell or the **Notifications** tab to see the existing inbox.
 Tapping a reminder marks it read and opens Meals or **BMI and weight**.
-**Mark All as Read** applies to both reminders and existing inbox
+**Mark all as read** applies to both reminders and existing inbox
 notifications. The inbox refreshes when opened or resumed and on pull to refresh.
 
 Android records a reminder only after it confirms the matching notification is
@@ -27,7 +27,7 @@ overwrite an existing row or reset its read state.
    Android notification tray, reopen history and check title, text, local time,
    newest-first ordering, and unread state.
 3. Tap each reminder and verify its destination and read state. Deliver another,
-   use **Mark All as Read**, restart FitNep, and verify the read state persists.
+   use **Mark all as read**, restart FitNep, and verify the read state persists.
 4. Repeat with a meal logged before the alarm and with notifications denied or a
    reminder type disabled. Verify the suppressed reminders never enter history.
 5. Sign in as another customer and verify the first customer's rows aren't

@@ -2,7 +2,36 @@
 
 Newest entries first.
 
-## 2026-12-19 — Development sync and allergy Fixes 1–3 (uncommitted)
+## 2026-12-20 — One design system for the whole app
+
+Guide: `docs/DESIGN_SYSTEM.md`. Summary in `docs/PROJECT_CONTEXT.md`
+("One design system").
+
+Completed:
+
+- Layout tokens (`app_tokens.dart`) and shared components for pages, app bars,
+  cards, notices, forms, states, dialogs, sheets and messages.
+- All client, staff, dietitian, admin, sign-in and set-up screens use them.
+- The four role Homes and bottom bars share one implementation.
+- Removed duplicates and screens that nothing opened: the old role Home and
+  side menu, the "under development" page, the first health form, old
+  enrolment, journey, focus and plan cards, and second versions of the empty
+  state, loading, status badge and package chip.
+- The test for the first health form was removed together with that form, which
+  the app never opened. The current intake editor has its own tests.
+- Labels changed: "Logout" is "Sign out" on the access page, "Partly Followed"
+  is "Partly followed", and dates and amounts have one format.
+- New tests: `design_system_test.dart` and more in `fitnep_ui_test.dart`.
+
+Verification: `flutter analyze` and the format check are clean and 1163
+Flutter tests pass. `saved_plan_startup_test.dart` and
+`authentication_flow_test.dart`, which have hung in full runs, were run on
+their own and pass (16 tests). Main
+screens of every role were checked as rendered images from the tests at phone
+size. Backend tests were not repeated because no backend file changed. Not
+tested on a phone.
+
+## 2026-12-19 — Development sync and allergy Fixes 1–3
 
 Details in `docs/PROJECT_CONTEXT.md` (Development sync and allergy fixes).
 
@@ -97,7 +126,7 @@ Details in `docs/PROJECT_CONTEXT.md` (US41 progress charts).
   and 110 other emulator tests pass. Tested by the owner on an Android
   phone. Task 7: documentation only.
 
-## 2026-12-16 — Photo upload 500 under contention (uncommitted)
+## 2026-12-16 — Photo upload 500 under contention
 
 Details in `docs/PROJECT_CONTEXT.md` (Staff S1 audit).
 
@@ -110,7 +139,7 @@ Details in `docs/PROJECT_CONTEXT.md` (Staff S1 audit).
   triggers; trigger suite twice, 337 pass and 2 skipped each; RBAC 110/110;
   other emulator files 110/110; `npm test` 294 pass.
 
-## 2026-12-16 — Staff S1 audit and client Support Chat (uncommitted)
+## 2026-12-16 — Staff S1 audit and client Support Chat
 
 Details in `docs/PROJECT_CONTEXT.md` (Staff S1 audit).
 
@@ -131,7 +160,7 @@ Details in `docs/PROJECT_CONTEXT.md` (Staff S1 audit).
   photo contention problem (500 instead of 503), still open. Not yet tested on
   a device.
 
-## 2026-12-16 — S1: staff dashboard redesign (uncommitted)
+## 2026-12-16 — S1: staff dashboard redesign
 
 Details in `docs/PROJECT_CONTEXT.md` (Staff S1). Frontend only.
 
