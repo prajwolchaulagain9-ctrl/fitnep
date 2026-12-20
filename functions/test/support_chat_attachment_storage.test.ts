@@ -109,3 +109,28 @@ it("stores only validated bytes under an authenticated, server-derived Cloudinar
   deliveryType = "upload";
   await assert.rejects(storage.write("b".repeat(64), "Photo.png", "image/png", await png()), attachmentError(503));
 });
+
+it("confirms existing private Cloudinary assets on upload retry", async t => {
+  const assetId = "c".repeat(64);
+  const publicId = `fitnep-chat-attachment-${assetId}.png`;
+  let remotePublicId = publicId;
+  t.mock.method(cloudinary.uploader, "upload_stream", (_options: UploadApiOptions, done: UploadResponseCallback) => {
+    const stream = new PassThrough();
+    stream.resume();
+    stream.once("end", () => done(undefined, { existing: true } as unknown as Parameters<UploadResponseCallback>[1]));
+    return stream;
+  });
+  t.mock.method(cloudinary.api, "resource", async (id: string, options: { type: string; resource_type: string }) => {
+    assert.equal(id, publicId);
+    assert.equal(options.type, "authenticated");
+    assert.equal(options.resource_type, "raw");
+    return { public_id: remotePublicId, resource_type: "raw", type: "authenticated", bytes: 321 };
+  });
+  const storage = cloudinarySupportChatAttachmentStorageFromEnv("cloudinary://test-key:test-secret@fitnep-example")!;
+  const bytes = await png();
+  assert.deepEqual(await storage.write(assetId, "Care.png", "image/png", bytes), {
+    file_name: "Care.png", content_type: "image/png", size_bytes: 321,
+  });
+  remotePublicId = "wrong-id";
+  await assert.rejects(storage.write(assetId, "Care.png", "image/png", bytes), attachmentError(503));
+});

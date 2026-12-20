@@ -69,8 +69,9 @@ export class SupportChatUnavailableError extends SupportChatError {
 export const supportChatErrors = {
   locked: () => new SupportChatError(409, "support-chat-locked",
     "Support Chat opens after your first diet plan is published."),
-  requestConflict: () => new SupportChatError(409, "request-conflict",
-    "This message was already sent with different text."),
+  requestConflict: (type: "text" | "attachment" = "text") => new SupportChatError(409, "request-conflict",
+    type === "attachment" ? "This upload ID is already in use for a different attachment."
+      : "This message was already sent with different text."),
   /** Only from the sender's committed rate log, never from transaction contention. */
   rateLimited: (retryAfterSeconds: number) => new SupportChatError(429, "rate-limited",
     "You are sending messages too quickly. Wait a moment and try again.",

@@ -23,6 +23,8 @@ import { requireClientScheduledMeal, readMealEditHistory } from "../src/client_d
 import { PermissionDeniedError } from "../src/authorization_policy";
 import { PrivateRecordAuthorizationError } from "../src/nutrition_record_access_service";
 import { SupportChatService } from "../src/support_chat";
+import { maxSupportChatAttachmentBytes, SupportChatAttachmentError, type SupportChatAttachmentStorage }
+  from "../src/support_chat_attachment_storage";
 import { mealPhotoMessageRecord, messageFingerprint, supportChatMessageId, supportChatPhotoMessageId }
   from "../src/support_chat_messages";
 import { firstValidPublication } from "../src/support_chat_unlock";
@@ -4082,6 +4084,135 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   // Meal photos in Support Chat (B5 step 2): every new meal-photo record gets one message in the same commit.
   const chatPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=", "base64");
+  function chatAttachmentApi(write: SupportChatAttachmentStorage["write"]) {
+    return request(createNotificationApp({ ...createFitnepDependencies(auth, db), chatAttachmentStorage: { write } }));
+  }
+
+  const sendAttachment = (target: ReturnType<typeof chatAttachmentApi>, uid: string, key: string,
+    name = "Care notes.png", bytes = chatPng) =>
+    target.post("/support-chat/client/attachments").set(bearer(uid)).set("X-FitNep-Upload-Id", key)
+      .set("X-FitNep-File-Name", encodeURIComponent(name)).type("image/png").send(bytes);
+
+  it("sends a Support Chat attachment exactly once and leaves older clients' history compatible", async () => {
+    await openChat();
+    const writes: string[] = [];
+    const media = chatAttachmentApi(async (id, fileName, contentType, bytes) => {
+      writes.push(id);
+      assert.equal(contentType, "image/png");
+      return { file_name: fileName, content_type: "image/png", size_bytes: bytes.length };
+    });
+    const key = newChatRequestId();
+    const text = (await sendChat("staff", "Care notes", key).expect(201)).body.data.message;
+    const first = (await sendAttachment(media, "staff", key, "आहार.png").expect("Cache-Control", "no-store").expect(201))
+      .body.data.message;
+    const replay = (await sendAttachment(media, "staff", key, "आहार.png").expect(200)).body.data.message;
+    assert.deepEqual(first, {
+      id: first.id, type: "attachment", sender_id: "staff", sender_role: "staff", sender_name: "FitNep staff",
+      created_at: first.created_at, attachment: { file_name: "आहार.png", content_type: "image/png", size_bytes: chatPng.length },
+    });
+    assert.deepEqual(replay, first);
+    for (const [name, bytes] of [["Changed.png", chatPng], ["आहार.png", Buffer.from("different")]] as const) {
+      assert.deepEqual((await sendAttachment(media, "staff", key, name, bytes).expect(409)).body, {
+        code: "request-conflict", error: "This upload ID is already in use for a different attachment.",
+      });
+    }
+    assert.equal(writes.length, 1);
+    const stored = await storedMessages();
+    assert.deepEqual(stored.map(doc => doc.id), [text.id, first.id]);
+    assert.equal(stored[1]!.get("attachment_asset_id"), writes[0]);
+    assert.equal((await db.doc("conversations/client").get()).get("message_count"), 2);
+    assert.equal((await db.doc("support_chat_rate_limits/staff").get()).get("sent_at").length, 2);
+    const audits = await sentAudits();
+    assert.deepEqual(audits.map(doc => doc.get("record_ids")[0]).sort(), [text.id, first.id].sort());
+    assert(!JSON.stringify(audits.map(doc => doc.data())).includes("आहार.png"));
+    assert.deepEqual((await chatHistory("client").expect(200)).body.data.messages, [text]);
+    assert.deepEqual((await chatHistory("client", { include_attachments: "true" }).expect(200)).body.data.messages,
+      [text, first]);
+  });
+
+  it("recovers a Support Chat attachment after lost storage confirmation without duplicating the file", async () => {
+    await openChat();
+    const assets = new Set<string>();
+    const writes: string[] = [];
+    const media = chatAttachmentApi(async (id, fileName, _contentType, bytes) => {
+      writes.push(id);
+      if (!assets.has(id)) {
+        assets.add(id);
+        throw new SupportChatAttachmentError(503, "Attachment storage is temporarily unavailable.");
+      }
+      return { file_name: fileName, content_type: "image/png", size_bytes: bytes.length };
+    });
+    const key = newChatRequestId();
+    await sendAttachment(media, "client", key).expect(503);
+    await assertNoChatWrites(false);
+    await sendAttachment(media, "client", key, "Changed.png").expect(409);
+    await sendAttachment(media, "client", key).expect(201);
+    await sendAttachment(media, "client", key).expect(200);
+    assert.equal(writes.length, 2);
+    assert.equal(assets.size, 1);
+    assert.equal((await storedMessages()).length, 1);
+    assert.equal((await sentAudits()).length, 1);
+    assert.equal((await db.doc("support_chat_rate_limits/client").get()).get("sent_at").length, 1);
+    assert((await db.collection("conversations/client/attachment_uploads").get()).empty);
+  });
+
+  it("guards a concurrent Support Chat attachment send and checks sharing again before publishing", async () => {
+    await openChat();
+    let markStarted!: () => void;
+    let finishUpload!: () => void;
+    const started = new Promise<void>(resolve => { markStarted = resolve; });
+    const uploading = new Promise<void>(resolve => { finishUpload = resolve; });
+    let writes = 0;
+    const media = chatAttachmentApi(async (_id, fileName, _contentType, bytes) => {
+      writes++;
+      markStarted();
+      await uploading;
+      return { file_name: fileName, content_type: "image/png", size_bytes: bytes.length };
+    });
+    const key = newChatRequestId();
+    const first = sendAttachment(media, "client", key).then(result => result);
+    await Promise.race([started, first.then(result => assert.fail(`Upload did not start: ${result.status}.`))]);
+    try {
+      const duplicate = await sendAttachment(media, "client", key).expect("Retry-After", "1").expect(503);
+      assert.equal(duplicate.body.code, "support-chat-busy");
+      await request(api).patch("/privacy/preferences").set(bearer("client"))
+        .send({ share_support_chat: false }).expect(200);
+    } finally {
+      finishUpload();
+      await first;
+    }
+    assert.equal((await first).body.code, "support-chat-sharing-required");
+    assert.equal(writes, 1);
+    await assertNoChatWrites(false);
+    await sendAttachment(media, "client", key).expect(403);
+    assert.equal(writes, 1);
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_support_chat: true }).expect(200);
+    await sendAttachment(media, "client", key).expect(201);
+    await sendAttachment(media, "client", key).expect(200);
+    assert.equal((await storedMessages()).length, 1);
+  });
+
+  it("rejects unauthorized, locked and oversized Support Chat attachment requests before storage", async () => {
+    let writes = 0;
+    const media = chatAttachmentApi(async () => {
+      writes++;
+      throw new Error("Storage must not be called.");
+    });
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_support_chat: true }).expect(200);
+    const key = newChatRequestId();
+    assert.equal((await sendAttachment(media, "client", key).expect(409)).body.code, "support-chat-locked");
+    await openChat([]);
+    for (const uid of ["other", "dietitian", "staff", "ceo"]) {
+      denied(await sendAttachment(media, uid, key));
+    }
+    await sendAttachment(media, "client", key, "Large.png", Buffer.alloc(maxSupportChatAttachmentBytes + 1))
+      .expect(413);
+    assert.equal(writes, 0);
+    await assertNoChatWrites(false);
+  });
+
   const otherPng = (index: number) => Buffer.concat([chatPng, Buffer.from([index])]);
   const scheduledPhoto = (key: string, meal: object, bytes = chatPng, target = request(api)) =>
     target.post("/clients/client/records/meal-photos/scheduled").set(bearer("client"))

@@ -122,6 +122,7 @@ const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/support-chat\/([^/]+)$/, "use_support_chat"],
   ["GET", /^\/support-chat\/([^/]+)\/messages$/, "use_support_chat"],
   ["POST", /^\/support-chat\/([^/]+)\/messages$/, "use_support_chat"],
+  ["POST", /^\/support-chat\/([^/]+)\/attachments$/, "use_support_chat"],
 ];
 // Express routes are case-insensitive, accept one trailing slash, and use GET
 // handlers for HEAD. Match those semantics without changing record-ID casing.

@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
-import { v2 as cloudinary } from "cloudinary";
+import { v2 as cloudinary, type UploadApiResponse } from "cloudinary";
 import sharp from "sharp";
 
 import { cloudinaryCredentialsFromEnv, type CloudinaryCredentials } from "./cloudinary_photo_storage";
@@ -99,14 +99,18 @@ function preparePdf(bytes: Buffer): Promise<Buffer> {
   });
 }
 
-export class CloudinarySupportChatAttachmentStorage {
+export interface SupportChatAttachmentStorage {
+  write(assetId: string, fileName: string, contentType: string, body: Buffer): Promise<SupportChatAttachmentDetails>;
+}
+
+export class CloudinarySupportChatAttachmentStorage implements SupportChatAttachmentStorage {
   constructor(private readonly credentials: CloudinaryCredentials) {}
 
-  async write(messageId: string, fileName: unknown, contentType: unknown, body: unknown): Promise<SupportChatAttachmentDetails> {
-    if (!/^[a-f0-9]{64}$/.test(messageId)) throw unavailable();
+  async write(assetId: string, fileName: unknown, contentType: unknown, body: unknown): Promise<SupportChatAttachmentDetails> {
+    if (!/^[a-f0-9]{64}$/.test(assetId)) throw unavailable();
     const { bytes, details } = await prepareSupportChatAttachment(fileName, contentType, body);
-    const publicId = `fitnep-chat-attachment-${messageId}.${supportChatAttachmentExtensions[details.content_type]}`;
-    await new Promise<void>((resolve, reject) => {
+    const publicId = `fitnep-chat-attachment-${assetId}.${supportChatAttachmentExtensions[details.content_type]}`;
+    const result = await new Promise<UploadApiResponse>((resolve, reject) => {
       const upload = cloudinary.uploader.upload_stream({
         ...this.credentials,
         // Raw storage preserves the validated bytes, including PDFs.
@@ -119,16 +123,24 @@ export class CloudinarySupportChatAttachmentStorage {
         timeout: 12_000,
         disable_promises: true,
       }, (error, result) => {
-        if (error || result?.public_id !== publicId || result.type !== "authenticated" ||
-            result.resource_type !== "raw" || result.bytes !== bytes.length) {
-          reject(unavailable());
-        } else {
-          resolve();
-        }
+        if (error || !result) reject(unavailable());
+        else resolve(result);
       });
       upload.on("error", () => reject(unavailable()));
       upload.end(bytes);
     }).catch(() => { throw unavailable(); });
+    const confirmed = (asset: UploadApiResponse) =>
+      asset.public_id === publicId && asset.type === "authenticated" && asset.resource_type === "raw" &&
+      Number.isSafeInteger(asset.bytes) && asset.bytes > 0 && asset.bytes <= maxSupportChatAttachmentBytes;
+    if (result.existing === true) {
+      // Some existing-asset responses omit details. Confirm them through the private Admin API.
+      const asset = confirmed(result) ? result : await cloudinary.api.resource(publicId, {
+        ...this.credentials, resource_type: "raw", type: "authenticated", timeout: 12_000,
+      }).catch(() => { throw unavailable(); });
+      if (!asset || !confirmed(asset)) throw unavailable();
+      return { ...details, size_bytes: asset.bytes };
+    }
+    if (!confirmed(result) || result.bytes !== bytes.length) throw unavailable();
     return details;
   }
 }

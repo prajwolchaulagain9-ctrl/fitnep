@@ -820,7 +820,7 @@ export class SupportChatMessageService {
 }
 
 /** The stored message count; conversations created before messages existed have none. */
-function messageCount(conversation: DocumentData): number {
+export function messageCount(conversation: DocumentData): number {
   const count = conversation.message_count;
   if (count === undefined) return 0;
   if (!Number.isSafeInteger(count) || count < 0) throw new SupportChatUnavailableError();

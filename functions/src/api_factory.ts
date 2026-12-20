@@ -23,6 +23,7 @@ import { FirestoreClientIntakeRepository } from "./firestore_client_intake_repos
 import { cloudinaryPhotoStorageFromEnv, PhotoMimeType, PrivatePhotoStorage } from "./cloudinary_photo_storage";
 import { CheckoutPayments } from "./checkout_payments";
 import { PrivateRecordsError } from "./private_records";
+import { cloudinarySupportChatAttachmentStorageFromEnv } from "./support_chat_attachment_storage";
 
 // Reusable Express handler for the existing Firebase function or a Node serverless
 // host. Credentials come from that host's trusted environment, never Flutter.
@@ -45,6 +46,7 @@ export function createFitnepDependencies(auth: Auth, db: Firestore, photoStorage
     auditWriter,
     authVerifier: new FirebaseAuthVerifier(accounts), notificationRepository, staffAccountRepository,
     privacyPreferencesRepository: preferences, privateRecordsStore: new FirestorePrivateRecordsStore(db, preferences, auditWriter, privatePhotoStorage),
+    chatAttachmentStorage: emulator ? undefined : cloudinarySupportChatAttachmentStorageFromEnv(),
     packageService, packageRepository: new FirestorePackageRepository(db),
     checkoutPayments: new CheckoutPayments(db, packageService, auditWriter, proofStorage),
     purchaseRepository: new FirestorePurchaseRepository(db),

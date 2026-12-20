@@ -1,4 +1,4 @@
-import { Router, Request, Response, NextFunction } from "express";
+import { raw, Router, Request, Response, NextFunction } from "express";
 import { FieldPath, Timestamp, Transaction } from "firebase-admin/firestore";
 import { PrivateRecordsError, PrivateRecordsStore } from "./private_records";
 import { HealthReadTarget, healthAuditTarget } from "./audited_health_reads";
@@ -40,14 +40,16 @@ import { createPlanTemplate, deletePlanTemplate, duplicatePlanTemplate, getPlanT
   parseTemplateId, updatePlanTemplate } from "./plan_templates";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import { isSupportChatRecord } from "./support_chat";
-import { publicSupportChatMessage, SupportChatMessageService } from "./support_chat_messages";
+import { publicSupportChatMessage, supportChatAttachmentExtensions, SupportChatMessageService } from "./support_chat_messages";
+import { SupportChatAttachmentSendService } from "./support_chat_attachment_send";
+import { maxSupportChatAttachmentBytes, type SupportChatAttachmentStorage } from "./support_chat_attachment_storage";
 import { FirestoreAuditWriter } from "./audit";
 import type { CheckoutPayments } from "./checkout_payments";
 
 export class BackendUnavailableError extends Error {}
 export function createRbacRouter(accounts?: FirestoreAccountService, audit?: FirestoreAuditStore,
   healthReads?: PrivateRecordsStore, payments?: Pick<CheckoutPayments, "listClientPayments">,
-  notifications?: NotificationRepository): Router {
+  notifications?: NotificationRepository, chatAttachmentStorage?: SupportChatAttachmentStorage): Router {
   const router = Router();
   const store = () => { if (!accounts) throw new BackendUnavailableError(); return accounts; };
   const actor = (response: Response) => response.locals.user as AuthenticatedUser;
@@ -272,6 +274,26 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       .send(actor(response), identifier(request.params.clientId), request.body, response.locals.correlationId);
     response.status(created ? 201 : 200).json({ data: { message: publicSupportChatMessage(message) } });
   }));
+  // Send raw bytes with the file's MIME type and an encodeURIComponent file name.
+  // Keep the upload ID and payload identical when retrying.
+  const attachmentTypes = Object.keys(supportChatAttachmentExtensions);
+  router.post("/support-chat/:clientId/attachments",
+    raw({ type: attachmentTypes, limit: maxSupportChatAttachmentBytes, inflate: false }),
+    wrap(async (request, response) => {
+      let fileName: string;
+      try {
+        fileName = decodeURIComponent(request.header("X-FitNep-File-Name") ?? "");
+      } catch {
+        throw new AccountInputError("Supply a valid attachment file name.");
+      }
+      const db = store().firestore;
+      const { message, created } = await new SupportChatAttachmentSendService(db, new FirestoreAuditWriter(db),
+        chatAttachmentStorage).send(actor(response), identifier(request.params.clientId), {
+        requestId: request.header("X-FitNep-Upload-Id"), fileName,
+        contentType: request.is(attachmentTypes), body: request.body,
+      }, response.locals.correlationId);
+      response.status(created ? 201 : 200).json({ data: { message: publicSupportChatMessage(message) } });
+    }));
   // A dietitian's own reusable meals. Every path is scoped to the caller.
   router.get("/meal-library", wrap(async (request, response) => {
     const data = await listLibraryMeals(store().firestore, actor(response), request.query);
