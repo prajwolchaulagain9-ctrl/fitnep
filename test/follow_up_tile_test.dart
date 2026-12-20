@@ -1,3 +1,4 @@
+import 'package:date_field/date_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -6,6 +7,35 @@ import 'package:fitnep/view/follow_ups.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 void main() {
+  testWidgets('follow-up dialog opens the date and time pickers', (
+    tester,
+  ) async {
+    DateTime? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AlertDialog(
+            scrollable: true,
+            title: const Text('New follow-up'),
+            content: Form(
+              child: DateTimeFormField(onChanged: (value) => selected = value),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byType(DateTimeFormField));
+    await tester.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TimePickerDialog), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(selected, isNotNull);
+  });
+
   testWidgets('staff can start a follow-up from the chat toolbar', (
     tester,
   ) async {

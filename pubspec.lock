@@ -197,10 +197,10 @@ packages:
     dependency: "direct main"
     description:
       name: date_field
-      sha256: "10caa86264e5a4cdc5b9c670995aaa66c697e8d7fe14864322da8ea726b52682"
+      sha256: "5714b1ac0ba1c860877b3040601a6fd20cb846042c9ae6d8216ffede422d43d1"
       url: "https://pub.dev"
     source: hosted
-    version: "7.0.0"
+    version: "6.0.3+1"
   dio:
     dependency: "direct main"
     description:
