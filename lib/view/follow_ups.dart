@@ -71,18 +71,20 @@ class _FormState extends ConsumerState<_Form> {
       await repo.create(widget.client, description, due!, target!, widget.chat);
       if (mounted) Navigator.pop(context, true);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           saving = false;
           error = 'Could not save. Check your connection and team assignment.';
         });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (ref.watch(routeSessionProvider).value?.uid != widget.uid)
+    if (ref.watch(routeSessionProvider).value?.uid != widget.uid) {
       return const AlertDialog(title: Text('Session changed'));
+    }
     return PopScope(
       canPop: !saving,
       child: AlertDialog(
@@ -91,10 +93,11 @@ class _FormState extends ConsumerState<_Form> {
         content: FutureBuilder(
           future: choices,
           builder: (context, result) {
-            if (result.hasError)
+            if (result.hasError) {
               return const Text(
                 'Could not load the care team. Close and try again.',
               );
+            }
             if (!result.hasData) return _loading(context);
             final data = result.requireData;
             return Form(
@@ -112,11 +115,10 @@ class _FormState extends ConsumerState<_Form> {
                         ? 'Describe the follow-up'
                         : null,
                   ),
+                  const SizedBox(height: 12),
+                  const Text('Due date and time'),
                   DateTimeFormField(
                     enabled: !saving,
-                    decoration: const InputDecoration(
-                      labelText: 'Due date and time',
-                    ),
                     onChanged: (v) => due = v,
                     validator: (v) => v == null ? 'Choose a due date' : null,
                   ),
