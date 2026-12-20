@@ -303,7 +303,8 @@ it("admin payment history marks only real payment records as openable", () => {
 
 describe("Support Chat permission and error plumbing (B4 step 1)", () => {
   const chatRoutes = [["get", "/support-chat/client"], ["get", "/support-chat/client/messages"],
-    ["post", "/support-chat/client/messages"], ["post", "/support-chat/client/attachments"]] as const;
+    ["post", "/support-chat/client/messages"], ["post", "/support-chat/client/attachments"],
+    ["get", `/support-chat/client/attachments/${"a".repeat(64)}`]] as const;
   const tokenApp = (privacyPreferencesRepository?: PrivacyPreferencesRepository) => createNotificationApp({
     authVerifier: {
       async verifyIdToken(token) {
@@ -326,6 +327,7 @@ describe("Support Chat permission and error plumbing (B4 step 1)", () => {
     assert.equal(hasPermission("admin", "use_support_chat", true, true, true), false);
     for (const [method, path] of [["GET", "/support-chat/Client_1"], ["GET", "/support-chat/Client_1/messages"],
       ["POST", "/support-chat/Client_1/messages"], ["POST", "/support-chat/Client_1/attachments/"],
+      ["GET", "/support-chat/Client_1/attachments/file"], ["HEAD", "/support-chat/Client_1/attachments/file/"],
       ["HEAD", "/support-chat/Client_1/messages/"]]) {
       assert.deepEqual(endpointAccess(method!, path!),
         { permission: "use_support_chat", resource: "support_chat", recordId: "Client_1" }, `${method} ${path}`);

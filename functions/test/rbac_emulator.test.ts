@@ -4082,10 +4082,10 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert(!JSON.stringify(failed.body).includes("Leaked"));
   });
 
-  // Meal photos in Support Chat (B5 step 2): every new meal-photo record gets one message in the same commit.
   const chatPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=", "base64");
-  function chatAttachmentApi(write: SupportChatAttachmentStorage["write"]) {
-    return request(createNotificationApp({ ...createFitnepDependencies(auth, db), chatAttachmentStorage: { write } }));
+  function chatAttachmentApi(write: SupportChatAttachmentStorage["write"],
+    read: SupportChatAttachmentStorage["read"] = async () => { throw new Error("Unexpected download."); }) {
+    return request(createNotificationApp({ ...createFitnepDependencies(auth, db), chatAttachmentStorage: { read, write } }));
   }
 
   const sendAttachment = (target: ReturnType<typeof chatAttachmentApi>, uid: string, key: string,
@@ -4213,6 +4213,82 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await assertNoChatWrites(false);
   });
 
+  it("downloads a Support Chat attachment with private headers only for the client and assigned staff", async () => {
+    await openChat();
+    const name = "आहार.png";
+    let assetId: string | undefined;
+    let storageReads = 0;
+    const media = chatAttachmentApi(async (id, fileName, _contentType, bytes) => {
+      assetId = id;
+      return { file_name: fileName, content_type: "image/png", size_bytes: bytes.length };
+    }, async (id, details) => {
+      assert.equal(id, assetId);
+      assert.deepEqual(details, { file_name: name, content_type: "image/png", size_bytes: chatPng.length });
+      storageReads++;
+      return chatPng;
+    });
+    const message = (await sendAttachment(media, "client", newChatRequestId(), name).expect(201)).body.data.message;
+    const path = `/support-chat/client/attachments/${message.id}`;
+    const download = (uid: string) => media.get(path).set(bearer(uid));
+    await media.get(path).expect(401);
+    await media.head(path).expect(401);
+    for (const uid of ["other", "dietitian", "ceo"]) denied(await download(uid));
+    denied(await media.get(`/support-chat/other/attachments/${message.id}`).set(bearer("client")));
+    await media.get("/support-chat/client/attachments/invalid").set(bearer("client")).expect(400);
+    const unknown = `/support-chat/client/attachments/${"a".repeat(64)}`;
+    await media.get(unknown).set(bearer("client")).expect(404);
+    const text = (await sendChat("client", "Care notes").expect(201)).body.data.message;
+    await media.get(`/support-chat/client/attachments/${text.id}`).set(bearer("client")).expect(404);
+    assert.equal(storageReads, 0);
+
+    for (const uid of ["client", "staff"]) {
+      const response = await download(uid).expect("Cache-Control", "no-store")
+        .expect("X-Content-Type-Options", "nosniff").expect("Content-Type", "image/png").expect(200);
+      assert.deepEqual(response.body, chatPng);
+      const disposition = response.headers["content-disposition"];
+      assert(typeof disposition === "string");
+      assert.match(disposition, /^attachment;/);
+      assert(disposition.includes(`filename*=UTF-8''${encodeURIComponent(name)}`));
+      assert.equal(response.headers.location, undefined);
+      assert(!JSON.stringify(response.headers).includes(assetId!));
+    }
+    assert.equal(storageReads, 2);
+    const reads = await readAudits();
+    assert.deepEqual(reads.map(event => event.get("actor_id")).sort(), ["client", "staff"]);
+    for (const event of reads) {
+      assert.deepEqual(event.get("record_ids"), [message.id]);
+      assert(!JSON.stringify(event.data()).includes(name));
+      assert(!JSON.stringify(event.data()).includes(assetId!));
+    }
+
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_support_chat: false }).expect(200);
+    const blocked = await download("client").expect(403);
+    assert.deepEqual(blocked.body, {
+      code: "support-chat-sharing-required", error: "Turn on Support Chat in Privacy preferences to download attachments.",
+    });
+    denied(await download("staff"));
+    assert.equal(storageReads, 2);
+    assert.equal((await readAudits()).length, 2);
+  });
+
+  it("stops a Support Chat attachment download when staff assignment changes during storage I/O", async () => {
+    await openChat();
+    const media = chatAttachmentApi(async (_id, fileName, _contentType, bytes) => {
+      return { file_name: fileName, content_type: "image/png", size_bytes: bytes.length };
+    }, async () => {
+      await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+        .send({ dietitian_id: "dietitian", staff_ids: [] }).expect(200);
+      return chatPng;
+    });
+    const message = (await sendAttachment(media, "client", newChatRequestId()).expect(201)).body.data.message;
+    const response = await media.get(`/support-chat/client/attachments/${message.id}`).set(bearer("staff"));
+    denied(response);
+    assert.equal(response.headers["content-disposition"], undefined);
+    assert.equal((await readAudits()).length, 0);
+  });
+
+  // Meal photos in Support Chat (B5 step 2): every new meal-photo record gets one message in the same commit.
   const otherPng = (index: number) => Buffer.concat([chatPng, Buffer.from([index])]);
   const scheduledPhoto = (key: string, meal: object, bytes = chatPng, target = request(api)) =>
     target.post("/clients/client/records/meal-photos/scheduled").set(bearer("client"))

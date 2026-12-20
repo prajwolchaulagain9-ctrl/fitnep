@@ -41,6 +41,9 @@ import { createPlanTemplate, deletePlanTemplate, duplicatePlanTemplate, getPlanT
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import { isSupportChatRecord } from "./support_chat";
 import { publicSupportChatMessage, supportChatAttachmentExtensions, SupportChatMessageService } from "./support_chat_messages";
+import {
+  SupportChatAttachmentDownloadService, supportChatAttachmentFilePath,
+} from "./support_chat_attachment_download";
 import { SupportChatAttachmentSendService } from "./support_chat_attachment_send";
 import { maxSupportChatAttachmentBytes, type SupportChatAttachmentStorage } from "./support_chat_attachment_storage";
 import { FirestoreAuditWriter } from "./audit";
@@ -273,6 +276,17 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     const { message, created } = await supportChat()
       .send(actor(response), identifier(request.params.clientId), request.body, response.locals.correlationId);
     response.status(created ? 201 : 200).json({ data: { message: publicSupportChatMessage(message) } });
+  }));
+  router.get(supportChatAttachmentFilePath, wrap(async (request, response) => {
+    const db = store().firestore;
+    const { bytes, details } = await new SupportChatAttachmentDownloadService(db, new FirestoreAuditWriter(db),
+      chatAttachmentStorage).download(actor(response), identifier(request.params.clientId),
+      request.params.messageId!, response.locals.correlationId);
+    response.attachment(details.file_name).type(details.content_type).set({
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Length": String(bytes.length),
+    }).end(request.method === "HEAD" ? undefined : bytes);
   }));
   // Send raw bytes with the file's MIME type and an encodeURIComponent file name.
   // Keep the upload ID and payload identical when retrying.

@@ -23,7 +23,7 @@ export class SupportChatAttachmentSendService {
   constructor(
     private readonly db: Firestore,
     private readonly audit: Pick<AuditWriter, "appendInTransaction">,
-    private readonly storage?: SupportChatAttachmentStorage,
+    private readonly storage?: Pick<SupportChatAttachmentStorage, "write">,
   ) {
     this.chat = new SupportChatService(db, audit);
   }

@@ -134,3 +134,29 @@ it("confirms existing private Cloudinary assets on upload retry", async t => {
   remotePublicId = "wrong-id";
   await assert.rejects(storage.write(assetId, "Care.png", "image/png", bytes), attachmentError(503));
 });
+
+it("fetches raw attachments through authenticated Cloudinary URLs without following redirects", async t => {
+  const assetId = "d".repeat(64);
+  const storage = cloudinarySupportChatAttachmentStorageFromEnv("cloudinary://test-key:test-secret@fitnep-example")!;
+  const bytes = await pdf();
+  const details = { file_name: "Care.pdf", content_type: "application/pdf" as const, size_bytes: bytes.length };
+  let payload = bytes;
+  let status = 200;
+  t.mock.method(globalThis, "fetch", async (input: string, options: RequestInit) => {
+    const url = new URL(input);
+    assert.equal(url.origin, "https://res.cloudinary.com");
+    assert.match(url.pathname, new RegExp(`^/fitnep-example/raw/authenticated/s--[^/]+--/fitnep-chat-attachment-${assetId}\\.pdf$`));
+    assert.equal(options.redirect, "error");
+    assert(options.signal instanceof AbortSignal);
+    return new Response(Uint8Array.from(payload), { status });
+  });
+  assert.deepEqual(await storage.read(assetId, details), bytes);
+
+  status = 404;
+  await assert.rejects(storage.read(assetId, details), attachmentError(404));
+  status = 200;
+  for (const invalid of [bytes.subarray(0, -1), Buffer.concat([bytes, Buffer.from("x")]), Buffer.alloc(bytes.length)]) {
+    payload = invalid;
+    await assert.rejects(storage.read(assetId, details), attachmentError(503));
+  }
+});

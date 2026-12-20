@@ -54,7 +54,10 @@ import {
   PrivacyPreferencesService,
 } from "./privacy_preferences_service";
 import { PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
-import { isSupportChatSharingRequired, SupportChatError, supportChatSharingRequired } from "./support_chat";
+import {
+  isSupportChatSharingRequired, SupportChatError, supportChatAttachmentSharingRequired, supportChatSharingRequired,
+} from "./support_chat";
+import { supportChatAttachmentFilePath } from "./support_chat_attachment_download";
 import { SupportChatAttachmentError, type SupportChatAttachmentStorage } from "./support_chat_attachment_storage";
 import {
   PrivateRecordsError,
@@ -867,6 +870,8 @@ export function createNotificationApp(
         const mealPhotoSharingRequired = request.route?.path === scheduledMealPhotoPath &&
           error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareMealPhotos";
         const chatSharingRequired = isSupportChatSharingRequired(user?.role, access?.permission, error);
+        const chatSharingError = request.route?.path === supportChatAttachmentFilePath
+          ? supportChatAttachmentSharingRequired : supportChatSharingRequired;
         void Promise.all([
           dependencies.audit?.denied(attempt, !dependencies.auditWriter),
           user && dependencies.auditWriter?.append({ actor: user,
@@ -882,7 +887,7 @@ export function createNotificationApp(
           } : mealPhotoSharingRequired ? {
             code: "meal-photo-sharing-required",
             error: "Enable Share meal photos in Privacy preferences to upload a meal photo.",
-          } : chatSharingRequired ? supportChatSharingRequired
+          } : chatSharingRequired ? chatSharingError
             : { code: "permission-denied", error: "You do not have permission to access this feature." });
         }).catch(() => {
           response.status(503).json({ code: "unavailable", error: "Authorization is temporarily unavailable. Try again." });
@@ -895,7 +900,7 @@ export function createNotificationApp(
         return;
       }
       if (error instanceof SupportChatAttachmentError) {
-        const codes = { 400: "invalid-argument", 413: "payload-too-large", 503: "unavailable" };
+        const codes = { 400: "invalid-argument", 404: "not-found", 413: "payload-too-large", 503: "unavailable" };
         response.status(error.status).json({ code: codes[error.status], error: error.message });
         return;
       }
