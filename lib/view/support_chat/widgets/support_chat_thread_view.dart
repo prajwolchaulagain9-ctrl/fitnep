@@ -1,3 +1,5 @@
+import '../../follow_ups.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -155,6 +157,8 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       appBar: FitAppBar(
         title: widget.title,
         actions: [
+          if (!_ownChat && thread.hasValue && !thread.hasError)
+            AddFollowUp(widget.clientId, chat: true, compact: true),
           IconButton(
             tooltip: 'Refresh chat',
             onPressed: _refreshes > 0 || _sending ? null : _refresh,

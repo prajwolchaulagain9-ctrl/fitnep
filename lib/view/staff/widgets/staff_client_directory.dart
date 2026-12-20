@@ -1,3 +1,5 @@
+import '../../follow_ups.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -92,6 +94,7 @@ class StaffClientDirectoryPage extends ConsumerWidget {
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.md),
                   child: StaffClientRow(
+                    trailing: AddFollowUp(client.id, compact: true),
                     key: clientKey(client.id),
                     client: client,
                     onTap: () => onOpen(client),
