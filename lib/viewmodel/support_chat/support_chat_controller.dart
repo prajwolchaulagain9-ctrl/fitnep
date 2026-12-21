@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../model/support_chat/support_chat_attachment_draft.dart';
 import '../../model/support_chat/support_chat_message.dart';
 import '../../repo/support_chat/support_chat_repository.dart';
 
@@ -137,15 +140,41 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
 
   /// Sends [text] once. Throws when the server did not confirm it; the same
   /// [requestId] can then be used again for the same text.
-  Future<void> send(String text, {required String requestId}) async {
+  Future<void> send(String text, {required String requestId}) => _send(
+    () => _repository.send(
+      _target.clientId,
+      viewerId: _target.viewerId,
+      text: text,
+      requestId: requestId,
+    ),
+  );
+
+  Future<void> sendAttachment(
+    SupportChatAttachmentDraft draft, {
+    required void Function(double) onProgress,
+  }) => _send(
+    () => _repository.sendAttachment(
+      _target.clientId,
+      viewerId: _target.viewerId,
+      draft: draft,
+      onProgress: onProgress,
+    ),
+  );
+
+  Future<Uint8List> downloadAttachment(
+    String id,
+    SupportChatAttachment attachment,
+  ) => _repository.downloadAttachment(
+    _target.clientId,
+    viewerId: _target.viewerId,
+    messageId: id,
+    attachment: attachment,
+  );
+
+  Future<void> _send(Future<SupportChatMessage> Function() submit) async {
     final SupportChatMessage sent;
     try {
-      sent = await _repository.send(
-        _target.clientId,
-        viewerId: _target.viewerId,
-        text: text,
-        requestId: requestId,
-      );
+      sent = await submit();
     } catch (error, stack) {
       if (ref.mounted) {
         final current = state.asData?.value;

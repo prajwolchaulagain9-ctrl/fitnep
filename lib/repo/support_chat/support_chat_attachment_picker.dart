@@ -1,8 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:file_selector/file_selector.dart' show XTypeGroup, openFile;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../model/support_chat/support_chat_attachment_draft.dart';
 import '../client/client_photo_picker.dart';
+import '../packages/package_repository.dart' show newPackageRequestId;
 
 enum SupportChatAttachmentSource { photos, camera, pdf }
 
@@ -18,7 +22,9 @@ class SupportChatAttachmentPicker {
 
   bool get supportsCamera => _images.supportsImageSource(ImageSource.camera);
 
-  Future<XFile?> pick(SupportChatAttachmentSource source) async {
+  Future<SupportChatAttachmentDraft?> pick(
+    SupportChatAttachmentSource source,
+  ) async {
     final isPdf = source == SupportChatAttachmentSource.pdf;
     final file = isPdf
         ? await openFile(
@@ -41,22 +47,39 @@ class SupportChatAttachmentPicker {
             requestFullMetadata: false,
           );
     if (file == null) return null;
-    final extension = file.name.split('.').last.toLowerCase();
-    final extensions = isPdf
-        ? const ['pdf']
-        : const ['jpg', 'jpeg', 'png', 'webp'];
+    final name = file.name.trim();
+    final type = switch (name.split('.').last.toLowerCase()) {
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      'pdf' => 'application/pdf',
+      _ => null,
+    };
+    final invalid = FormatException(
+      isPdf
+          ? 'Choose a PDF up to 5 MiB.'
+          : 'Choose a JPEG, PNG or WebP photo up to 5 MiB.',
+    );
     final size = await file.length();
-    if (!file.name.contains('.') ||
-        !extensions.contains(extension) ||
-        size <= 0 ||
-        size > 5 * 1024 * 1024) {
-      throw FormatException(
-        isPdf
-            ? 'Choose a PDF up to 5 MiB.'
-            : 'Choose a JPEG, PNG or WebP photo up to 5 MiB.',
-      );
+    if (!name.contains('.') ||
+        type == null ||
+        (type == 'application/pdf') != isPdf ||
+        size < 1 ||
+        size > maxSupportChatAttachmentBytes) {
+      throw invalid;
     }
-    return file;
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in file.openRead(0, size)) {
+      if (bytes.length + chunk.length > size) throw invalid;
+      bytes.add(chunk);
+    }
+    if (bytes.length != size) throw invalid;
+    return SupportChatAttachmentDraft(
+      fileName: name,
+      contentType: type,
+      bytes: bytes.takeBytes(),
+      requestId: newPackageRequestId(),
+    );
   }
 }
 

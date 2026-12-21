@@ -1,11 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:fitnep/model/shared/support_chat_text.dart';
+import 'package:fitnep/model/support_chat/support_chat_attachment_draft.dart';
 import 'package:fitnep/model/support_chat/support_chat_message.dart';
+import 'package:fitnep/repo/shared/api_client.dart';
 import 'package:fitnep/repo/support_chat/support_chat_attachment_picker.dart';
 import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
 import 'package:fitnep/view/client/pages/client_support_chat_page.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/view/shared/photo_preview.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/viewmodel/support_chat/support_chat_controller.dart';
 import 'package:flutter/material.dart';
@@ -37,14 +42,27 @@ class _AttachmentPicker extends SupportChatAttachmentPicker {
   bool get supportsCamera => true;
 
   @override
-  Future<XFile?> pick(SupportChatAttachmentSource source) async {
+  Future<SupportChatAttachmentDraft?> pick(
+    SupportChatAttachmentSource source,
+  ) async {
     choices.add(source);
     final name = switch (source) {
       SupportChatAttachmentSource.photos => 'Meal.png',
       SupportChatAttachmentSource.camera => null,
       SupportChatAttachmentSource.pdf => 'Care notes.pdf',
     };
-    return name == null ? null : XFile(name, name: name);
+    if (name == null) return null;
+    final pdf = source == SupportChatAttachmentSource.pdf;
+    return SupportChatAttachmentDraft(
+      fileName: name,
+      contentType: pdf ? 'application/pdf' : 'image/png',
+      bytes: pdf
+          ? Uint8List.fromList(utf8.encode('%PDF-1.4'))
+          : base64Decode(
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=',
+            ),
+      requestId: 'attachment-test-${choices.length}',
+    );
   }
 }
 
@@ -81,6 +99,10 @@ void main() {
         };
       final page = await server.repository.history('asha', viewerId: 'asha');
       expect(page.nextBefore, 'older-page');
+      expect(
+        server.requests.single.queryParameters['include_attachments'],
+        'true',
+      );
       expect(page.messages[0].text, 'Here is the plan');
       expect(page.messages[1].photoRecordId, 'meal-1');
       expect(page.messages[1].attachment, isNull);
@@ -91,6 +113,34 @@ void main() {
       expect(message.attachment?.contentType, 'application/pdf');
       expect(message.attachment?.sizeBytes, 510);
       expect(message.photoRecordId, isNull);
+    },
+  );
+
+  test(
+    'sends a PDF as raw bytes with a UTF-8 file name for assigned staff',
+    () async {
+      final staff = FakeSupportChatServer();
+      final draft = SupportChatAttachmentDraft(
+        fileName: 'सुझाव.pdf',
+        contentType: 'application/pdf',
+        bytes: Uint8List.fromList(utf8.encode('%PDF-1.4')),
+        requestId: 'pdf-upload-test-1',
+      );
+      final message = await staff.repository.sendAttachment(
+        'asha',
+        viewerId: 'staff-1',
+        draft: draft,
+      );
+      final request = staff.requests.single;
+      expect(request.path, 'support-chat/asha/attachments');
+      expect(request.contentType, 'application/pdf');
+      expect(
+        request.headers['X-FitNep-File-Name'],
+        Uri.encodeComponent('सुझाव.pdf'),
+      );
+      expect(request.extra[ApiClient.expectedAccountUid], 'staff-1');
+      expect(request.data, draft.bytes);
+      expect(message.attachment?.fileName, 'सुझाव.pdf');
     },
   );
 
@@ -189,7 +239,7 @@ void main() {
       expect(find.text('Meal.png'), findsOneWidget);
       expect(find.text('Photos'), findsNothing);
       expect(text(), draft);
-      expect(tester.widget<IconButton>(find.byKey(_send)).onPressed, isNull);
+      expect(find.byTooltip('Preview attachment'), findsOneWidget);
       await tap(find.byTooltip('Remove attachment'));
       expect(find.text('Meal.png'), findsNothing);
 
@@ -211,6 +261,84 @@ void main() {
       expect(text(), draft);
       await tap(find.byKey(_send));
       expect(server.sent.single['text'], draft);
+    },
+  );
+
+  testWidgets(
+    'previews, retries and opens a protected attachment without sending the text draft',
+    (tester) async {
+      final server = _clientServer()
+        ..attachmentStatus = 503
+        ..saveAttachmentBeforeError = true;
+      final hold = Completer<void>();
+      server.holdNextAttachment = hold;
+      await _open(tester, server, attachmentPicker: _AttachmentPicker());
+      const draft = 'This is a separate message 👋';
+      Future<void> tap(Finder control) async {
+        await tester.tap(control);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.enterText(find.byKey(_input), draft);
+      await tap(find.byKey(_attachments));
+      await tap(find.text('Photos'));
+      await tap(find.byTooltip('Preview attachment'));
+      expect(find.byType(PhotoPreview), findsOneWidget);
+      expect(server.attachments, isEmpty);
+
+      await tester.tap(find.text('Send attachment'));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump();
+      final progress = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator),
+      );
+      expect(progress.value, closeTo(.5, .01));
+      expect(find.text('Sending attachment…'), findsOneWidget);
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Retry upload'), findsOneWidget);
+      expect(server.attachments, hasLength(1));
+
+      server.attachmentStatus = 200;
+      await tap(find.text('Retry upload'));
+      expect(find.byType(PhotoPreview), findsNothing);
+      expect(find.text('Meal.png'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byKey(_input)).controller!.text,
+        draft,
+      );
+      expect(server.sent, isEmpty);
+      expect(server.attachments, hasLength(1));
+      final uploads = server.requests.where((r) => r.method == 'POST').toList();
+      expect(uploads, hasLength(2));
+      expect(
+        uploads.first.headers['X-FitNep-Upload-Id'],
+        uploads.last.headers['X-FitNep-Upload-Id'],
+      );
+      expect(uploads.first.data, uploads.last.data);
+      expect(uploads.first.extra[ApiClient.expectedAccountUid], 'asha');
+
+      await tap(find.text('Meal.png'));
+      expect(find.byType(PhotoPreview), findsOneWidget);
+      expect(
+        server.requests.last.path,
+        'support-chat/asha/attachments/${server.attachments.keys.single}',
+      );
+      expect(server.requests.last.extra[ApiClient.expectedAccountUid], 'asha');
+      await tap(find.byTooltip('Close'));
+      expect(find.text('Meal.png'), findsOneWidget);
+
+      server.downloadStatus = 403;
+      server.downloadCode = 'support-chat-sharing-required';
+      await tap(find.text('Meal.png'));
+      expect(find.byType(PhotoPreview), findsNothing);
+      expect(find.text('Could not open the attachment'), findsOneWidget);
+      expect(
+        find.text(
+          'Turn on Support Chat in Privacy preferences to open attachments.',
+        ),
+        findsOneWidget,
+      );
     },
   );
 

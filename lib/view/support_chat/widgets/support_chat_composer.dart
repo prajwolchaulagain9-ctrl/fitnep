@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:intl/intl.dart';
 
+import '../../../model/support_chat/support_chat_attachment_draft.dart';
 import '../../../model/support_chat/support_chat_message.dart';
 import '../../../repo/support_chat/support_chat_attachment_picker.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -14,6 +14,7 @@ class SupportChatComposer extends ConsumerStatefulWidget {
     required this.sending,
     required this.sendError,
     required this.onSend,
+    required this.onPreviewAttachment,
     super.key,
   });
 
@@ -22,6 +23,7 @@ class SupportChatComposer extends ConsumerStatefulWidget {
   final bool sending;
   final String? sendError;
   final VoidCallback onSend;
+  final Future<bool> Function(SupportChatAttachmentDraft) onPreviewAttachment;
 
   @override
   ConsumerState<SupportChatComposer> createState() =>
@@ -32,7 +34,7 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
   final _textFocus = FocusNode();
   bool _trayOpen = false;
   bool _picking = false;
-  XFile? _selectedFile;
+  SupportChatAttachmentDraft? _selectedFile;
 
   Key _key(String name) =>
       Key('${widget.ownChat ? 'client' : 'staff'}_chat_$name');
@@ -85,6 +87,14 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
     } finally {
       if (mounted) setState(() => _picking = false);
     }
+  }
+
+  Future<void> _previewAttachment() async {
+    final file = _selectedFile;
+    if (file == null || _picking || widget.sending) return;
+    _textFocus.unfocus();
+    final sent = await widget.onPreviewAttachment(file);
+    if (mounted && sent) setState(() => _selectedFile = null);
   }
 
   @override
@@ -160,12 +170,12 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
                       key: _key('send'),
                       tooltip: _selectedFile == null
                           ? 'Send message'
-                          : 'Remove the file to send text',
-                      onPressed:
-                          length == 0 ||
-                              tooLong ||
-                              _picking ||
-                              _selectedFile != null
+                          : 'Preview attachment',
+                      onPressed: _picking
+                          ? null
+                          : _selectedFile != null
+                          ? _previewAttachment
+                          : length == 0 || tooLong
                           ? null
                           : widget.onSend,
                       icon: const Icon(Icons.send_rounded),
@@ -196,7 +206,7 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
     );
   }
 
-  Widget _fileRow(XFile file) {
+  Widget _fileRow(SupportChatAttachmentDraft file) {
     final colors = Theme.of(context).colorScheme;
     return Material(
       color: colors.tertiaryContainer,
@@ -207,17 +217,26 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
           spacing: AppSpacing.sm,
           children: [
             Icon(
-              file.name.toLowerCase().endsWith('.pdf')
+              file.details.isPdf
                   ? Icons.picture_as_pdf_outlined
                   : Icons.photo_outlined,
               color: colors.onTertiaryContainer,
             ),
             Expanded(
-              child: Text(
-                file.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: colors.onTertiaryContainer),
+              child: TextButton(
+                onPressed: _picking || widget.sending
+                    ? null
+                    : _previewAttachment,
+                style: TextButton.styleFrom(
+                  alignment: AlignmentDirectional.centerStart,
+                  foregroundColor: colors.onTertiaryContainer,
+                  padding: EdgeInsets.zero,
+                ),
+                child: Text(
+                  file.details.fileName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
             IconButton(

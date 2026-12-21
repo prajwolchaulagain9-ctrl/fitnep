@@ -5,12 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../model/shared/support_chat_text.dart';
+import '../../../model/support_chat/support_chat_attachment_draft.dart';
 import '../../../model/support_chat/support_chat_message.dart';
 import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/support_chat/support_chat_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../pages/support_chat_attachment_page.dart';
 import 'support_chat_composer.dart';
 
 /// One client's Support Chat, shared by the client's own tab and the staff
@@ -149,6 +151,50 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     }
   }
 
+  Future<bool> _previewUpload(SupportChatAttachmentDraft draft) async {
+    final controller = _controller;
+    final target = _target;
+    final sent = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => SupportChatAttachmentPage(
+          attachment: draft.details,
+          load: () async => draft.bytes,
+          onSend: (onProgress) async {
+            if (!mounted || _target != target) {
+              throw const SupportChatFailure(
+                SupportChatFailureKind.sessionExpired,
+                'This chat is no longer open.',
+              );
+            }
+            setState(() => _sending = true);
+            try {
+              await controller.sendAttachment(draft, onProgress: onProgress);
+            } finally {
+              if (mounted) setState(() => _sending = false);
+            }
+          },
+        ),
+      ),
+    );
+    return sent == true;
+  }
+
+  Future<void> _openAttachment(String id, SupportChatAttachment attachment) {
+    final controller = _controller;
+    return _openThenRecheck(
+      () => Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => SupportChatAttachmentPage(
+            attachment: attachment,
+            load: () => controller.downloadAttachment(id, attachment),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final thread = ref.watch(supportChatControllerProvider(_target));
@@ -189,6 +235,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                       ownChat: _ownChat,
                       emptyKey: _key('empty'),
                       onLoadOlder: _controller.loadOlder,
+                      onOpenAttachment: _openAttachment,
                       onOpenPhoto: (recordId) =>
                           _openThenRecheck(() => widget.onOpenPhoto(recordId)),
                     ),
@@ -255,6 +302,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                       sending: _sending,
                       sendError: _sendError,
                       onSend: _send,
+                      onPreviewAttachment: _previewUpload,
                     )
                   : _sharingOff(context),
             ),
@@ -343,6 +391,7 @@ class _Messages extends StatelessWidget {
     required this.emptyKey,
     required this.onLoadOlder,
     required this.onOpenPhoto,
+    required this.onOpenAttachment,
   });
 
   final SupportChatThread thread;
@@ -351,6 +400,7 @@ class _Messages extends StatelessWidget {
   final Key emptyKey;
   final VoidCallback onLoadOlder;
   final ValueChanged<String> onOpenPhoto;
+  final void Function(String, SupportChatAttachment) onOpenAttachment;
 
   @override
   Widget build(BuildContext context) {
@@ -390,6 +440,7 @@ class _Messages extends StatelessWidget {
           message: message,
           own: message.senderId == viewerId,
           onOpenPhoto: onOpenPhoto,
+          onOpenAttachment: onOpenAttachment,
         );
       },
     );
@@ -418,12 +469,14 @@ class _Bubble extends StatelessWidget {
     required this.message,
     required this.own,
     required this.onOpenPhoto,
+    required this.onOpenAttachment,
     super.key,
   });
 
   final SupportChatMessage message;
   final bool own;
   final ValueChanged<String> onOpenPhoto;
+  final void Function(String, SupportChatAttachment) onOpenAttachment;
 
   @override
   Widget build(BuildContext context) {
@@ -467,6 +520,20 @@ class _Bubble extends StatelessWidget {
                     text,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: foreground,
+                    ),
+                  ),
+                if (message.attachment case final attachment?)
+                  TextButton.icon(
+                    onPressed: () => onOpenAttachment(message.id, attachment),
+                    icon: Icon(
+                      attachment.isPdf
+                          ? Icons.picture_as_pdf_outlined
+                          : Icons.attach_file_rounded,
+                    ),
+                    label: Text(
+                      attachment.fileName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 if (message.photoRecordId case final recordId?)

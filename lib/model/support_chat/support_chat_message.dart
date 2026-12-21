@@ -34,6 +34,8 @@ class SupportChatAttachment {
   final String fileName;
   final String contentType;
   final int sizeBytes;
+
+  bool get isPdf => contentType == 'application/pdf';
 }
 
 /// One message of a client's Support Chat, as the API returns it. The server

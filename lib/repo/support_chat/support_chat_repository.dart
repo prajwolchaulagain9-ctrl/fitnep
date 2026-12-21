@@ -1,7 +1,11 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/shared/support_chat_text.dart';
+import '../../model/support_chat/support_chat_attachment_draft.dart';
 import '../../model/support_chat/support_chat_message.dart';
 import '../shared/api_client.dart';
 import '../shared/api_client_provider.dart';
@@ -47,7 +51,11 @@ class SupportChatRepository {
   }) => _request(clientId, viewerId, () async {
     final response = await _dio.get<Object?>(
       '${_path(clientId)}/messages',
-      queryParameters: {'limit': '50', 'before': ?before},
+      queryParameters: {
+        'limit': '50',
+        'include_attachments': 'true',
+        'before': ?before,
+      },
       options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
     );
     final data = _data(response.data);
@@ -79,6 +87,67 @@ class SupportChatRepository {
     );
     return SupportChatMessage.fromJson(_data(response.data)['message']);
   }, action: 'send your message');
+
+  Future<SupportChatMessage> sendAttachment(
+    String clientId, {
+    required String viewerId,
+    required SupportChatAttachmentDraft draft,
+    void Function(double)? onProgress,
+  }) => _request(clientId, viewerId, () async {
+    final response = await _dio.post<Object?>(
+      '${_path(clientId)}/attachments',
+      data: draft.bytes,
+      options: Options(
+        contentType: draft.details.contentType,
+        extra: {ApiClient.expectedAccountUid: viewerId},
+        headers: {
+          'X-FitNep-Upload-Id': draft.requestId,
+          'X-FitNep-File-Name': Uri.encodeComponent(draft.details.fileName),
+        },
+      ),
+      onSendProgress: (sent, total) {
+        if (total > 0) onProgress?.call((sent / total).clamp(0.0, 1.0));
+      },
+    );
+    final message = SupportChatMessage.fromJson(
+      _data(response.data)['message'],
+    );
+    if (message.senderId != viewerId ||
+        message.attachment?.fileName != draft.details.fileName ||
+        message.attachment?.contentType != draft.details.contentType) {
+      throw const FormatException('Chat attachment does not match the upload.');
+    }
+    return message;
+  }, action: 'send the attachment');
+
+  Future<Uint8List> downloadAttachment(
+    String clientId, {
+    required String viewerId,
+    required String messageId,
+    required SupportChatAttachment attachment,
+  }) => _request(clientId, viewerId, () async {
+    final response = await _dio.get<Uint8List>(
+      '${_path(clientId)}/attachments/${Uri.encodeComponent(messageId)}',
+      options: Options(
+        responseType: ResponseType.bytes,
+        extra: {ApiClient.expectedAccountUid: viewerId},
+      ),
+    );
+    final bytes = response.data;
+    final type = response.headers
+        .value(Headers.contentTypeHeader)
+        ?.split(';')
+        .first
+        .trim()
+        .toLowerCase();
+    if (bytes == null ||
+        bytes.length != attachment.sizeBytes ||
+        bytes.length > maxSupportChatAttachmentBytes ||
+        type != attachment.contentType) {
+      throw const FormatException('Invalid chat attachment download.');
+    }
+    return bytes;
+  }, action: 'open the attachment');
 
   String _path(String clientId) =>
       'support-chat/${Uri.encodeComponent(clientId)}';
@@ -134,16 +203,25 @@ SupportChatFailure _failure(
       'Your session has ended. Please sign in again.',
     );
   }
-  final payload = response?.data;
+  var payload = response?.data;
+  if (payload is List<int>) {
+    try {
+      payload = jsonDecode(utf8.decode(payload));
+    } on FormatException {
+      payload = null;
+    }
+  }
   final code = payload is Map ? payload['code'] : null;
   final detail = payload is Map && payload['error'] is String
       ? payload['error'] as String
       : null;
   return switch (status) {
     403 when ownChat && code == 'support-chat-sharing-required' =>
-      const SupportChatFailure(
+      SupportChatFailure(
         SupportChatFailureKind.sharingOff,
-        SupportChatScreenText.sharingOff,
+        action == 'open the attachment'
+            ? 'Turn on Support Chat in Privacy preferences to open attachments.'
+            : SupportChatScreenText.sharingOff,
       ),
     403 => SupportChatFailure(
       SupportChatFailureKind.accessDenied,
@@ -154,9 +232,9 @@ SupportChatFailure _failure(
     409 when code == 'support-chat-locked' => supportChatLocked(
       ownChat: ownChat,
     ),
-    400 || 409 || 429 => SupportChatFailure(
+    400 || 404 || 409 || 413 || 429 => SupportChatFailure(
       SupportChatFailureKind.other,
-      detail ?? 'Check your message and try again.',
+      detail ?? 'Could not $action. Please try again.',
     ),
     503 when code == 'support-chat-busy' => const SupportChatFailure(
       SupportChatFailureKind.other,
