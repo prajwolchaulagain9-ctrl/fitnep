@@ -1,10 +1,9 @@
-import '../../follow_ups.dart';
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../model/shared/support_chat_text.dart';
 import '../../../model/support_chat/support_chat_message.dart';
@@ -13,6 +12,7 @@ import '../../../repo/packages/package_repository.dart'
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/support_chat/support_chat_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../follow_ups.dart';
 
 /// One client's Support Chat, shared by the client's own tab and the staff
 /// chat: history, message box and meal photos. The server decides access,
@@ -48,6 +48,22 @@ class SupportChatThreadView extends ConsumerStatefulWidget {
 
 class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   final _text = TextEditingController();
+  final _scroll = ScrollController();
+  final _awayFromLatest = ValueNotifier(false);
+
+  void _latest() {
+    if (!mounted || !_scroll.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(0);
+    } else {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
   late final AppLifecycleListener _lifecycle;
 
   /// The text that could not be confirmed and its request ID. Sending the
@@ -70,6 +86,9 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(() {
+      _awayFromLatest.value = _scroll.offset > 240;
+    });
     _lifecycle = AppLifecycleListener(
       onResume: () {
         // A page opened from here checks its own access; this one is checked
@@ -82,6 +101,8 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _scroll.dispose();
+    _awayFromLatest.dispose();
     _text.dispose();
     super.dispose();
   }
@@ -135,6 +156,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       if (!mounted) return;
       _unconfirmed = null;
       _text.clear();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _latest());
     } catch (error) {
       if (!mounted) return;
       _unconfirmed = attempt;
@@ -156,13 +178,18 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     return Scaffold(
       appBar: FitAppBar(
         title: widget.title,
+        subtitle: MediaQuery.textScalerOf(context).scale(16) > 20
+            ? null
+            : _ownChat
+            ? 'Your care team'
+            : 'Client conversation',
         actions: [
           if (!_ownChat && thread.hasValue && !thread.hasError)
             AddFollowUp(widget.clientId, chat: true, compact: true),
           IconButton(
             tooltip: 'Refresh chat',
             onPressed: _refreshes > 0 || _sending ? null : _refresh,
-            icon: const Icon(Icons.refresh_rounded),
+            icon: const Icon(LucideIcons.refreshCw, size: 20),
           ),
         ],
       ),
@@ -175,17 +202,46 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
             builder: (context, constraints) => Column(
               children: [
                 Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: _refresh,
-                    child: _Messages(
-                      thread: data,
-                      viewerId: widget.viewerId,
-                      ownChat: _ownChat,
-                      emptyKey: _key('empty'),
-                      onLoadOlder: _controller.loadOlder,
-                      onOpenPhoto: (recordId) =>
-                          _openThenRecheck(() => widget.onOpenPhoto(recordId)),
-                    ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      RefreshIndicator(
+                        onRefresh: _refresh,
+                        child: _Messages(
+                          scroll: _scroll,
+                          thread: data,
+                          viewerId: widget.viewerId,
+                          ownChat: _ownChat,
+                          emptyKey: _key('empty'),
+                          onLoadOlder: _controller.loadOlder,
+                          onOpenPhoto: (recordId) => _openThenRecheck(
+                            () => widget.onOpenPhoto(recordId),
+                          ),
+                        ),
+                      ),
+                      if (data.messages.isNotEmpty)
+                        PositionedDirectional(
+                          end: 12,
+                          bottom: 10,
+                          child: ValueListenableBuilder(
+                            valueListenable: _awayFromLatest,
+                            builder: (context, away, _) => away
+                                ? FloatingActionButton.small(
+                                    heroTag: null,
+                                    tooltip: 'Jump to latest message',
+                                    onPressed: _latest,
+                                    backgroundColor: Theme.of(context)
+                                        .colorScheme
+                                        .tertiary,
+                                    foregroundColor: Theme.of(context)
+                                        .colorScheme
+                                        .onTertiary,
+                                    child: const Icon(LucideIcons.arrowDown),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 // Scrolls when large text and the keyboard leave little
@@ -240,7 +296,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
           children: [
             if (_ownChat) _EmergencyNotice(key: _key('emergency')),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
               child: canSend ? _composer(context) : _sharingOff(context),
             ),
           ],
@@ -266,6 +322,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   );
 
   Widget _composer(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -289,7 +346,8 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                     onPressed: _sending
                         ? null
                         : () => _openThenRecheck(addPhoto),
-                    icon: const Icon(Icons.add_a_photo_outlined),
+                    color: colors.tertiary,
+                    icon: const Icon(LucideIcons.camera),
                   ),
                 Expanded(
                   child: TextField(
@@ -300,6 +358,22 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                     maxLines: 4,
                     textCapitalization: TextCapitalization.sentences,
                     decoration: InputDecoration(
+                      fillColor: colors.surfaceContainerLow,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 13,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(22),
+                        borderSide: BorderSide(color: colors.outlineVariant),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(22),
+                        borderSide: BorderSide(
+                          color: colors.secondary,
+                          width: 2,
+                        ),
+                      ),
                       hintText: _ownChat ? 'Write a message' : 'Write a reply',
                       errorMaxLines: 4,
                       errorText: tooLong
@@ -310,7 +384,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 8),
                 if (_sending)
                   const SizedBox.square(
                     dimension: AppSizes.tapTarget,
@@ -319,11 +393,18 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                     ),
                   )
                 else
-                  IconButton(
+                  IconButton.filled(
                     key: _key('send'),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size.square(48),
+                      backgroundColor: colors.tertiary,
+                      foregroundColor: colors.onTertiary,
+                      disabledBackgroundColor: colors.surfaceContainerHighest,
+                      disabledForegroundColor: colors.onSurfaceVariant,
+                    ),
                     tooltip: 'Send message',
                     onPressed: length == 0 || tooLong ? null : _send,
-                    icon: const Icon(Icons.send_rounded),
+                    icon: const Icon(LucideIcons.arrowUp, size: 24),
                   ),
               ],
             );
@@ -355,7 +436,7 @@ class _EmergencyNotice extends StatelessWidget {
     return Semantics(
       button: true,
       child: Material(
-        color: colors.surfaceContainerHighest,
+        color: colors.tertiaryContainer,
         child: InkWell(
           onTap: () => _showDetails(context),
           child: ConstrainedBox(
@@ -389,7 +470,9 @@ class _EmergencyNotice extends StatelessWidget {
 }
 
 class _Messages extends StatelessWidget {
+  final ScrollController scroll;
   const _Messages({
+    required this.scroll,
     required this.thread,
     required this.viewerId,
     required this.ownChat,
@@ -431,6 +514,8 @@ class _Messages extends StatelessWidget {
     // "Load older messages" sits above the oldest one. The order itself is
     // the server's.
     return ListView.builder(
+      controller: scroll,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       reverse: true,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
@@ -438,11 +523,30 @@ class _Messages extends StatelessWidget {
       itemBuilder: (context, index) {
         if (index == messages.length) return _older();
         final message = messages[messages.length - 1 - index];
-        return _Bubble(
+        final previous = index + 1 < messages.length
+            ? messages[messages.length - 2 - index]
+            : null;
+        final day = message.createdAt.toLocal();
+        final startsDay =
+            previous == null ||
+            !DateUtils.isSameDay(previous.createdAt.toLocal(), day);
+        final grouped =
+            previous != null &&
+            !startsDay &&
+            previous.senderId == message.senderId &&
+            previous.createdAt.millisecondsSinceEpoch ~/ 60000 ==
+                message.createdAt.millisecondsSinceEpoch ~/ 60000;
+        return Column(
           key: ValueKey(message.id),
-          message: message,
-          own: message.senderId == viewerId,
-          onOpenPhoto: onOpenPhoto,
+          children: [
+            if (startsDay) _DayMarker(day),
+            _Bubble(
+              grouped: grouped,
+              message: message,
+              own: message.senderId == viewerId,
+              onOpenPhoto: onOpenPhoto,
+            ),
+          ],
         );
       },
     );
@@ -466,14 +570,51 @@ class _Messages extends StatelessWidget {
   );
 }
 
+class _DayMarker extends StatelessWidget {
+  const _DayMarker(this.date);
+  final DateTime date;
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final label = DateUtils.isSameDay(date, now)
+        ? 'Today'
+        : DateUtils.isSameDay(date, DateUtils.addDaysToDate(now, -1))
+        ? 'Yesterday'
+        : DateFormat.yMMMd().format(date);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Center(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Bubble extends StatelessWidget {
   const _Bubble({
+    required this.grouped,
     required this.message,
     required this.own,
     required this.onOpenPhoto,
-    super.key,
   });
 
+  final bool grouped;
   final SupportChatMessage message;
   final bool own;
   final ValueChanged<String> onOpenPhoto;
@@ -482,50 +623,68 @@ class _Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final foreground = own ? colors.onPrimaryContainer : colors.onSurface;
+    final foreground = own ? colors.onTertiaryContainer : colors.onSurface;
     final sender = own
         ? 'You'
         : message.fromClient
         ? message.senderName
         : '${message.senderName} · Staff';
-    final time = DateFormat.MMMd().add_jm().format(message.createdAt.toLocal());
+    final time = DateFormat.jm().format(message.createdAt.toLocal());
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Align(
-        alignment: own
-            ? AlignmentDirectional.centerEnd
-            : AlignmentDirectional.centerStart,
-        child: FractionallySizedBox(
-          widthFactor: 0.86,
+      padding: EdgeInsets.only(top: grouped ? 3 : 12, bottom: 2),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Align(
           alignment: own
               ? AlignmentDirectional.centerEnd
               : AlignmentDirectional.centerStart,
-          child: FitCard(
-            color: own ? colors.primaryContainer : null,
-            padding: AppLayout.panelPadding,
+          child: Container(
+            constraints: BoxConstraints(
+              maxWidth: (constraints.maxWidth * .88).clamp(0.0, 480.0),
+            ),
+            decoration: BoxDecoration(
+              color: own
+                  ? colors.tertiaryContainer
+                  : theme.cardTheme.color ?? colors.surface,
+              border: own ? null : Border.all(color: colors.outlineVariant),
+              borderRadius: BorderRadiusDirectional.only(
+                topStart: const Radius.circular(18),
+                topEnd: const Radius.circular(18),
+                bottomStart: Radius.circular(own ? 18 : 5),
+                bottomEnd: Radius.circular(own ? 5 : 18),
+              ),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 4,
               children: [
-                Text(
-                  '$sender · $time',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: own
-                        ? colors.onPrimaryContainer
-                        : colors.onSurfaceVariant,
+                if (!grouped)
+                  Text(
+                    '$sender · $time',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: own ? colors.tertiary : colors.secondary,
+                    ),
                   ),
-                ),
                 if (message.text case final text?)
                   SelectableText(
                     text,
-                    style: theme.textTheme.bodyMedium?.copyWith(
+                    semanticsLabel: grouped ? '$sender · $time. $text' : null,
+                    style: theme.textTheme.bodyLarge?.copyWith(
                       color: foreground,
                     ),
                   ),
                 if (message.photoRecordId case final recordId?)
-                  TextButton.icon(
+                  FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: own
+                          ? colors.surface
+                          : colors.tertiaryContainer,
+                      foregroundColor: colors.onTertiaryContainer,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
                     onPressed: () => onOpenPhoto(recordId),
-                    icon: const Icon(Icons.photo_outlined),
+                    icon: const Icon(LucideIcons.image),
                     label: const Text('View meal photo'),
                   ),
               ],
