@@ -1,3 +1,5 @@
+import 'package:fitnep/repo/follow_ups.dart';
+import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:date_field/date_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +9,53 @@ import 'package:fitnep/view/follow_ups.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 void main() {
+  testWidgets('dashboard counts overdue work beyond the first three tasks', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          routeSessionProvider.overrideWith(
+            (ref) async => (
+              uid: 'staff',
+              role: FitNepRole.staff,
+              auditRead: false,
+              paymentsVerify: false,
+              plansReview: false,
+            ),
+          ),
+          followUpsProvider('staff').overrideWith(
+            (ref) async => [
+              for (var i = 1; i <= 4; i++)
+                {
+                  'id': '$i',
+                  'client_name': 'Client $i',
+                  'description': 'Review diary',
+                  'due_at': '2020-01-01T00:00:00.000Z',
+                  'can_complete': true,
+                  'queue': 'staff',
+                },
+            ],
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: FollowUpDashboard()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('4 overdue'), findsOneWidget);
+    expect(find.text('Client 4'), findsNothing);
+    final expand = find.text('View all 4 follow-ups');
+    await tester.ensureVisible(expand);
+    await tester.tap(expand);
+    await tester.pumpAndSettle();
+    expect(find.text('Client 4'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('follow-up dialog opens the date and time pickers', (
     tester,
   ) async {

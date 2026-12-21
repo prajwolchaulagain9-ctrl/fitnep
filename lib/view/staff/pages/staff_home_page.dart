@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../follow_up_dashboard.dart';
 import '../../../repo/follow_ups.dart';
 
@@ -13,8 +14,7 @@ import '../../shared/role_dashboard_app_bar.dart';
 import '../../shared/role_home.dart';
 import '../widgets/staff_bottom_navigation.dart';
 
-/// The staff member's home screen: greeting, three summary cards and the
-/// tools their access allows.
+/// Put follow-ups and available tools ahead of the provisional summary.
 ///
 /// It never loads the paged assigned-client list, diet plans (one audited
 /// read per client) or payments. Payment verification belongs to the Admin
@@ -50,13 +50,18 @@ class StaffHomePage extends ConsumerWidget {
             'assigned clients.',
         greetingKey: const Key('staff_home_greeting'),
       ),
-      const SizedBox(height: AppSpacing.lg),
-      const _SummaryCards(),
       const FollowUpDashboard(),
       const SizedBox(height: AppSpacing.section),
-      const SectionHeader(title: 'Tools'),
-      const SizedBox(height: AppSpacing.md),
-      const _Tools(),
+      const Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeader(title: 'Tools'),
+          SizedBox(height: AppSpacing.md),
+          _Tools(),
+          SizedBox(height: AppSpacing.section),
+          _SummaryCards(),
+        ],
+      ),
     ],
   );
 }

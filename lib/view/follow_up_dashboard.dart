@@ -19,6 +19,8 @@ class FollowUpDashboard extends ConsumerStatefulWidget {
 }
 
 class _DashboardState extends ConsumerState<FollowUpDashboard> {
+  bool _expanded = false;
+  static const _preview = 3;
   late final Timer timer;
   @override
   void initState() {
@@ -78,6 +80,14 @@ class _DashboardState extends ConsumerState<FollowUpDashboard> {
     final uid = ref.watch(routeSessionProvider).value?.uid;
     if (uid == null) return const SizedBox.shrink();
     final tasks = ref.watch(followUpsProvider(uid));
+    final now = DateTime.now();
+    final overdue =
+        tasks.value
+            ?.where(
+              (task) => DateTime.parse(task['due_at'] as String).isBefore(now),
+            )
+            .length ??
+        0;
     final theme = Theme.of(context);
     final style = FollowUpStyle(context);
     return Card(
@@ -104,6 +114,15 @@ class _DashboardState extends ConsumerState<FollowUpDashboard> {
               onPressed: () => ref.invalidate(followUpsProvider(uid)),
               icon: Icon(LucideIcons.refreshCw, size: 20),
             ),
+            subtitle: overdue > 0
+                ? Text(
+                    '$overdue overdue',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: style.coral,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  )
+                : null,
           ),
           const SizedBox(height: 12),
           tasks.when(
@@ -140,7 +159,8 @@ class _DashboardState extends ConsumerState<FollowUpDashboard> {
                   )
                 : Column(
                     children: [
-                      for (final task in items) ...[
+                      for (final task
+                          in _expanded ? items : items.take(_preview)) ...[
                         if (task != items.first)
                           const Divider(height: 24, indent: 16, endIndent: 16),
                         FollowUpTile(
@@ -149,6 +169,21 @@ class _DashboardState extends ConsumerState<FollowUpDashboard> {
                           onComplete: () => complete(uid, task['id'] as String),
                         ),
                       ],
+                      if (items.length > _preview)
+                        TextButton.icon(
+                          onPressed: () =>
+                              setState(() => _expanded = !_expanded),
+                          icon: Icon(
+                            _expanded
+                                ? LucideIcons.chevronUp
+                                : LucideIcons.chevronDown,
+                          ),
+                          label: Text(
+                            _expanded
+                                ? 'Show fewer'
+                                : 'View all ${items.length} follow-ups',
+                          ),
+                        ),
                     ],
                   ),
           ),
