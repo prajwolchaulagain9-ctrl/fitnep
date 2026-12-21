@@ -91,23 +91,23 @@ abstract final class AppTheme {
               ? AppColors.textPrimary
               : const Color(0xFFE0F4E9),
           secondary: isLight
-              ? const Color(0xFF566145)
-              : const Color(0xFFBCD3C6),
-          onSecondary: isLight ? Colors.white : const Color(0xFF21362B),
+              ? const Color(0xFF6041BA)
+              : const Color(0xFFC7B6FF),
+          onSecondary: isLight ? Colors.white : const Color(0xFF281551),
           secondaryContainer: isLight
-              ? const Color(0xFFE8ECDD)
-              : const Color(0xFF2B4036),
+              ? const Color(0xFFEFEAFF)
+              : const Color(0xFF352D50),
           onSecondaryContainer: isLight
               ? AppColors.textPrimary
-              : const Color(0xFFE1F1E7),
-          tertiary: isLight ? const Color(0xFF3F6859) : const Color(0xFFA6D6C5),
-          onTertiary: isLight ? Colors.white : const Color(0xFF17372C),
+              : const Color(0xFFEDE6FF),
+          tertiary: isLight ? const Color(0xFF165D9C) : const Color(0xFF9CCBFF),
+          onTertiary: isLight ? Colors.white : const Color(0xFF102F50),
           tertiaryContainer: isLight
-              ? const Color(0xFFE3EFE9)
-              : const Color(0xFF254139),
+              ? const Color(0xFFE4F1FF)
+              : const Color(0xFF19364F),
           onTertiaryContainer: isLight
-              ? const Color(0xFF264A3D)
-              : const Color(0xFFE1F3EB),
+              ? const Color(0xFF154D80)
+              : const Color(0xFFCBE6FF),
           surface: isLight ? AppColors.surface : AppColors.darkBackground,
           onSurface: isLight ? AppColors.textPrimary : const Color(0xFFF1F5EF),
           onSurfaceVariant: isLight
@@ -168,8 +168,9 @@ abstract final class AppTheme {
         fontWeight: FontWeight.w600,
       ),
       titleLarge: text.titleLarge?.copyWith(
-        fontSize: 18,
-        fontWeight: FontWeight.w600,
+        fontSize: 19,
+        letterSpacing: -0.35,
+        fontWeight: FontWeight.w700,
       ),
       titleMedium: text.titleMedium?.copyWith(
         fontSize: 16,
@@ -180,7 +181,7 @@ abstract final class AppTheme {
         fontWeight: FontWeight.w600,
       ),
       bodyLarge: text.bodyLarge?.copyWith(fontSize: 16, height: 1.5),
-      bodyMedium: text.bodyMedium?.copyWith(fontSize: 16, height: 1.5),
+      bodyMedium: text.bodyMedium?.copyWith(fontSize: 15, height: 1.45),
       bodySmall: text.bodySmall?.copyWith(
         fontSize: 12,
         height: 1.5,
@@ -196,6 +197,7 @@ abstract final class AppTheme {
     );
     const menuShape = RoundedRectangleBorder(borderRadius: AppRadius.large);
     const dialogShape = RoundedRectangleBorder(borderRadius: AppRadius.card);
+    final action = isLight ? const Color(0xff086650) : AppColors.darkPrimary;
     final buttonStyle = ButtonStyle(
       minimumSize: const WidgetStatePropertyAll(Size(0, AppSizes.button)),
       padding: const WidgetStatePropertyAll(
@@ -204,8 +206,9 @@ abstract final class AppTheme {
           vertical: AppSpacing.md,
         ),
       ),
-      // Pill-shaped actions, as in the FitNEP reference screens.
-      shape: const WidgetStatePropertyAll(StadiumBorder()),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      ),
       animationDuration: AppMotion.fast,
       textStyle: const WidgetStatePropertyAll(
         TextStyle(
@@ -256,7 +259,17 @@ abstract final class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: scheme.surfaceContainerHighest,
+        fillColor: scheme.surfaceContainerLow,
+        floatingLabelStyle: WidgetStateTextStyle.resolveWith(
+          (states) => TextStyle(
+            fontWeight: FontWeight.w700,
+            color: states.contains(WidgetState.error)
+                ? scheme.error
+                : states.contains(WidgetState.focused)
+                ? scheme.secondary
+                : scheme.onSurfaceVariant,
+          ),
+        ),
         hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 16),
         labelStyle: TextStyle(color: scheme.onSurfaceVariant),
         contentPadding: const EdgeInsets.symmetric(
@@ -265,13 +278,23 @@ abstract final class AppTheme {
         ),
         border: border(scheme.outline),
         enabledBorder: border(scheme.outline),
-        focusedBorder: border(scheme.primary, 1.5),
+        focusedBorder: border(scheme.secondary, 2),
         errorBorder: border(scheme.error),
-        focusedErrorBorder: border(scheme.error, 1.5),
+        focusedErrorBorder: border(scheme.error, 2),
         prefixIconColor: scheme.onSurfaceVariant,
         suffixIconColor: scheme.onSurfaceVariant,
       ),
-      filledButtonTheme: FilledButtonThemeData(style: buttonStyle),
+      filledButtonTheme: FilledButtonThemeData(
+        style: buttonStyle.copyWith(
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled) ? null : action,
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) =>
+                states.contains(WidgetState.disabled) ? null : scheme.onPrimary,
+          ),
+        ),
+      ),
       // FitNep screens use `FilledButton`. An `ElevatedButton` from a merged
       // contribution looks the same until it is replaced.
       elevatedButtonTheme: ElevatedButtonThemeData(
@@ -279,7 +302,7 @@ abstract final class AppTheme {
           backgroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.disabled)
                 ? scheme.onSurface.withValues(alpha: 0.12)
-                : scheme.primary,
+                : action,
           ),
           foregroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.disabled)
@@ -291,7 +314,9 @@ abstract final class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: buttonStyle.copyWith(
-          foregroundColor: WidgetStatePropertyAll(scheme.onSurface),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled) ? null : action,
+          ),
           side: WidgetStatePropertyAll(BorderSide(color: scheme.outline)),
         ),
       ),
@@ -308,16 +333,16 @@ abstract final class AppTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: scheme.surfaceContainerHighest,
-        selectedColor: scheme.primaryContainer,
+        selectedColor: scheme.secondaryContainer,
         // A chosen chip differs by more than its fill.
         side: WidgetStateBorderSide.resolveWith(
           (states) => BorderSide(
             color: states.contains(WidgetState.selected)
-                ? scheme.primary
+                ? scheme.secondary
                 : scheme.outlineVariant,
           ),
         ),
-        shape: const StadiumBorder(),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       checkboxTheme: const CheckboxThemeData(
         shape: RoundedRectangleBorder(borderRadius: AppRadius.bar),
@@ -327,14 +352,14 @@ abstract final class AppTheme {
         style: ButtonStyle(
           backgroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.selected)
-                ? scheme.primaryContainer
+                ? scheme.secondaryContainer
                 : null,
           ),
           foregroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.disabled)
                 ? null
                 : states.contains(WidgetState.selected)
-                ? scheme.onPrimaryContainer
+                ? scheme.onSecondaryContainer
                 : scheme.onSurface,
           ),
           side: WidgetStatePropertyAll(BorderSide(color: scheme.outline)),
