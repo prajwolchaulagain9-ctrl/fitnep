@@ -14,10 +14,8 @@ class StaffChatPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => StaffClientDirectoryPage(
     title: 'Chat',
-    intro:
-        'Choose a client to read their messages and reply. A chat opens once '
-        'the client’s first diet plan is published and they have Share '
-        'Support Chat turned on.',
+    chat: true,
+    intro: 'Chat opens after the first plan is published and the client enables Support Chat sharing.',
     onOpen: (client) => context.push(
       AppRoutes.staffClientChat(client.id),
       extra: client.fullName.trim(),
