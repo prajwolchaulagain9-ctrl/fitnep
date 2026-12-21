@@ -41,6 +41,7 @@ dependencies:
   date_field: 6.0.3+1
   flutter_slidable: ^5.2.0
   flutter_spinkit: ^5.2.2
+  phosphor_flutter: ^2.1.0
 
 dev_dependencies:
   flutter_test:
