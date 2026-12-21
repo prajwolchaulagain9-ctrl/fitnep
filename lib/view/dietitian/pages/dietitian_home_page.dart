@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../follow_up_dashboard.dart';
+import '../../../repo/follow_ups.dart';
 
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/account/own_profile_controller.dart';
@@ -69,6 +71,7 @@ class _DietitianHomePageState extends ConsumerState<DietitianHomePage> {
       tabBar: (scrollToTop) =>
           DietitianBottomNavigation(onReselect: scrollToTop),
       onRefresh: () async {
+        ref.invalidate(followUpsProvider);
         ref.invalidate(dietitianConsultationsProvider);
         await Future.wait([
           ref
@@ -88,6 +91,7 @@ class _DietitianHomePageState extends ConsumerState<DietitianHomePage> {
         ),
         const SizedBox(height: AppSpacing.lg),
         _DashboardStats(agenda: summary, agendaLoading: agenda.isLoading),
+        const FollowUpDashboard(),
         // The agenda feeds Today's consultations only; its card shows the
         // loading spinner, and a failure adds Try again.
         ...agenda.maybeWhen(

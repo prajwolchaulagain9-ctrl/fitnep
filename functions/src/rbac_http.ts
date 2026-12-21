@@ -1,3 +1,4 @@
+import { FollowUps } from "./follow_ups";
 import { Router, Request, Response, NextFunction } from "express";
 import { FieldPath, Timestamp, Transaction } from "firebase-admin/firestore";
 import { PrivateRecordsError, PrivateRecordsStore } from "./private_records";
@@ -254,6 +255,23 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   router.post("/food-catalogue/custom", wrap(async (request, response) => {
     const food = await createCustomFood(store().firestore, actor(response), body(request));
     response.status(201).json({ data: { food } });
+  }));
+  router.get("/follow-ups", wrap(async (_request, response) => {
+    response.json({ data: { tasks: await new FollowUps(store()).list(actor(response)) } });
+  }));
+  router.post("/follow-ups/:id/complete", wrap(async (request, response) => {
+    const data = await new FollowUps(store()).complete(actor(response), identifier(request.params.id));
+    response.json({ data });
+  }));
+  router.get("/follow-ups/:clientId/options", wrap(async (request, response) => {
+    const accounts = store();
+    const data = await accounts.firestore.runTransaction(tx =>
+      new FollowUps(accounts).options(actor(response), identifier(request.params.clientId), tx));
+    response.json({ data });
+  }));
+  router.post("/follow-ups/:clientId", wrap(async (request, response) => {
+    const id = await new FollowUps(store()).create(actor(response), identifier(request.params.clientId), body(request));
+    response.status(201).json({ data: { id } });
   }));
   // Support Chat (Phase B4): the client and assigned staff; the service checks every request.
   const supportChat = () => { const db = store().firestore; return new SupportChatMessageService(db, new FirestoreAuditWriter(db)); };
@@ -699,6 +717,9 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       const doc = await store().firestore.collection(collection!).doc(identifier(request.params.id)).get();
       const data = doc.data();
       // Support Chat documents are served only by the Support Chat service, never by these routes.
+      if (path === "tasks" && data?.kind === "follow_up") {
+        await store().assertAssigned(user, identifier(data.client_id));
+      }
       if (!data || isSupportChatRecord(data) ||
         !canReadWorkflowRecord(user, path as "payments" | "tasks" | "messages" | "conversations", data)) {
         throw new PermissionDeniedError("The record is outside this account.");

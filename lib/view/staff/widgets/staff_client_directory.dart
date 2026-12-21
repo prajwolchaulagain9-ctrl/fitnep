@@ -5,22 +5,25 @@ import '../../../model/authorization/assigned_client.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/staff/staff_client_directory_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../follow_ups.dart';
 
 /// A staff page that starts with the assigned clients: the staff member picks
 /// one to open that client's plans, chat or meal photos. Only the client's
 /// name, email and onboarding progress are listed; nothing is read from a
 /// client's records until one is chosen.
-class StaffClientDirectoryPage extends ConsumerWidget {
+class StaffClientDirectoryPage extends ConsumerStatefulWidget {
   const StaffClientDirectoryPage({
     required this.title,
     required this.intro,
     required this.onOpen,
     this.header,
+    this.chat = false,
     super.key,
   });
 
   final String title;
   final String intro;
+  final bool chat;
 
   /// Shown above the clients, for example a link to plan reviews.
   final Widget? header;
@@ -29,7 +32,19 @@ class StaffClientDirectoryPage extends ConsumerWidget {
   static ValueKey<String> clientKey(String id) => ValueKey('staff_client_$id');
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<StaffClientDirectoryPage> createState() => _DirectoryState();
+}
+
+class _DirectoryState extends ConsumerState<StaffClientDirectoryPage> {
+  String query = '';
+  void _search(String value) =>
+      setState(() => query = value.trim().toLowerCase());
+  bool _matches(AssignedClient client) =>
+      client.fullName.toLowerCase().contains(query) ||
+      client.email.toLowerCase().contains(query);
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final directory = ref.watch(staffClientDirectoryProvider);
     Future<void> refresh() async {
@@ -41,7 +56,7 @@ class StaffClientDirectoryPage extends ConsumerWidget {
 
     return Scaffold(
       appBar: FitAppBar(
-        title: title,
+        title: widget.title,
         actions: [
           IconButton(
             tooltip: 'Refresh',
@@ -53,19 +68,28 @@ class StaffClientDirectoryPage extends ConsumerWidget {
       body: FitPageList(
         onRefresh: refresh,
         children: [
-          if (header case final header?) ...[
+          if (widget.header case final header?) ...[
             header,
             const SizedBox(height: AppSpacing.section),
           ],
           const SectionHeader(title: 'Your clients'),
           const SizedBox(height: AppSpacing.xxs),
           Text(
-            intro,
+            widget.intro,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: AppSpacing.lg),
+          if (widget.chat) ...[
+            FitSearchField(
+              label: 'Find a client',
+              hint: 'Name or email',
+              onChanged: _search,
+              onClear: () => _search(''),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+          ],
           ...directory.when(
             skipLoadingOnRefresh: false,
             loading: () => const [
@@ -88,13 +112,21 @@ class StaffClientDirectoryPage extends ConsumerWidget {
                   title: 'No assigned clients',
                   message: 'Clients assigned to you will appear here.',
                 ),
-              for (final client in data.clients)
+              if (query.isNotEmpty &&
+                  data.clients.isNotEmpty &&
+                  !data.clients.any(_matches))
+                Text(
+                  data.nextCursor == null ? 'No matching clients' : 'No matches yet. Load more clients to continue searching.',
+                ),
+              for (final client in data.clients.where(_matches))
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.md),
                   child: StaffClientRow(
-                    key: clientKey(client.id),
+                    trailing: AddFollowUp(client.id, compact: true),
+                    chat: widget.chat,
+                    key: StaffClientDirectoryPage.clientKey(client.id),
                     client: client,
-                    onTap: () => onOpen(client),
+                    onTap: () => widget.onOpen(client),
                   ),
                 ),
               if (data.nextCursor != null)
@@ -126,10 +158,12 @@ class StaffClientRow extends StatelessWidget {
     required this.client,
     required this.onTap,
     this.trailing = const Icon(Icons.chevron_right_rounded),
+    this.chat = false,
     super.key,
   });
 
   final AssignedClient client;
+  final bool chat;
   final VoidCallback onTap;
 
   /// A chevron, or a status icon where the row selects the client.
@@ -142,7 +176,16 @@ class StaffClientRow extends StatelessWidget {
     return FitCard(
       padding: EdgeInsets.zero,
       child: ListTile(
-        leading: FitAvatar(name: name),
+        leading: chat
+            ? Badge(
+                backgroundColor: Theme.of(context).colorScheme.tertiary,
+                textColor: Theme.of(context).colorScheme.onTertiary,
+                alignment: Alignment.bottomRight,
+                offset: const Offset(-6, -12),
+                label: const Icon(Icons.chat_bubble_rounded, size: 11),
+                child: FitAvatar(name: name),
+              )
+            : FitAvatar(name: name),
         title: Text(name),
         subtitle: named ? Text(client.email) : null,
         trailing: trailing,
