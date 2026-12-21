@@ -124,6 +124,7 @@ String? permissionForRoute(String path) {
       // The client's own chat page. Staff hold use_support_chat too, so this
       // stays client only; the server checks use_support_chat on each call.
       path == '/client/support-chat' ||
+      path == '/client/staff-support' ||
       path.startsWith('/client/explore/')) {
     return 'view_client_dashboard';
   }
