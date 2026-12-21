@@ -503,17 +503,18 @@ void main() {
       await _StaffHarness.open(tester);
       // The dashboard bar keeps a Sign out icon beside the avatar.
       expect(find.byTooltip('Sign out').hitTestable(), findsOneWidget);
-      await tester.tap(find.byKey(_avatar));
-      await tester.pumpAndSettle();
-      // The account menu offers Sign out beside the bell; it asks first.
-      await tester.tap(find.byKey(ProfileAvatarButton.signOutItemKey));
+      // It asks first.
+      await tester.tap(find.byTooltip('Sign out'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('sign_out_dialog')), findsOneWidget);
       await tester.tap(find.byKey(const Key('sign_out_cancel')));
       await tester.pumpAndSettle();
       expect(find.byType(StaffHomePage), findsOneWidget);
+      // The account menu offers only Profile.
       await tester.tap(find.byKey(_avatar));
       await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsOneWidget);
+      expect(find.text('Sign out'), findsNothing);
       await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       // Profile keeps Sign out in its top bar and at the end of the page.
