@@ -1,0 +1,325 @@
+import 'dart:async';
+
+import 'package:async/async.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../model/support_chat/support_conversation.dart';
+import '../../model/support_chat/support_message.dart';
+import '../../repo/shared/firebase_providers.dart';
+
+/// Maximum number of messages to fetch per page.
+const int _supportMessagePageSize = 50;
+
+final supportChatFirestoreRepositoryProvider =
+    Provider<SupportChatFirestoreRepository>((ref) {
+  return SupportChatFirestoreRepository(
+    firestore: ref.read(firestoreProvider),
+    auth: ref.read(firebaseAuthProvider),
+  );
+});
+
+/// Firestore-backed support chat repository.
+///
+/// Uses Cloud Firestore directly for real-time messaging with streams.
+/// Clients and staff access only their own conversations.
+class SupportChatFirestoreRepository {
+  SupportChatFirestoreRepository({
+    required this.firestore,
+    required this.auth,
+  });
+
+  final FirebaseFirestore firestore;
+  final FirebaseAuth auth;
+
+  String get _currentUid => auth.currentUser?.uid ?? '';
+
+  /// Sub-collection of messages under a conversation.
+  CollectionReference<Map<String, dynamic>> _messagesCollection(
+          String conversationId) =>
+      firestore
+          .collection('conversations')
+          .doc(conversationId)
+          .collection('messages');
+
+  /// Get or create the client's support conversation.
+  ///
+  /// Creates the conversation if it doesn't exist (client starts their first
+  /// support interaction). Reuses the existing active conversation otherwise.
+  Future<SupportConversation> getOrCreateConversation(String clientId) async {
+    final current = _currentUid;
+    final user = auth.currentUser;
+    if (user == null) {
+      throw FirebaseAuthException(
+        code: 'user-not-found',
+        message: 'No signed-in user.',
+      );
+    }
+
+    // Only a client can look up their own conversation; staff look up by clientId
+    // only if they are the assigned staff member.
+    if (clientId != current && auth.currentUser!.uid != clientId) {
+      // Staff requesting a client's conversation: check staff_id matches.
+      final existing = await firestore
+          .collection('conversations')
+          .where('client_id', isEqualTo: clientId)
+          .where('staff_id', isEqualTo: current)
+          .limit(1)
+          .get();
+      if (existing.docs.isNotEmpty) {
+        return SupportConversation.fromMap(
+          existing.docs.first.id,
+          existing.docs.first.data(),
+        );
+      }
+      throw FirebaseAuthException(
+        code: 'permission-denied',
+        message: 'You cannot access this client conversation.',
+      );
+    }
+
+    // Client looking up their own conversation.
+    final existing = await firestore
+        .collection('conversations')
+        .where('client_id', isEqualTo: clientId)
+        .limit(1)
+        .get();
+
+    if (existing.docs.isNotEmpty) {
+      return SupportConversation.fromMap(
+        existing.docs.first.id,
+        existing.docs.first.data(),
+      );
+    }
+
+    // Create a new conversation.
+    final now = DateTime.now();
+    final docRef = firestore.collection('conversations').doc();
+    await docRef.set({
+      'client_id': clientId,
+      'staff_id': null,
+      'created_at': now,
+      'updated_at': now,
+      'last_message': null,
+      'last_message_at': null,
+      'client_read_at': null,
+      'staff_read_at': null,
+    });
+    return SupportConversation(
+      id: docRef.id,
+      clientId: clientId,
+      staffId: null,
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
+
+  /// Stream of conversations for the current user.
+  ///
+  /// Clients see their own conversation; staff see conversations where
+  /// they are the assigned staff member.
+  Stream<List<SupportConversation>> conversationsStream() {
+    final uid = _currentUid;
+    if (uid.isEmpty) {
+      return Stream.value(const <SupportConversation>[]);
+    }
+
+    // Client: their own conversation.
+    final clientQuery = firestore
+        .collection('conversations')
+        .where('client_id', isEqualTo: uid)
+        .snapshots();
+
+    // Staff: conversations where they are assigned.
+    final staffQuery = firestore
+        .collection('conversations')
+        .where('staff_id', isEqualTo: uid)
+        .snapshots();
+
+    return StreamZip([clientQuery, staffQuery]).map(
+        (List<QuerySnapshot<Map<String, dynamic>>> snapshots) {
+      final allDocs = <QueryDocumentSnapshot<Map<String, dynamic>>>{};
+      for (final snap in snapshots) {
+        allDocs.addAll(snap.docs);
+      }
+      return allDocs
+          .map((doc) => SupportConversation.fromMap(doc.id, doc.data()))
+          .toList();
+    });
+  }
+
+  /// Stream of messages for a conversation, newest first.
+  Stream<List<SupportMessage>> messagesStream(String conversationId) {
+    return _messagesCollection(conversationId)
+        .orderBy('created_at', descending: true)
+        .limit(_supportMessagePageSize)
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs
+          .map((doc) => SupportMessage.fromMap(doc.id, doc.data()))
+          .toList();
+    });
+  }
+
+  /// Send a message in a conversation.
+  ///
+  /// Creates the message document with a server timestamp and updates
+  /// the conversation's last_message and last_message_at.
+  Future<SupportMessage> sendMessage({
+    required String conversationId,
+    required String text,
+  }) async {
+    final user = auth.currentUser;
+    if (user == null) {
+      throw FirebaseAuthException(
+        code: 'user-not-found',
+        message: 'No signed-in user.',
+      );
+    }
+
+    final conversationDoc = firestore
+        .collection('conversations')
+        .doc(conversationId);
+    final conversationSnapshot = await conversationDoc.get();
+    if (!conversationSnapshot.exists) {
+      throw FirebaseAuthException(
+        code: 'not-found',
+        message: 'Conversation not found.',
+      );
+    }
+
+    final conversation = SupportConversation.fromMap(
+      conversationId,
+      conversationSnapshot.data()!,
+    );
+
+    // Only a participant can send.
+    if (conversation.clientId != user.uid &&
+        conversation.staffId != user.uid) {
+      throw FirebaseAuthException(
+        code: 'permission-denied',
+        message: 'You are not a participant in this conversation.',
+      );
+    }
+
+    final now = DateTime.now();
+    final messageRef = _messagesCollection(conversationId).doc();
+    final message = SupportMessage(
+      id: messageRef.id,
+      conversationId: conversationId,
+      senderId: user.uid,
+      senderRole: user.uid == conversation.clientId ? 'client' : 'staff',
+      senderName: user.displayName ?? user.email ?? 'FitNep User',
+      createdAt: now,
+      text: text.trim(),
+    );
+
+    // Write message and update conversation atomically.
+    await firestore.runTransaction((transaction) async {
+      transaction.set(messageRef, message.toMap());
+      transaction.update(conversationDoc, {
+        'last_message': text.trim(),
+        'last_message_at': now,
+        'updated_at': now,
+        if (conversation.staffId == null && user.uid != conversation.clientId)
+          'staff_id': user.uid,
+      });
+    });
+
+    return message;
+  }
+
+  /// Mark a message as read by the given participant.
+  Future<void> markMessageRead({
+    required String conversationId,
+    required String messageId,
+    required String participantUid,
+  }) async {
+    await _messagesCollection(conversationId)
+        .doc(messageId)
+        .update({
+          'read_by.$participantUid': FieldValue.serverTimestamp(),
+        });
+  }
+
+  /// Mark all messages in a conversation as read by the given participant.
+  /// Also updates the conversation's read timestamp for that participant.
+  Future<void> markConversationRead({
+    required String conversationId,
+    required String participantUid,
+  }) async {
+    final now = FieldValue.serverTimestamp();
+    final conversationDoc = firestore
+        .collection('conversations')
+        .doc(conversationId);
+    final conversationSnapshot = await conversationDoc.get();
+    if (!conversationSnapshot.exists) return;
+
+    final conversation = SupportConversation.fromMap(
+      conversationId,
+      conversationSnapshot.data()!,
+    );
+
+    // Update conversation read timestamp.
+    final updateData = <String, dynamic>{
+      'updated_at': now,
+    };
+    if (participantUid == conversation.clientId) {
+      updateData['client_read_at'] = now;
+    } else {
+      updateData['staff_read_at'] = now;
+    }
+    await conversationDoc.update(updateData);
+
+    // Mark all unread messages as read by this participant.
+    final messagesSnapshot = await _messagesCollection(conversationId)
+        .where('read_by.$participantUid', isEqualTo: null)
+        .get();
+
+    final batch = firestore.batch();
+    for (final doc in messagesSnapshot.docs) {
+      batch.update(doc.reference, {'read_by.$participantUid': now});
+    }
+    await batch.commit();
+  }
+
+  /// Get unread message count for the given participant in a conversation.
+  Future<int> getUnreadCount({
+    required String conversationId,
+    required String participantUid,
+  }) async {
+    final conversationDoc = firestore
+        .collection('conversations')
+        .doc(conversationId);
+    final conversationSnapshot = await conversationDoc.get();
+    if (!conversationSnapshot.exists) return 0;
+
+    // Count messages not read by this participant.
+    final messagesSnapshot = await _messagesCollection(conversationId)
+        .where('read_by.$participantUid', isEqualTo: null)
+        .get();
+
+    return messagesSnapshot.docs.length;
+  }
+
+  /// Stream of unread counts for all conversations of the current user.
+  Stream<Map<String, int>> unreadCountsStream() {
+    final uid = _currentUid;
+    if (uid.isEmpty) {
+      return Stream.value(const <String, int>{});
+    }
+
+    return conversationsStream().asyncMap((conversations) async {
+      final counts = <String, int>{};
+      for (final conv in conversations) {
+        final count = await getUnreadCount(
+          conversationId: conv.id,
+          participantUid: uid,
+        );
+        counts[conv.id] = count;
+      }
+      return counts;
+    });
+  }
+}
