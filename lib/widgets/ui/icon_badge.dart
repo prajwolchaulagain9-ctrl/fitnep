@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../view/theme/app_tokens.dart';
 import 'fit_tone.dart';
 
-/// A round, tinted icon used in stat tiles, list rows and headers.
+/// A tinted icon used in stat tiles, list rows and headers.
 class IconBadge extends StatelessWidget {
   const IconBadge({
     required this.icon,
@@ -18,14 +18,39 @@ class IconBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = fitToneColors(context, tone);
+    final scheme = Theme.of(context).colorScheme;
+    // Keep explicit status tones intact. Colour recurring shortcuts by topic.
+    final colors = tone != FitTone.brand
+        ? fitToneColors(context, tone)
+        : switch (icon) {
+            Icons.chat_bubble_outline_rounded ||
+            Icons.chat_outlined ||
+            Icons.photo_library_outlined ||
+            Icons.schedule_rounded ||
+            Icons.today_rounded ||
+            Icons.event_note_rounded ||
+            Icons.groups_2_outlined ||
+            Icons.people_alt_outlined => fitToneColors(context, FitTone.info),
+            Icons.assignment_outlined ||
+            Icons.rate_review_outlined ||
+            Icons.bedtime_outlined ||
+            Icons.edit_note_rounded ||
+            Icons.fact_check_outlined ||
+            Icons.library_books_outlined ||
+            Icons.inventory_2_outlined ||
+            Icons.menu_book_outlined => (
+              foreground: scheme.secondary,
+              background: scheme.secondaryContainer,
+            ),
+            _ => fitToneColors(context, tone),
+          };
     return ExcludeSemantics(
       child: Container(
         width: size,
         height: size,
         decoration: BoxDecoration(
           color: colors.background,
-          shape: BoxShape.circle,
+          borderRadius: AppRadius.badgeTile(size),
         ),
         child: Icon(icon, size: size * 0.55, color: colors.foreground),
       ),

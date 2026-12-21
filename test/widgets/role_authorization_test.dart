@@ -14,6 +14,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/repo/authentication/registration_privacy.dart';
+import 'package:fitnep/repo/follow_ups.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
@@ -455,6 +456,7 @@ Future<ProviderContainer> _open(
           return assignedIntake;
         }),
       offlineHostedSessionOverride,
+      followUpsProvider.overrideWith((ref, uid) async => const []),
       registrationAcceptedProvider.overrideWith((ref, uid) async => true),
       authenticationStateProvider.overrideWith(
         (ref) => Stream.value(_Identity()),

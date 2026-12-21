@@ -93,14 +93,18 @@ Future<T?> showFitSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
   bool dismissible = true,
+  bool? showDragHandle,
+  double maxWidth = AppLayout.sheetWidth,
+  ShapeBorder? shape,
 }) => showModalBottomSheet<T>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
   isDismissible: dismissible,
   enableDrag: dismissible,
-  showDragHandle: dismissible,
-  constraints: const BoxConstraints(maxWidth: AppLayout.sheetWidth),
+  showDragHandle: showDragHandle ?? dismissible,
+  shape: shape,
+  constraints: BoxConstraints(maxWidth: maxWidth),
   builder: dismissible
       ? builder
       // The room the drag handle would take.

@@ -11,6 +11,8 @@ class FitCard extends StatelessWidget {
     this.onTap,
     this.padding = AppLayout.cardPadding,
     this.color,
+    this.margin,
+    this.shape,
     this.semanticLabel,
     super.key,
   });
@@ -21,6 +23,8 @@ class FitCard extends StatelessWidget {
 
   /// Overrides the themed card colour, e.g. for a highlighted card.
   final Color? color;
+  final EdgeInsetsGeometry? margin;
+  final ShapeBorder? shape;
 
   /// Read by screen readers instead of the card's children when set.
   final String? semanticLabel;
@@ -30,6 +34,8 @@ class FitCard extends StatelessWidget {
     final content = Padding(padding: padding, child: child);
     final card = Card(
       color: color,
+      margin: margin,
+      shape: shape,
       clipBehavior: Clip.antiAlias,
       child: onTap == null ? content : InkWell(onTap: onTap, child: content),
     );

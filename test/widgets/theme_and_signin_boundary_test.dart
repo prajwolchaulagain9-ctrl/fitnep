@@ -129,19 +129,24 @@ void main() {
         contrast(c.onSurfaceVariant, focusedFill),
         greaterThanOrEqualTo(4.5),
       );
-      expect(contrast(c.primary, focusedFill), greaterThanOrEqualTo(3));
+      expect(
+        contrast(input.focusedBorder!.borderSide.color, focusedFill),
+        greaterThanOrEqualTo(3),
+      );
       expect(contrast(c.error, focusedFill), greaterThanOrEqualTo(3));
       expect(
         contrast(c.primary, c.tertiaryContainer),
         greaterThanOrEqualTo(4.5),
       );
+      final filled = theme.filledButtonTheme.style!;
       final pressedFill = Color.alphaBlend(
-        theme.filledButtonTheme.style!.overlayColor!.resolve({
-          WidgetState.pressed,
-        })!,
-        c.primary,
+        filled.overlayColor!.resolve({WidgetState.pressed})!,
+        filled.backgroundColor!.resolve({})!,
       );
-      expect(contrast(c.onPrimary, pressedFill), greaterThanOrEqualTo(4.5));
+      expect(
+        contrast(filled.foregroundColor!.resolve({})!, pressedFill),
+        greaterThanOrEqualTo(4.5),
+      );
       expect(
         contrast(c.onSurfaceVariant, c.surface),
         greaterThanOrEqualTo(4.5),

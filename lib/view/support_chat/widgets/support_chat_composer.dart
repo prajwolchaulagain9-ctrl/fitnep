@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../model/support_chat/support_chat_attachment_draft.dart';
 import '../../../model/support_chat/support_chat_message.dart';
@@ -113,6 +114,7 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
   @override
   Widget build(BuildContext context) {
     final canPick = !_picking && !widget.sending;
+    final colors = Theme.of(context).colorScheme;
     return PopScope(
       canPop: !_trayOpen,
       onPopInvokedWithResult: (didPop, _) {
@@ -188,8 +190,15 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
                       ),
                     )
                   else
-                    IconButton(
+                    IconButton.filled(
                       key: _key('send'),
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size.square(AppSizes.tapTarget),
+                        backgroundColor: colors.tertiary,
+                        foregroundColor: colors.onTertiary,
+                        disabledBackgroundColor: colors.surfaceContainerHighest,
+                        disabledForegroundColor: colors.onSurfaceVariant,
+                      ),
                       tooltip: _selectedFile == null
                           ? 'Send message'
                           : 'Preview attachment',
@@ -200,7 +209,7 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
                           : length == 0 || tooLong
                           ? null
                           : widget.onSend,
-                      icon: const Icon(Icons.send_rounded),
+                      icon: const Icon(LucideIcons.arrowUp, size: 24),
                     ),
                 ],
               );

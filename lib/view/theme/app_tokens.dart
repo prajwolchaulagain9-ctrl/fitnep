@@ -16,6 +16,13 @@ abstract final class AppSpacing {
   static const double sm = 8;
   static const double md = 12;
   static const double lg = 16;
+
+  /// Compact spacing used between grouped messages and follow-up details.
+  static const double grouped = 3;
+  static const double compactVertical = 5;
+  static const double statusHorizontal = 9;
+  static const double compactInset = 10;
+  static const double detailInset = 14;
   static const double xl = 20;
   static const double xxl = 24;
   static const double xxxl = 32;
@@ -32,6 +39,17 @@ abstract final class AppSpacing {
 abstract final class AppRadius {
   /// Thin bars such as progress indicators and checkboxes.
   static const bar = BorderRadius.all(Radius.circular(4));
+
+  static const chatBubbleCorner = Radius.circular(18);
+  static const chatBubbleTail = Radius.circular(5);
+
+  static const compactField = BorderRadius.all(Radius.circular(15));
+  static const followUpPanel = BorderRadius.all(Radius.circular(22));
+  static const followUpStatus = BorderRadius.all(Radius.circular(10));
+  static const followUpSheet = BorderRadius.vertical(top: Radius.circular(28));
+
+  static BorderRadius badgeTile(double size) =>
+      BorderRadius.circular(size * .34);
 
   /// Small boxes inside a card: quotes, reference tags.
   static const small = BorderRadius.all(Radius.circular(8));

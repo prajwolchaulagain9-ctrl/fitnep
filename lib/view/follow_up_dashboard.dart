@@ -1,0 +1,345 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
+import 'package:flutter_spinkit/flutter_spinkit.dart';
+import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:timeago/timeago.dart' as timeago;
+
+import '../repo/follow_ups.dart';
+import '../widgets/ui/fitnep_ui.dart';
+import 'follow_up_style.dart';
+import 'routes/route_access_gate.dart';
+
+class FollowUpDashboard extends ConsumerStatefulWidget {
+  const FollowUpDashboard({super.key});
+  @override
+  ConsumerState<FollowUpDashboard> createState() => _DashboardState();
+}
+
+class _DashboardState extends ConsumerState<FollowUpDashboard> {
+  bool _expanded = false;
+  static const _preview = 3;
+  late final Timer timer;
+  @override
+  void initState() {
+    super.initState();
+    timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (ModalRoute.of(context)?.isCurrent == true) {
+        ref.invalidate(followUpsProvider);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    timer.cancel();
+    super.dispose();
+  }
+
+  Future<void> complete(String uid, String id) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Mark follow-up complete?'),
+        content: const Text(
+          'Your name and the completion time will be recorded.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Complete'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    try {
+      await ref.read(followUpRepositoryProvider(uid)).complete(id);
+      if (mounted) ref.invalidate(followUpsProvider(uid));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showMessage(
+          'Could not complete follow-up. Refresh and try again.',
+          tone: FitTone.danger,
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final uid = ref.watch(routeSessionProvider).value?.uid;
+    if (uid == null) return const SizedBox.shrink();
+    final tasks = ref.watch(followUpsProvider(uid));
+    final now = DateTime.now();
+    final overdue =
+        tasks.value
+            ?.where(
+              (task) => DateTime.parse(task['due_at'] as String).isBefore(now),
+            )
+            .length ??
+        0;
+    final theme = Theme.of(context);
+    final style = FollowUpStyle(context);
+    return FitCard(
+      margin: const EdgeInsets.only(top: AppSpacing.xl),
+      padding: EdgeInsets.zero,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.followUpPanel,
+        side: BorderSide(color: style.wash(style.violet, .2)),
+      ),
+      child: Column(
+        children: [
+          ListTile(
+            tileColor: style.wash(style.violet, .075),
+            leading: Icon(LucideIcons.listChecks, color: style.violet),
+            title: Text(
+              'Client follow-ups',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            trailing: IconButton(
+              tooltip: 'Refresh follow-ups',
+              onPressed: () => ref.invalidate(followUpsProvider(uid)),
+              icon: Icon(LucideIcons.refreshCw, size: 20),
+            ),
+            subtitle: overdue > 0
+                ? Text(
+                    '$overdue overdue',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: style.coral,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  )
+                : null,
+          ),
+          const SizedBox(height: 12),
+          tasks.when(
+            loading: () => SpinKitThreeBounce(color: style.violet, size: 22),
+            error: (_, stack) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                'Could not load follow-ups. Tap refresh to retry.',
+                style: TextStyle(color: style.coral),
+              ),
+            ),
+            data: (items) => items.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          LucideIcons.circleCheck,
+                          color: style.teal,
+                          size: 20,
+                        ),
+                        const SizedBox(width: AppSpacing.compactInset),
+                        Expanded(
+                          child: Text(
+                            'No open follow-ups',
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : Column(
+                    children: [
+                      for (final task
+                          in _expanded ? items : items.take(_preview)) ...[
+                        if (task != items.first)
+                          const Divider(height: 24, indent: 16, endIndent: 16),
+                        FollowUpTile(
+                          key: ValueKey(task['id']),
+                          task: task,
+                          onComplete: () => complete(uid, task['id'] as String),
+                        ),
+                      ],
+                      if (items.length > _preview)
+                        TextButton.icon(
+                          onPressed: () =>
+                              setState(() => _expanded = !_expanded),
+                          icon: Icon(
+                            _expanded
+                                ? LucideIcons.chevronUp
+                                : LucideIcons.chevronDown,
+                          ),
+                          label: Text(
+                            _expanded
+                                ? 'Show fewer'
+                                : 'View all ${items.length} follow-ups',
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+}
+
+class FollowUpTile extends StatelessWidget {
+  const FollowUpTile({required this.task, required this.onComplete, super.key});
+  final FollowUpData task;
+  final VoidCallback onComplete;
+  @override
+  Widget build(BuildContext context) {
+    final due = DateTime.parse(task['due_at'] as String).toLocal();
+    final now = DateTime.now();
+    final lateTask = due.isBefore(now);
+    final today = DateUtils.isSameDay(due, now);
+    final style = FollowUpStyle(context);
+    final text = style.theme.textTheme;
+    final urgency = lateTask
+        ? style.coral
+        : today
+        ? style.amber
+        : style.violet;
+    final status = lateTask
+        ? 'Overdue'
+        : today
+        ? 'Due today'
+        : 'Due';
+    final allowed = task['can_complete'] == true;
+    final colors = Theme.of(context).colorScheme;
+    final label = task['queue'] == 'staff'
+        ? 'Staff shift queue'
+        : allowed
+        ? 'Assigned to you'
+        : 'Delegated';
+    return Slidable(
+      enabled: allowed,
+      endActionPane: ActionPane(
+        motion: const DrawerMotion(),
+        children: [
+          SlidableAction(
+            onPressed: (_) => onComplete(),
+            backgroundColor: colors.primary,
+            foregroundColor: colors.onPrimary,
+            icon: Icons.done,
+            label: 'Complete',
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        task['client_name'] as String,
+                        style: text.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Icon(
+                            task['queue'] == 'staff'
+                                ? LucideIcons.users
+                                : LucideIcons.user,
+                            size: 16,
+                            color: colors.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              label,
+                              style: text.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (allowed)
+                  IconButton.filledTonal(
+                    tooltip: 'Complete follow-up',
+                    onPressed: onComplete,
+                    style: IconButton.styleFrom(
+                      backgroundColor: style.wash(style.teal, .14),
+                      foregroundColor: style.teal,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: AppRadius.field,
+                      ),
+                    ),
+                    icon: Icon(LucideIcons.check),
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.compactInset),
+            Text(task['description'] as String, style: text.bodyLarge),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: AppSpacing.compactInset,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.statusHorizontal,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: style.wash(urgency, .12),
+                    borderRadius: AppRadius.followUpStatus,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        lateTask ? LucideIcons.circleAlert : LucideIcons.clock,
+                        size: 16,
+                        color: urgency,
+                      ),
+                      const SizedBox(width: AppSpacing.compactVertical),
+                      Flexible(
+                        child: Text(
+                          '$status · ${timeago.format(due, allowFromNow: true)}',
+                          style: text.labelMedium?.copyWith(
+                            color: urgency,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  DateFormat.yMMMd().add_jm().format(due),
+                  style: text.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

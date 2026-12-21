@@ -6,6 +6,7 @@ import 'package:fitnep/model/consultations/consultation.dart';
 import 'package:fitnep/model/notifications/notification_destination_record.dart';
 import 'package:fitnep/model/shared/nepal_time.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/repo/follow_ups.dart';
 import 'package:fitnep/view/authorization/pages/assigned_clients_page.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/pages/profile_page.dart';
@@ -13,6 +14,7 @@ import 'package:fitnep/view/consultations/pages/dietitian_consultation_agenda_pa
 import 'package:fitnep/view/dietitian/pages/dietitian_client_page.dart';
 import 'package:fitnep/view/dietitian/pages/dietitian_home_page.dart';
 import 'package:fitnep/view/dietitian/widgets/dietitian_bottom_navigation.dart';
+import 'package:fitnep/view/follow_up_dashboard.dart';
 import 'package:fitnep/view/notifications/pages/notifications_page.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
@@ -678,6 +680,11 @@ void main() {
     testWidgets('a failed agenda shows the shared error state and retries', (
       tester,
     ) async {
+      // Keep both the follow-up card and the sections below it in view.
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final api = DietitianApi(
         failedAgendaLoads: 1,
         consultations: [
@@ -713,15 +720,15 @@ void main() {
       expect(find.text("Today's agenda"), findsNothing);
       await reveal(tester, byKey('dietitian_home_meal_library_shortcut'));
 
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('fit_error_retry')),
-        -200,
-        scrollable: scrollable(),
+      final retry = find.descendant(
+        of: error,
+        matching: find.byKey(const Key('fit_error_retry')),
       );
-      await tester.tap(find.byKey(const Key('fit_error_retry')));
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
       await tester.pumpAndSettle();
       expect(error, findsNothing);
-      await tester.fling(scrollable(), const Offset(0, 2000), 3000);
+      await tester.ensureVisible(byKey('dietitian_home_today_tile'));
       await tester.pumpAndSettle();
       expect(inToday('1'), findsOneWidget);
       expect(
@@ -834,6 +841,11 @@ void main() {
     testWidgets('the summary loads on its own while the agenda shows', (
       tester,
     ) async {
+      // Keep both the follow-up card and the sections below it in view.
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final api = DietitianApi(
         summaryGate: Completer<void>(),
         consultations: [
@@ -1110,6 +1122,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final now = DateTime.now();
       // What ends the content above Your Tasks in each state.
+      final followUps = find.byType(FollowUpDashboard);
       final states = <(String, DietitianApi, Finder)>[
         (
           'consultations today',
@@ -1119,23 +1132,15 @@ void main() {
               consultationJson('b', now.add(const Duration(minutes: 50))),
             ],
           ),
-          byKey('dietitian_home_stats'),
+          followUps,
         ),
-        (
-          'no consultations today',
-          DietitianApi(),
-          byKey('dietitian_home_stats'),
-        ),
+        ('no consultations today', DietitianApi(), followUps),
         (
           'agenda failed',
           DietitianApi(failedAgendaLoads: 1),
           byKey('dietitian_home_agenda_error'),
         ),
-        (
-          'summary failed',
-          DietitianApi(failedSummaryLoads: 1),
-          byKey('dietitian_home_summary_error'),
-        ),
+        ('summary failed', DietitianApi(failedSummaryLoads: 1), followUps),
       ];
       for (final (name, api, above) in states) {
         await _pumpRouter(tester, api, AppRoutes.dietitianHome);
@@ -1256,6 +1261,7 @@ Future<GoRouter> _pumpRouter(
         (ref) => Stream.value(dietitianAccount(role)),
       ),
       authorizationRepositoryProvider.overrideWithValue(api),
+      followUpsProvider.overrideWith((ref, uid) async => const []),
       notificationRepositoryProvider.overrideWithValue(NoNotifications()),
       notificationDestinationProvider.overrideWith(
         (ref, request) async => const NotificationDestinationRecord(
