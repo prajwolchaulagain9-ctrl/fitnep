@@ -426,6 +426,28 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
+    testWidgets('chat directory filters locally and clears the search', (
+      tester,
+    ) async {
+      final harness = await _StaffHarness.open(tester);
+      harness.api.clientPages = const [
+        ['Asha', 'Bina'],
+      ];
+      harness.router.go(AppRoutes.staffChat);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '  bIN ');
+      await tester.pumpAndSettle();
+      expect(find.text('Bina'), findsOneWidget);
+      expect(find.text('Asha'), findsNothing);
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pumpAndSettle();
+      expect(find.text('Asha'), findsOneWidget);
+      expect(
+        harness.api.paths.where((path) => path.startsWith('support-chat/')),
+        isEmpty,
+      );
+    });
+
     testWidgets('a failed client list can be tried again', (tester) async {
       final harness = await _StaffHarness.open(tester);
       harness.api.clientsError = StateError('');

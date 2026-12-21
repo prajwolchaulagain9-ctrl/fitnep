@@ -119,6 +119,10 @@ const endpoints: [string, RegExp, Permission][] = [
   ["POST", /^\/admin\/payments\/([^/]+)\/(?:adjustments|complete-goal)$/, "manage_business_settings"],
   ["GET", /^\/(diet-plans|conversations|messages|tasks|payments)\/([^/]+)$/, "view_own_workflow"],
   // Support Chat (Phase B4): the client and assigned staff only; the service checks the care team and consent.
+  ["GET", /^\/follow-ups$/, "view_assigned_clients"],
+  ["POST", /^\/follow-ups\/([^/]+)\/complete$/, "view_assigned_clients"],
+  ["GET", /^\/follow-ups\/([^/]+)\/options$/, "view_assigned_clients"],
+  ["POST", /^\/follow-ups\/([^/]+)$/, "view_assigned_clients"],
   ["GET", /^\/support-chat\/([^/]+)$/, "use_support_chat"],
   ["GET", /^\/support-chat\/([^/]+)\/messages$/, "use_support_chat"],
   ["POST", /^\/support-chat\/([^/]+)\/messages$/, "use_support_chat"],

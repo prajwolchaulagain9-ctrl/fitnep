@@ -1302,8 +1302,8 @@ void main() {
       expect((surface.decoration as BoxDecoration).color, colors.surface);
       final home = find.widgetWithText(TextButton, 'Home');
       final style = tester.widget<TextButton>(home).style!;
-      expect(style.foregroundColor!.resolve({}), colors.primary);
-      expect(style.backgroundColor!.resolve({}), colors.primaryContainer);
+      expect(style.foregroundColor!.resolve({}), colors.onPrimary);
+      expect(style.backgroundColor!.resolve({}), colors.primary);
       for (final label in ['Pro', 'Store', 'Tools', 'Notifications']) {
         expect(find.text(label), findsNothing);
       }
