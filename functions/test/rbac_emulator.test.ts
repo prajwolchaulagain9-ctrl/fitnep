@@ -4004,6 +4004,42 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(newest.next_before, newest.messages[0].id);
   });
 
+  it("quotes only visible messages in Support Chat replies and safely replays the same reply", async () => {
+    await openChat();
+    const original = (await sendChat("staff", "Please bring your notes.").expect(201)).body.data.message;
+    const key = newChatRequestId();
+    const reply = (target: string, uid = "client") => request(api).post("/support-chat/client/messages")
+      .set(bearer(uid)).send({ text: "Got it.", request_id: key, reply_to_message_id: target });
+    const first = (await reply(original.id).expect(201)).body.data.message;
+    assert.deepEqual(first.reply_to, {
+      message_id: original.id, sender_id: "staff", sender_name: "FitNep staff", excerpt: "Please bring your notes.",
+    });
+    assert.equal(first.reply_to_message_id, undefined);
+    assert.deepEqual((await reply(original.id).expect(200)).body.data.message, first);
+    await reply("a".repeat(64)).expect(409);
+    await reply("a".repeat(64), "staff").expect(400);
+    assert.equal((await storedMessages()).length, 2);
+    const page = (await chatHistory("staff", { limit: "1" }).expect(200)).body.data;
+    assert.deepEqual(page.messages, [first]);
+    const stored = (await storedMessages())[1]!;
+    assert.equal(stored.get("reply_to_message_id"), original.id);
+    assert.equal(stored.get("reply_to"), undefined);
+
+    await shareMealPhotos();
+    await plainPhoto().expect(201);
+    const photo = (await storedMessages()).at(-1)!;
+    const photoReply = (uid: string) => request(api).post("/support-chat/client/messages").set(bearer(uid))
+      .send({ text: "Thanks.", request_id: newChatRequestId(), reply_to_message_id: photo.id });
+    const quotedPhoto = (await photoReply("staff").expect(201)).body.data.message;
+    assert.equal(quotedPhoto.reply_to.excerpt, "Meal photo");
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_meal_photos: false }).expect(200);
+    await photoReply("staff").expect(400);
+    const hidden = (await chatHistory("staff", { limit: "1" }).expect(200)).body.data.messages[0];
+    assert.equal(hidden.id, quotedPhoto.id);
+    assert.equal(hidden.reply_to, undefined);
+  });
+
   it("pages attachment metadata only for opted-in Support Chat participants", async () => {
     await openChat();
     const older = (await sendChat("client", "Before the file").expect(201)).body.data.message;

@@ -6,6 +6,7 @@ import '../../../model/support_chat/support_chat_attachment_draft.dart';
 import '../../../model/support_chat/support_chat_message.dart';
 import '../../../repo/support_chat/support_chat_attachment_picker.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import 'support_chat_reply.dart';
 
 class SupportChatComposer extends ConsumerStatefulWidget {
   const SupportChatComposer({
@@ -15,6 +16,8 @@ class SupportChatComposer extends ConsumerStatefulWidget {
     required this.sendError,
     required this.onSend,
     required this.onPreviewAttachment,
+    required this.replyTo,
+    required this.onClearReply,
     super.key,
   });
 
@@ -24,6 +27,8 @@ class SupportChatComposer extends ConsumerStatefulWidget {
   final String? sendError;
   final VoidCallback onSend;
   final Future<bool> Function(SupportChatAttachmentDraft) onPreviewAttachment;
+  final SupportChatReplyQuote? replyTo;
+  final VoidCallback onClearReply;
 
   @override
   ConsumerState<SupportChatComposer> createState() =>
@@ -43,6 +48,14 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
   void initState() {
     super.initState();
     _textFocus.addListener(_onTextFocus);
+  }
+
+  @override
+  void didUpdateWidget(covariant SupportChatComposer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.replyTo != null && widget.replyTo != oldWidget.replyTo) {
+      _textFocus.requestFocus();
+    }
   }
 
   @override
@@ -108,6 +121,15 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (widget.replyTo case final quote?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: SupportChatQuote(
+                key: _key('reply_draft'),
+                quote: quote,
+                onClear: widget.sending ? null : widget.onClearReply,
+              ),
+            ),
           if (widget.sendError case final error?)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),

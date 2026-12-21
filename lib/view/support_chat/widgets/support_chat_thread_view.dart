@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +15,8 @@ import '../../../viewmodel/support_chat/support_chat_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../pages/support_chat_attachment_page.dart';
 import 'support_chat_composer.dart';
+import 'support_chat_file_card.dart';
+import 'support_chat_reply.dart';
 
 /// One client's Support Chat, shared by the client's own tab and the staff
 /// chat: history, message box and meal photos. The server decides access,
@@ -53,7 +56,8 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
 
   /// The text that could not be confirmed and its request ID. Sending the
   /// same text again reuses the ID, so the server never stores it twice.
-  ({String text, String requestId})? _unconfirmed;
+  ({String text, String requestId, String? replyToMessageId})? _unconfirmed;
+  SupportChatReplyQuote? _replyTo;
   String? _sendError;
   bool _sending = false;
   int _refreshes = 0;
@@ -124,17 +128,29 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       return;
     }
     final previous = _unconfirmed;
-    final attempt = previous?.text == text
+    final replyTo = _replyTo;
+    final attempt =
+        previous?.text == text &&
+            previous?.replyToMessageId == replyTo?.messageId
         ? previous!
-        : (text: text, requestId: newPackageRequestId());
+        : (
+            text: text,
+            requestId: newPackageRequestId(),
+            replyToMessageId: replyTo?.messageId,
+          );
     setState(() {
       _sending = true;
       _sendError = null;
     });
     try {
-      await _controller.send(text, requestId: attempt.requestId);
+      await _controller.send(
+        text,
+        requestId: attempt.requestId,
+        replyToMessageId: attempt.replyToMessageId,
+      );
       if (!mounted) return;
       _unconfirmed = null;
+      _replyTo = null;
       _text.clear();
     } catch (error) {
       if (!mounted) return;
@@ -236,6 +252,19 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                       emptyKey: _key('empty'),
                       onLoadOlder: _controller.loadOlder,
                       onOpenAttachment: _openAttachment,
+                      loadAttachment: _refreshes == 0 && data.canSend
+                          ? _controller.downloadAttachment
+                          : null,
+                      onReply: data.canSend && !_sending
+                          ? (message) {
+                              setState(() {
+                                _replyTo = SupportChatReplyQuote.fromMessage(
+                                  message,
+                                );
+                                _sendError = null;
+                              });
+                            }
+                          : null,
                       onOpenPhoto: (recordId) =>
                           _openThenRecheck(() => widget.onOpenPhoto(recordId)),
                     ),
@@ -303,6 +332,8 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                       sendError: _sendError,
                       onSend: _send,
                       onPreviewAttachment: _previewUpload,
+                      replyTo: _replyTo,
+                      onClearReply: () => setState(() => _replyTo = null),
                     )
                   : _sharingOff(context),
             ),
@@ -392,6 +423,8 @@ class _Messages extends StatelessWidget {
     required this.onLoadOlder,
     required this.onOpenPhoto,
     required this.onOpenAttachment,
+    required this.loadAttachment,
+    required this.onReply,
   });
 
   final SupportChatThread thread;
@@ -401,6 +434,9 @@ class _Messages extends StatelessWidget {
   final VoidCallback onLoadOlder;
   final ValueChanged<String> onOpenPhoto;
   final void Function(String, SupportChatAttachment) onOpenAttachment;
+  final Future<Uint8List> Function(String, SupportChatAttachment)?
+  loadAttachment;
+  final ValueChanged<SupportChatMessage>? onReply;
 
   @override
   Widget build(BuildContext context) {
@@ -441,6 +477,8 @@ class _Messages extends StatelessWidget {
           own: message.senderId == viewerId,
           onOpenPhoto: onOpenPhoto,
           onOpenAttachment: onOpenAttachment,
+          loadAttachment: loadAttachment,
+          onReply: onReply == null ? null : () => onReply!(message),
         );
       },
     );
@@ -470,6 +508,8 @@ class _Bubble extends StatelessWidget {
     required this.own,
     required this.onOpenPhoto,
     required this.onOpenAttachment,
+    required this.loadAttachment,
+    required this.onReply,
     super.key,
   });
 
@@ -477,6 +517,9 @@ class _Bubble extends StatelessWidget {
   final bool own;
   final ValueChanged<String> onOpenPhoto;
   final void Function(String, SupportChatAttachment) onOpenAttachment;
+  final Future<Uint8List> Function(String, SupportChatAttachment)?
+  loadAttachment;
+  final VoidCallback? onReply;
 
   @override
   Widget build(BuildContext context) {
@@ -489,8 +532,48 @@ class _Bubble extends StatelessWidget {
         ? message.senderName
         : '${message.senderName} · Staff';
     final time = DateFormat.MMMd().add_jm().format(message.createdAt.toLocal());
+    final card = FitCard(
+      color: own ? colors.primaryContainer : null,
+      padding: AppLayout.panelPadding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: [
+          Text(
+            '$sender · $time',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: own ? colors.onPrimaryContainer : colors.onSurfaceVariant,
+            ),
+          ),
+          if (message.replyTo case final quote?) SupportChatQuote(quote: quote),
+          if (message.text case final text?)
+            SelectableText(
+              text,
+              style: theme.textTheme.bodyMedium?.copyWith(color: foreground),
+            ),
+          if (message.attachment case final attachment?)
+            if (attachment.isImage && loadAttachment != null)
+              SupportChatInlinePhoto(
+                fileName: attachment.fileName,
+                load: () => loadAttachment!(message.id, attachment),
+                onOpen: () => onOpenAttachment(message.id, attachment),
+              )
+            else
+              SupportChatFileCard(
+                attachment: attachment,
+                onOpen: () => onOpenAttachment(message.id, attachment),
+              ),
+          if (message.photoRecordId case final recordId?)
+            TextButton.icon(
+              onPressed: () => onOpenPhoto(recordId),
+              icon: const Icon(Icons.photo_outlined),
+              label: const Text('View meal photo'),
+            ),
+        ],
+      ),
+    );
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: Align(
         alignment: own
             ? AlignmentDirectional.centerEnd
@@ -500,51 +583,9 @@ class _Bubble extends StatelessWidget {
           alignment: own
               ? AlignmentDirectional.centerEnd
               : AlignmentDirectional.centerStart,
-          child: FitCard(
-            color: own ? colors.primaryContainer : null,
-            padding: AppLayout.panelPadding,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 4,
-              children: [
-                Text(
-                  '$sender · $time',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: own
-                        ? colors.onPrimaryContainer
-                        : colors.onSurfaceVariant,
-                  ),
-                ),
-                if (message.text case final text?)
-                  SelectableText(
-                    text,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: foreground,
-                    ),
-                  ),
-                if (message.attachment case final attachment?)
-                  TextButton.icon(
-                    onPressed: () => onOpenAttachment(message.id, attachment),
-                    icon: Icon(
-                      attachment.isPdf
-                          ? Icons.picture_as_pdf_outlined
-                          : Icons.attach_file_rounded,
-                    ),
-                    label: Text(
-                      attachment.fileName,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                if (message.photoRecordId case final recordId?)
-                  TextButton.icon(
-                    onPressed: () => onOpenPhoto(recordId),
-                    icon: const Icon(Icons.photo_outlined),
-                    label: const Text('View meal photo'),
-                  ),
-              ],
-            ),
-          ),
+          child: onReply == null
+              ? card
+              : SupportChatSwipeReply(onReply: onReply!, child: card),
         ),
       ),
     );

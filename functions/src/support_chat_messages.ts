@@ -24,7 +24,7 @@ import {
 export const supportChatMessageKind = "support_chat_message";
 export const maxMessageCodePoints = 2000;
 export const requestIdPattern = /^[A-Za-z0-9_-]{16,128}$/;
-export const sendMessageKeys = ["text", "request_id"] as const;
+export const sendMessageKeys = ["text", "request_id", "reply_to_message_id"] as const;
 
 export const messageTextErrors = {
   notText: "Send the message as text.",
@@ -33,7 +33,8 @@ export const messageTextErrors = {
   invalidText: "The message contains characters that cannot be sent.",
   unsupportedCharacters: "Remove control or text-direction characters from the message.",
   requestId: "Supply a valid request ID.",
-  body: "Send only the message text and a request ID.",
+  body: "Send only the message text, request ID, and optional reply message ID.",
+  reply: "The original message is unavailable in this chat.",
 } as const;
 
 export type SupportChatSenderRole = "client" | "staff";
@@ -52,6 +53,7 @@ export interface SupportChatMessageRecord {
   text: string;
   /** `messageFingerprint(text)`: tells an identical retry from a different message. */
   request_fingerprint: string;
+  reply_to_message_id?: string;
   created_at: Timestamp;
 }
 
@@ -64,22 +66,34 @@ export interface SupportChatMessage {
   sender_role: SupportChatSenderRole;
   sender_name: string;
   text: string;
+  reply_to_message_id?: string;
+  reply_to?: SupportChatReplyQuote;
   created_at: string;
 }
 
 export interface SendMessageInput {
   text: string;
   requestId: string;
+  replyToMessageId?: string;
 }
 
-/** Validates a send request body: exactly `text` and `request_id`. */
+const messageIdPattern = /^[a-f0-9]{64}$/;
+
+/** Validates text, the request ID, and an optional message reference. */
 export function parseSendMessageInput(input: unknown): SendMessageInput {
   if (typeof input !== "object" || input === null || Array.isArray(input) ||
       Object.keys(input).some(key => !(sendMessageKeys as readonly string[]).includes(key))) {
     throw new AccountInputError(messageTextErrors.body);
   }
   const body = input as Record<string, unknown>;
-  return { text: parseMessageText(body.text), requestId: parseMessageRequestId(body.request_id) };
+  const text = parseMessageText(body.text);
+  const requestId = parseMessageRequestId(body.request_id);
+  const replyToMessageId = body.reply_to_message_id;
+  if (replyToMessageId === undefined) return { text, requestId };
+  if (typeof replyToMessageId !== "string" || !messageIdPattern.test(replyToMessageId)) {
+    throw new AccountInputError(messageTextErrors.reply);
+  }
+  return { text, requestId, replyToMessageId };
 }
 
 export function parseMessageRequestId(value: unknown): string {
@@ -142,8 +156,9 @@ export function supportChatMessageId(senderId: string, clientId: string, request
     .digest("hex");
 }
 
-export function messageFingerprint(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
+export function messageFingerprint(text: string, replyToMessageId?: string): string {
+  const payload = replyToMessageId === undefined ? text : JSON.stringify([text, replyToMessageId]);
+  return createHash("sha256").update(payload).digest("hex");
 }
 
 /**
@@ -186,6 +201,8 @@ export function toSupportChatMessage(
   return {
     id, type: "text", sequence: data.sequence as number, sender_id: data.sender_id, sender_role: data.sender_role,
     sender_name: data.sender_name, text: data.text, created_at: data.created_at.toDate().toISOString(),
+    ...(typeof data.reply_to_message_id === "string" && messageIdPattern.test(data.reply_to_message_id)
+      ? { reply_to_message_id: data.reply_to_message_id } : {}),
   };
 }
 
@@ -516,7 +533,6 @@ export function nextRateLog(
  * reveal how many messages a reader cannot see.
  */
 export const maxHistoryPageSize = 50;
-const historyCursorPattern = /^[a-f0-9]{64}$/;
 export const historyQueryKeys = ["before", "limit", "include_attachments"] as const;
 
 export const historyQueryErrors = {
@@ -543,7 +559,7 @@ export function parseHistoryQuery(query: unknown): HistoryQuery {
     Number.isSafeInteger(Number(value)) ? Number(value) : undefined;
   const parsed: HistoryQuery = { limit: maxHistoryPageSize };
   if (values.before !== undefined) {
-    if (typeof values.before !== "string" || !historyCursorPattern.test(values.before)) {
+    if (typeof values.before !== "string" || !messageIdPattern.test(values.before)) {
       throw new AccountInputError(historyQueryErrors.before);
     }
     parsed.before = values.before;
@@ -566,12 +582,37 @@ export type SupportChatStateResponse =
   | { status: "unlocked"; can_send: boolean; conversation: SupportChatConversation & { message_count: number } };
 
 /** A message as the public API returns it: no `sequence`. */
+export interface SupportChatReplyQuote {
+  message_id: string;
+  sender_id: string;
+  sender_name: string;
+  excerpt: string;
+}
+
+function replyQuote(
+  message: SupportChatTimelineMessage | null, showPhotos: boolean, showAttachments: boolean,
+): SupportChatReplyQuote | undefined {
+  if (!message || (message.type === mealPhotoMessageType && !showPhotos) ||
+      (message.type === attachmentMessageType && !showAttachments)) return undefined;
+  const content = message.type === "text" ? message.text
+    : message.type === attachmentMessageType ? message.attachment.file_name : "Meal photo";
+  const characters = Array.from(content.replace(/\s+/gu, " ").trim());
+  return {
+    message_id: message.id, sender_id: message.sender_id, sender_name: message.sender_name,
+    excerpt: characters.length > 140 ? characters.slice(0, 139).join("") + "…" : characters.join(""),
+  };
+}
+
 export type PublicSupportChatMessage =
-  | Omit<SupportChatMessage, "sequence">
+  | Omit<SupportChatMessage, "sequence" | "reply_to_message_id">
   | Omit<SupportChatPhotoMessage, "sequence">
   | Omit<SupportChatAttachmentMessage, "sequence">;
 
 export function publicSupportChatMessage(message: SupportChatTimelineMessage): PublicSupportChatMessage {
+  if (message.type === "text") {
+    const { sequence: _sequence, reply_to_message_id: _target, ...rest } = message;
+    return rest;
+  }
   const { sequence: _sequence, ...rest } = message;
   return rest;
 }
@@ -671,6 +712,23 @@ export class SupportChatMessageService {
         if (batch.size < historyScanBatchSize) break;
       }
       const page = visible.slice(0, limit).reverse();
+      const replyIds = [...new Set(page.flatMap(message =>
+        message.type === "text" && message.reply_to_message_id ? [message.reply_to_message_id] : []))];
+      const quotes = new Map<string, SupportChatReplyQuote | undefined>();
+      if (replyIds.length) {
+        // Look up quotes against today's sharing settings instead of copying private content into replies.
+        const originals = await transaction.getAll(...replyIds.map(id => messages.doc(id)));
+        for (const original of originals) {
+          quotes.set(original.id, replyQuote(toSupportChatTimelineMessage(original.id, clientId, original.data()),
+            showPhotos, includeAttachments === true));
+        }
+      }
+      for (const message of page) {
+        if (message.type === "text" && message.reply_to_message_id) {
+          const quote = quotes.get(message.reply_to_message_id);
+          if (quote) message.reply_to = quote;
+        }
+      }
       if (prepared.create) this.chat.createConversation(transaction, actor, clientId, correlationId, prepared.data);
       this.appendRead(transaction, actor, clientId, correlationId, page.map(message => message.id));
       return {
@@ -764,11 +822,12 @@ export class SupportChatMessageService {
   async send(
     actor: AuthenticatedUser, clientId: string, input: unknown, correlationId: string,
   ): Promise<{ message: SupportChatMessage; created: boolean }> {
-    const { text, requestId } = parseSendMessageInput(input);
+    const { text, requestId, replyToMessageId } = parseSendMessageInput(input);
     const messageId = supportChatMessageId(actor.uid, clientId, requestId);
-    const fingerprint = messageFingerprint(text);
+    const fingerprint = messageFingerprint(text, replyToMessageId);
     const conversationRef = this.db.collection(supportChatCollection).doc(clientId);
-    const messageRef = conversationRef.collection("messages").doc(messageId);
+    const messages = conversationRef.collection("messages");
+    const messageRef = messages.doc(messageId);
     const rateLogRef = this.db.collection(supportChatRateLimitCollection).doc(actor.uid);
 
     const result = await runSupportChatTransaction(this.db, async transaction => {
@@ -779,14 +838,26 @@ export class SupportChatMessageService {
       const prepared = await this.chat.prepareConversation(transaction, clientId);
       if (!prepared) throw supportChatErrors.locked();
 
+      let replay: SupportChatMessage | null = null;
       if (existing.exists) {
         const stored = existing.data()!;
         const message = toSupportChatMessage(messageId, clientId, stored);
         if (!message || stored.sender_id !== actor.uid) throw new SupportChatUnavailableError();
-        if (stored.request_fingerprint !== fingerprint) throw supportChatErrors.requestConflict();
-        return { message, created: false };
+        if (stored.request_fingerprint !== fingerprint || stored.reply_to_message_id !== replyToMessageId) {
+          throw supportChatErrors.requestConflict();
+        }
+        replay = message;
       }
 
+      let quote: SupportChatReplyQuote | undefined;
+      if (replyToMessageId) {
+        const original = await transaction.get(messages.doc(replyToMessageId));
+        const target = toSupportChatTimelineMessage(original.id, clientId, original.data());
+        const showPhotos = target?.type !== mealPhotoMessageType || await this.showsPhotos(transaction, actor, clientId);
+        quote = replyQuote(target, showPhotos, true);
+        if (!quote && !replay) throw new AccountInputError(messageTextErrors.reply);
+      }
+      if (replay) return { replay, quote };
       const sequence = messageCount(prepared.data) + 1;
       const rateLog = await transaction.get(rateLogRef);
       const next = nextRateLog(rateLog.data(), rateLog.readTime);
@@ -797,6 +868,7 @@ export class SupportChatMessageService {
         kind: supportChatMessageKind, client_id: clientId, sequence, type: "text",
         sender_id: actor.uid, sender_role: role, sender_name: fullName || fallbackSenderNames[role],
         text, request_fingerprint: fingerprint, created_at: now,
+        ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}),
       });
       const latest = {
         message_count: sequence, last_message_at: now,
@@ -809,13 +881,13 @@ export class SupportChatMessageService {
         actor, action: "chat.message_sent", outcome: "succeeded",
         targetType: "support_chat", targetId: clientId, clientId, recordIds: [messageId], correlationId,
       });
-      return null;
+      return { replay: null, quote };
     });
-    if (result) return result;
     // The committed message, with its server time (messages are never changed).
-    const message = toSupportChatMessage(messageId, clientId, (await messageRef.get()).data());
+    const message = result.replay ?? toSupportChatMessage(messageId, clientId, (await messageRef.get()).data());
     if (!message) throw new SupportChatUnavailableError();
-    return { message, created: true };
+    if (result.quote) message.reply_to = result.quote;
+    return { message, created: result.replay === null };
   }
 }
 

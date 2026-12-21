@@ -175,6 +175,17 @@ class FakeSupportChatServer extends Interceptor {
         role: senderRole,
         name: senderName,
       );
+      if (body['reply_to_message_id'] case final String id) {
+        final original = pages.values
+            .expand((page) => page.$1)
+            .firstWhere((item) => item['id'] == id);
+        message['reply_to'] = {
+          'message_id': id,
+          'sender_id': original['sender_id'],
+          'sender_name': original['sender_name'],
+          'excerpt': original['text'],
+        };
+      }
       if (status < 300) {
         final (shown, next) = pages[null]!;
         if (shown.every((stored) => stored['id'] != message['id'])) {

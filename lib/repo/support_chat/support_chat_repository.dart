@@ -79,10 +79,15 @@ class SupportChatRepository {
     required String viewerId,
     required String text,
     required String requestId,
+    String? replyToMessageId,
   }) => _request(clientId, viewerId, () async {
     final response = await _dio.post<Object?>(
       '${_path(clientId)}/messages',
-      data: {'text': text, 'request_id': requestId},
+      data: {
+        'text': text,
+        'request_id': requestId,
+        'reply_to_message_id': ?replyToMessageId,
+      },
       options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
     );
     return SupportChatMessage.fromJson(_data(response.data)['message']);

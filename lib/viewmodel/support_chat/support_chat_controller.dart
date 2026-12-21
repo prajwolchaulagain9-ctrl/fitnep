@@ -140,12 +140,17 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
 
   /// Sends [text] once. Throws when the server did not confirm it; the same
   /// [requestId] can then be used again for the same text.
-  Future<void> send(String text, {required String requestId}) => _send(
+  Future<void> send(
+    String text, {
+    required String requestId,
+    String? replyToMessageId,
+  }) => _send(
     () => _repository.send(
       _target.clientId,
       viewerId: _target.viewerId,
       text: text,
       requestId: requestId,
+      replyToMessageId: replyToMessageId,
     ),
   );
 

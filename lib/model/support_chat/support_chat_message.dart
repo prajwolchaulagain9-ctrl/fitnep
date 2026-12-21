@@ -36,6 +36,46 @@ class SupportChatAttachment {
   final int sizeBytes;
 
   bool get isPdf => contentType == 'application/pdf';
+  bool get isImage => contentType.startsWith('image/');
+}
+
+/// The original message as quoted in a reply, projected by the server.
+class SupportChatReplyQuote {
+  const SupportChatReplyQuote({
+    required this.messageId,
+    required this.senderId,
+    required this.senderName,
+    required this.excerpt,
+  });
+
+  factory SupportChatReplyQuote.fromMessage(SupportChatMessage message) =>
+      SupportChatReplyQuote(
+        messageId: message.id,
+        senderId: message.senderId,
+        senderName: message.senderName,
+        excerpt: message.text ?? message.attachment?.fileName ?? 'Meal photo',
+      );
+
+  static SupportChatReplyQuote? tryParse(Object? value) => switch (value) {
+    {
+      'message_id': final String id,
+      'sender_id': final String sender,
+      'sender_name': final String name,
+      'excerpt': final String excerpt,
+    } =>
+      SupportChatReplyQuote(
+        messageId: id,
+        senderId: sender,
+        senderName: name,
+        excerpt: excerpt,
+      ),
+    _ => null,
+  };
+
+  final String messageId;
+  final String senderId;
+  final String senderName;
+  final String excerpt;
 }
 
 /// One message of a client's Support Chat, as the API returns it. The server
@@ -50,6 +90,7 @@ class SupportChatMessage {
     this.text,
     this.photoRecordId,
     this.attachment,
+    this.replyTo,
   });
 
   /// Throws a [FormatException] when a required field is missing.
@@ -79,6 +120,7 @@ class SupportChatMessage {
           text: text is String ? text : null,
           photoRecordId: recordId is String ? recordId : null,
           attachment: attachment,
+          replyTo: SupportChatReplyQuote.tryParse(json['reply_to']),
         );
       }
     }
@@ -99,6 +141,7 @@ class SupportChatMessage {
 
   /// A general chat attachment. Tracked meal photos use [photoRecordId].
   final SupportChatAttachment? attachment;
+  final SupportChatReplyQuote? replyTo;
 }
 
 /// Messages oldest first; [nextBefore] is the opaque cursor for older ones.

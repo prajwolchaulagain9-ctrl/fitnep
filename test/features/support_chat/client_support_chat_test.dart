@@ -11,6 +11,8 @@ import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
 import 'package:fitnep/view/client/pages/client_support_chat_page.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/shared/photo_preview.dart';
+import 'package:fitnep/view/support_chat/widgets/support_chat_reply.dart';
+import 'package:fitnep/view/support_chat/widgets/support_chat_file_card.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/viewmodel/support_chat/support_chat_controller.dart';
 import 'package:flutter/material.dart';
@@ -302,7 +304,12 @@ void main() {
       server.attachmentStatus = 200;
       await tap(find.text('Retry upload'));
       expect(find.byType(PhotoPreview), findsNothing);
-      expect(find.text('Meal.png'), findsOneWidget);
+      final inlinePhoto = find.byType(SupportChatInlinePhoto);
+      expect(inlinePhoto, findsOneWidget);
+      expect(
+        find.descendant(of: inlinePhoto, matching: find.byType(Image)),
+        findsOneWidget,
+      );
       expect(
         tester.widget<TextField>(find.byKey(_input)).controller!.text,
         draft,
@@ -318,7 +325,7 @@ void main() {
       expect(uploads.first.data, uploads.last.data);
       expect(uploads.first.extra[ApiClient.expectedAccountUid], 'asha');
 
-      await tap(find.text('Meal.png'));
+      await tap(find.byTooltip('Open Meal.png'));
       expect(find.byType(PhotoPreview), findsOneWidget);
       expect(
         server.requests.last.path,
@@ -326,11 +333,11 @@ void main() {
       );
       expect(server.requests.last.extra[ApiClient.expectedAccountUid], 'asha');
       await tap(find.byTooltip('Close'));
-      expect(find.text('Meal.png'), findsOneWidget);
+      expect(inlinePhoto, findsOneWidget);
 
       server.downloadStatus = 403;
       server.downloadCode = 'support-chat-sharing-required';
-      await tap(find.text('Meal.png'));
+      await tap(find.byTooltip('Open Meal.png'));
       expect(find.byType(PhotoPreview), findsNothing);
       expect(find.text('Could not open the attachment'), findsOneWidget);
       expect(
@@ -368,6 +375,76 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'swiping a message starts a quoted reply and preserves the draft',
+    (tester) async {
+      final server = _clientServer()
+        ..pages = {
+          null: (
+            [
+              chatText(
+                'original',
+                'Please bring your notes',
+                sender: 'staff-1',
+                role: 'staff',
+              ),
+            ],
+            null,
+          ),
+        };
+      await _open(tester, server);
+      await tester.enterText(find.byKey(_input), 'I will');
+      await tester.pumpAndSettle();
+
+      final bubble = find.byKey(const ValueKey('original'));
+      await tester.drag(bubble, const Offset(28, 0));
+      await tester.pumpAndSettle();
+      expect(find.byType(SupportChatQuote), findsNothing);
+      await tester.drag(
+        find.text('Please bring your notes'),
+        const Offset(95, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Cancel reply'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byKey(_input)).controller!.text,
+        'I will',
+      );
+
+      await tester.tap(find.byKey(_send));
+      await tester.pumpAndSettle();
+      expect(server.sent.single['reply_to_message_id'], 'original');
+      expect(find.byTooltip('Cancel reply'), findsNothing);
+      expect(find.byType(SupportChatQuote), findsOneWidget);
+      expect(find.text('Please bring your notes'), findsNWidgets(2));
+    },
+  );
+
+  testWidgets('PDF messages show a document card with file details', (
+    tester,
+  ) async {
+    final server = _clientServer()
+      ..pages = {
+        null: ([attachmentMessage], null),
+      };
+    await _open(tester, server);
+    final card = find.byType(SupportChatFileCard);
+    expect(
+      find.descendant(of: card, matching: find.text('Care notes.pdf')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: card, matching: find.text('510 B · PDF')),
+      findsOneWidget,
+    );
+    expect(
+      server.requests.where(
+        (request) => request.path.contains('/attachments/'),
+      ),
+      isEmpty,
+    );
+  });
 
   testWidgets('before the first published plan the chat is locked', (
     tester,
