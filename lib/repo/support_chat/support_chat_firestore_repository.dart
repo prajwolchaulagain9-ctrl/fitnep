@@ -164,11 +164,19 @@ class SupportChatFirestoreRepository {
 
   /// Send a message in a conversation.
   ///
-  /// Creates the message document with a server timestamp and updates
-  /// the conversation's last_message and last_message_at.
+  /// When [messageId] is provided (a client-assigned ID) it is reused on
+  /// every retry, so the idempotent transaction below stores the message at
+  /// most once even if the same attempt is sent again after reconnecting.
+  /// [createdAt], [senderId], [senderRole] and [senderName] preserve the
+  /// original message timestamp and sender when a queued message is retried.
   Future<SupportMessage> sendMessage({
     required String conversationId,
     required String text,
+    String? messageId,
+    DateTime? createdAt,
+    String? senderId,
+    String? senderRole,
+    String? senderName,
   }) async {
     final user = auth.currentUser;
     if (user == null) {
@@ -203,31 +211,45 @@ class SupportChatFirestoreRepository {
       );
     }
 
-    final now = DateTime.now();
-    final messageRef = _messagesCollection(conversationId).doc();
+    final effectiveSenderId = senderId ?? user.uid;
+    final effectiveSenderRole =
+        senderRole ?? (user.uid == conversation.clientId ? 'client' : 'staff');
+    final effectiveSenderName =
+        senderName ?? (user.displayName ?? user.email ?? 'FitNep User');
+    final effectiveCreatedAt = createdAt ?? DateTime.now();
+    final trimmed = text.trim();
+
+    // A client-assigned ID makes the write idempotent: retrying reuses the
+    // same document ID, so the server never stores the same message twice.
+    final messageRef = _messagesCollection(conversationId).doc(messageId);
     final message = SupportMessage(
       id: messageRef.id,
       conversationId: conversationId,
-      senderId: user.uid,
-      senderRole: user.uid == conversation.clientId ? 'client' : 'staff',
-      senderName: user.displayName ?? user.email ?? 'FitNep User',
-      createdAt: now,
-      text: text.trim(),
+      senderId: effectiveSenderId,
+      senderRole: effectiveSenderRole,
+      senderName: effectiveSenderName,
+      createdAt: effectiveCreatedAt,
+      text: trimmed,
     );
 
-    // Write message and update conversation atomically.
-    await firestore.runTransaction((transaction) async {
+    // Write message and update conversation atomically. If the document
+    // already exists (a previous attempt already stored it), skip the write
+    // so the message is never duplicated.
+    return await firestore.runTransaction((transaction) async {
+      final existing = await transaction.get(messageRef);
+      if (existing.exists) {
+        return SupportMessage.fromMap(messageRef.id, existing.data()!);
+      }
       transaction.set(messageRef, message.toMap());
       transaction.update(conversationDoc, {
-        'last_message': text.trim(),
-        'last_message_at': now,
-        'updated_at': now,
+        'last_message': trimmed,
+        'last_message_at': effectiveCreatedAt,
+        'updated_at': effectiveCreatedAt,
         if (conversation.staffId == null && user.uid != conversation.clientId)
           'staff_id': user.uid,
       });
+      return message;
     });
-
-    return message;
   }
 
   /// Mark a message as read by the given participant.

@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../model/support_chat/queued_support_message.dart';
 import '../../../model/support_chat/support_conversation.dart';
 import '../../../model/support_chat/support_message.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/support_chat/support_chat_firestore_controller.dart';
+import '../../../viewmodel/support_chat/support_message_queue_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 
 /// The client's Staff Support chat: their one-to-one conversation with
@@ -16,6 +18,9 @@ import '../../../widgets/ui/fitnep_ui.dart';
 /// Creates the conversation on the client's first support interaction,
 /// or reuses the existing active conversation. Messages stream in real time
 /// and read status is tracked separately for each participant.
+///
+/// Messages sent while offline are queued locally, shown at once with a
+/// Sending indicator and retried automatically when the connection returns.
 class ClientSupportChatPage extends ConsumerStatefulWidget {
   const ClientSupportChatPage({required this.clientId, super.key});
 
@@ -30,7 +35,6 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
   final _text = TextEditingController();
 
   SupportConversation? _conversation;
-  bool _sending = false;
   String? _sendError;
 
   @override
@@ -67,28 +71,46 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
     }
   }
 
+  SupportMessageQueueController get _queue =>
+      ref.read(supportMessageQueueControllerProvider(widget.clientId).notifier);
+
   Future<void> _send() async {
     final text = _text.text.trim();
-    if (_conversation == null || _sending || text.isEmpty) return;
+    if (_conversation == null || text.isEmpty) return;
 
-    setState(() {
-      _sending = true;
-      _sendError = null;
-    });
+    setState(() => _sendError = null);
     try {
-      await ref
-          .read(supportChatControllerProvider.notifier)
-          .sendMessage(conversationId: _conversation!.id, text: text);
+      await _queue.queue(
+        conversationId: _conversation!.id,
+        text: text,
+        senderId: widget.clientId,
+        senderRole: 'client',
+      );
       if (!mounted) return;
       _text.clear();
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _sendError = 'FitNep could not send your message. Please try again.';
+        _sendError = friendlyErrorMessage(error, action: 'send your message');
       });
-    } finally {
-      if (mounted) setState(() => _sending = false);
     }
+  }
+
+  /// Retries a failed queued message without creating a new one.
+  Future<void> _retry(String id) async {
+    try {
+      await _queue.send(id);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _sendError = friendlyErrorMessage(error, action: 'send your message');
+      });
+    }
+  }
+
+  bool get _isSending {
+    final state = ref.watch(supportMessageQueueControllerProvider(widget.clientId));
+    return state.value?.sending.isNotEmpty == true;
   }
 
   @override
@@ -104,52 +126,39 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
                 Expanded(
                   child: Consumer(
                     builder: (context, ref, child) {
-                      final messagesAsync = ref.watch(
-                        supportMessagesProvider(_conversation!.id),
+                      final items = ref.watch(
+                        supportThreadProvider(_conversation!.id),
                       );
-                      return messagesAsync.when(
-                        data: (messages) {
-                          if (messages.isEmpty) {
-                            return const FitEmptyState(
-                              icon: Icons.chat_bubble_outline_rounded,
-                              title: 'No messages yet',
-                              message:
-                                  'Messages with your FitNep support staff will appear here.',
-                            );
-                          }
-                          // Newest first (stream returns newest first).
-                          final display = messages.reversed.toList();
-                          return ListView.builder(
-                            reverse: true,
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                            itemCount: display.length,
-                            itemBuilder: (context, index) {
-                              final message = display[index];
-                              final isOwn =
-                                  message.senderId == widget.clientId;
-                              return _MessageBubble(
-                                message: message,
-                                own: isOwn,
-                              );
-                            },
+                      if (items.isEmpty) {
+                        return const FitEmptyState(
+                          icon: Icons.chat_bubble_outline_rounded,
+                          title: 'No messages yet',
+                          message:
+                              'Messages with your FitNep support staff will appear here.',
+                        );
+                      }
+                      // Newest first (stream returns newest first).
+                      final display = items.reversed.toList();
+                      return ListView.builder(
+                        reverse: true,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                        itemCount: display.length,
+                        itemBuilder: (context, index) {
+                          final item = display[index];
+                          final isOwn =
+                              item.message.senderId == widget.clientId;
+                          return _MessageBubble(
+                            message: item.message,
+                            own: isOwn,
+                            deliveryState: item.deliveryState,
+                            onRetry: isOwn &&
+                                    item.deliveryState ==
+                                        SupportMessageDeliveryState.failed
+                                ? () => unawaited(_retry(item.message.id))
+                                : null,
                           );
                         },
-                        loading: () => const Center(
-                          child: FitLoadingState(label: 'Loading messages'),
-                        ),
-                        error: (error, _) => Center(
-                          child: FitErrorState(
-                            title: 'This chat is not available',
-                            message: friendlyErrorMessage(
-                              error,
-                              action: 'load this chat',
-                            ),
-                            onRetry: () => ref
-                                .refresh(supportMessagesProvider(
-                                    _conversation!.id)),
-                          ),
-                        ),
                       );
                     },
                   ),
@@ -160,9 +169,8 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
                     maxHeight: MediaQuery.of(context).size.height * 0.35,
                   ),
                   child: _Composer(
-                    conversationId: _conversation!.id,
                     onSend: _send,
-                    sending: _sending,
+                    sending: _isSending,
                     error: _sendError,
                     textController: _text,
                   ),
@@ -235,15 +243,19 @@ class _EmergencyNotice extends StatelessWidget {
   }
 }
 
-/// One message bubble with sender name, timestamp, and read indicator.
+/// One message bubble with sender name, timestamp, delivery state and retry.
 class _MessageBubble extends StatelessWidget {
   const _MessageBubble({
     required this.message,
     required this.own,
+    this.deliveryState,
+    this.onRetry,
   });
 
   final SupportMessage message;
   final bool own;
+  final SupportMessageDeliveryState? deliveryState;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -256,7 +268,47 @@ class _MessageBubble extends StatelessWidget {
         ? message.senderName
         : '${message.senderName} · Staff';
     final time = '${message.createdAt.hour}:${message.createdAt.minute.toString().padLeft(2, '0')}';
-    final isRead = own || message.isReadBy('staff');
+
+    // Locally queued messages show their delivery state instead of a read
+    // receipt until the server confirms them.
+    Widget? trailing;
+    String? statusLabel;
+    Color? statusColor;
+    final state = deliveryState;
+    if (own && state != null) {
+      switch (state) {
+        case SupportMessageDeliveryState.sending:
+          trailing = const SizedBox.square(
+            dimension: 16,
+            child: FitSpinner(semanticsLabel: 'Sending message'),
+          );
+          statusLabel = 'Sending';
+          statusColor = colors.onSurfaceVariant;
+        case SupportMessageDeliveryState.sent:
+          trailing = const Icon(
+            Icons.done_rounded,
+            size: 16,
+            color: Colors.green,
+          );
+          statusLabel = 'Sent';
+          statusColor = Colors.green;
+        case SupportMessageDeliveryState.failed:
+          trailing = OutlinedButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.error_outline_rounded, size: 16),
+            label: const Text('Retry'),
+          );
+          statusLabel = 'Failed';
+          statusColor = colors.error;
+      }
+    } else if (!own) {
+      final isRead = message.isReadBy('staff');
+      trailing = Icon(
+        isRead ? Icons.done_all : Icons.done,
+        size: 14,
+        color: colors.onSurfaceVariant,
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -279,21 +331,29 @@ class _MessageBubble extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        '$sender · $time',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: own
-                              ? colors.onPrimaryContainer
-                              : colors.onSurfaceVariant,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$sender · $time',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: own
+                                  ? colors.onPrimaryContainer
+                                  : colors.onSurfaceVariant,
+                            ),
+                          ),
+                          if (statusLabel case final label?)
+                            Text(
+                              label,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: statusColor,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                    if (!own)
-                      Icon(
-                        isRead ? Icons.done_all : Icons.done,
-                        size: 14,
-                        color: colors.onSurfaceVariant,
-                      ),
+                    if (trailing != null) trailing,
                   ],
                 ),
                 SelectableText(
@@ -314,14 +374,12 @@ class _MessageBubble extends StatelessWidget {
 /// The message composer: input field + send button.
 class _Composer extends StatelessWidget {
   const _Composer({
-    required this.conversationId,
     required this.onSend,
     required this.sending,
     required this.error,
     required this.textController,
   });
 
-  final String conversationId;
   final VoidCallback onSend;
   final bool sending;
   final String? error;
