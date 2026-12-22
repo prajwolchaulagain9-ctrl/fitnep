@@ -117,11 +117,13 @@ class SupportChatFirestoreRepository {
 
     if (existing != null) return existing;
 
-    // Create a new conversation. If offline, this write is persisted by
-    // Firestore persistence (enabled in firebaseInitializationProvider) and
-    // synced when the connection returns.
+    // Create a new conversation keyed by the client's UID so that both the
+    // client and any assigned staff member open the exact same conversation
+    // document (conversations/{clientId}/messages/). If offline, this write is
+    // persisted by Firestore persistence (enabled in
+    // firebaseInitializationProvider) and synced when the connection returns.
     final now = DateTime.now();
-    final docRef = firestore.collection('conversations').doc();
+    final docRef = firestore.collection('conversations').doc(clientId);
     try {
       await docRef.set({
         'client_id': clientId,

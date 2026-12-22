@@ -1,22 +1,28 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../model/shared/support_chat_text.dart';
+import '../../../model/support_chat/queued_support_message.dart';
 import '../../../model/support_chat/support_chat_message.dart';
+import '../../../model/support_chat/support_message.dart';
 import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
+import '../../../repo/authorization/authorization_repository.dart';
 import '../../../repo/shared/friendly_error.dart';
-import '../../../viewmodel/support_chat/support_chat_controller.dart';
+import '../../../repo/support_chat/support_chat_firestore_repository.dart';
+import '../../../viewmodel/support_chat/support_chat_firestore_controller.dart';
+import '../../../viewmodel/support_chat/support_message_queue_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../follow_ups.dart';
 
 /// One client's Support Chat, shared by the client's own tab and the staff
-/// chat: history, message box and meal photos. The server decides access,
-/// order and visibility; nothing is polled.
+/// chat: history, message box and meal photos. Both client and staff read and
+/// write to the same Firestore conversation document
+/// `conversations/{clientId}/messages/`, so they always see the same messages.
 class SupportChatThreadView extends ConsumerStatefulWidget {
   const SupportChatThreadView({
     required this.clientId,
@@ -66,22 +72,34 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
 
   late final AppLifecycleListener _lifecycle;
 
-  /// The text that could not be confirmed and its request ID. Sending the
-  /// same text again reuses the ID, so the server never stores it twice.
-  ({String text, String requestId})? _unconfirmed;
+  /// The conversation document ID, resolved from [widget.clientId]. All
+  /// participants (client and assigned staff) open the same document:
+  /// `conversations/{clientId}`.
+  String? _conversationId;
+  bool _loadingConversation = true;
+  Object? _conversationError;
+
+  /// Whether the client has Support Chat sharing enabled. Loaded once when the
+  /// conversation opens; used to show the sharing-off state instead of the
+  /// message box.
+  bool? _canSend;
+
   String? _sendError;
   bool _sending = false;
   int _refreshes = 0;
 
-  /// Escalation state: whether a request is in flight. Used to disable the
-  /// escalate button while a request is being processed.
+  /// The text that could not be confirmed and its request ID. Sending the
+  /// same text again reuses the ID, so the server never stores it twice.
+  ({String text, String requestId})? _unconfirmed;
+
+  /// Escalation state: whether a request is in flight.
   bool _escalating = false;
 
-  SupportChatTarget get _target =>
-      (clientId: widget.clientId, viewerId: widget.viewerId);
+  SupportChatFirestoreRepository get _repo =>
+      ref.read(supportChatFirestoreRepositoryProvider);
 
-  SupportChatController get _controller =>
-      ref.read(supportChatControllerProvider(_target).notifier);
+  AuthorizationRepository get _auth =>
+      ref.read(authorizationRepositoryProvider);
 
   bool get _ownChat => widget.clientId == widget.viewerId;
 
@@ -93,10 +111,9 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     _scroll.addListener(() {
       _awayFromLatest.value = _scroll.offset > 240;
     });
+    _resolveConversation();
     _lifecycle = AppLifecycleListener(
       onResume: () {
-        // A page opened from here checks its own access; this one is checked
-        // again when the reader returns to it.
         if (ModalRoute.isCurrentOf(context) ?? true) _recheck();
       },
     );
@@ -111,8 +128,41 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     super.dispose();
   }
 
-  /// After being away, staff keep the messages only if the server confirms
-  /// they still may read them. A client keeps their own chat on screen.
+  /// Resolves the Firestore conversation document for [widget.clientId].
+  /// Creates it if it doesn't exist (client's first support interaction).
+  Future<void> _resolveConversation() async {
+    try {
+      final conv = await _repo.getOrCreateConversation(widget.clientId);
+      if (!mounted) return;
+      setState(() {
+        _conversationId = conv.id;
+        _loadingConversation = false;
+      });
+      _loadCanSend();
+      if (_conversationId != null) {
+        unawaited(_repo.markConversationRead(
+          conversationId: _conversationId!,
+          participantUid: widget.viewerId,
+        ));
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _conversationError = error;
+        _loadingConversation = false;
+      });
+    }
+  }
+
+  Future<void> _loadCanSend() async {
+    try {
+      final canSend = await _auth.canSendSupportChat(widget.clientId);
+      if (mounted) setState(() => _canSend = canSend);
+    } catch (_) {
+      if (mounted) setState(() => _canSend = false);
+    }
+  }
+
   Future<void> _recheck() => _refresh(quiet: true, hideOnFailure: !_ownChat);
 
   Future<void> _openThenRecheck(Future<void> Function() open) async {
@@ -124,11 +174,11 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     bool quiet = false,
     bool hideOnFailure = false,
   }) async {
-    // Sending checks access and refreshes by itself.
     if (_sending) return;
     setState(() => _refreshes++);
     try {
-      await _controller.refresh(hideOnFailure: hideOnFailure);
+      await _resolveConversation();
+      await _loadCanSend();
     } catch (error) {
       if (!mounted || quiet) return;
       ScaffoldMessenger.of(context).showMessage(
@@ -140,11 +190,15 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     }
   }
 
+  /// Queues and sends [text]. The message is saved locally before
+  /// transmission, shown at once with a Sending indicator, and retried
+  /// automatically on reconnection.
   Future<void> _send() async {
     final text = _text.text.trim();
     if (_sending ||
         text.isEmpty ||
-        supportChatMessageLength(text) > maxSupportChatMessageLength) {
+        supportChatMessageLength(text) > maxSupportChatMessageLength ||
+        _conversationId == null) {
       return;
     }
     final previous = _unconfirmed;
@@ -156,33 +210,56 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       _sendError = null;
     });
     try {
-      await _controller.send(text, requestId: attempt.requestId);
+      final queue = ref.read(
+        supportMessageQueueControllerProvider(widget.viewerId).notifier,
+      );
+      await queue.queue(
+        conversationId: _conversationId!,
+        text: text,
+        senderId: widget.viewerId,
+        senderRole: _ownChat ? 'client' : 'staff',
+        senderName: '',
+      );
       if (!mounted) return;
       _unconfirmed = null;
       _text.clear();
       WidgetsBinding.instance.addPostFrameCallback((_) => _latest());
-    } catch (error) {
+    } on Object catch (error) {
       if (!mounted) return;
       _unconfirmed = attempt;
-      // With sharing off, the notice that replaces the message box says so.
-      final sharingOff =
-          error is SupportChatFailure &&
-          error.kind == SupportChatFailureKind.sharingOff;
+      final sharingOff = error is FirebaseAuthException &&
+          error.code == 'sharing-required';
       _sendError = sharingOff
           ? null
           : friendlyErrorMessage(error, action: 'send your message');
+      await _loadCanSend();
     } finally {
       if (mounted) setState(() => _sending = false);
     }
   }
 
+  /// Retries a failed queued message without creating a new one.
+  Future<void> _retry(String id) async {
+    final queue = ref.read(
+      supportMessageQueueControllerProvider(widget.viewerId).notifier,
+    );
+    await queue.send(id);
+  }
+
   /// Opens the escalation confirmation dialog. Staff only.
-  ///
-  /// The server determines the assigned dietitian — the Flutter app never
-  /// sends a dietitian ID. Uses [confirmAction] for a simple, reliable dialog
-  /// lifecycle.
   Future<void> _escalate() async {
+    if (_conversationId == null) return;
+
     String? reason;
+    String? dietitianId;
+
+    final conversationSnapshot = await _repo.firestore
+        .collection('conversations')
+        .doc(_conversationId)
+        .get();
+    if (conversationSnapshot.exists) {
+      dietitianId = conversationSnapshot.data()?['dietitian_id'] as String?;
+    }
 
     final confirmed = await confirmAction(
       context,
@@ -193,6 +270,12 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (dietitianId == null)
+            Text(
+              'No dietitian is assigned to this client yet. '
+              'Escalation will be recorded once a dietitian is assigned.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
           Text(
             SupportChatScreenText.escalateMessage(widget.title),
             style: Theme.of(context).textTheme.bodyMedium,
@@ -225,9 +308,23 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       return;
     }
 
+    if (dietitianId == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showMessage(
+          'Cannot escalate: no dietitian is assigned to this client.',
+          tone: FitTone.danger,
+        );
+      }
+      return;
+    }
+
     if (mounted) setState(() => _escalating = true);
     try {
-      await _controller.escalate(r);
+      await _repo.escalateToDietitian(
+        conversationId: _conversationId!,
+        dietitianId: dietitianId,
+        reason: r,
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showMessage(
         SupportChatScreenText.escalationSuccess,
@@ -235,9 +332,10 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       );
     } catch (error) {
       if (!mounted) return;
-      final message = error is SupportChatFailure
-          ? error.message
-          : friendlyErrorMessage(error, action: 'escalate to the dietitian');
+      final message = friendlyErrorMessage(
+        error,
+        action: 'escalate to the dietitian',
+      );
       ScaffoldMessenger.of(context).showMessage(
         message,
         tone: FitTone.danger,
@@ -249,7 +347,32 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
 
   @override
   Widget build(BuildContext context) {
-    final thread = ref.watch(supportChatControllerProvider(_target));
+    if (_loadingConversation) {
+      return const Scaffold(body: FitLoadingState(label: 'Opening support chat…'));
+    }
+    if (_conversationError != null) {
+      return Scaffold(
+        body: FitErrorState(
+          title: 'Could not open support chat',
+          message: friendlyErrorMessage(
+            _conversationError,
+            action: 'open this chat',
+          ),
+          onRetry: _resolveConversation,
+        ),
+      );
+    }
+    if (_conversationId == null) {
+      return const Scaffold(
+        body: FitErrorState(
+          title: 'Conversation unavailable',
+          message: 'Could not resolve the support conversation.',
+        ),
+      );
+    }
+
+    final canSend = _canSend ?? false;
+
     return Scaffold(
       appBar: FitAppBar(
         title: widget.title,
@@ -259,9 +382,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
             ? 'Your care team'
             : 'Client conversation',
         actions: [
-          if (!_ownChat && thread.hasValue && !thread.hasError)
-            AddFollowUp(widget.clientId, chat: true, compact: true),
-          if (!_ownChat && thread.hasValue && !thread.hasError)
+          if (!_ownChat)
             IconButton(
               key: const Key('staff_chat_escalate'),
               tooltip: SupportChatScreenText.escalateButton,
@@ -280,90 +401,59 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         ],
       ),
       body: FitPageBody(
-        child: thread.when(
-          skipLoadingOnRefresh: false,
-          loading: () => const FitLoadingState(label: 'Loading messages'),
-          error: (error, _) => _unavailable(error),
-          data: (data) => LayoutBuilder(
-            builder: (context, constraints) => Column(
-              children: [
-                Expanded(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      RefreshIndicator(
-                        onRefresh: _refresh,
-                        child: _Messages(
-                          scroll: _scroll,
-                          thread: data,
-                          viewerId: widget.viewerId,
-                          ownChat: _ownChat,
-                          emptyKey: _key('empty'),
-                          onLoadOlder: _controller.loadOlder,
-                          onOpenPhoto: (recordId) => _openThenRecheck(
-                            () => widget.onOpenPhoto(recordId),
-                          ),
-                        ),
+        child: Column(
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  RefreshIndicator(
+                    onRefresh: _refresh,
+                    child: _Messages(
+                      scroll: _scroll,
+                      conversationId: _conversationId!,
+                      viewerId: widget.viewerId,
+                      ownChat: _ownChat,
+                      emptyKey: _key('empty'),
+                      onOpenPhoto: (recordId) => _openThenRecheck(
+                        () => widget.onOpenPhoto(recordId),
                       ),
-                      if (data.messages.isNotEmpty)
-                        PositionedDirectional(
-                          end: 12,
-                          bottom: 10,
-                          child: ValueListenableBuilder(
-                            valueListenable: _awayFromLatest,
-                            builder: (context, away, _) => away
-                                ? FloatingActionButton.small(
-                                    heroTag: null,
-                                    tooltip: 'Jump to latest message',
-                                    onPressed: _latest,
-                                    backgroundColor: Theme.of(context)
-                                        .colorScheme
-                                        .tertiary,
-                                    foregroundColor: Theme.of(context)
-                                        .colorScheme
-                                        .onTertiary,
-                                    child: const Icon(LucideIcons.arrowDown),
-                                  )
-                                : const SizedBox.shrink(),
-                          ),
-                        ),
-                    ],
+                      onRetry: _retry,
+                    ),
                   ),
-                ),
-                // Scrolls when large text and the keyboard leave little
-                // room, and never takes all of it from the messages.
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: constraints.maxHeight * 0.7,
+                  PositionedDirectional(
+                    end: 12,
+                    bottom: 10,
+                    child: ValueListenableBuilder(
+                      valueListenable: _awayFromLatest,
+                      builder: (context, away, _) => away
+                          ? FloatingActionButton.small(
+                              heroTag: null,
+                              tooltip: 'Jump to latest message',
+                              onPressed: _latest,
+                              backgroundColor: Theme.of(context)
+                                  .colorScheme
+                                  .tertiary,
+                              foregroundColor: Theme.of(context)
+                                  .colorScheme
+                                  .onTertiary,
+                              child: const Icon(LucideIcons.arrowDown),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
                   ),
-                  child: _footer(context, canSend: data.canSend),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.7,
+              ),
+              child: _footer(context, canSend: canSend),
+            ),
+          ],
         ),
       ),
-    );
-  }
-
-  Widget _unavailable(Object error) {
-    final kind = error is SupportChatFailure ? error.kind : null;
-    if (kind == SupportChatFailureKind.locked) {
-      return FitEmptyState(
-        key: _key('locked'),
-        icon: Icons.lock_outline_rounded,
-        title: _ownChat
-            ? SupportChatScreenText.lockedTitle
-            : 'This chat is not open yet',
-        message: '$error',
-      );
-    }
-    return FitErrorState(
-      title: kind == SupportChatFailureKind.accessDenied && !_ownChat
-          ? SupportChatScreenText.staffUnavailableTitle
-          : 'This chat is not available',
-      message: friendlyErrorMessage(error, action: 'load this chat'),
-      onRetry: () => ref.invalidate(supportChatControllerProvider(_target)),
     );
   }
 
@@ -375,7 +465,6 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         border: Border(top: BorderSide(color: colors.outlineVariant)),
       ),
       child: SingleChildScrollView(
-        // Keeps the message box in view when the notice above it is tall.
         reverse: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -555,30 +644,34 @@ class _EmergencyNotice extends StatelessWidget {
   }
 }
 
-class _Messages extends StatelessWidget {
+class _Messages extends ConsumerWidget {
   final ScrollController scroll;
-  const _Messages({
-    required this.scroll,
-    required this.thread,
-    required this.viewerId,
-    required this.ownChat,
-    required this.emptyKey,
-    required this.onLoadOlder,
-    required this.onOpenPhoto,
-  });
-
-  final SupportChatThread thread;
+  final String conversationId;
   final String viewerId;
   final bool ownChat;
   final Key emptyKey;
-  final VoidCallback onLoadOlder;
   final ValueChanged<String> onOpenPhoto;
+  final Future<void> Function(String messageId) onRetry;
+
+  const _Messages({
+    required this.scroll,
+    required this.conversationId,
+    required this.viewerId,
+    required this.ownChat,
+    required this.emptyKey,
+    required this.onOpenPhoto,
+    required this.onRetry,
+  });
 
   @override
-  Widget build(BuildContext context) {
-    final messages = thread.messages;
-    final hasOlder = thread.nextBefore != null;
-    if (messages.isEmpty && !hasOlder) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final items = ref.watch(supportThreadProvider(conversationId));
+    final deliveryById = <String, SupportMessageDeliveryState?>{};
+    for (final item in items) {
+      deliveryById[item.message.id] = item.deliveryState;
+    }
+    final messages = items.map((item) => item.message).toList();
+    if (messages.isEmpty) {
       return LayoutBuilder(
         builder: (context, constraints) => SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -596,18 +689,14 @@ class _Messages extends StatelessWidget {
         ),
       );
     }
-    // Reversed, so the list opens at the newest message, at the bottom, and
-    // "Load older messages" sits above the oldest one. The order itself is
-    // the server's.
     return ListView.builder(
       controller: scroll,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       reverse: true,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-      itemCount: messages.length + (hasOlder ? 1 : 0),
+      itemCount: messages.length,
       itemBuilder: (context, index) {
-        if (index == messages.length) return _older();
         final message = messages[messages.length - 1 - index];
         final previous = index + 1 < messages.length
             ? messages[messages.length - 2 - index]
@@ -622,6 +711,8 @@ class _Messages extends StatelessWidget {
             previous.senderId == message.senderId &&
             previous.createdAt.millisecondsSinceEpoch ~/ 60000 ==
                 message.createdAt.millisecondsSinceEpoch ~/ 60000;
+        final isOwn = message.senderId == viewerId;
+        final deliveryState = deliveryById[message.id];
         return Column(
           key: ValueKey(message.id),
           children: [
@@ -629,7 +720,13 @@ class _Messages extends StatelessWidget {
             _Bubble(
               grouped: grouped,
               message: message,
-              own: message.senderId == viewerId,
+              own: isOwn,
+              viewerId: viewerId,
+              deliveryState: deliveryState,
+              onRetry: isOwn &&
+                      deliveryState == SupportMessageDeliveryState.failed
+                  ? () => unawaited(onRetry(message.id))
+                  : null,
               onOpenPhoto: onOpenPhoto,
             ),
           ],
@@ -637,23 +734,6 @@ class _Messages extends StatelessWidget {
       },
     );
   }
-
-  Widget _older() => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: FitLoadMore(
-      label: 'Load older messages',
-      loading: thread.loadingOlder,
-      loadingLabel: 'Loading older messages',
-      error: switch (thread.olderError) {
-        null => null,
-        final error => friendlyErrorMessage(
-          error,
-          action: 'load older messages',
-        ),
-      },
-      onPressed: onLoadOlder,
-    ),
-  );
 }
 
 class _DayMarker extends StatelessWidget {
@@ -697,12 +777,18 @@ class _Bubble extends StatelessWidget {
     required this.grouped,
     required this.message,
     required this.own,
+    required this.viewerId,
+    this.deliveryState,
+    this.onRetry,
     required this.onOpenPhoto,
   });
 
   final bool grouped;
-  final SupportChatMessage message;
+  final SupportMessage message;
   final bool own;
+  final String viewerId;
+  final SupportMessageDeliveryState? deliveryState;
+  final VoidCallback? onRetry;
   final ValueChanged<String> onOpenPhoto;
 
   @override
@@ -712,10 +798,49 @@ class _Bubble extends StatelessWidget {
     final foreground = own ? colors.onTertiaryContainer : colors.onSurface;
     final sender = own
         ? 'You'
-        : message.fromClient
+        : message.senderRole == 'client'
         ? message.senderName
         : '${message.senderName} · Staff';
     final time = DateFormat.jm().format(message.createdAt.toLocal());
+
+    Widget? trailing;
+    String? statusLabel;
+    Color? statusColor;
+    if (own && deliveryState != null) {
+      switch (deliveryState!) {
+        case SupportMessageDeliveryState.sending:
+          trailing = const SizedBox.square(
+            dimension: 16,
+            child: FitSpinner(semanticsLabel: 'Sending message'),
+          );
+          statusLabel = 'Sending';
+          statusColor = colors.onSurfaceVariant;
+        case SupportMessageDeliveryState.sent:
+          trailing = const Icon(
+            Icons.done_rounded,
+            size: 16,
+            color: Colors.green,
+          );
+          statusLabel = 'Sent';
+          statusColor = Colors.green;
+        case SupportMessageDeliveryState.failed:
+          trailing = OutlinedButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.error_outline_rounded, size: 16),
+            label: const Text('Retry'),
+          );
+          statusLabel = 'Failed';
+          statusColor = colors.error;
+      }
+    } else if (!own) {
+      final isRead = message.isReadBy(viewerId);
+      trailing = Icon(
+        isRead ? Icons.done_all : Icons.done,
+        size: 14,
+        color: colors.onSurfaceVariant,
+      );
+    }
+
     return Padding(
       padding: EdgeInsets.only(top: grouped ? 3 : 12, bottom: 2),
       child: LayoutBuilder(
@@ -745,12 +870,32 @@ class _Bubble extends StatelessWidget {
               spacing: 4,
               children: [
                 if (!grouped)
-                  Text(
-                    '$sender · $time',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: own ? colors.tertiary : colors.secondary,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '$sender · $time',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: own ? colors.tertiary : colors.secondary,
+                              ),
+                            ),
+                            if (statusLabel case final label?)
+                              Text(
+                                label,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: statusColor,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (trailing != null) trailing,
+                    ],
                   ),
                 if (message.text case final text?)
                   SelectableText(
@@ -759,19 +904,6 @@ class _Bubble extends StatelessWidget {
                     style: theme.textTheme.bodyLarge?.copyWith(
                       color: foreground,
                     ),
-                  ),
-                if (message.photoRecordId case final recordId?)
-                  FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: own
-                          ? colors.surface
-                          : colors.tertiaryContainer,
-                      foregroundColor: colors.onTertiaryContainer,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                    ),
-                    onPressed: () => onOpenPhoto(recordId),
-                    icon: const Icon(LucideIcons.image),
-                    label: const Text('View meal photo'),
                   ),
               ],
             ),
