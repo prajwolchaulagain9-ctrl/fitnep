@@ -55,6 +55,7 @@ import '../dietitian/widgets/dietitian_bottom_navigation.dart';
 import '../nutrition/pages/exchange_lists_page.dart';
 import '../nutrition/pages/plan_templates_page.dart';
 import '../nutrition/pages/meal_library_page.dart';
+import '../staff/pages/staff_client_flags_page.dart';
 import '../staff/pages/staff_home_page.dart';
 import '../staff/pages/plan_review_queue_page.dart';
 import '../staff/pages/plan_review_page.dart';
@@ -420,6 +421,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           builder: (_) => const StaffTabScaffold(
             current: StaffTab.shifts,
             child: StaffShiftsPage(),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.staffClientFlags,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => StaffClientFlagsPage(
+            viewerId: ref.read(routeSessionProvider).requireValue!.uid,
           ),
         ),
       ),

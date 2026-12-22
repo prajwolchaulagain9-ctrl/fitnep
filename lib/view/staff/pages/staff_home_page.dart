@@ -140,6 +140,12 @@ class _Tools extends ConsumerWidget {
     return FitCardColumn(
       children: [
         tool(
+          path: AppRoutes.staffClientFlags,
+          icon: Icons.outlined_flag_rounded,
+          title: 'Client flags',
+          subtitle: 'Missing meals, overdue weight and inactivity',
+        ),
+        tool(
           path: AppRoutes.staffMealPhotos,
           icon: Icons.photo_library_outlined,
           title: 'Meal photos',

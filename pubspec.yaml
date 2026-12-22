@@ -44,6 +44,8 @@ dependencies:
   lucide_icons_flutter: ^4.0.5
 
 dev_dependencies:
+  fake_cloud_firestore: ^4.5.0
+  firebase_auth_mocks: ^0.16.0
   flutter_test:
     sdk: flutter
   integration_test:
