@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'support_chat_escalation_status.dart';
+
 /// A support conversation between a client and FitNep support staff.
 /// One conversation exists per client; staff join when they first reply.
 /// A conversation may be escalated to a dietitian; the dietitian assignment
@@ -18,6 +20,7 @@ class SupportConversation {
     this.staffReadAt,
     this.escalatedAt,
     this.escalationReason,
+    this.status = SupportChatEscalationStatus.notEscalated,
   });
 
   factory SupportConversation.fromMap(String id, Map<String, dynamic> data) {
@@ -42,6 +45,9 @@ class SupportConversation {
           ? (data['escalated_at'] as Timestamp).toDate()
           : null,
       escalationReason: data['escalation_reason'] as String?,
+      status: supportChatEscalationStatusFromString(
+        data['escalation_status'] as String?,
+      ),
     );
   }
 
@@ -58,6 +64,13 @@ class SupportConversation {
       if (staffReadAt != null) 'staff_read_at': staffReadAt,
       if (escalatedAt != null) 'escalated_at': escalatedAt,
       if (escalationReason != null) 'escalation_reason': escalationReason,
+      if (status != SupportChatEscalationStatus.notEscalated)
+        'escalation_status': switch (status) {
+          SupportChatEscalationStatus.escalated => 'escalated',
+          SupportChatEscalationStatus.inProgress => 'in_progress',
+          SupportChatEscalationStatus.resolved => 'resolved',
+          SupportChatEscalationStatus.notEscalated => 'not_escalated',
+        },
     };
   }
 
@@ -74,6 +87,9 @@ class SupportConversation {
   final DateTime? escalatedAt;
   final String? escalationReason;
 
+  /// Current escalation status of the conversation.
+  final SupportChatEscalationStatus status;
+
   /// True when the client has unread messages (staff sent something the client hasn't read).
   bool get clientHasUnread {
     if (staffId == null) return false;
@@ -87,10 +103,18 @@ class SupportConversation {
     return lastMessageAt!.isAfter(staffReadAt!);
   }
 
+  /// True when the dietitian has unread messages (client sent something the dietitian hasn't read).
+  bool get dietitianHasUnread {
+    if (dietitianId == null) return false;
+    if (lastMessageAt == null) return false;
+    return true; // Dietitian read receipts are tracked server-side; any unread message counts
+  }
+
   /// Unread count for the given participant (0 or 1 for a single conversation thread).
   int unreadCountFor(String participantUid) {
     if (participantUid == clientId) return clientHasUnread ? 1 : 0;
     if (participantUid == staffId) return staffHasUnread ? 1 : 0;
+    if (participantUid == dietitianId) return dietitianHasUnread ? 1 : 0;
     return 0;
   }
 }

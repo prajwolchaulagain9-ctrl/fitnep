@@ -9,10 +9,13 @@ import '../../../viewmodel/account/own_profile_controller.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../../viewmodel/dietitian/dietitian_dashboard_summary.dart';
 import '../../../viewmodel/dietitian/dietitian_dashboard_summary_controller.dart';
+import '../../../viewmodel/dietitian/dietitian_escalated_requests_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../../routes/route_access_gate.dart';
 import '../../shared/role_dashboard_app_bar.dart';
 import '../../shared/role_home.dart';
+import '../../shared/status_badges.dart';
 import '../widgets/dietitian_bottom_navigation.dart';
 
 /// The dietitian's home screen. It uses only the consultation agenda and the
@@ -118,6 +121,8 @@ class _DietitianHomePageState extends ConsumerState<DietitianHomePage> {
         const SectionHeader(title: 'Tools'),
         const SizedBox(height: AppSpacing.md),
         const _Tools(),
+        const SizedBox(height: AppSpacing.section),
+        const _EscalatedRequestsSection(),
       ],
     );
   }
@@ -412,3 +417,139 @@ class _Tools extends StatelessWidget {
     ],
   );
 }
+
+/// The dietitian's escalated support requests section on the Home dashboard.
+///
+/// Shows conversations escalated by staff support that are assigned to this
+/// dietitian, with client reference, escalation reason, date, status and
+/// unread indicator. Tapping a request opens the existing conversation.
+class _EscalatedRequestsSection extends ConsumerWidget {
+  const _EscalatedRequestsSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(routeSessionProvider);
+    final dietitianId = session.value?.uid ?? '';
+
+    return session.when(
+      data: (_) => _EscalatedRequestsBody(dietitianId: dietitianId),
+      loading: () => const SizedBox.shrink(),
+      error: (_, _) => const SizedBox.shrink(),
+    );
+  }
+}
+
+/// The escalated requests section body.
+class _EscalatedRequestsBody extends ConsumerWidget {
+  const _EscalatedRequestsBody({required this.dietitianId});
+
+  final String dietitianId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final requests = ref.watch(dietitianEscalatedRequestsControllerProvider);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionHeader(title: 'Escalated Support Requests'),
+        const SizedBox(height: AppSpacing.md),
+        requests.when(
+          data: (items) {
+            if (items.isEmpty) {
+              return const SizedBox.shrink();
+            }
+            return FitCard(
+              key: const Key('dietitian_home_escalated_card'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final item in items)
+                    _EscalatedRequestTile(item: item),
+                ],
+              ),
+            );
+          },
+          loading: () => const SizedBox.shrink(),
+          error: (_, _) => const SizedBox.shrink(),
+        ),
+      ],
+    );
+  }
+}
+
+/// One escalated request tile in the dietitian home section.
+class _EscalatedRequestTile extends ConsumerWidget {
+  const _EscalatedRequestTile({required this.item});
+
+  final DietitianEscalatedRequest item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final conversation = item.conversation;
+    final theme = Theme.of(context);
+    final status = conversation.status;
+    final tone = supportChatEscalationStatusTone(status);
+    final label = supportChatEscalationStatusLabel(status);
+    final icon = supportChatEscalationStatusIcon(status);
+
+    return ListTile(
+      key: Key('dietitian_home_escalated_${conversation.id}'),
+      leading: CircleAvatar(
+        child: Text(item.clientName.isNotEmpty
+            ? item.clientName.substring(0, 1).toUpperCase()
+            : '?'),
+      ),
+      title: Text(
+        item.clientName,
+        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            conversation.escalationReason ?? 'No reason provided',
+            style: theme.textTheme.bodyMedium,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              StatusChip(
+                key: Key(
+                  'dietitian_home_escalated_status_${conversation.id}',
+                ),
+                label: label,
+                tone: tone,
+                icon: icon,
+              ),
+              if (item.hasUnread) ...[
+                const SizedBox(width: 12),
+                Icon(
+                  Icons.circle_rounded,
+                  size: 8,
+                  color: theme.colorScheme.error,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'Unread',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => context.push(
+        AppRoutes.dietitianClientChat(conversation.clientId),
+        extra: conversation.clientId,
+      ),
+    );
+  }
+}
+

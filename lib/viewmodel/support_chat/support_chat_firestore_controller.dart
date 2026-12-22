@@ -28,6 +28,18 @@ final supportUnreadCountsProvider =
   return repo.unreadCountsStream();
 });
 
+/// Provider for escalated conversations assigned to the given dietitian.
+///
+/// Returns an empty list when the current user is not a dietitian or has no
+/// escalated conversations.
+final dietitianEscalatedConversationsProvider =
+    StreamProvider.autoDispose.family<List<SupportConversation>, String>(
+  (ref, dietitianId) {
+    final repo = ref.watch(supportChatFirestoreRepositoryProvider);
+    return repo.escalatedConversationsStream(dietitianId);
+  },
+);
+
 /// Provider for a conversation's messages stream (newest first).
 final supportMessagesProvider = StreamProvider.autoDispose
     .family<List<SupportMessage>, String>((ref, conversationId) {

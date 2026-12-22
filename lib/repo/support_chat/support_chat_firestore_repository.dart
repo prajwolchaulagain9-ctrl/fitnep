@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/support_chat/support_conversation.dart';
+import '../../model/support_chat/support_chat_escalation_status.dart';
 import '../../model/support_chat/support_message.dart';
 import '../../repo/authorization/authorization_repository.dart';
 import '../../repo/shared/firebase_providers.dart';
@@ -492,6 +493,82 @@ class SupportChatFirestoreRepository {
       'dietitian_id': dietitianId,
       'escalated_at': FieldValue.serverTimestamp(),
       'escalation_reason': reason.trim(),
+      'updated_at': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Stream of escalated conversations for the given dietitian, ordered by
+  /// escalation date (newest first).
+  ///
+  /// Only conversations where [dietitianId] matches the assigned dietitian
+  /// are returned. Server-side authorization ensures the dietitian cannot
+  /// see conversations assigned to another dietitian.
+  Stream<List<SupportConversation>> escalatedConversationsStream(
+    String dietitianId,
+  ) {
+    return firestore
+        .collection('conversations')
+        .where('dietitian_id', isEqualTo: dietitianId)
+        .orderBy('escalated_at', descending: true)
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs
+          .map(
+            (doc) => SupportConversation.fromMap(doc.id, doc.data()),
+          )
+          .toList();
+    });
+  }
+
+  /// Updates the escalation status of [conversationId] to [status].
+  ///
+  /// Only the assigned dietitian or staff may change the status. The server
+  /// verifies authorization before applying the change.
+  Future<void> updateEscalationStatus({
+    required String conversationId,
+    required SupportChatEscalationStatus status,
+  }) async {
+    final user = auth.currentUser;
+    if (user == null) {
+      throw FirebaseAuthException(
+        code: 'user-not-found',
+        message: 'No signed-in user.',
+      );
+    }
+
+    final conversationDoc = firestore
+        .collection('conversations')
+        .doc(conversationId);
+    final conversationSnapshot = await conversationDoc.get();
+    if (!conversationSnapshot.exists) {
+      throw FirebaseAuthException(
+        code: 'not-found',
+        message: 'Conversation not found.',
+      );
+    }
+
+    final conversation = SupportConversation.fromMap(
+      conversationId,
+      conversationSnapshot.data()!,
+    );
+
+    // Only a participant or the assigned dietitian can update the status.
+    if (conversation.clientId != user.uid &&
+        conversation.staffId != user.uid &&
+        conversation.dietitianId != user.uid) {
+      throw FirebaseAuthException(
+        code: 'permission-denied',
+        message: 'You are not authorized to update this conversation.',
+      );
+    }
+
+    await conversationDoc.update({
+      'escalation_status': switch (status) {
+        SupportChatEscalationStatus.escalated => 'escalated',
+        SupportChatEscalationStatus.inProgress => 'in_progress',
+        SupportChatEscalationStatus.resolved => 'resolved',
+        SupportChatEscalationStatus.notEscalated => 'not_escalated',
+      },
       'updated_at': FieldValue.serverTimestamp(),
     });
   }

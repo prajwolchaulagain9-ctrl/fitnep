@@ -76,6 +76,12 @@ abstract final class AppRoutes {
   static const dietitianExchangeListsName = 'dietitian-exchange-lists';
   static const dietitianPlanTemplates = '/dietitian/plan-templates';
   static const dietitianPlanTemplatesName = 'dietitian-plan-templates';
+  static const dietitianEscalatedRequests = '/dietitian/escalated-requests';
+  static const dietitianEscalatedRequestsName =
+      'dietitian-escalated-requests';
+  static String dietitianClientChat(String clientId) =>
+      '/dietitian/chat/${Uri.encodeComponent(clientId)}';
+  static const dietitianClientChatName = 'dietitian-client-chat';
 
   // Client
   static const clientHome = '/client/home';

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/shared/support_chat_text.dart';
 import '../../model/support_chat/support_chat_escalation.dart';
+import '../../model/support_chat/support_chat_escalation_status.dart';
 import '../../model/support_chat/support_chat_message.dart';
 import '../shared/api_client.dart';
 import '../shared/api_client_provider.dart';
@@ -103,6 +104,64 @@ class SupportChatRepository {
       _data(response.data)['escalation'],
     );
   }, action: 'escalate to dietitian');
+
+  /// Lists escalated conversations for the given dietitian.
+  ///
+  /// The server verifies the dietitian's authorization and returns only
+  /// conversations assigned to them. Each entry includes the client
+  /// reference, escalation reason, date, status and unread indicator.
+  Future<List<Map<String, dynamic>>> escalatedConversations(
+    String dietitianId,
+  ) => _request(
+    dietitianId,
+    dietitianId,
+    () async {
+      final response = await _dio.get<Object?>(
+        'support-chat/escalated',
+        queryParameters: {'dietitian_id': dietitianId},
+        options: Options(extra: {ApiClient.expectedAccountUid: dietitianId}),
+      );
+      final data = _data(response.data);
+      final items = data['items'];
+      if (items is! List) {
+        throw const FormatException('Invalid escalated conversations response.');
+      }
+      return List<Map<String, dynamic>>.from(
+        items.map((item) => Map<String, dynamic>.from(item as Map)),
+      );
+    },
+    action: 'load escalated conversations',
+  );
+
+  /// Updates the escalation status of [conversationId] to [status].
+  ///
+  /// Only the assigned dietitian or staff may change the status. The server
+  /// verifies authorization before applying the change.
+  Future<void> updateEscalationStatus(
+    String conversationId,
+    SupportChatEscalationStatus status,
+  ) async {
+    await _request(
+      conversationId,
+      conversationId,
+      () async {
+        final response = await _dio.patch<Object?>(
+          'support-chat/${Uri.encodeComponent(conversationId)}/status',
+          data: {
+            'status': switch (status) {
+              SupportChatEscalationStatus.escalated => 'escalated',
+              SupportChatEscalationStatus.inProgress => 'in_progress',
+              SupportChatEscalationStatus.resolved => 'resolved',
+              SupportChatEscalationStatus.notEscalated => 'not_escalated',
+            },
+          },
+          options: Options(extra: {ApiClient.expectedAccountUid: conversationId}),
+        );
+        return _data(response.data);
+      },
+      action: 'update escalation status',
+    );
+  }
 
   String _path(String clientId) =>
       'support-chat/${Uri.encodeComponent(clientId)}';
