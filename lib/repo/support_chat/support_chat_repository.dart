@@ -125,6 +125,30 @@ class SupportChatRepository {
     return message;
   }, action: 'send the attachment');
 
+  Future<SupportChatReceipts> syncReceipts(
+    String clientId, {
+    required String viewerId,
+    required List<String> read,
+    required List<String> outgoing,
+  }) => _request(clientId, viewerId, () async {
+    final response = await _dio.post<Object?>(
+      '${_path(clientId)}/receipts',
+      data: {'read_ids': read, 'outgoing_ids': outgoing},
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+    final data = _data(response.data);
+    Set<String> ids(String key, List<String> requested) {
+      final values = data[key];
+      if (values is! List ||
+          values.any((id) => id is! String || !requested.contains(id))) {
+        throw const FormatException('Invalid Support Chat receipts.');
+      }
+      return values.cast<String>().toSet();
+    }
+
+    return (seen: ids('seen_ids', outgoing), read: ids('read_ids', read));
+  }, action: 'update message status');
+
   Future<Uint8List> downloadAttachment(
     String clientId, {
     required String viewerId,

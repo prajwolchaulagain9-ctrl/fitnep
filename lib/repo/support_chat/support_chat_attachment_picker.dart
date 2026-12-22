@@ -25,15 +25,15 @@ class SupportChatAttachmentPicker {
   Future<SupportChatAttachmentDraft?> pick(
     SupportChatAttachmentSource source,
   ) async {
-    final isPdf = source == SupportChatAttachmentSource.pdf;
-    final file = isPdf
+    final isDocument = source == SupportChatAttachmentSource.pdf;
+    final file = isDocument
         ? await openFile(
             acceptedTypeGroups: const [
               XTypeGroup(
-                label: 'PDF',
-                extensions: ['pdf'],
-                mimeTypes: ['application/pdf'],
-                uniformTypeIdentifiers: ['com.adobe.pdf'],
+                label: 'PDF or text file',
+                extensions: ['pdf', 'txt'],
+                mimeTypes: ['application/pdf', 'text/plain'],
+                uniformTypeIdentifiers: ['com.adobe.pdf', 'public.plain-text'],
               ),
             ],
           )
@@ -53,19 +53,23 @@ class SupportChatAttachmentPicker {
       'png' => 'image/png',
       'webp' => 'image/webp',
       'pdf' => 'application/pdf',
+      'txt' => 'text/plain',
       _ => null,
     };
     final invalid = FormatException(
-      isPdf
-          ? 'Choose a PDF up to 5 MiB.'
+      isDocument
+          ? 'Choose a PDF up to 5 MiB or a text file up to 128 KiB.'
           : 'Choose a JPEG, PNG or WebP photo up to 5 MiB.',
     );
     final size = await file.length();
     if (!name.contains('.') ||
         type == null ||
-        (type == 'application/pdf') != isPdf ||
+        (type == 'application/pdf' || type == 'text/plain') != isDocument ||
         size < 1 ||
-        size > maxSupportChatAttachmentBytes) {
+        size >
+            (type == 'text/plain'
+                ? 128 * 1024
+                : maxSupportChatAttachmentBytes)) {
       throw invalid;
     }
     final bytes = BytesBuilder(copy: false);
@@ -89,7 +93,7 @@ String supportChatAttachmentPickerError(
 ) {
   if (error is FormatException) return error.message;
   if (source == SupportChatAttachmentSource.pdf) {
-    return 'Could not open that PDF. Please try again.';
+    return 'Could not open that document. Please try again.';
   }
   return clientPhotoPickerError(error);
 }

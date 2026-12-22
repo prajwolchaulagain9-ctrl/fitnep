@@ -295,6 +295,10 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       .send(actor(response), identifier(request.params.clientId), request.body, response.locals.correlationId);
     response.status(created ? 201 : 200).json({ data: { message: publicSupportChatMessage(message) } });
   }));
+  router.post("/support-chat/:clientId/receipts", wrap(async (request, response) => {
+    const data = await supportChat().receipts(actor(response), identifier(request.params.clientId), request.body);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
   router.get(supportChatAttachmentFilePath, wrap(async (request, response) => {
     const db = store().firestore;
     const { bytes, details } = await new SupportChatAttachmentDownloadService(db, new FirestoreAuditWriter(db),

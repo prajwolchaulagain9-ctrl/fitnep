@@ -6,6 +6,16 @@ import 'package:intl/intl.dart';
 import '../../../model/support_chat/support_chat_message.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 
+IconData supportChatAttachmentIcon(SupportChatAttachment attachment) =>
+    switch (attachment.contentType) {
+      'application/pdf' => Icons.picture_as_pdf_outlined,
+      'audio/wav' => Icons.play_arrow_rounded,
+      _ =>
+        attachment.isImage
+            ? Icons.photo_outlined
+            : Icons.insert_drive_file_outlined,
+    };
+
 /// Document metadata is visible immediately. File bytes use the protected
 /// attachment route when a document is opened or a photo appears on screen.
 class SupportChatFileCard extends StatelessWidget {
@@ -40,27 +50,23 @@ class SupportChatFileCard extends StatelessWidget {
           child: Row(
             spacing: AppSpacing.md,
             children: [
-              IconBadge(
-                icon: attachment.isPdf
-                    ? Icons.picture_as_pdf_outlined
-                    : Icons.insert_drive_file_outlined,
-              ),
+              IconBadge(icon: supportChatAttachmentIcon(attachment)),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      attachment.fileName,
+                      attachment.isVoice
+                          ? attachment.label
+                          : attachment.fileName,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleSmall,
                     ),
                     Text(
-                      '$size · ${attachment.isPdf
-                          ? 'PDF'
-                          : attachment.isImage
-                          ? 'Photo'
-                          : 'File'}',
+                      attachment.isVoice
+                          ? 'Listen to recording'
+                          : '$size · ${attachment.label}',
                       style: theme.textTheme.bodySmall,
                     ),
                   ],

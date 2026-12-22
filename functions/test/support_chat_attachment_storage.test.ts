@@ -54,6 +54,29 @@ it("rejects empty, oversized, unsupported, mismatched and corrupt image uploads"
   }
 });
 
+it("accepts bounded PCM voice messages and plain UTF-8 while rejecting malformed audio and text", async () => {
+  const voice = Buffer.alloc(44 + 3200);
+  voice.write("RIFF", 0);
+  voice.writeUInt32LE(voice.length - 8, 4);
+  voice.write("WAVEfmt ", 8);
+  voice.writeUInt32LE(16, 16);
+  voice.writeUInt16LE(1, 20);
+  voice.writeUInt16LE(1, 22);
+  voice.writeUInt32LE(16000, 24);
+  voice.writeUInt32LE(32000, 28);
+  voice.writeUInt16LE(2, 32);
+  voice.writeUInt16LE(16, 34);
+  voice.write("data", 36);
+  voice.writeUInt32LE(3200, 40);
+  assert.deepEqual((await prepareSupportChatAttachment("Voice message.wav", "audio/wav", voice)).bytes, voice);
+  await assert.rejects(prepareSupportChatAttachment("Voice message.wav", "audio/wav", voice.subarray(0, -2)),
+    attachmentError(400));
+  const notes = Buffer.from("नमस्ते 👋");
+  assert.deepEqual((await prepareSupportChatAttachment("Notes.txt", "text/plain", notes)).bytes, notes);
+  await assert.rejects(prepareSupportChatAttachment("Notes.txt", "text/plain", Buffer.from([0x80])),
+    attachmentError(400));
+});
+
 it("validates and rebuilds a passive PDF", async () => {
   const { bytes, details } = await prepareSupportChatAttachment("Care notes.pdf", "application/pdf", await pdf());
   const saved = await PDFDocument.load(bytes);

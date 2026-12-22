@@ -166,6 +166,27 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
     ),
   );
 
+  Future<SupportChatReceipts> syncReceipts({
+    required List<String> read,
+    required List<String> outgoing,
+  }) async {
+    try {
+      return await _repository.syncReceipts(
+        _target.clientId,
+        viewerId: _target.viewerId,
+        read: read,
+        outgoing: outgoing,
+      );
+    } catch (error, stack) {
+      if (ref.mounted && _endsAccess(error)) {
+        _latestRefresh++;
+        _shownThread++;
+        state = AsyncError(error, stack);
+      }
+      rethrow;
+    }
+  }
+
   Future<Uint8List> downloadAttachment(
     String id,
     SupportChatAttachment attachment,

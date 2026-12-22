@@ -40,7 +40,7 @@ export class SupportChatAttachmentSendService {
       file_name: input.fileName, content_type: input.contentType, size_bytes: bytes.length,
     });
     if (!details || !Buffer.isBuffer(bytes)) {
-      throw new SupportChatAttachmentError(400, "Choose a valid JPEG, PNG, WebP or PDF file.");
+      throw new SupportChatAttachmentError(400, "Choose a valid photo, PDF, text file or voice recording.");
     }
 
     // Attachment requests use a separate namespace from text requests.

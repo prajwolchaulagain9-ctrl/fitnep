@@ -37,6 +37,15 @@ class SupportChatAttachment {
 
   bool get isPdf => contentType == 'application/pdf';
   bool get isImage => contentType.startsWith('image/');
+  bool get isText => contentType == 'text/plain';
+  bool get isVoice => contentType == 'audio/wav';
+
+  String get label => switch (contentType) {
+    'application/pdf' => 'PDF',
+    'text/plain' => 'Text file',
+    'audio/wav' => 'Voice message',
+    _ => isImage ? 'Photo' : 'File',
+  };
 }
 
 /// The original message as quoted in a reply, projected by the server.
@@ -53,7 +62,12 @@ class SupportChatReplyQuote {
         messageId: message.id,
         senderId: message.senderId,
         senderName: message.senderName,
-        excerpt: message.text ?? message.attachment?.fileName ?? 'Meal photo',
+        excerpt:
+            message.text ??
+            (message.attachment?.isVoice == true
+                ? 'Voice message'
+                : message.attachment?.fileName) ??
+            'Meal photo',
       );
 
   static SupportChatReplyQuote? tryParse(Object? value) => switch (value) {
@@ -149,6 +163,8 @@ typedef SupportChatPage = ({
   List<SupportChatMessage> messages,
   String? nextBefore,
 });
+
+typedef SupportChatReceipts = ({Set<String> seen, Set<String> read});
 
 /// Whether the chat is open and whether this reader may send messages now.
 typedef SupportChatAccess = ({bool unlocked, bool canSend});

@@ -23,7 +23,8 @@ import { requireClientScheduledMeal, readMealEditHistory } from "../src/client_d
 import { PermissionDeniedError } from "../src/authorization_policy";
 import { PrivateRecordAuthorizationError } from "../src/nutrition_record_access_service";
 import { SupportChatService } from "../src/support_chat";
-import { maxSupportChatAttachmentBytes, SupportChatAttachmentError, type SupportChatAttachmentStorage }
+import { maxSupportChatAttachmentBytes, prepareSupportChatAttachment, SupportChatAttachmentError,
+  type SupportChatAttachmentStorage }
   from "../src/support_chat_attachment_storage";
 import { mealPhotoMessageRecord, messageFingerprint, supportChatMessageId, supportChatPhotoMessageId }
   from "../src/support_chat_messages";
@@ -3579,6 +3580,28 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal((await storedMessages()).length, 3);
   });
 
+  it("returns Support Chat receipts only for the sender after the other side reads the message", async () => {
+    await openChat();
+    const receipts = (viewer: string, read_ids: string[], outgoing_ids: string[]) =>
+      request(api).post("/support-chat/client/receipts").set(bearer(viewer)).send({ read_ids, outgoing_ids });
+    const first = (await sendChat("client", "First").expect(201)).body.data.message.id;
+    const second = (await sendChat("client", "Second").expect(201)).body.data.message.id;
+    const reply = (await sendChat("staff", "Reply").expect(201)).body.data.message.id;
+    assert.deepEqual((await receipts("client", [first], [first]).expect(200)).body.data, { read_ids: [], seen_ids: [] });
+    denied(await receipts("other", [first], [reply]));
+    assert.deepEqual((await receipts("staff", [first, reply], [first, reply]).expect(200)).body.data,
+      { read_ids: [first], seen_ids: [] });
+    const firstCheck = await receipts("client", [reply], [first, second]).expect("Cache-Control", "no-store").expect(200);
+    assert.deepEqual(firstCheck.body.data, { read_ids: [reply], seen_ids: [first] });
+    assert.deepEqual((await receipts("staff", [], [first, reply]).expect(200)).body.data,
+      { read_ids: [], seen_ids: [reply] });
+    assert.deepEqual((await receipts("staff", [first], []).expect(200)).body.data, { read_ids: [first], seen_ids: [] });
+    await receipts("client", Array<string>(31).fill(first), []).expect(400);
+    await request(api).patch("/privacy/preferences").set(bearer("client")).send({ share_support_chat: false }).expect(200);
+    denied(await receipts("staff", [second], []));
+    assert.deepEqual((await receipts("client", [], [first]).expect(200)).body.data, { read_ids: [], seen_ids: [] });
+  });
+
   it("refuses Support Chat messages from anyone but the client and current, assigned, active staff", async () => {
     await openChat(["staff", "ceo"]);
     await extraStaff("other-staff");
@@ -4164,6 +4187,40 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual((await chatHistory("client").expect(200)).body.data.messages, [text]);
     assert.deepEqual((await chatHistory("client", { include_attachments: "true" }).expect(200)).body.data.messages,
       [text, first]);
+  });
+
+  it("sends, downloads and reopens private Support Chat voice messages and UTF-8 files", async () => {
+    await openChat();
+    const text = (await sendChat("client", "Previous message").expect(201)).body.data.message;
+    const store = new Map<string, Buffer>();
+    const media = chatAttachmentApi(async (id, name, type, input) => {
+      const { details, bytes } = await prepareSupportChatAttachment(name, type, input);
+      store.set(id, bytes);
+      return details;
+    }, async id => store.get(id)!);
+    // A canonical 100 ms mono PCM recording at 16 kHz.
+    const header = Buffer.from("52494646a40c000057415645666d74201000000001000100803e0000007d00000200100064617461800c0000", "hex");
+    const voice = Buffer.concat([header, Buffer.alloc(3200)]);
+    const sentIds: string[] = [];
+    for (const [name, type, bytes] of [
+      ["Voice message.wav", "audio/wav", voice],
+      ["Care.txt", "text/plain", Buffer.from("नमस्ते 👋")],
+    ] as const) {
+      const sent = await media.post("/support-chat/client/attachments").set(bearer("staff"))
+        .set("X-FitNep-Upload-Id", newChatRequestId()).set("X-FitNep-File-Name", encodeURIComponent(name))
+        .type(type).send(type === "text/plain" ? bytes.toString("utf8") : bytes).expect(201);
+      const message = sent.body.data.message;
+      sentIds.push(message.id);
+      assert.deepEqual(message.attachment, { file_name: name, content_type: type, size_bytes: bytes.length });
+      const download = await media.get(`/support-chat/client/attachments/${message.id}`).set(bearer("client"))
+        .expect("Cache-Control", "no-store").expect(200);
+      assert(download.headers["content-type"]?.startsWith(type));
+      assert.deepEqual(type === "text/plain" ? Buffer.from(download.text) : download.body, bytes);
+    }
+    // A fresh reader still sees the whole conversation after upload and download.
+    const reopened = await chatHistory("client", { include_attachments: "true" }).expect(200);
+    assert.deepEqual(reopened.body.data.messages.map((message: { id: string }) => message.id),
+      [text.id, ...sentIds]);
   });
 
   it("recovers a Support Chat attachment after lost storage confirmation without duplicating the file", async () => {

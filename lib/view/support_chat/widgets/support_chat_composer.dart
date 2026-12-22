@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -6,7 +8,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../model/support_chat/support_chat_attachment_draft.dart';
 import '../../../model/support_chat/support_chat_message.dart';
 import '../../../repo/support_chat/support_chat_attachment_picker.dart';
+import '../../../repo/support_chat/support_chat_voice_recorder.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import 'support_chat_file_card.dart';
 import 'support_chat_reply.dart';
 
 class SupportChatComposer extends ConsumerStatefulWidget {
@@ -40,6 +44,11 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
   final _textFocus = FocusNode();
   bool _trayOpen = false;
   bool _picking = false;
+  SupportChatVoiceRecorder? _recorder;
+  late final AppLifecycleListener _lifecycle;
+  Timer? _recordingTimer;
+  bool _discardVoice = false;
+  int _recordingSeconds = 0;
   SupportChatAttachmentDraft? _selectedFile;
 
   Key _key(String name) =>
@@ -49,6 +58,12 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
   void initState() {
     super.initState();
     _textFocus.addListener(_onTextFocus);
+    _lifecycle = AppLifecycleListener(
+      onHide: () {
+        _discardVoice = true;
+        if (_recordingTimer != null) unawaited(_stopRecording(keep: false));
+      },
+    );
   }
 
   @override
@@ -61,6 +76,11 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
 
   @override
   void dispose() {
+    _recordingTimer?.cancel();
+    _lifecycle.dispose();
+    final recorder = _recorder;
+    _recorder = null;
+    if (recorder != null) unawaited(_closeRecorder(recorder));
     _textFocus.dispose();
     super.dispose();
   }
@@ -103,6 +123,84 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
     }
   }
 
+  Future<void> _startRecording() async {
+    if (_picking || widget.sending) return;
+    _textFocus.unfocus();
+    final recorder = ref.read(supportChatVoiceRecorderProvider)();
+    _recorder = recorder;
+    _discardVoice = false;
+    setState(() {
+      _picking = true;
+      _trayOpen = false;
+    });
+    try {
+      await recorder.start();
+      if (!mounted || _recorder != recorder) return;
+      if (_discardVoice) {
+        _recorder = null;
+        await _closeRecorder(recorder);
+        return;
+      }
+      _recordingSeconds = 0;
+      _recordingTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        setState(() => _recordingSeconds = timer.tick);
+        if (timer.tick >= supportChatVoiceLimit.inSeconds) {
+          unawaited(_stopRecording());
+        }
+      });
+    } catch (error) {
+      if (_recorder == recorder) {
+        _recorder = null;
+        await _closeRecorder(recorder);
+      }
+      if (mounted && !_discardVoice) _voiceError(error);
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  Future<void> _stopRecording({bool keep = true}) async {
+    final recorder = _recorder;
+    if (_picking || recorder == null) return;
+    _recordingTimer?.cancel();
+    setState(() => _picking = true);
+    try {
+      if (!keep) return;
+      final draft = await recorder.finish();
+      if (mounted && !_discardVoice) setState(() => _selectedFile = draft);
+    } catch (error) {
+      if (mounted && !_discardVoice) _voiceError(error);
+    } finally {
+      if (_recorder == recorder) {
+        _recorder = null;
+        await _closeRecorder(recorder);
+      }
+      if (mounted) {
+        setState(() {
+          _recordingTimer = null;
+          _picking = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _closeRecorder(SupportChatVoiceRecorder recorder) async {
+    try {
+      await recorder.dispose();
+    } catch (_) {
+      // The capture has ended already, even if its platform session vanished.
+    }
+  }
+
+  void _voiceError(Object error) {
+    ScaffoldMessenger.of(context).showMessage(
+      error is FormatException
+          ? error.message
+          : 'Could not record a voice message. Please try again.',
+      tone: FitTone.danger,
+    );
+  }
+
   Future<void> _previewAttachment() async {
     final file = _selectedFile;
     if (file == null || _picking || widget.sending) return;
@@ -116,9 +214,14 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
     final canPick = !_picking && !widget.sending;
     final colors = Theme.of(context).colorScheme;
     return PopScope(
-      canPop: !_trayOpen,
+      canPop: !_trayOpen && _recordingTimer == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _trayOpen) setState(() => _trayOpen = false);
+        if (didPop) return;
+        if (_recordingTimer != null) {
+          unawaited(_stopRecording(keep: false));
+        } else if (_trayOpen) {
+          setState(() => _trayOpen = false);
+        }
       },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -142,79 +245,94 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
               child: _fileRow(file),
             ),
-          ValueListenableBuilder(
-            valueListenable: widget.text,
-            builder: (context, value, _) {
-              final length = supportChatMessageLength(value.text);
-              final tooLong = length > maxSupportChatMessageLength;
-              final number = NumberFormat.decimalPattern();
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                spacing: AppSpacing.xxs,
-                children: [
-                  IconButton(
-                    key: _key('attachments'),
-                    tooltip: _trayOpen ? 'Show keyboard' : 'Add attachment',
-                    isSelected: _trayOpen,
-                    onPressed: canPick ? _toggleTray : null,
-                    icon: const Icon(Icons.add_rounded),
-                    selectedIcon: const Icon(Icons.keyboard_alt_outlined),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      key: _key('input'),
-                      controller: widget.text,
-                      focusNode: _textFocus,
-                      enabled: !widget.sending,
-                      minLines: 1,
-                      maxLines: 4,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        hintText: widget.ownChat
-                            ? 'Write a message'
-                            : 'Write a reply',
-                        errorMaxLines: 4,
-                        errorText: tooLong
-                            ? 'Too long: ${number.format(length)} of '
-                                  '${number.format(maxSupportChatMessageLength)} '
-                                  'characters.'
-                            : null,
+          if (_recordingTimer != null)
+            _recordingControls()
+          else
+            ValueListenableBuilder(
+              valueListenable: widget.text,
+              builder: (context, value, _) {
+                final length = supportChatMessageLength(value.text);
+                final tooLong = length > maxSupportChatMessageLength;
+                final number = NumberFormat.decimalPattern();
+                final showMic =
+                    supportsChatRecording &&
+                    length == 0 &&
+                    _selectedFile == null;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  spacing: AppSpacing.xxs,
+                  children: [
+                    IconButton(
+                      key: _key('attachments'),
+                      tooltip: _trayOpen ? 'Show keyboard' : 'Add attachment',
+                      isSelected: _trayOpen,
+                      onPressed: canPick ? _toggleTray : null,
+                      icon: const Icon(Icons.add_rounded),
+                      selectedIcon: const Icon(Icons.keyboard_alt_outlined),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        key: _key('input'),
+                        controller: widget.text,
+                        focusNode: _textFocus,
+                        enabled: !widget.sending && !_picking,
+                        minLines: 1,
+                        maxLines: 4,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                          hintText: widget.ownChat
+                              ? 'Write a message'
+                              : 'Write a reply',
+                          errorMaxLines: 4,
+                          errorText: tooLong
+                              ? 'Too long: ${number.format(length)} of '
+                                    '${number.format(maxSupportChatMessageLength)} '
+                                    'characters.'
+                              : null,
+                        ),
                       ),
                     ),
-                  ),
-                  if (widget.sending)
-                    const SizedBox.square(
-                      dimension: AppSizes.tapTarget,
-                      child: Center(
-                        child: FitSpinner(semanticsLabel: 'Sending message'),
+                    if (widget.sending)
+                      const SizedBox.square(
+                        dimension: AppSizes.tapTarget,
+                        child: Center(
+                          child: FitSpinner(semanticsLabel: 'Sending message'),
+                        ),
+                      )
+                    else
+                      IconButton.filled(
+                        key: _key(showMic ? 'record' : 'send'),
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size.square(AppSizes.tapTarget),
+                          backgroundColor: colors.tertiary,
+                          foregroundColor: colors.onTertiary,
+                          disabledBackgroundColor:
+                              colors.surfaceContainerHighest,
+                          disabledForegroundColor: colors.onSurfaceVariant,
+                        ),
+                        tooltip: showMic
+                            ? 'Record voice message'
+                            : _selectedFile == null
+                            ? 'Send message'
+                            : 'Preview attachment',
+                        onPressed: _picking
+                            ? null
+                            : _selectedFile != null
+                            ? _previewAttachment
+                            : showMic
+                            ? _startRecording
+                            : length == 0 || tooLong
+                            ? null
+                            : widget.onSend,
+                        icon: Icon(
+                          showMic ? LucideIcons.mic : LucideIcons.arrowUp,
+                          size: AppSizes.icon,
+                        ),
                       ),
-                    )
-                  else
-                    IconButton.filled(
-                      key: _key('send'),
-                      style: IconButton.styleFrom(
-                        minimumSize: const Size.square(AppSizes.tapTarget),
-                        backgroundColor: colors.tertiary,
-                        foregroundColor: colors.onTertiary,
-                        disabledBackgroundColor: colors.surfaceContainerHighest,
-                        disabledForegroundColor: colors.onSurfaceVariant,
-                      ),
-                      tooltip: _selectedFile == null
-                          ? 'Send message'
-                          : 'Preview attachment',
-                      onPressed: _picking
-                          ? null
-                          : _selectedFile != null
-                          ? _previewAttachment
-                          : length == 0 || tooLong
-                          ? null
-                          : widget.onSend,
-                      icon: const Icon(LucideIcons.arrowUp, size: 24),
-                    ),
-                ],
-              );
-            },
-          ),
+                  ],
+                );
+              },
+            ),
           AnimatedSize(
             duration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
@@ -237,6 +355,32 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
     );
   }
 
+  Widget _recordingControls() {
+    final colors = Theme.of(context).colorScheme;
+    final seconds = _recordingSeconds.toString().padLeft(2, '0');
+    return Row(
+      spacing: AppSpacing.sm,
+      children: [
+        IconButton(
+          tooltip: 'Discard recording',
+          onPressed: _picking ? null : () => _stopRecording(keep: false),
+          icon: const Icon(Icons.close_rounded),
+        ),
+        Expanded(
+          child: Text(
+            'Recording · 0:$seconds',
+            style: TextStyle(color: colors.error),
+          ),
+        ),
+        FilledButton.tonalIcon(
+          onPressed: _picking ? null : _stopRecording,
+          icon: const Icon(Icons.stop_rounded),
+          label: const Text('Stop'),
+        ),
+      ],
+    );
+  }
+
   Widget _fileRow(SupportChatAttachmentDraft file) {
     final colors = Theme.of(context).colorScheme;
     return Material(
@@ -248,9 +392,7 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
           spacing: AppSpacing.sm,
           children: [
             Icon(
-              file.details.isPdf
-                  ? Icons.picture_as_pdf_outlined
-                  : Icons.photo_outlined,
+              supportChatAttachmentIcon(file.details),
               color: colors.onTertiaryContainer,
             ),
             Expanded(
@@ -264,7 +406,9 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
                   padding: EdgeInsets.zero,
                 ),
                 child: Text(
-                  file.details.fileName,
+                  file.details.isVoice
+                      ? file.details.label
+                      : file.details.fileName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -306,8 +450,8 @@ class _AttachmentTray extends StatelessWidget {
       ),
       (
         source: SupportChatAttachmentSource.pdf,
-        label: 'PDF',
-        icon: Icons.picture_as_pdf_outlined,
+        label: 'Files',
+        icon: Icons.insert_drive_file_outlined,
       ),
     ];
     return Material(

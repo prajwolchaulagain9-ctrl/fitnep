@@ -8,6 +8,8 @@ import 'package:fitnep/model/support_chat/support_chat_message.dart';
 import 'package:fitnep/repo/shared/api_client.dart';
 import 'package:fitnep/repo/support_chat/support_chat_attachment_picker.dart';
 import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
+import 'package:fitnep/repo/support_chat/support_chat_voice_recorder.dart';
+import 'package:fitnep/view/support_chat/widgets/support_chat_voice_player.dart';
 import 'package:fitnep/view/client/pages/client_support_chat_page.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/shared/photo_preview.dart';
@@ -66,6 +68,25 @@ class _AttachmentPicker extends SupportChatAttachmentPicker {
       requestId: 'attachment-test-${choices.length}',
     );
   }
+}
+
+class _VoiceRecorder extends Fake implements SupportChatVoiceRecorder {
+  var closed = false;
+
+  @override
+  Future<void> start() async {}
+
+  @override
+  Future<SupportChatAttachmentDraft> finish() async =>
+      SupportChatAttachmentDraft(
+        fileName: 'Voice message.wav',
+        contentType: 'audio/wav',
+        bytes: Uint8List(48),
+        requestId: 'voice-test-unique-1',
+      );
+
+  @override
+  Future<void> dispose() async => closed = true;
 }
 
 void main() {
@@ -209,6 +230,7 @@ void main() {
     expect(server.requests.map((request) => request.path).toSet(), {
       'support-chat/asha',
       'support-chat/asha/messages',
+      'support-chat/asha/receipts',
     });
   });
 
@@ -246,7 +268,7 @@ void main() {
       expect(find.text('Meal.png'), findsNothing);
 
       await tap(find.byKey(_attachments));
-      await tap(find.text('PDF'));
+      await tap(find.text('Files'));
       expect(find.text('Care notes.pdf'), findsOneWidget);
       expect(text(), draft);
       expect(picker.choices, [
@@ -316,7 +338,9 @@ void main() {
       );
       expect(server.sent, isEmpty);
       expect(server.attachments, hasLength(1));
-      final uploads = server.requests.where((r) => r.method == 'POST').toList();
+      final uploads = server.requests
+          .where((r) => r.method == 'POST' && r.path.endsWith('/attachments'))
+          .toList();
       expect(uploads, hasLength(2));
       expect(
         uploads.first.headers['X-FitNep-Upload-Id'],
@@ -349,6 +373,79 @@ void main() {
     },
   );
 
+  testWidgets(
+    'only visible incoming messages are marked and sent updates to seen',
+    (tester) async {
+      final server = _clientServer()
+        ..pages = {
+          null: (
+            [
+              chatText(
+                'offscreen',
+                'Earlier staff reply',
+                sender: 'staff',
+                role: 'staff',
+              ),
+              for (var index = 0; index < 22; index++)
+                chatText('old-$index', 'Earlier message $index'),
+              chatText('outgoing', 'My recent message'),
+              chatText(
+                'visible',
+                'Latest staff reply',
+                sender: 'staff',
+                role: 'staff',
+              ),
+            ],
+            null,
+          ),
+        };
+      await _open(tester, server);
+      final receipts = server.requests.where(
+        (request) => request.path.endsWith('/receipts'),
+      );
+      expect(receipts.first.data['read_ids'], ['visible']);
+      final bubble = find.byKey(const ValueKey('outgoing'));
+      expect(
+        find.descendant(of: bubble, matching: find.byTooltip('Sent')),
+        findsOneWidget,
+      );
+
+      server.seenByRecipient.add('outgoing');
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: bubble, matching: find.byTooltip('Seen')),
+        findsOneWidget,
+      );
+      expect(receipts.last.data['read_ids'], isEmpty);
+    },
+  );
+
+  testWidgets(
+    'records, previews and sends a voice message as a private attachment',
+    (tester) async {
+      final server = _clientServer();
+      final recorder = _VoiceRecorder();
+      await _open(tester, server, voiceRecorder: recorder);
+      await tester.tap(find.byTooltip('Record voice message'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Recording ·'), findsOneWidget);
+      await tester.tap(find.text('Stop'));
+      await tester.pumpAndSettle();
+      expect(recorder.closed, isTrue);
+      expect(server.attachments, isEmpty);
+
+      await tester.tap(find.byTooltip('Preview attachment'));
+      await tester.pumpAndSettle();
+      expect(find.text('Preview voice message'), findsOneWidget);
+      expect(find.byType(SupportChatVoicePlayer), findsOneWidget);
+      await tester.tap(find.text('Send voice message'));
+      await tester.pumpAndSettle();
+      expect(server.attachments.values.single.contentType, 'audio/wav');
+      expect(find.text('Listen to recording'), findsOneWidget);
+    },
+  );
+
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     testWidgets('the ${mode.name} attachment tray fits at 320 px and 2x text', (
       tester,
@@ -365,12 +462,12 @@ void main() {
       );
       await tester.tap(find.byKey(_attachments));
       await tester.pumpAndSettle();
-      for (final label in ['Photos', 'Camera', 'PDF']) {
+      for (final label in ['Photos', 'Camera', 'Files']) {
         expect(find.text(label).hitTestable(), findsOneWidget);
       }
       await tester.tap(find.byKey(_input));
       await tester.pumpAndSettle();
-      expect(find.text('PDF'), findsNothing);
+      expect(find.text('Files'), findsNothing);
       expect(tester.testTextInput.isVisible, isTrue);
       expect(tester.takeException(), isNull);
     });
@@ -706,6 +803,7 @@ Future<void> _open(
   ThemeMode mode = ThemeMode.light,
   double textScale = 1,
   SupportChatAttachmentPicker? attachmentPicker,
+  _VoiceRecorder? voiceRecorder,
 }) async {
   GoRoute page(String path, String Function(GoRouterState) label) => GoRoute(
     path: path,
@@ -731,6 +829,10 @@ Future<void> _open(
     ProviderScope(
       overrides: [
         supportChatRepositoryProvider.overrideWithValue(server.repository),
+        if (voiceRecorder != null)
+          supportChatVoiceRecorderProvider.overrideWithValue(
+            () => voiceRecorder,
+          ),
         if (attachmentPicker != null)
           supportChatAttachmentPickerProvider.overrideWithValue(
             attachmentPicker,

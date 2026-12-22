@@ -76,8 +76,12 @@ void main() {
     expect(find.text('Load older messages'), findsNothing);
     expect(server.requests.map((request) => request.path).toSet(), {
       'support-chat/asha/messages',
+      'support-chat/asha/receipts',
     });
-    expect(server.requests.last.queryParameters['before'], 'cursor-1');
+    final lastHistory = server.requests.lastWhere(
+      (r) => r.path.endsWith('/messages'),
+    );
+    expect(lastHistory.queryParameters['before'], 'cursor-1');
   });
 
   testWidgets('sends a reply once and shows it', (tester) async {
@@ -86,7 +90,7 @@ void main() {
     expect(find.byKey(const Key('staff_chat_empty')), findsOneWidget);
     // The client can now read replies, so nothing says otherwise.
     expect(find.textContaining('cannot open Support Chat'), findsNothing);
-    expect(tester.widget<IconButton>(find.byKey(_send)).onPressed, isNull);
+    expect(find.byTooltip('Record voice message'), findsOneWidget);
 
     await _reply(tester, '  Good morning  ');
     expect(server.sent, hasLength(1));
@@ -96,7 +100,7 @@ void main() {
       matches(RegExp(r'^[A-Za-z0-9_-]{16,128}$')),
     );
     expect(find.text('Good morning'), findsOneWidget);
-    expect(tester.widget<IconButton>(find.byKey(_send)).onPressed, isNull);
+    expect(find.byTooltip('Record voice message'), findsOneWidget);
   });
 
   testWidgets('keeps an unconfirmed reply and retries it with the same ID', (
@@ -238,7 +242,10 @@ void main() {
         textScale: 2,
       );
       expect(tester.takeException(), isNull);
-      expect(find.byKey(_send).hitTestable(), findsOneWidget);
+      expect(
+        find.byTooltip('Record voice message').hitTestable(),
+        findsOneWidget,
+      );
     });
   }
 }

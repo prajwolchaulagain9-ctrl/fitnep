@@ -22,7 +22,7 @@ import 'support_chat_reply.dart';
 
 /// One client's Support Chat, shared by the client's own tab and the staff
 /// chat: history, message box and meal photos. The server decides access,
-/// order and visibility; nothing is polled.
+/// order and visibility. Only visible messages are checked for receipts.
 class SupportChatThreadView extends ConsumerStatefulWidget {
   const SupportChatThreadView({
     required this.clientId,
@@ -56,6 +56,14 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   final _text = TextEditingController();
   final _scroll = ScrollController();
   final _awayFromLatest = ValueNotifier(false);
+  final _messagesViewport = GlobalKey();
+  final _messageKeys = <String, GlobalKey>{};
+  final _read = <String>{};
+  final _seen = <String>{};
+  final _checked = <String>{};
+  late final Timer _receiptsTimer;
+  bool _receiptsScheduled = false;
+  bool _updatingReceipts = false;
 
   void _latest() {
     if (!mounted || !_scroll.hasClients) return;
@@ -95,7 +103,12 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     super.initState();
     _scroll.addListener(() {
       _awayFromLatest.value = _scroll.offset > 240;
+      _scheduleReceipts();
     });
+    _receiptsTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => unawaited(_syncReceipts(checkAgain: true)),
+    );
     _lifecycle = AppLifecycleListener(
       onResume: () {
         // A page opened from here checks its own access; this one is checked
@@ -107,11 +120,86 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
 
   @override
   void dispose() {
+    _receiptsTimer.cancel();
     _lifecycle.dispose();
     _scroll.dispose();
     _awayFromLatest.dispose();
     _text.dispose();
     super.dispose();
+  }
+
+  void _scheduleReceipts() {
+    if (_receiptsScheduled) return;
+    _receiptsScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _receiptsScheduled = false;
+      unawaited(_syncReceipts());
+    });
+  }
+
+  Future<void> _syncReceipts({bool checkAgain = false}) async {
+    if (!mounted ||
+        _updatingReceipts ||
+        !(ModalRoute.isCurrentOf(context) ?? true) ||
+        !TickerMode.valuesOf(context).enabled) {
+      return;
+    }
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
+    final thread = ref
+        .read(supportChatControllerProvider(_target))
+        .asData
+        ?.value;
+    if (thread == null || !thread.canSend) return;
+
+    final viewport = _messageBounds(_messagesViewport);
+    if (viewport == null || viewport.isEmpty) return;
+    final read = <String>[];
+    final outgoing = <String>[];
+    for (final message in thread.messages.reversed) {
+      final bounds = _messageBounds(_messageKeys[message.id]);
+      if (bounds == null || !bounds.overlaps(viewport)) continue;
+      final height = bounds.intersect(viewport).height;
+      if (height < (bounds.height < 24 ? bounds.height : 24)) continue;
+      if (message.senderId == widget.viewerId) {
+        if (outgoing.length < 30 &&
+            !_seen.contains(message.id) &&
+            (checkAgain || !_checked.contains(message.id))) {
+          outgoing.add(message.id);
+        }
+      } else if (message.fromClient != _ownChat &&
+          read.length < 30 &&
+          !_read.contains(message.id)) {
+        read.add(message.id);
+      }
+    }
+    if (read.isEmpty && outgoing.isEmpty) return;
+
+    final target = _target;
+    _updatingReceipts = true;
+    try {
+      final receipts = await _controller.syncReceipts(
+        read: read,
+        outgoing: outgoing,
+      );
+      if (!mounted || target != _target) return;
+      _read.addAll(receipts.read);
+      _checked.addAll(outgoing);
+      if (receipts.seen.any((id) => !_seen.contains(id))) {
+        setState(() => _seen.addAll(receipts.seen));
+      }
+    } catch (_) {
+      // A receipt is optional. Keep the sent tick and try again with the next check.
+    } finally {
+      _updatingReceipts = false;
+    }
+  }
+
+  Rect? _messageBounds(GlobalKey? key) {
+    final render = key?.currentContext?.findRenderObject();
+    return render is RenderBox && render.attached && render.hasSize
+        ? render.localToGlobal(Offset.zero) & render.size
+        : null;
   }
 
   /// After being away, staff keep the messages only if the server confirms
@@ -241,6 +329,12 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   @override
   Widget build(BuildContext context) {
     final thread = ref.watch(supportChatControllerProvider(_target));
+    if (thread.asData?.value case final data?) {
+      final ids = data.messages.map((message) => message.id).toSet();
+      _messageKeys.removeWhere((id, _) => !ids.contains(id));
+      _checked.removeWhere((id) => !ids.contains(id));
+      _scheduleReceipts();
+    }
     return Scaffold(
       appBar: FitAppBar(
         title: widget.title,
@@ -281,29 +375,36 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      RefreshIndicator(
-                        onRefresh: _refresh,
-                        child: _Messages(
-                          scroll: _scroll,
-                          thread: data,
-                          viewerId: widget.viewerId,
-                          ownChat: _ownChat,
-                          emptyKey: _key('empty'),
-                          onLoadOlder: _controller.loadOlder,
-                          onOpenAttachment: _openAttachment,
-                          loadAttachment: _refreshes == 0 && data.canSend
-                              ? _controller.downloadAttachment
-                              : null,
-                          onReply: data.canSend && !_sending
-                              ? (message) => setState(() {
-                                  _replyTo = SupportChatReplyQuote.fromMessage(
-                                    message,
-                                  );
-                                  _sendError = null;
-                                })
-                              : null,
-                          onOpenPhoto: (recordId) => _openThenRecheck(
-                            () => widget.onOpenPhoto(recordId),
+                      SizedBox.expand(
+                        key: _messagesViewport,
+                        child: RefreshIndicator(
+                          onRefresh: _refresh,
+                          child: _Messages(
+                            scroll: _scroll,
+                            thread: data,
+                            viewerId: widget.viewerId,
+                            ownChat: _ownChat,
+                            emptyKey: _key('empty'),
+                            messageKey: (id) =>
+                                _messageKeys.putIfAbsent(id, GlobalKey.new),
+                            seen: _seen,
+                            onLoadOlder: _controller.loadOlder,
+                            onOpenAttachment: _openAttachment,
+                            loadAttachment: _refreshes == 0 && data.canSend
+                                ? _controller.downloadAttachment
+                                : null,
+                            onReply: data.canSend && !_sending
+                                ? (message) => setState(() {
+                                    _replyTo =
+                                        SupportChatReplyQuote.fromMessage(
+                                          message,
+                                        );
+                                    _sendError = null;
+                                  })
+                                : null,
+                            onOpenPhoto: (recordId) => _openThenRecheck(
+                              () => widget.onOpenPhoto(recordId),
+                            ),
                           ),
                         ),
                       ),
@@ -484,6 +585,8 @@ class _Messages extends StatelessWidget {
     required this.viewerId,
     required this.ownChat,
     required this.emptyKey,
+    required this.messageKey,
+    required this.seen,
     required this.onLoadOlder,
     required this.onOpenPhoto,
     required this.onOpenAttachment,
@@ -495,6 +598,8 @@ class _Messages extends StatelessWidget {
   final String viewerId;
   final bool ownChat;
   final Key emptyKey;
+  final GlobalKey Function(String) messageKey;
+  final Set<String> seen;
   final VoidCallback onLoadOlder;
   final ValueChanged<String> onOpenPhoto;
   final void Function(String, SupportChatAttachment) onOpenAttachment;
@@ -555,6 +660,8 @@ class _Messages extends StatelessWidget {
           children: [
             if (startsDay) _DayMarker(day),
             _Bubble(
+              key: messageKey(message.id),
+              seen: seen.contains(message.id),
               grouped: grouped,
               message: message,
               own: message.senderId == viewerId,
@@ -628,6 +735,8 @@ class _DayMarker extends StatelessWidget {
 
 class _Bubble extends StatelessWidget {
   const _Bubble({
+    super.key,
+    required this.seen,
     required this.grouped,
     required this.message,
     required this.own,
@@ -637,6 +746,7 @@ class _Bubble extends StatelessWidget {
     required this.onReply,
   });
 
+  final bool seen;
   final bool grouped;
   final SupportChatMessage message;
   final bool own;
@@ -734,6 +844,20 @@ class _Bubble extends StatelessWidget {
                     onPressed: () => onOpenPhoto(recordId),
                     icon: const Icon(LucideIcons.image),
                     label: const Text('View meal photo'),
+                  ),
+                if (own)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Tooltip(
+                      message: seen ? 'Seen' : 'Sent',
+                      child: Icon(
+                        seen ? Icons.done_all_rounded : Icons.done_rounded,
+                        size: AppSizes.iconSmall,
+                        color: seen
+                            ? colors.tertiary
+                            : colors.onTertiaryContainer,
+                      ),
+                    ),
                   ),
               ],
             ),

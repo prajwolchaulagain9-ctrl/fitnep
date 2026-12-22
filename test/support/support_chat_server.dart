@@ -72,6 +72,7 @@ class FakeSupportChatServer extends Interceptor {
   Completer<void>? holdNextHistory;
   final requests = <RequestOptions>[];
   final sent = <Map<String, dynamic>>[];
+  final seenByRecipient = <String>{};
 
   SupportChatRepository get repository => SupportChatRepository(
     Dio(BaseOptions(baseUrl: 'https://api.example.test/'))
@@ -126,7 +127,15 @@ class FakeSupportChatServer extends Interceptor {
     Map<String, dynamic> data = const {};
     var status = 200;
     String? code;
-    if (options.method == 'POST' && options.path.endsWith('/attachments')) {
+    if (options.method == 'POST' && options.path.endsWith('/receipts')) {
+      final body = options.data as Map<String, Object?>;
+      final outgoing = body['outgoing_ids'] as List<String>;
+      data = {
+        'seen_ids': outgoing.where(seenByRecipient.contains).toList(),
+        'read_ids': body['read_ids'],
+      };
+    } else if (options.method == 'POST' &&
+        options.path.endsWith('/attachments')) {
       final bytes = options.data as Uint8List;
       final id = 'file-${options.headers['X-FitNep-Upload-Id']}';
       final name = Uri.decodeComponent(

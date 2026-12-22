@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,8 @@ import '../../../model/support_chat/support_chat_message.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../shared/photo_preview.dart';
+import '../widgets/support_chat_file_card.dart';
+import '../widgets/support_chat_voice_player.dart';
 
 typedef SendChatAttachment = Future<void> Function(
   void Function(double) progress,
@@ -91,7 +94,9 @@ class _SupportChatAttachmentPageState extends State<SupportChatAttachmentPage> {
       canPop: !_sending,
       child: Scaffold(
         appBar: FitAppBar.form(
-          title: _draft ? 'Preview attachment' : 'Chat attachment',
+          title: details.isVoice
+              ? (_draft ? 'Preview voice message' : 'Voice message')
+              : (_draft ? 'Preview attachment' : 'Chat attachment'),
           onClose: _sending ? null : () => Navigator.of(context).pop(),
         ),
         body: FitPageBody(
@@ -120,17 +125,15 @@ class _SupportChatAttachmentPageState extends State<SupportChatAttachmentPage> {
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: IconBadge(
-                        icon: details.isPdf
-                            ? Icons.picture_as_pdf_outlined
-                            : Icons.photo_outlined,
+                        icon: supportChatAttachmentIcon(details),
                       ),
                       title: Text(
-                        details.fileName,
+                        details.isVoice ? details.label : details.fileName,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(
-                        '${details.isPdf ? 'PDF' : 'Photo'} · $size',
+                        details.isVoice ? size : '${details.label} · $size',
                       ),
                     ),
                     Expanded(child: _preview(snapshot.requireData)),
@@ -148,7 +151,9 @@ class _SupportChatAttachmentPageState extends State<SupportChatAttachmentPage> {
                           _sending
                               ? 'Sending attachment…'
                               : _sendError == null
-                              ? 'Send attachment'
+                              ? (details.isVoice
+                                    ? 'Send voice message'
+                                    : 'Send attachment')
                               : 'Retry upload',
                         ),
                       ),
@@ -163,6 +168,21 @@ class _SupportChatAttachmentPageState extends State<SupportChatAttachmentPage> {
   }
 
   Widget _preview(Uint8List bytes) {
+    if (widget.attachment.isVoice) {
+      return SupportChatVoicePlayer(key: ObjectKey(bytes), bytes: bytes);
+    }
+    if (widget.attachment.isText) {
+      try {
+        final text = utf8.decode(bytes);
+        return SingleChildScrollView(
+          child: FitCard(child: SelectableText(text)),
+        );
+      } on FormatException {
+        return const Center(
+          child: FitErrorText('This text file is not valid UTF-8.'),
+        );
+      }
+    }
     if (!widget.attachment.isPdf) {
       return Center(
         child: PhotoPreview(

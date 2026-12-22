@@ -257,6 +257,7 @@ export interface SupportChatPhotoMessage {
 export const attachmentMessageType = "attachment";
 export const supportChatAttachmentExtensions = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf",
+  "text/plain": "txt", "audio/wav": "wav",
 } as const;
 type SupportChatAttachmentContentType = keyof typeof supportChatAttachmentExtensions;
 
@@ -595,7 +596,9 @@ function replyQuote(
   if (!message || (message.type === mealPhotoMessageType && !showPhotos) ||
       (message.type === attachmentMessageType && !showAttachments)) return undefined;
   const content = message.type === "text" ? message.text
-    : message.type === attachmentMessageType ? message.attachment.file_name : "Meal photo";
+    : message.type === attachmentMessageType
+      ? (message.attachment.content_type === "audio/wav" ? "Voice message" : message.attachment.file_name)
+      : "Meal photo";
   const characters = Array.from(content.replace(/\s+/gu, " ").trim());
   return {
     message_id: message.id, sender_id: message.sender_id, sender_name: message.sender_name,
@@ -734,6 +737,47 @@ export class SupportChatMessageService {
       return {
         messages: page.map(publicSupportChatMessage), next_before: visible.length > limit ? page[0]!.id : null,
       };
+    });
+  }
+
+  /** Mark the messages visible in the reader's chat and return receipts for their own sends. */
+  receipts(actor: AuthenticatedUser, clientId: string, input: unknown): Promise<{ seen_ids: string[]; read_ids: string[] }> {
+    const idList = (value: unknown): string[] => {
+      if (!Array.isArray(value) || value.length > 30 ||
+          value.some(id => typeof id !== "string" || !messageIdPattern.test(id))) {
+        throw new AccountInputError("Supply up to 30 valid message IDs per receipt list.");
+      }
+      return value;
+    };
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw new AccountInputError("Supply the read and outgoing message IDs.");
+    }
+    const data = input as Record<string, unknown>;
+    const read = new Set(idList(data.read_ids));
+    const outgoing = new Set(idList(data.outgoing_ids));
+    const ids = [...new Set([...read, ...outgoing])];
+    const messages = this.db.collection(supportChatCollection).doc(clientId).collection("messages");
+    return runSupportChatTransaction(this.db, async transaction => {
+      const { canSend } = await this.chat.authorize(transaction, actor, clientId, "read");
+      if (!await this.chat.prepareConversation(transaction, clientId)) throw supportChatErrors.locked();
+      if (!canSend || !ids.length) return { seen_ids: [], read_ids: [] };
+
+      const documents = await transaction.getAll(...ids.map(id => messages.doc(id)));
+      const showPhotos = read.size > 0 && await this.showsPhotos(transaction, actor, clientId);
+      const seenIds: string[] = [];
+      const readIds: string[] = [];
+      for (const document of documents) {
+        const message = toSupportChatTimelineMessage(document.id, clientId, document.data());
+        if (!message) continue;
+        const seen = document.get("read_by_recipient") === true;
+        if (outgoing.has(message.id) && message.sender_id === actor.uid && seen) seenIds.push(message.id);
+        if (read.has(message.id) && message.sender_role !== actor.role &&
+            (message.type !== mealPhotoMessageType || showPhotos)) {
+          readIds.push(message.id);
+          if (!seen) transaction.update(document.ref, { read_by_recipient: true });
+        }
+      }
+      return { seen_ids: seenIds, read_ids: readIds };
     });
   }
 

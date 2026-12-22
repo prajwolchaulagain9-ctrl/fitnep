@@ -20,7 +20,7 @@ export class SupportChatAttachmentError extends Error {
 }
 
 function invalidFile() {
-  return new SupportChatAttachmentError(400, "Choose a valid JPEG, PNG, WebP or PDF file.");
+  return new SupportChatAttachmentError(400, "Choose a valid photo, PDF, text file or voice recording.");
 }
 
 function oversizedFile() {
@@ -60,6 +60,13 @@ export async function prepareSupportChatAttachment(
   let bytes: Buffer;
   if (details.content_type === "application/pdf") {
     bytes = await preparePdf(body);
+  } else if (details.content_type === "audio/wav") {
+    if (!isVoiceRecording(body)) throw invalidFile();
+    bytes = body;
+  } else if (details.content_type === "text/plain") {
+    if (body.length > 128 * 1024) throw new SupportChatAttachmentError(413, "Text files must be 128 KiB or smaller.");
+    if (!isPlainText(body)) throw invalidFile();
+    bytes = body;
   } else {
     if (photoContentType(body) !== details.content_type) throw invalidFile();
     try {
@@ -73,6 +80,29 @@ export async function prepareSupportChatAttachment(
   }
   if (bytes.length > maxSupportChatAttachmentBytes) throw oversizedFile();
   return { bytes, details: { ...details, size_bytes: bytes.length } };
+}
+
+function isPlainText(bytes: Buffer): boolean {
+  if (bytes.length > 128 * 1024) return false;
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return Boolean(text.trim()) && !/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/u.test(text);
+  } catch {
+    return false;
+  }
+}
+
+/** The app generates a canonical WAV containing only mono PCM samples. */
+function isVoiceRecording(bytes: Buffer): boolean {
+  if (bytes.length <= 44 || bytes.toString("ascii", 0, 4) !== "RIFF" ||
+      bytes.toString("ascii", 8, 16) !== "WAVEfmt " || bytes.toString("ascii", 36, 40) !== "data") return false;
+  const samples = bytes.length - 44;
+  const sampleRate = bytes.readUInt32LE(24);
+  return bytes.readUInt32LE(4) === bytes.length - 8 && bytes.readUInt32LE(16) === 16 &&
+    bytes.readUInt16LE(20) === 1 && bytes.readUInt16LE(22) === 1 && sampleRate >= 8000 && sampleRate <= 48000 &&
+    bytes.readUInt32LE(28) === sampleRate * 2 && bytes.readUInt16LE(32) === 2 &&
+    bytes.readUInt16LE(34) === 16 && bytes.readUInt32LE(40) === samples &&
+    samples % 2 === 0 && samples <= sampleRate * 2 * 45;
 }
 
 function preparePdf(bytes: Buffer): Promise<Buffer> {
@@ -184,8 +214,9 @@ export class CloudinarySupportChatAttachmentStorage implements SupportChatAttach
         bytes.set(value, offset);
         offset += value.byteLength;
       }
-      const matchesType = contentType === "application/pdf"
-        ? bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))
+      const matchesType = contentType === "application/pdf" ? bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))
+        : contentType === "audio/wav" ? isVoiceRecording(bytes)
+        : contentType === "text/plain" ? isPlainText(bytes)
         : photoContentType(bytes) === contentType;
       if (offset !== size || !matchesType) throw unavailable();
       return bytes;

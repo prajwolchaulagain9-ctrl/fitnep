@@ -47,6 +47,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo to record your progress, attach to a scheduled meal, or share in Support Chat.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record a voice message for your private Support Chat.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose a photo for your progress, a scheduled meal, package checkout, or Support Chat.</string>
 	<key>UIApplicationSceneManifest</key>
