@@ -71,9 +71,8 @@ class SupportMessageQueueStore {
       final list = jsonDecode(value) as List;
       return List<QueuedSupportMessage>.unmodifiable(
         list.map(
-          (entry) => QueuedSupportMessage.fromJson(
-            Map<String, dynamic>.from(entry),
-          ),
+          (entry) =>
+              QueuedSupportMessage.fromJson(Map<String, dynamic>.from(entry)),
         ),
       );
     } catch (_) {
@@ -92,9 +91,7 @@ class SupportMessageQueueFailure implements Exception {
   String toString() => message;
 }
 
-enum SupportMessageQueueFailureKind {
-  storage,
-}
+enum SupportMessageQueueFailureKind { storage }
 
 const _storageFailure = SupportMessageQueueFailure(
   SupportMessageQueueFailureKind.storage,

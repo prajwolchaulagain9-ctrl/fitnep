@@ -1,26 +1,20 @@
 import 'dart:async';
-import 'dart:math';
 
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/support_chat/queued_support_message.dart';
-import '../../repo/support_chat/support_chat_firestore_repository.dart';
+import '../../model/support_chat/support_chat_message.dart';
+import '../../repo/shared/friendly_error.dart';
+import '../../repo/support_chat/support_chat_repository.dart';
 import '../../repo/support_chat/support_message_queue_store.dart';
 import '../shared/connection_status.dart';
 
-/// The locally queued outgoing support messages for one account, grouped by
-/// their delivery state.
 typedef SupportQueueState = ({
   List<QueuedSupportMessage> entries,
   Set<String> sending,
+  SupportChatMessage? confirmed,
 });
-
-/// A client-assigned message ID that is reused on every transmission retry,
-/// so the server stores the same message at most once.
-String newSupportMessageId() =>
-    '${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 31)}';
 
 final supportMessageQueueControllerProvider = AsyncNotifierProvider.autoDispose
     .family<SupportMessageQueueController, SupportQueueState, String>(
@@ -28,153 +22,143 @@ final supportMessageQueueControllerProvider = AsyncNotifierProvider.autoDispose
       retry: (_, _) => null,
     );
 
-/// Sends and retries the account's queued support messages.
-///
-/// Every queued message keeps a single client-assigned [id] and
-/// [createdAt] for its whole lifetime. Retries reuse that ID, so the server's
-/// idempotent write never stores the same message twice.
+/// Retries the client's pending text through the same authorized, idempotent
+/// API as an online send. The storage key and request IDs survive upgrades.
 class SupportMessageQueueController extends AsyncNotifier<SupportQueueState> {
   SupportMessageQueueController(this._uid);
 
   final String _uid;
-  final _sending = <String, Future<void>>{};
+  final _sending = <String, Future<Object?>>{};
   bool _flushing = false;
 
-  SupportMessageQueueStore get _store => ref.read(supportMessageQueueStoreProvider);
-
-  SupportChatFirestoreRepository get _repo =>
-      ref.read(supportChatFirestoreRepositoryProvider);
+  SupportMessageQueueStore get _store =>
+      ref.read(supportMessageQueueStoreProvider);
 
   @override
-  Future<SupportQueueState> build() async =>
-      (entries: await _store.read(_uid), sending: const <String>{});
+  Future<SupportQueueState> build() async => (
+    entries: _forClient(await _store.read(_uid)),
+    sending: const <String>{},
+    confirmed: null,
+  );
 
-  /// Queues [text] in [conversationId] and tries to send it at once.
-  ///
-  /// The message is saved locally before transmission, so it survives a
-  /// restart and is shown in the conversation immediately with a Sending
-  /// indicator.
-  Future<QueuedSupportMessage> queue({
-    required String conversationId,
+  List<QueuedSupportMessage> _forClient(List<QueuedSupportMessage> entries) =>
+      entries
+          .where(
+            (entry) =>
+                entry.senderId == _uid &&
+                entry.senderRole == 'client' &&
+                entry.state != SupportMessageDeliveryState.sent,
+          )
+          .toList(growable: false);
+
+  Future<void> queue({
+    required String requestId,
     required String text,
-    String? senderId,
-    String? senderRole,
-    String? senderName,
+    String? replyToMessageId,
   }) async {
-    final trimmed = text.trim();
-
-    final entry = QueuedSupportMessage(
-      id: newSupportMessageId(),
-      conversationId: conversationId,
-      senderId: senderId ?? _uid,
-      senderRole: senderRole ?? 'client',
-      senderName: senderName ?? 'FitNep User',
-      createdAt: DateTime.now(),
-      text: trimmed,
-      state: SupportMessageDeliveryState.sending,
-    );
-
-    await _change((entries) => [...entries, entry]);
-
-    // Try to transmit right away when the backend is reachable.
-    if (ref.mounted &&
-        ref.read(connectionStatusProvider) == ConnectionStatus.online) {
-      await send(entry.id);
-    }
-    return entry;
+    await _change((entries) {
+      if (entries.any((entry) => entry.id == requestId)) return entries;
+      if (_forClient(entries).length >= maxQueuedSupportMessages) {
+        throw const SupportMessageQueueFailure(
+          SupportMessageQueueFailureKind.storage,
+          'The outbox is full. Retry or remove a queued message first.',
+        );
+      }
+      return [
+        ...entries,
+        QueuedSupportMessage(
+          id: requestId,
+          conversationId: _uid,
+          senderId: _uid,
+          senderRole: 'client',
+          senderName: 'You',
+          createdAt: DateTime.now(),
+          text: text,
+          replyToMessageId: replyToMessageId,
+          state: SupportMessageDeliveryState.sending,
+        ),
+      ];
+    });
   }
 
-  /// Sends (or retries) [id], reusing its original message ID so the server
-  /// never stores the same message twice.
-  Future<void> send(String id) async {
-    if (_sending[id] case final existing?) return existing;
-    final request = _send(id).whenComplete(() {
+  Future<Object?> send(String id) async {
+    if (_sending[id] case final active?) return active;
+    final keepAlive = ref.keepAlive();
+    final request = _submit(id).whenComplete(() {
       _sending.remove(id);
       if (ref.mounted) {
         if (state.value case final current?) _publish(current.entries);
       }
+      keepAlive.close();
     });
     _sending[id] = request;
-    if (ref.mounted) {
-      if (state.value case final current?) _publish(current.entries);
-    }
+    if (state.value case final current?) _publish(current.entries);
     return request;
   }
 
-  Future<void> _send(String id) async {
-    final entry = (await _store.read(_uid))
-        .where((item) => item.id == id)
-        .firstOrNull;
-    if (entry == null || !ref.mounted) return;
-
+  Future<Object?> _submit(String id) async {
+    final entries = _forClient(await _store.read(_uid));
+    final entry = entries.where((item) => item.id == id).firstOrNull;
+    if (entry == null || !ref.mounted) return null;
+    final repository = ref.read(supportChatRepositoryProvider);
+    SupportChatMessage message;
     try {
-      await _repo.sendMessage(
-        conversationId: entry.conversationId,
+      // Old builds saved a random Firestore conversation ID. Each queued
+      // client's messages belong to their single API thread, keyed by UID.
+      message = await repository.send(
+        _uid,
+        viewerId: _uid,
         text: entry.text,
-        messageId: entry.id,
-        createdAt: entry.createdAt,
-        senderId: entry.senderId,
-        senderRole: entry.senderRole,
-        senderName: entry.senderName,
+        requestId: entry.id,
+        replyToMessageId: entry.replyToMessageId,
       );
-      // Confirmed by the server: remove the queue entry. The Firestore stream
-      // delivers the same message from now on, so it is never shown twice.
-      if (ref.mounted) {
-        await _change(
-          (entries) => entries.where((item) => item.id != id).toList(),
-        );
-      }
-    } on Object catch (error) {
-      if (!ref.mounted) return;
-      final message = friendlyError(error, action: 'send your message');
-      await _change((entries) => [
-        for (final item in entries)
-          if (item.id == id)
-            item.copyWith(
-              state: SupportMessageDeliveryState.failed,
-              error: message,
-            )
-          else
-            item
-      ]);
-      // Keep the failure in the state so the UI can offer a retry.
-      _publish((await _store.read(_uid)));
+    } catch (error) {
+      final waiting = error is SupportChatFailure && error.canQueueOffline;
+      await _change(
+        (entries) => [
+          for (final item in entries)
+            if (item.id == id)
+              item.copyWith(
+                state: waiting
+                    ? SupportMessageDeliveryState.sending
+                    : SupportMessageDeliveryState.failed,
+                error: waiting
+                    ? null
+                    : friendlyErrorMessage(error, action: 'send this message'),
+              )
+            else
+              item,
+        ],
+      );
+      return error;
     }
+    await _change(
+      (entries) => entries.where((item) => item.id != id).toList(),
+      confirmed: message,
+    );
+    return null;
   }
 
-  /// Retries every queued message that is not already being sent. Called when
-  /// connectivity returns, on a timer and when the app resumes.
   Future<void> flush() async {
     if (_flushing) return;
     _flushing = true;
     try {
-      final pending = state.asData?.value.entries.where((entry) {
-        return entry.state != SupportMessageDeliveryState.sent &&
-            _sending[entry.id] == null;
-      }).toList() ?? const [];
+      final pending = (await future).entries.where(
+        (entry) => entry.state == SupportMessageDeliveryState.sending,
+      );
       for (final entry in pending) {
         if (!ref.mounted) return;
-        try {
-          await send(entry.id);
-        } catch (_) {
-          // The entry already recorded the failure; keep flushing the rest.
+        await send(entry.id);
+        if (ref.read(connectionStatusProvider) ==
+            ConnectionStatus.unreachable) {
+          break;
         }
       }
     } finally {
       _flushing = false;
-      // Drop entries the server has already confirmed; the stream delivers
-      // them from now on.
-      if (ref.mounted) {
-        await _change((entries) => entries
-            .where((entry) =>
-                entry.state != SupportMessageDeliveryState.sent)
-            .toList());
-      }
     }
   }
 
-  /// Removes a queued message without sending it. Only safe for messages that
-  /// are not currently being transmitted.
   Future<void> remove(String id) async {
     if (_sending.containsKey(id)) return;
     await _change(
@@ -183,104 +167,92 @@ class SupportMessageQueueController extends AsyncNotifier<SupportQueueState> {
   }
 
   Future<void> _change(
-    List<QueuedSupportMessage> Function(List<QueuedSupportMessage>) update,
-  ) async {
-    await future;
-    if (!ref.mounted) return;
+    List<QueuedSupportMessage> Function(List<QueuedSupportMessage>) update, {
+    SupportChatMessage? confirmed,
+  }) async {
     final entries = await _store.update(_uid, update);
-    if (ref.mounted) _publish(entries);
+    if (!ref.mounted) return;
+    // Let the initial read finish before publishing a mutation.
+    await future;
+    if (ref.mounted) _publish(entries, confirmed: confirmed);
   }
 
-  void _publish(List<QueuedSupportMessage> entries) => state = AsyncData((
-    entries: entries,
+  void _publish(
+    List<QueuedSupportMessage> entries, {
+    SupportChatMessage? confirmed,
+  }) => state = AsyncData((
+    entries: _forClient(entries),
     sending: Set.unmodifiable(_sending.keys),
+    confirmed: confirmed ?? state.value?.confirmed,
   ));
 }
 
-/// Automatically retries pending support messages when the connection comes
-/// back, on a timer while anything is pending, and when the app resumes.
-final supportMessageQueueSyncProvider = Provider.autoDispose.family<void, String>(
-  (ref, uid) {
-    final queue = supportMessageQueueControllerProvider(uid);
-    Timer? timer;
-    var active = true;
+/// Retry when the client reopens the thread, returns to the app, or reconnects.
+final supportMessageQueueSyncProvider = Provider.autoDispose
+    .family<void, String>((ref, uid) {
+      final queue = supportMessageQueueControllerProvider(uid);
+      Timer? timer;
+      var active = true;
 
-    void sync() {
-      if (!active ||
-          !ref.mounted ||
-          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
-        return;
+      Future<void> sync() async {
+        final lifecycle = WidgetsBinding.instance.lifecycleState;
+        if (!active ||
+            !ref.mounted ||
+            (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
+          return;
+        }
+        try {
+          await ref.read(queue.notifier).flush();
+        } catch (_) {
+          // The encrypted queue remains intact after a local storage error.
+        }
       }
-      unawaited(ref.read(queue.notifier).flush());
-    }
 
-    void stopTimer() {
-      timer?.cancel();
-      timer = null;
-    }
+      void stopTimer() {
+        timer?.cancel();
+        timer = null;
+      }
 
-    void updateTimer(AsyncValue<SupportQueueState> value) {
-      final pending =
-          value.value?.entries.any((entry) =>
-              entry.state != SupportMessageDeliveryState.sent) ==
-          true;
-      if (active && pending) {
-        timer ??= Timer.periodic(const Duration(seconds: 30), (_) => sync());
-      } else {
+      void updateTimer(AsyncValue<SupportQueueState> value) {
+        final pending =
+            value.value?.entries.any(
+              (entry) => entry.state == SupportMessageDeliveryState.sending,
+            ) ??
+            false;
+        if (active && pending) {
+          timer ??= Timer.periodic(
+            const Duration(seconds: 30),
+            (_) => unawaited(sync()),
+          );
+        } else {
+          stopTimer();
+        }
+      }
+
+      ref.listen(queue, (previous, next) {
+        updateTimer(next);
+        if (previous?.hasValue != true && next.hasValue) {
+          scheduleMicrotask(sync);
+        }
+      }, fireImmediately: true);
+      ref.listen(connectionStatusProvider, (previous, next) {
+        if (next == ConnectionStatus.online && previous != next) {
+          scheduleMicrotask(sync);
+        }
+      });
+      final lifecycle = AppLifecycleListener(onResume: sync);
+      ref.onCancel(() {
+        active = false;
         stopTimer();
-      }
-    }
-
-    ref.listen(queue, (previous, next) {
-      updateTimer(next);
-      if (previous?.hasValue != true && next.hasValue) scheduleMicrotask(sync);
-    }, fireImmediately: true);
-    ref.listen(connectionStatusProvider, (previous, next) {
-      if (next == ConnectionStatus.online && previous != next) {
-        scheduleMicrotask(sync);
-      }
+      });
+      ref.onResume(() {
+        active = true;
+        scheduleMicrotask(() {
+          if (!active || !ref.mounted) return;
+          updateTimer(ref.read(queue));
+          unawaited(sync());
+        });
+      });
+      ref.onDispose(stopTimer);
+      ref.onDispose(lifecycle.dispose);
     });
-    final lifecycle = AppLifecycleListener(onResume: sync);
-    ref.onCancel(() {
-      active = false;
-      stopTimer();
-    });
-    ref.onResume(() {
-      active = true;
-      updateTimer(ref.read(queue));
-      scheduleMicrotask(sync);
-    });
-    ref.onDispose(stopTimer);
-    ref.onDispose(lifecycle.dispose);
-  },
-);
-
-/// Turns a queue or transmission failure into a user-facing sentence.
-String friendlyError(Object error, {required String action}) {
-  final generic = 'FitNep could not $action. Please try again.';
-  switch (error) {
-    case SupportMessageQueueFailure(:final message):
-      return message.isNotEmpty ? message : generic;
-    case FirebaseAuthException(code: 'network-request-failed'):
-      return 'FitNep could not be reached while trying to $action. '
-          'Check your connection and try again.';
-    case TimeoutException():
-      return 'FitNep took too long to respond while trying to $action. '
-          'Please try again.';
-    case Exception() || String():
-      final text = error.toString();
-      return _looksTechnical(text) ? generic : text;
-    default:
-      return generic;
-  }
-}
-
-bool _looksTechnical(String text) =>
-    text.trim().isEmpty ||
-    RegExp(
-      r'^(Exception|DioException|DioError|Instance of|Bad state|'
-      r'FormatException|TimeoutException|SocketException|HttpException|'
-      r'ClientException|PlatformException|FirebaseException|RangeError|'
-      r'Invalid argument|Null check|NoSuchMethodError|LateInitializationError|'
-      r"type '|\[)",
-    ).hasMatch(text.trim());

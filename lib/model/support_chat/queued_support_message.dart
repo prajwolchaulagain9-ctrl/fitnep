@@ -1,7 +1,9 @@
-import 'support_message.dart';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 
 /// One support chat message queued on this device while it could not reach
-/// Firestore.
+/// the Support Chat API.
 ///
 /// The [id] and [createdAt] are assigned once, before the first transmission
 /// attempt, and are reused on every retry. The server therefore stores the
@@ -18,6 +20,7 @@ class QueuedSupportMessage {
     required this.text,
     required this.state,
     this.error,
+    this.replyToMessageId,
   });
 
   factory QueuedSupportMessage.fromJson(Map<String, dynamic> json) {
@@ -38,6 +41,7 @@ class QueuedSupportMessage {
         _ => SupportMessageDeliveryState.sending,
       },
       error: json['error'] as String?,
+      replyToMessageId: json['reply_to_message_id'] as String?,
     );
   }
 
@@ -55,6 +59,7 @@ class QueuedSupportMessage {
       SupportMessageDeliveryState.failed => 'failed',
     },
     'error': ?error,
+    'reply_to_message_id': ?replyToMessageId,
   };
 
   QueuedSupportMessage copyWith({
@@ -70,12 +75,22 @@ class QueuedSupportMessage {
       createdAt: createdAt,
       text: text,
       state: state ?? this.state,
-      error: error ?? this.error,
+      error: error,
+      replyToMessageId: replyToMessageId,
     );
   }
 
   /// The client-assigned message ID, reused on every retry.
   final String id;
+
+  /// Same ID as the API, so a restored draft is hidden if its send succeeded.
+  String get serverMessageId => sha256
+      .convert(
+        utf8.encode(
+          jsonEncode([senderId, senderId, 'support_chat_message', id]),
+        ),
+      )
+      .toString();
 
   /// The conversation this message belongs to.
   final String conversationId;
@@ -95,18 +110,7 @@ class QueuedSupportMessage {
   /// The most recent failure message, when [state] is [failed].
   final String? error;
 
-  /// The same message as a [SupportMessage]-like display row. Read receipts
-  /// are empty until the server confirms the message.
-  SupportMessage toMessage() => SupportMessage(
-    id: id,
-    conversationId: conversationId,
-    senderId: senderId,
-    senderRole: senderRole,
-    senderName: senderName,
-    createdAt: createdAt,
-    text: text,
-    readBy: const {},
-  );
+  final String? replyToMessageId;
 }
 
 /// Delivery state of a locally queued support message.

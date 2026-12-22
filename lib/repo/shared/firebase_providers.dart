@@ -54,16 +54,6 @@ final firebaseInitializationProvider = FutureProvider<void>((ref) async {
       options: DefaultFirebaseOptions.currentPlatform,
     );
   }
-
-  // Keep a local copy of recent Firestore data so messages the client writes
-  // while offline are preserved across restarts and sync back to the server
-  // once the connection returns. [settings] must run before the first
-  // Firestore use; [firestoreProvider] only resolves after this provider.
-  final firestore = FirebaseFirestore.instanceFor(app: _activeApp());
-  firestore.settings = const Settings(
-    persistenceEnabled: true,
-    cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
-  );
 }, retry: (retryCount, error) => null);
 
 // Read these after firebaseInitializationProvider has completed successfully.

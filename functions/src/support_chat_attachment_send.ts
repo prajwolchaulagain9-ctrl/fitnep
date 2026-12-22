@@ -120,6 +120,7 @@ export class SupportChatAttachmentSendService {
         const latest = {
           message_count: sequence, last_message_at: now,
           [role === "client" ? "last_client_message_at" : "last_staff_message_at"]: now,
+          ...(role === "client" ? { staff_unread_message_id: messageId } : {}),
         };
         if (prepared.create) this.chat.createConversation(transaction, actor, clientId, correlationId, prepared.data, latest);
         else transaction.update(conversationRef, latest);

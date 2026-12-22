@@ -60,6 +60,8 @@ class FakeSupportChatServer extends Interceptor {
   String? historyCode;
   int sendStatus = 201;
   String? sendCode;
+  bool loseNextSendResponse = false;
+  final unreadClients = <String>{};
   int attachmentStatus = 201;
   String? attachmentCode;
   bool saveAttachmentBeforeError = false;
@@ -127,12 +129,18 @@ class FakeSupportChatServer extends Interceptor {
     Map<String, dynamic> data = const {};
     var status = 200;
     String? code;
-    if (options.method == 'POST' && options.path.endsWith('/receipts')) {
+    if (options.path == 'support-chat/unread') {
+      final ids = (options.data as Map)['client_ids'] as List<String>;
+      data = {'unread_client_ids': ids.where(unreadClients.contains).toList()};
+    } else if (options.method == 'POST' && options.path.endsWith('/receipts')) {
       final body = options.data as Map<String, Object?>;
       final outgoing = body['outgoing_ids'] as List<String>;
       data = {
         'seen_ids': outgoing.where(seenByRecipient.contains).toList(),
         'read_ids': body['read_ids'],
+        if (body.containsKey('after_message_id'))
+          'has_new_messages':
+              pages[null]?.$1.lastOrNull?['id'] != body['after_message_id'],
       };
     } else if (options.method == 'POST' &&
         options.path.endsWith('/attachments')) {
@@ -200,6 +208,16 @@ class FakeSupportChatServer extends Interceptor {
         if (shown.every((stored) => stored['id'] != message['id'])) {
           pages[null] = ([...shown, message], next);
         }
+      }
+      if (loseNextSendResponse) {
+        loseNextSendResponse = false;
+        handler.reject(
+          DioException(
+            requestOptions: options,
+            type: DioExceptionType.connectionError,
+          ),
+        );
+        return;
       }
       data = {'message': message};
     } else if (options.path.endsWith('/messages')) {

@@ -123,6 +123,7 @@ const endpoints: [string, RegExp, Permission][] = [
   ["POST", /^\/follow-ups\/([^/]+)\/complete$/, "view_assigned_clients"],
   ["GET", /^\/follow-ups\/([^/]+)\/options$/, "view_assigned_clients"],
   ["POST", /^\/follow-ups\/([^/]+)$/, "view_assigned_clients"],
+  ["POST", /^\/support-chat\/unread$/, "use_support_chat"],
   ["GET", /^\/support-chat\/([^/]+)$/, "use_support_chat"],
   ["GET", /^\/support-chat\/([^/]+)\/messages$/, "use_support_chat"],
   ["POST", /^\/support-chat\/([^/]+)\/messages$/, "use_support_chat"],

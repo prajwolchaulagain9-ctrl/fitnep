@@ -11,15 +11,18 @@ import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
 import 'package:fitnep/repo/support_chat/support_chat_voice_recorder.dart';
 import 'package:fitnep/view/support_chat/widgets/support_chat_voice_player.dart';
 import 'package:fitnep/view/client/pages/client_support_chat_page.dart';
+import 'package:fitnep/view/client/pages/client_staff_support_page.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/shared/photo_preview.dart';
 import 'package:fitnep/view/support_chat/widgets/support_chat_reply.dart';
 import 'package:fitnep/view/support_chat/widgets/support_chat_file_card.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/viewmodel/support_chat/support_chat_controller.dart';
+import 'package:fitnep/viewmodel/shared/connection_status.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -90,6 +93,7 @@ class _VoiceRecorder extends Fake implements SupportChatVoiceRecorder {
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   const attachmentDetails = {
     'file_name': 'Care notes.pdf',
     'content_type': 'application/pdf',
@@ -638,6 +642,51 @@ void main() {
     expect(find.text('View meal photo'), findsNWidgets(2));
   });
 
+  testWidgets('Staff Support reuses saved chat and queues text offline', (
+    tester,
+  ) async {
+    final server = _clientServer()
+      ..pages = {
+        null: ([chatText('m1', 'Previously saved')], null),
+      };
+    final container = await _open(tester, server, dashboardEntry: true);
+    expect(find.text('Staff Support'), findsOneWidget);
+    expect(find.text('Previously saved'), findsOneWidget);
+    expect(find.byTooltip('Record voice message'), findsOneWidget);
+
+    final connection = container.read(connectionStatusProvider.notifier);
+    connection.reportFailure();
+    await tester.enterText(find.byKey(_input), 'Queued from this screen 👋');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_send));
+    await tester.pumpAndSettle();
+
+    expect(server.sent, isEmpty);
+    expect(find.text('Waiting for connection'), findsOneWidget);
+    expect(find.text('Queued from this screen 👋'), findsOneWidget);
+
+    connection.reportSuccess();
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(server.sent.single['text'], 'Queued from this screen 👋');
+    expect(find.text('Waiting for connection'), findsNothing);
+    expect(find.text('Queued from this screen 👋'), findsOneWidget);
+  });
+
+  testWidgets('receives a new message without reopening the thread', (
+    tester,
+  ) async {
+    final server = _clientServer();
+    await _open(tester, server);
+    server.pages[null] = (
+      [chatText('staff-reply', 'New reply', sender: 'staff', role: 'staff')],
+      null,
+    );
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(find.text('New reply'), findsOneWidget);
+  });
+
   testWidgets('length is counted as the server counts it', (tester) async {
     final server = _clientServer();
     await _open(tester, server);
@@ -797,13 +846,14 @@ void main() {
   });
 }
 
-Future<void> _open(
+Future<ProviderContainer> _open(
   WidgetTester tester,
   FakeSupportChatServer server, {
   ThemeMode mode = ThemeMode.light,
   double textScale = 1,
   SupportChatAttachmentPicker? attachmentPicker,
   _VoiceRecorder? voiceRecorder,
+  bool dashboardEntry = false,
 }) async {
   GoRoute page(String path, String Function(GoRouterState) label) => GoRoute(
     path: path,
@@ -814,7 +864,9 @@ Future<void> _open(
     routes: [
       GoRoute(
         path: AppRoutes.clientSupportChat,
-        builder: (_, _) => const ClientSupportChatPage(clientId: 'asha'),
+        builder: (_, _) => dashboardEntry
+            ? const ClientStaffSupportPage(clientId: 'asha')
+            : const ClientSupportChatPage(clientId: 'asha'),
       ),
       page(AppRoutes.clientPrivacyPreferences, (_) => 'privacy page'),
       page(AppRoutes.clientMeals, (_) => 'meals page'),
@@ -852,4 +904,7 @@ Future<void> _open(
     ),
   );
   await tester.pumpAndSettle();
+  return ProviderScope.containerOf(
+    tester.element(find.byType(ClientSupportChatPage)),
+  );
 }

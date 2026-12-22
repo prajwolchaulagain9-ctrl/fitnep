@@ -24,9 +24,19 @@ final supportChatControllerProvider = AsyncNotifierProvider.autoDispose
       retry: (_, _) => null,
     );
 
-/// One open conversation, for the client or an assigned staff member. Nothing
-/// is polled: every read is recorded by the server, so messages load on
-/// opening, on refresh and after sending.
+final staffChatUnreadProvider = FutureProvider.autoDispose
+    .family<Set<String>, ({String viewerId, String clientIds})>(
+      (ref, target) => ref
+          .watch(supportChatRepositoryProvider)
+          .staffUnread(
+            viewerId: target.viewerId,
+            clientIds: target.clientIds.split(','),
+          ),
+      retry: (_, _) => null,
+    );
+
+/// One open conversation for the client or an assigned staff member.
+/// The visible thread checks for updates without reading history repeatedly.
 class SupportChatController extends AsyncNotifier<SupportChatThread> {
   SupportChatController(this._target);
 
@@ -169,6 +179,8 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
   Future<SupportChatReceipts> syncReceipts({
     required List<String> read,
     required List<String> outgoing,
+    bool checkForNewMessages = false,
+    String? latestMessageId,
   }) async {
     try {
       return await _repository.syncReceipts(
@@ -176,6 +188,8 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
         viewerId: _target.viewerId,
         read: read,
         outgoing: outgoing,
+        checkForNewMessages: checkForNewMessages,
+        latestMessageId: latestMessageId,
       );
     } catch (error, stack) {
       if (ref.mounted && _endsAccess(error)) {
@@ -197,35 +211,44 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
     attachment: attachment,
   );
 
+  void showConfirmed(SupportChatMessage message) {
+    final current = state.asData?.value;
+    if (current == null ||
+        current.messages.any((item) => item.id == message.id)) {
+      return;
+    }
+    state = AsyncData(_with(current, messages: [...current.messages, message]));
+  }
+
   Future<void> _send(Future<SupportChatMessage> Function() submit) async {
     final SupportChatMessage sent;
     try {
       sent = await submit();
     } catch (error, stack) {
-      if (ref.mounted) {
-        final current = state.asData?.value;
-        if (_endsAccess(error)) {
-          _shownThread++;
-          state = AsyncError(error, stack);
-        } else if (current != null &&
-            error is SupportChatFailure &&
-            error.kind == SupportChatFailureKind.sharingOff) {
-          state = AsyncData(_with(current, canSend: false));
-        }
-      }
+      reportSendFailure(error, stack);
       rethrow;
     }
     if (!ref.mounted) return;
     // Saved: show it at once, whatever happens to the refresh below.
-    final current = state.asData?.value;
-    if (current != null &&
-        current.messages.every((message) => message.id != sent.id)) {
-      state = AsyncData(_with(current, messages: [...current.messages, sent]));
-    }
+    showConfirmed(sent);
     try {
       await refresh();
     } catch (_) {
       // The message is saved and shown; the next refresh catches up.
+    }
+  }
+
+  void reportSendFailure(Object error, [StackTrace? stack]) {
+    if (!ref.mounted) return;
+    final current = state.asData?.value;
+    if (_endsAccess(error)) {
+      _latestRefresh++;
+      _shownThread++;
+      state = AsyncError(error, stack ?? StackTrace.current);
+    } else if (current != null &&
+        error is SupportChatFailure &&
+        error.kind == SupportChatFailureKind.sharingOff) {
+      state = AsyncData(_with(current, canSend: false));
     }
   }
 

@@ -82,17 +82,8 @@ service cloud.firestore {
     match /client_profiles/{clientId} {
       allow read, write: if false;
     }
-    match /conversations/{conversationId} {
-      allow read: if request.auth != null &&
-        (resource.data.client_id == request.auth.uid ||
-         resource.data.staff_id == request.auth.uid);
-      allow create: if request.auth != null &&
-        request.resource.data.client_id == request.auth.uid &&
-        request.resource.data.staff_id == null;
-      allow update: if request.auth != null &&
-        (resource.data.client_id == request.auth.uid ||
-         resource.data.staff_id == request.auth.uid);
-      allow delete: if false;
+    match /conversations/{id} {
+      allow read, write: if false;
     }
     // Package selection and verified activation use the revocation-aware API.
     match /package_catalog/{id} {
@@ -129,20 +120,8 @@ service cloud.firestore {
     match /client_water_intake/{document=**} {
       allow read, write: if false;
     }
-    match /messages/{messageId} {
-      function conversationData() {
-        return get(/databases/$(database)/documents/conversations/$(resource.data.conversation_id)).data;
-      }
-      allow read: if request.auth != null &&
-        (conversationData().client_id == request.auth.uid ||
-         conversationData().staff_id == request.auth.uid);
-      allow create: if request.auth != null &&
-        request.resource.data.sender_id == request.auth.uid &&
-        (conversationData().client_id == request.auth.uid ||
-         conversationData().staff_id == request.auth.uid);
-      allow update: if request.auth != null &&
-        request.resource.data.sender_id == request.auth.uid;
-      allow delete: if false;
+    match /messages/{document=**} {
+      allow read, write: if false;
     }
     match /tasks/{document=**} {
       allow read, write: if false;

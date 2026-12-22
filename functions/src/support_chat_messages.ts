@@ -5,10 +5,11 @@ import { AccountInputError } from "./account_service";
 import { parseScheduledMealIdentity, ScheduledMealIdentity } from "./client_daily_meals";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { photoContentTypes } from "./private_records";
+import { PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
 import { AuditWriter } from "./audit";
 import { AuthenticatedUser } from "./domain";
 import {
-  runSupportChatTransaction, supportChatCollection, SupportChatConversation, SupportChatService,
+  isSupportChatRecord, runSupportChatTransaction, supportChatCollection, SupportChatConversation, SupportChatService,
   SupportChatUnavailableError, supportChatErrors, toConversation,
 } from "./support_chat";
 
@@ -741,7 +742,9 @@ export class SupportChatMessageService {
   }
 
   /** Mark the messages visible in the reader's chat and return receipts for their own sends. */
-  receipts(actor: AuthenticatedUser, clientId: string, input: unknown): Promise<{ seen_ids: string[]; read_ids: string[] }> {
+  receipts(actor: AuthenticatedUser, clientId: string, input: unknown): Promise<{
+    seen_ids: string[]; read_ids: string[]; has_new_messages?: boolean;
+  }> {
     const idList = (value: unknown): string[] => {
       if (!Array.isArray(value) || value.length > 30 ||
           value.some(id => typeof id !== "string" || !messageIdPattern.test(id))) {
@@ -756,14 +759,38 @@ export class SupportChatMessageService {
     const read = new Set(idList(data.read_ids));
     const outgoing = new Set(idList(data.outgoing_ids));
     const ids = [...new Set([...read, ...outgoing])];
-    const messages = this.db.collection(supportChatCollection).doc(clientId).collection("messages");
+    const after = data.after_message_id;
+    if (after !== undefined && after !== null && (typeof after !== "string" || !messageIdPattern.test(after))) {
+      throw new AccountInputError("Supply a valid latest message ID.");
+    }
+    const conversation = this.db.collection(supportChatCollection).doc(clientId);
+    const messages = conversation.collection("messages");
     return runSupportChatTransaction(this.db, async transaction => {
       const { canSend } = await this.chat.authorize(transaction, actor, clientId, "read");
-      if (!await this.chat.prepareConversation(transaction, clientId)) throw supportChatErrors.locked();
-      if (!canSend || !ids.length) return { seen_ids: [], read_ids: [] };
+      const prepared = await this.chat.prepareConversation(transaction, clientId);
+      if (!prepared) throw supportChatErrors.locked();
+      if (!canSend) return { seen_ids: [], read_ids: [] };
 
-      const documents = await transaction.getAll(...ids.map(id => messages.doc(id)));
-      const showPhotos = read.size > 0 && await this.showsPhotos(transaction, actor, clientId);
+      const documents = ids.length ? await transaction.getAll(...ids.map(id => messages.doc(id))) : [];
+      const showPhotos = (read.size > 0 || after !== undefined) && await this.showsPhotos(transaction, actor, clientId);
+      let hasNew: boolean | undefined;
+      if (after !== undefined) {
+        const anchor = typeof after === "string" ? await transaction.get(messages.doc(after)) : null;
+        const sequence = anchor?.get("sequence") ?? 0;
+        if (!Number.isSafeInteger(sequence) || sequence < 0) throw new SupportChatUnavailableError();
+        let upper = Number.MAX_SAFE_INTEGER;
+        hasNew = false;
+        while (!hasNew) {
+          const batch = await transaction.get(messages.where("sequence", ">", sequence)
+            .where("sequence", "<", upper).orderBy("sequence", "desc").limit(historyScanBatchSize));
+          hasNew = batch.docs.some(doc => {
+            const message = toSupportChatTimelineMessage(doc.id, clientId, doc.data());
+            return message && (showPhotos || message.type !== mealPhotoMessageType);
+          });
+          if (batch.size < historyScanBatchSize) break;
+          upper = batch.docs.at(-1)!.get("sequence");
+        }
+      }
       const seenIds: string[] = [];
       const readIds: string[] = [];
       for (const document of documents) {
@@ -775,10 +802,38 @@ export class SupportChatMessageService {
             (message.type !== mealPhotoMessageType || showPhotos)) {
           readIds.push(message.id);
           if (!seen) transaction.update(document.ref, { read_by_recipient: true });
+          if (actor.role === "staff" && prepared.data.staff_unread_message_id === message.id) {
+            transaction.update(conversation, { staff_unread_message_id: FieldValue.delete() });
+          }
         }
       }
-      return { seen_ids: seenIds, read_ids: readIds };
+      return { seen_ids: seenIds, read_ids: readIds, ...(hasNew === undefined ? {} : { has_new_messages: hasNew }) };
     });
+  }
+
+  /** Return the staff directory's unread indicators without opening chat history. */
+  async unreadForStaff(actor: AuthenticatedUser, input: unknown): Promise<string[]> {
+    if (actor.role !== "staff") throw new PrivateRecordAuthorizationError();
+    const ids: unknown = input && typeof input === "object" && "client_ids" in input ? input.client_ids : null;
+    if (!Array.isArray(ids) || ids.length > 25 ||
+        ids.some(id => typeof id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(id))) {
+      throw new AccountInputError("Supply up to 25 client IDs.");
+    }
+    const unread = await Promise.all([...new Set<string>(ids)].map(async clientId => {
+      try {
+        return await runSupportChatTransaction(this.db, async transaction => {
+          await this.chat.authorize(transaction, actor, clientId, "read");
+          const doc = await transaction.get(this.db.collection(supportChatCollection).doc(clientId));
+          const data = doc.data();
+          return isSupportChatRecord(data) && data?.client_id === clientId &&
+            typeof data.staff_unread_message_id === "string" ? clientId : null;
+        });
+      } catch (error) {
+        if (error instanceof PrivateRecordAuthorizationError) return null;
+        throw error;
+      }
+    }));
+    return unread.filter((id): id is string => id !== null);
   }
 
   /**
@@ -917,6 +972,7 @@ export class SupportChatMessageService {
       const latest = {
         message_count: sequence, last_message_at: now,
         [role === "client" ? "last_client_message_at" : "last_staff_message_at"]: now,
+        ...(role === "client" ? { staff_unread_message_id: messageId } : {}),
       };
       if (prepared.create) this.chat.createConversation(transaction, actor, clientId, correlationId, prepared.data, latest);
       else transaction.update(conversationRef, latest);

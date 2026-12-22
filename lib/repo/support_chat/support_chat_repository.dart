@@ -125,15 +125,43 @@ class SupportChatRepository {
     return message;
   }, action: 'send the attachment');
 
+  Future<Set<String>> staffUnread({
+    required String viewerId,
+    required List<String> clientIds,
+  }) => _request(viewerId, viewerId, () async {
+    final result = <String>{};
+    for (var i = 0; i < clientIds.length; i += 25) {
+      final batch = clientIds.skip(i).take(25).toList(growable: false);
+      final response = await _dio.post<Object?>(
+        'support-chat/unread',
+        data: {'client_ids': batch},
+        options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+      );
+      final ids = _data(response.data)['unread_client_ids'];
+      if (ids is! List ||
+          ids.any((id) => id is! String || !batch.contains(id))) {
+        throw const FormatException('Invalid Support Chat unread status.');
+      }
+      result.addAll(ids.cast<String>());
+    }
+    return result;
+  }, action: 'check unread chats');
+
   Future<SupportChatReceipts> syncReceipts(
     String clientId, {
     required String viewerId,
     required List<String> read,
     required List<String> outgoing,
+    bool checkForNewMessages = false,
+    String? latestMessageId,
   }) => _request(clientId, viewerId, () async {
     final response = await _dio.post<Object?>(
       '${_path(clientId)}/receipts',
-      data: {'read_ids': read, 'outgoing_ids': outgoing},
+      data: {
+        'read_ids': read,
+        'outgoing_ids': outgoing,
+        if (checkForNewMessages) 'after_message_id': latestMessageId,
+      },
       options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
     );
     final data = _data(response.data);
@@ -146,7 +174,11 @@ class SupportChatRepository {
       return values.cast<String>().toSet();
     }
 
-    return (seen: ids('seen_ids', outgoing), read: ids('read_ids', read));
+    return (
+      seen: ids('seen_ids', outgoing),
+      read: ids('read_ids', read),
+      hasNewMessages: data['has_new_messages'] == true,
+    );
   }, action: 'update message status');
 
   Future<Uint8List> downloadAttachment(
@@ -272,6 +304,10 @@ SupportChatFailure _failure(
     _ => SupportChatFailure(
       SupportChatFailureKind.other,
       connectionFailureMessage(error, action: action),
+      canQueueOffline: switch (connectionFailureKind(error)) {
+        ConnectionFailureKind.offline || ConnectionFailureKind.timeout => true,
+        _ => false,
+      },
     ),
   };
 }

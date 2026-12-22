@@ -7,12 +7,15 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../model/shared/support_chat_text.dart';
+import '../../../model/support_chat/queued_support_message.dart';
 import '../../../model/support_chat/support_chat_attachment_draft.dart';
 import '../../../model/support_chat/support_chat_message.dart';
 import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/support_chat/support_chat_controller.dart';
+import '../../../viewmodel/shared/connection_status.dart';
+import '../../../viewmodel/support_chat/support_message_queue_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../follow_ups.dart';
 import '../pages/support_chat_attachment_page.dart';
@@ -96,6 +99,9 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
 
   bool get _ownChat => widget.clientId == widget.viewerId;
 
+  SupportMessageQueueController get _outbox =>
+      ref.read(supportMessageQueueControllerProvider(widget.viewerId).notifier);
+
   Key _key(String name) => Key('${_ownChat ? 'client' : 'staff'}_chat_$name');
 
   @override
@@ -153,7 +159,9 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     if (thread == null || !thread.canSend) return;
 
     final viewport = _messageBounds(_messagesViewport);
-    if (viewport == null || viewport.isEmpty) return;
+    if (viewport == null) return;
+    final checkForNewMessages =
+        checkAgain && !_awayFromLatest.value && !_sending;
     final read = <String>[];
     final outgoing = <String>[];
     for (final message in thread.messages.reversed) {
@@ -173,7 +181,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         read.add(message.id);
       }
     }
-    if (read.isEmpty && outgoing.isEmpty) return;
+    if (read.isEmpty && outgoing.isEmpty && !checkForNewMessages) return;
 
     final target = _target;
     _updatingReceipts = true;
@@ -181,12 +189,19 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       final receipts = await _controller.syncReceipts(
         read: read,
         outgoing: outgoing,
+        checkForNewMessages: checkForNewMessages,
+        latestMessageId: thread.messages.lastOrNull?.id,
       );
       if (!mounted || target != _target) return;
       _read.addAll(receipts.read);
       _checked.addAll(outgoing);
       if (receipts.seen.any((id) => !_seen.contains(id))) {
         setState(() => _seen.addAll(receipts.seen));
+      }
+      if (receipts.hasNewMessages &&
+          !_awayFromLatest.value &&
+          _refreshes == 0) {
+        await _refresh(quiet: true);
       }
     } catch (_) {
       // A receipt is optional. Keep the sent tick and try again with the next check.
@@ -254,11 +269,25 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       _sendError = null;
     });
     try {
-      await _controller.send(
-        text,
-        requestId: attempt.requestId,
-        replyToMessageId: attempt.replyToMessageId,
-      );
+      if (_ownChat) {
+        final outbox = _outbox;
+        await outbox.queue(
+          requestId: attempt.requestId,
+          text: attempt.text,
+          replyToMessageId: attempt.replyToMessageId,
+        );
+        if (mounted &&
+            ref.read(connectionStatusProvider) !=
+                ConnectionStatus.unreachable) {
+          await _sendQueued(attempt.requestId);
+        }
+      } else {
+        await _controller.send(
+          text,
+          requestId: attempt.requestId,
+          replyToMessageId: attempt.replyToMessageId,
+        );
+      }
       if (!mounted) return;
       _unconfirmed = null;
       _replyTo = null;
@@ -276,6 +305,27 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
           : friendlyErrorMessage(error, action: 'send your message');
     } finally {
       if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _sendQueued(String requestId) async {
+    final failure = await _outbox.send(requestId);
+    if (mounted && failure != null) _controller.reportSendFailure(failure);
+  }
+
+  Future<void> _outboxAction(
+    Future<void> Function() action,
+    String label,
+  ) async {
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showMessage(
+          friendlyErrorMessage(error, action: label),
+          tone: FitTone.danger,
+        );
+      }
     }
   }
 
@@ -329,10 +379,45 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   @override
   Widget build(BuildContext context) {
     final thread = ref.watch(supportChatControllerProvider(_target));
-    if (thread.asData?.value case final data?) {
-      final ids = data.messages.map((message) => message.id).toSet();
-      _messageKeys.removeWhere((id, _) => !ids.contains(id));
-      _checked.removeWhere((id) => !ids.contains(id));
+    final outboxProvider = supportMessageQueueControllerProvider(
+      widget.viewerId,
+    );
+    final outbox = _ownChat ? ref.watch(outboxProvider).value : null;
+    if (_ownChat) {
+      if (thread.asData?.value.canSend == true) {
+        ref.watch(supportMessageQueueSyncProvider(widget.viewerId));
+      }
+      ref.listen(outboxProvider, (previous, next) {
+        final confirmed = next.value?.confirmed;
+        if (confirmed != null &&
+            confirmed.id != previous?.value?.confirmed?.id) {
+          _controller.showConfirmed(confirmed);
+        }
+      });
+    }
+    final pending = outbox?.entries ?? const <QueuedSupportMessage>[];
+    Widget queuedRow(
+      QueuedSupportMessage entry, {
+      required bool canSend,
+    }) => _QueuedMessage(
+      key: ValueKey(entry.id),
+      entry: entry,
+      sending: outbox?.sending.contains(entry.id) ?? false,
+      onRetry: canSend
+          ? () =>
+                _outboxAction(() => _sendQueued(entry.id), 'retry this message')
+          : null,
+      onRemove: () =>
+          _outboxAction(() => _outbox.remove(entry.id), 'remove this message'),
+    );
+    final messageIds = {
+      for (final message
+          in thread.value?.messages ?? const <SupportChatMessage>[])
+        message.id,
+    };
+    if (thread.asData != null) {
+      _messageKeys.removeWhere((id, _) => !messageIds.contains(id));
+      _checked.removeWhere((id) => !messageIds.contains(id));
       _scheduleReceipts();
     }
     return Scaffold(
@@ -367,7 +452,16 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         child: thread.when(
           skipLoadingOnRefresh: false,
           loading: () => const FitLoadingState(label: 'Loading messages'),
-          error: (error, _) => _unavailable(error),
+          error: (error, _) => pending.isEmpty
+              ? _unavailable(error)
+              : FitPageList(
+                  children: [
+                    _unavailable(error),
+                    const SectionHeader(title: 'Outbox'),
+                    for (final entry in pending.reversed)
+                      queuedRow(entry, canSend: false),
+                  ],
+                ),
           data: (data) => LayoutBuilder(
             builder: (context, constraints) => Column(
               children: [
@@ -385,6 +479,11 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                             viewerId: widget.viewerId,
                             ownChat: _ownChat,
                             emptyKey: _key('empty'),
+                            pending: [
+                              for (final entry in pending)
+                                if (!messageIds.contains(entry.serverMessageId))
+                                  queuedRow(entry, canSend: data.canSend),
+                            ],
                             messageKey: (id) =>
                                 _messageKeys.putIfAbsent(id, GlobalKey.new),
                             seen: _seen,
@@ -585,6 +684,7 @@ class _Messages extends StatelessWidget {
     required this.viewerId,
     required this.ownChat,
     required this.emptyKey,
+    required this.pending,
     required this.messageKey,
     required this.seen,
     required this.onLoadOlder,
@@ -598,6 +698,7 @@ class _Messages extends StatelessWidget {
   final String viewerId;
   final bool ownChat;
   final Key emptyKey;
+  final List<Widget> pending;
   final GlobalKey Function(String) messageKey;
   final Set<String> seen;
   final VoidCallback onLoadOlder;
@@ -611,7 +712,7 @@ class _Messages extends StatelessWidget {
   Widget build(BuildContext context) {
     final messages = thread.messages;
     final hasOlder = thread.nextBefore != null;
-    if (messages.isEmpty && !hasOlder) {
+    if (messages.isEmpty && pending.isEmpty && !hasOlder) {
       return LayoutBuilder(
         builder: (context, constraints) => SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -638,8 +739,12 @@ class _Messages extends StatelessWidget {
       reverse: true,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-      itemCount: messages.length + (hasOlder ? 1 : 0),
-      itemBuilder: (context, index) {
+      itemCount: pending.length + messages.length + (hasOlder ? 1 : 0),
+      itemBuilder: (context, position) {
+        if (position < pending.length) {
+          return pending[pending.length - position - 1];
+        }
+        final index = position - pending.length;
         if (index == messages.length) return _older();
         final message = messages[messages.length - 1 - index];
         final previous = index + 1 < messages.length
@@ -692,6 +797,72 @@ class _Messages extends StatelessWidget {
       onPressed: onLoadOlder,
     ),
   );
+}
+
+class _QueuedMessage extends StatelessWidget {
+  const _QueuedMessage({
+    required this.entry,
+    required this.sending,
+    required this.onRetry,
+    required this.onRemove,
+    super.key,
+  });
+
+  final QueuedSupportMessage entry;
+  final bool sending;
+  final VoidCallback? onRetry;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final failed = entry.state == SupportMessageDeliveryState.failed;
+    final theme = Theme.of(context);
+    return Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: AppLayout.formWidth),
+        child: Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.sm),
+          child: FitCard(
+            color: theme.colorScheme.tertiaryContainer,
+            padding: AppLayout.panelPadding,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: AppSpacing.xxs,
+              children: [
+                SelectableText(entry.text),
+                Text(
+                  sending
+                      ? 'Sending…'
+                      : failed
+                      ? 'Could not send'
+                      : 'Waiting for connection',
+                  style: theme.textTheme.labelMedium,
+                ),
+                if (entry.error case final error?) FitErrorText(error),
+                if (!sending)
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    children: [
+                      if (onRetry != null)
+                        TextButton(
+                          onPressed: onRetry,
+                          child: const Text('Retry'),
+                        ),
+                      TextButton(
+                        onPressed: onRemove,
+                        child: const Text('Remove'),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _DayMarker extends StatelessWidget {

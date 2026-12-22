@@ -164,7 +164,11 @@ typedef SupportChatPage = ({
   String? nextBefore,
 });
 
-typedef SupportChatReceipts = ({Set<String> seen, Set<String> read});
+typedef SupportChatReceipts = ({
+  Set<String> seen,
+  Set<String> read,
+  bool hasNewMessages,
+});
 
 /// Whether the chat is open and whether this reader may send messages now.
 typedef SupportChatAccess = ({bool unlocked, bool canSend});
@@ -183,10 +187,15 @@ enum SupportChatFailureKind {
 }
 
 class SupportChatFailure implements Exception {
-  const SupportChatFailure(this.kind, this.message);
+  const SupportChatFailure(
+    this.kind,
+    this.message, {
+    this.canQueueOffline = false,
+  });
 
   final SupportChatFailureKind kind;
   final String message;
+  final bool canQueueOffline;
 
   @override
   String toString() => message;

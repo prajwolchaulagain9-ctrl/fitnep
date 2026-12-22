@@ -1,12 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../model/authorization/assigned_client.dart';
 import '../../../repo/shared/friendly_error.dart';
-import '../../../viewmodel/support_chat/support_chat_firestore_controller.dart';
 import '../../../viewmodel/staff/staff_client_directory_controller.dart';
+import '../../../viewmodel/support_chat/support_chat_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../follow_ups.dart';
+import '../../routes/route_access_gate.dart';
 import '../../support_chat/widgets/unread_badge.dart';
 
 /// A staff page that starts with the assigned clients: the staff member picks
@@ -29,7 +32,7 @@ class StaffClientDirectoryPage extends ConsumerStatefulWidget {
 
   /// Shown above the clients, for example a link to plan reviews.
   final Widget? header;
-  final ValueChanged<AssignedClient> onOpen;
+  final FutureOr<void> Function(AssignedClient) onOpen;
 
   static ValueKey<String> clientKey(String id) => ValueKey('staff_client_$id');
 
@@ -49,7 +52,21 @@ class _DirectoryState extends ConsumerState<StaffClientDirectoryPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final directory = ref.watch(staffClientDirectoryProvider);
+    final viewerId = widget.chat
+        ? ref.watch(routeSessionProvider).value?.uid
+        : null;
+    final clientIds = directory.value?.clients
+        .map((client) => client.id)
+        .join(',');
+    final unreadProvider =
+        viewerId != null && clientIds != null && clientIds.isNotEmpty
+        ? staffChatUnreadProvider((viewerId: viewerId, clientIds: clientIds))
+        : null;
+    final unread = unreadProvider == null
+        ? null
+        : ref.watch(unreadProvider).value;
     Future<void> refresh() async {
+      if (unreadProvider != null) ref.invalidate(unreadProvider);
       ref.invalidate(staffClientDirectoryProvider);
       await ref
           .read(staffClientDirectoryProvider.future)
@@ -126,9 +143,15 @@ class _DirectoryState extends ConsumerState<StaffClientDirectoryPage> {
                   child: StaffClientRow(
                     trailing: AddFollowUp(client.id, compact: true),
                     chat: widget.chat,
+                    unread: unread?.contains(client.id) ?? false,
                     key: StaffClientDirectoryPage.clientKey(client.id),
                     client: client,
-                    onTap: () => widget.onOpen(client),
+                    onTap: () async {
+                      await widget.onOpen(client);
+                      if (mounted && unreadProvider != null) {
+                        ref.invalidate(unreadProvider);
+                      }
+                    },
                   ),
                 ),
               if (data.nextCursor != null)
@@ -154,43 +177,29 @@ class _DirectoryState extends ConsumerState<StaffClientDirectoryPage> {
   }
 }
 
-/// One assigned client in a staff list: initials, name, email and unread count.
-class StaffClientRow extends ConsumerWidget {
+/// One assigned client in a staff list: initials, name and email.
+class StaffClientRow extends StatelessWidget {
   const StaffClientRow({
     required this.client,
     required this.onTap,
     this.trailing = const Icon(Icons.chevron_right_rounded),
     this.chat = false,
+    this.unread = false,
     super.key,
   });
 
   final AssignedClient client;
   final bool chat;
+  final bool unread;
   final VoidCallback onTap;
 
   /// A chevron, or a status icon where the row selects the client.
   final Widget trailing;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final named = client.fullName.trim().isNotEmpty;
     final name = named ? client.fullName : client.email;
-
-    // Look up this client's conversation to show unread count.
-    final conversations = ref.watch(supportConversationsProvider);
-    final unreadCount = conversations.when(
-      data: (convs) {
-        try {
-          final conv = convs.firstWhere((c) => c.clientId == client.id);
-          return conv.staffHasUnread ? 1 : 0;
-        } on StateError {
-          return 0;
-        }
-      },
-      loading: () => 0,
-      error: (_, _) => 0,
-    );
-
     return FitCard(
       padding: EdgeInsets.zero,
       child: ListTile(
@@ -206,14 +215,13 @@ class StaffClientRow extends ConsumerWidget {
             : FitAvatar(name: name),
         title: Text(name),
         subtitle: named ? Text(client.email) : null,
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (unreadCount > 0) UnreadBadge(count: unreadCount),
-            const SizedBox(width: 6),
-            trailing,
-          ],
-        ),
+        trailing: unread
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: AppSpacing.xs,
+                children: [const UnreadBadge(), trailing],
+              )
+            : trailing,
         onTap: onTap,
       ),
     );

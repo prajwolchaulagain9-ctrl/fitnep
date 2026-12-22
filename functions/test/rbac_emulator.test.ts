@@ -3602,6 +3602,37 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual((await receipts("client", [], [first]).expect(200)).body.data, { read_ids: [], seen_ids: [] });
   });
 
+  it("checks for new Support Chat messages and reports staff unread status without loading history", async () => {
+    await openChat();
+    const unread = (viewer: string) =>
+      request(api).post("/support-chat/unread").set(bearer(viewer)).send({ client_ids: ["client", "other"] });
+    const sync = (uid: string, after: string | null, read_ids: string[] = []) =>
+      request(api).post("/support-chat/client/receipts").set(bearer(uid))
+        .send({ read_ids, outgoing_ids: [], after_message_id: after }).expect(200);
+
+    assert.deepEqual((await unread("staff").expect(200)).body.data.unread_client_ids, []);
+    const first = (await sendChat("client", "First from the client").expect(201)).body.data.message.id;
+    const raw = `http://${dbHost}/v1/projects/${project}/databases/(default)/documents/conversations/client`;
+    for (const uid of ["client", "staff"]) {
+      assert.equal((await fetch(raw, { headers: bearer(uid) })).status, 403);
+    }
+    assert.equal((await sync("staff", null)).body.data.has_new_messages, true);
+    assert.deepEqual((await unread("staff").expect(200)).body.data.unread_client_ids, ["client"]);
+    denied(await unread("client"));
+    const checked = await sync("staff", first, [first]);
+    assert.deepEqual(checked.body.data, { seen_ids: [], read_ids: [first], has_new_messages: false });
+    assert.deepEqual((await unread("staff").expect(200)).body.data.unread_client_ids, []);
+    await sendChat("staff", "Reply from staff").expect(201);
+    assert.equal((await sync("client", first)).body.data.has_new_messages, true);
+    assert.equal((await readAudits()).length, 0);
+    await sendChat("client", "Unread before consent is withdrawn").expect(201);
+    assert.deepEqual((await unread("staff").expect(200)).body.data.unread_client_ids, ["client"]);
+
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_support_chat: false }).expect(200);
+    assert.deepEqual((await unread("staff").expect(200)).body.data.unread_client_ids, []);
+  });
+
   it("refuses Support Chat messages from anyone but the client and current, assigned, active staff", async () => {
     await openChat(["staff", "ceo"]);
     await extraStaff("other-staff");

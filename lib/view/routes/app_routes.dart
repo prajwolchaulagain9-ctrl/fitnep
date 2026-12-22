@@ -94,8 +94,9 @@ abstract final class AppRoutes {
   static const clientRecordWeight = '/client/record-weight';
   static const clientRecordWeightName = 'client-record-weight';
 
-  /// Client Support Chat tab: a UI-only placeholder until Phase C.
+  /// The client's Support Chat tab.
   static const clientSupportChat = '/client/support-chat';
+
   /// Staff Support: the client's one-to-one conversation with FitNep support
   /// staff, reachable from the client dashboard.
   static const clientStaffSupport = '/client/staff-support';
