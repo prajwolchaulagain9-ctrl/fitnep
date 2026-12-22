@@ -1841,6 +1841,7 @@ class _TemplateApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     calls.add((method: method, path: path, data: data));
     if (path == 'plan-templates' && method == 'GET') {

@@ -207,6 +207,7 @@ class _Repository extends AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     requestedPaths.add(path);
     if (path == 'profile/me') {

@@ -129,7 +129,7 @@ final supportThreadProvider = Provider.family<List<SupportChatItem>, String>(
             (message: entry.toMessage(), deliveryState: entry.state),
         ];
       },
-      error: (_, __) {
+      error: (_, _) {
         // The stream may fail offline; keep the queued messages visible.
         final queued = queue.value?.entries ?? const [];
         return [

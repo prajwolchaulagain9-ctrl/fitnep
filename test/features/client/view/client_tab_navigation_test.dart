@@ -1187,6 +1187,7 @@ class _ClientApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async => switch (path) {
     'clients/tab-client/water-intake' => _waterIntake(method, data, query),
     'consultations/me' => {'consultations': consultations},

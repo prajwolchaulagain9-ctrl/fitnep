@@ -282,6 +282,7 @@ class _Api extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async => switch (path) {
     'consultations/me' => {'consultations': const []},
     'onboarding/me' => {

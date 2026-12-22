@@ -381,7 +381,7 @@ class _MessageBubble extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (trailing != null) trailing,
+                    ?trailing,
                   ],
                 ),
                 SelectableText(

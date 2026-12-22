@@ -61,6 +61,7 @@ class _ReviewApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     expect(path, 'clients/client-1/diet-plans/record-99');
     expect(method, 'PATCH');
@@ -192,6 +193,7 @@ class _DietPlanApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     if (method == 'POST') {
       expect(path, 'diet-plans/record-99/versions/1/restore');
@@ -269,6 +271,7 @@ class _StructuredDietPlanApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     expect(method, 'GET');
     final version = int.parse(path.split('/').last);

@@ -1516,6 +1516,7 @@ class _MealPlanRepository extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     expect(path, 'clients/authenticated-client/daily-meals');
     if (method == 'PUT') {
