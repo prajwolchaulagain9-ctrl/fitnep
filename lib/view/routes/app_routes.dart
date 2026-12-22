@@ -79,6 +79,11 @@ abstract final class AppRoutes {
   static const dietitianEscalatedRequests = '/dietitian/escalated-requests';
   static const dietitianEscalatedRequestsName =
       'dietitian-escalated-requests';
+  static const dietitianEscalationAudit = '/dietitian/escalation-audit';
+  static const dietitianEscalationAuditName =
+      'dietitian-escalation-audit';
+  static String dietitianEscalationAuditPath(String conversationId) =>
+      '$dietitianEscalationAudit/${Uri.encodeComponent(conversationId)}';
   static String dietitianClientChat(String clientId) =>
       '/dietitian/chat/${Uri.encodeComponent(clientId)}';
   static const dietitianClientChatName = 'dietitian-client-chat';

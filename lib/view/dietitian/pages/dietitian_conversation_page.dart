@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../model/support_chat/support_chat_escalation_status.dart';
 import '../../../model/support_chat/support_conversation.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../../viewmodel/dietitian/dietitian_escalation_audit_controller.dart';
 import '../../../viewmodel/support_chat/support_chat_firestore_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
+import '../../shared/status_badges.dart';
 import '../../support_chat/widgets/support_chat_thread_view.dart';
 
 /// The dietitian's view of an existing support conversation.
@@ -88,6 +91,14 @@ class _ConversationBodyState extends ConsumerState<_ConversationBody> {
           _EscalationContextBanner(
             reason: _conversation!.escalationReason!,
             escalatedAt: _conversation!.escalatedAt,
+            status: _conversation!.status,
+          ),
+        if (_conversation != null &&
+            _conversation!.status != SupportChatEscalationStatus.notEscalated)
+          _ConversationActions(
+            conversation: _conversation!,
+            viewerId: widget.viewerId,
+            onResolve: _showResolveDialog,
           ),
         Expanded(
           child: SupportChatThreadView(
@@ -104,6 +115,75 @@ class _ConversationBodyState extends ConsumerState<_ConversationBody> {
       ],
     );
   }
+
+  Future<void> _showResolveDialog() async {
+    final controller = TextEditingController();
+    final resolved = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Resolve Escalation'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Provide a resolution summary for this escalation:',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              decoration: const InputDecoration(
+                hintText: 'Resolution summary',
+              ),
+              maxLines: 3,
+              textCapitalization: TextCapitalization.sentences,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('dietitian_conversation_resolve_confirm'),
+            onPressed: controller.text.trim().isEmpty
+                ? null
+                : () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Resolve'),
+          ),
+        ],
+      ),
+    );
+
+    if (resolved != null && mounted) {
+      await _resolveEscalation(resolved);
+    }
+  }
+
+  Future<void> _resolveEscalation(String summary) async {
+    final controller = ref.read(
+      dietitianEscalationAuditControllerProvider.notifier,
+    );
+    try {
+      await controller.resolveEscalation(
+        conversationId: _conversation!.id,
+        dietitianUid: widget.viewerId,
+        resolutionSummary: summary,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showMessage(
+        'Escalation resolved.',
+        tone: FitTone.success,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showMessage(
+        friendlyErrorMessage(error, action: 'resolve escalation'),
+        tone: FitTone.danger,
+      );
+    }
+  }
 }
 
 /// Escalation context banner shown above the conversation.
@@ -111,14 +191,19 @@ class _EscalationContextBanner extends StatelessWidget {
   const _EscalationContextBanner({
     required this.reason,
     required this.escalatedAt,
+    required this.status,
   });
 
   final String reason;
   final DateTime? escalatedAt;
+  final SupportChatEscalationStatus status;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tone = supportChatEscalationStatusTone(status);
+    final label = supportChatEscalationStatusLabel(status);
+
     return Semantics(
       button: true,
       child: Material(
@@ -164,6 +249,12 @@ class _EscalationContextBanner extends StatelessWidget {
                     ),
                   ),
                 ],
+                const SizedBox(height: 8),
+                StatusChip(
+                  label: label,
+                  tone: tone,
+                  icon: supportChatEscalationStatusIcon(status),
+                ),
               ],
             ),
           ),
@@ -174,5 +265,46 @@ class _EscalationContextBanner extends StatelessWidget {
 
   String _formatDate(DateTime date) {
     return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+  }
+}
+
+/// Action buttons for the dietitian conversation: resolve and audit history.
+class _ConversationActions extends ConsumerWidget {
+  const _ConversationActions({
+    required this.conversation,
+    required this.viewerId,
+    required this.onResolve,
+  });
+
+  final SupportConversation conversation;
+  final String viewerId;
+  final Future<void> Function() onResolve;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        children: [
+          if (conversation.status != SupportChatEscalationStatus.resolved)
+            OutlinedButton.icon(
+              key: const Key('dietitian_conversation_resolve'),
+              onPressed: onResolve,
+              icon: const Icon(Icons.check_circle_rounded, size: 18),
+              label: const Text('Resolve Escalation'),
+            ),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            key: const Key('dietitian_conversation_audit'),
+            onPressed: () => context.push(
+              AppRoutes.dietitianEscalationAuditPath(conversation.id),
+              extra: conversation.clientId,
+            ),
+            icon: const Icon(Icons.history_rounded, size: 18),
+            label: const Text('Audit History'),
+          ),
+        ],
+      ),
+    );
   }
 }

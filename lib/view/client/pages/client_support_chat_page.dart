@@ -38,7 +38,6 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
   String? _sendError;
   bool _initializing = true;
   Object? _initError;
-
   @override
   void initState() {
     super.initState();

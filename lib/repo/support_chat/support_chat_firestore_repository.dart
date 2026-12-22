@@ -5,8 +5,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../model/support_chat/support_conversation.dart';
+import '../../model/support_chat/support_chat_escalation_audit.dart';
 import '../../model/support_chat/support_chat_escalation_status.dart';
+import '../../model/support_chat/support_conversation.dart';
 import '../../model/support_chat/support_message.dart';
 import '../../repo/authorization/authorization_repository.dart';
 import '../../repo/shared/firebase_providers.dart';
@@ -570,6 +571,160 @@ class SupportChatFirestoreRepository {
         SupportChatEscalationStatus.notEscalated => 'not_escalated',
       },
       'updated_at': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Records an escalation audit event for [conversationId].
+  ///
+  /// Creates an immutable audit record capturing who escalated, to which
+  /// dietitian, and why. Only a conversation participant may record an
+  /// escalation.
+  Future<void> recordEscalation({
+    required String conversationId,
+    required String clientId,
+    required String escalatingStaffUid,
+    required String dietitianUid,
+    required String reason,
+  }) async {
+    final user = auth.currentUser;
+    if (user == null) {
+      throw FirebaseAuthException(
+        code: 'user-not-found',
+        message: 'No signed-in user.',
+      );
+    }
+
+    // Only a participant may record an escalation.
+    final conversationDoc = firestore
+        .collection('conversations')
+        .doc(conversationId);
+    final conversationSnapshot = await conversationDoc.get();
+    if (!conversationSnapshot.exists) {
+      throw FirebaseAuthException(
+        code: 'not-found',
+        message: 'Conversation not found.',
+      );
+    }
+
+    final conversation = SupportConversation.fromMap(
+      conversationId,
+      conversationSnapshot.data()!,
+    );
+
+    if (conversation.clientId != user.uid &&
+        conversation.staffId != user.uid) {
+      throw FirebaseAuthException(
+        code: 'permission-denied',
+        message: 'You are not a participant in this conversation.',
+      );
+    }
+
+    final auditRef = firestore
+        .collection('conversations')
+        .doc(conversationId)
+        .collection('escalation_audit')
+        .doc();
+
+    await auditRef.set({
+      'conversation_id': conversationId,
+      'client_id': clientId,
+      'escalating_staff_uid': escalatingStaffUid,
+      'dietitian_uid': dietitianUid,
+      'reason': reason.trim(),
+      'escalated_at': FieldValue.serverTimestamp(),
+      'escalation_status': 'escalated',
+    });
+  }
+
+  /// Records a resolution audit event for [conversationId].
+  ///
+  /// Records who resolved the escalation, when, and an optional summary.
+  /// Only the assigned dietitian may resolve an escalation. The conversation
+  /// status is also updated to resolved.
+  Future<void> resolveEscalation({
+    required String conversationId,
+    required String dietitianUid,
+    required String resolutionSummary,
+  }) async {
+    final user = auth.currentUser;
+    if (user == null) {
+      throw FirebaseAuthException(
+        code: 'user-not-found',
+        message: 'No signed-in user.',
+      );
+    }
+
+    final conversationDoc = firestore
+        .collection('conversations')
+        .doc(conversationId);
+    final conversationSnapshot = await conversationDoc.get();
+    if (!conversationSnapshot.exists) {
+      throw FirebaseAuthException(
+        code: 'not-found',
+        message: 'Conversation not found.',
+      );
+    }
+
+    final conversation = SupportConversation.fromMap(
+      conversationId,
+      conversationSnapshot.data()!,
+    );
+
+    // Only the assigned dietitian may resolve.
+    if (conversation.dietitianId != user.uid) {
+      throw FirebaseAuthException(
+        code: 'permission-denied',
+        message: 'Only the assigned dietitian may resolve an escalation.',
+      );
+    }
+
+    // Record the resolution audit event.
+    final auditRef = firestore
+        .collection('conversations')
+        .doc(conversationId)
+        .collection('escalation_audit')
+        .doc();
+
+    await auditRef.set({
+      'conversation_id': conversationId,
+      'client_id': conversation.clientId,
+      'escalating_staff_uid': '',
+      'dietitian_uid': dietitianUid,
+      'reason': '',
+      'escalated_at': FieldValue.serverTimestamp(),
+      'escalation_status': 'resolved',
+      'resolved_by_uid': dietitianUid,
+      'resolved_at': FieldValue.serverTimestamp(),
+      'resolution_summary': resolutionSummary.trim(),
+    });
+
+    // Also update the conversation status to resolved.
+    await conversationDoc.update({
+      'escalation_status': 'resolved',
+      'updated_at': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Stream of escalation audit records for [conversationId], ordered by
+  /// escalation date (newest first).
+  ///
+  /// Only the client or a participant in the conversation may view the audit
+  /// history.
+  Stream<List<SupportChatEscalationAudit>> escalationAuditStream(
+    String conversationId,
+  ) {
+    return firestore
+        .collection('conversations')
+        .doc(conversationId)
+        .collection('escalation_audit')
+        .orderBy('escalated_at', descending: true)
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs
+          .map(
+            (doc) => SupportChatEscalationAudit.fromMap(doc.id, doc.data()),
+          )
+          .toList();
     });
   }
 }

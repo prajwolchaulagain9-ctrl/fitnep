@@ -150,6 +150,9 @@ String? permissionForRoute(String path) {
   if (path == '/dietitian/escalated-requests') {
     return 'view_assigned_client_records';
   }
+  if (path.startsWith('/dietitian/escalation-audit/')) {
+    return 'view_assigned_client_records';
+  }
   if (path.startsWith('/dietitian/chat/')) {
     return 'use_support_chat';
   }

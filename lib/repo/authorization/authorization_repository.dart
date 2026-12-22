@@ -301,6 +301,48 @@ class AuthorizationRepository {
     return true;
   }
 
+  /// Server-side authorization check for viewing escalation audit history.
+  ///
+  /// Returns `true` only when the viewer's account (from the server) is
+  /// active, has role staff, dietitian or admin, and is assigned to
+  /// [clientId] on the server.
+  Future<bool> canViewEscalationAudit({
+    required String clientId,
+    required String viewerId,
+  }) async {
+    final account = await current();
+
+    if (account.role != FitNepRole.staff &&
+        account.role != FitNepRole.dietitian &&
+        account.role != FitNepRole.admin) {
+      return false;
+    }
+    if (!account.isActive) return false;
+
+    final assigned = await assignedClients();
+    return assigned.clients.any((c) => c.id == clientId);
+  }
+
+  /// Server-side authorization check for resolving an escalation.
+  ///
+  /// Returns `true` only when the viewer's account (from the server) is
+  /// active, has role dietitian, and is assigned to [clientId] on the server.
+  /// Staff and admin roles may not resolve escalations — only the assigned
+  /// dietitian may do so.
+  Future<bool> canResolveEscalation({
+    required String clientId,
+    required String viewerId,
+  }) async {
+    final account = await current();
+
+    // Only a dietitian may resolve an escalation.
+    if (account.role != FitNepRole.dietitian) return false;
+    if (!account.isActive) return false;
+
+    final assigned = await assignedClients();
+    return assigned.clients.any((c) => c.id == clientId);
+  }
+
   Stream<FitNepAccount?> watchAccount(String uid) => firestore
       .collection('account_access')
       .doc(uid)
