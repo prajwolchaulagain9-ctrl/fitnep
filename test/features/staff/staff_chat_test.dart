@@ -14,6 +14,27 @@ const _send = Key('staff_chat_send');
 const _sendError = Key('staff_chat_send_error');
 
 void main() {
+  testWidgets('groups quick replies and returns to the latest message', (
+    tester,
+  ) async {
+    final server = FakeSupportChatServer()
+      ..pages = {
+        null: (
+          [for (var i = 0; i < 30; i++) chatText('m$i', 'Reply $i')],
+          null,
+        ),
+      };
+    await _open(tester, server);
+    expect(find.text('Reply 29'), findsOneWidget);
+    expect(find.textContaining('Asha Sharma ·'), findsNothing);
+    await tester.drag(find.byType(ListView), const Offset(0, 480));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Jump to latest message'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reply 29'), findsOneWidget);
+    expect(find.byTooltip('Jump to latest message'), findsNothing);
+  });
+
   testWidgets('shows the server order, each sender and older messages', (
     tester,
   ) async {

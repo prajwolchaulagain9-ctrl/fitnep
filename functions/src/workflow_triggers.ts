@@ -62,6 +62,8 @@ export function createNotificationWorkflowTriggers(
         if (snapshot === undefined) return;
         await runWorkflow("task assignment", async () => {
           const data = snapshot.data();
+          // Follow-ups write direct notifications atomically and queues have no individual recipient.
+          if (data.kind === "follow_up") return;
           await workflows.taskAssigned(actorFrom(data), {
             taskId: event.params.taskId,
             assigneeId: requiredField(data, ["assignee_id", "assigneeId"]),

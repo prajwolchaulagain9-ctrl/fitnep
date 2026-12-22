@@ -108,9 +108,9 @@ class _FitTab extends StatelessWidget {
           child: TextButton(
             onPressed: onPressed,
             style: TextButton.styleFrom(
-              backgroundColor: selected ? colors.primaryContainer : null,
+              backgroundColor: selected ? colors.primary : null,
               foregroundColor: selected
-                  ? colors.primary
+                  ? colors.onPrimary
                   : colors.onSurfaceVariant,
               minimumSize: const Size(0, 56),
               padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),

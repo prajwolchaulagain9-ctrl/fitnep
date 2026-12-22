@@ -20,6 +20,7 @@
     "test:rbac:emulator": "npm run build:test && node --test --experimental-test-isolation=none --test-concurrency=1 .test-build/test/rbac_emulator.test.js",
     "test:meal-adherence:emulator": "npm run build:test && node --test --experimental-test-isolation=none --test-concurrency=1 .test-build/test/meal_adherence_emulator.test.js",
     "start": "node lib/server.js",
+    "local:start": "node lib/local_dev_server.js",
     "test:email": "npm run build:test && node --test .test-build/test/email_delivery.test.js",
     "test:day1:emulator": "npm run build:test && node --test --experimental-test-isolation=none --test-concurrency=1 .test-build/test/audit_session_emulator.test.js"
   },
