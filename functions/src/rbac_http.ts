@@ -281,8 +281,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   // Support Chat (Phase B4): the client and assigned staff; the service checks every request.
   const supportChat = () => { const db = store().firestore; return new SupportChatMessageService(db, new FirestoreAuditWriter(db)); };
   router.post("/support-chat/unread", wrap(async (request, response) => {
-    const unread_client_ids = await supportChat().unreadForStaff(actor(response), request.body);
-    response.set("Cache-Control", "no-store").json({ data: { unread_client_ids } });
+    const data = await supportChat().inboxForStaff(actor(response), request.body, response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data });
   }));
   router.get("/support-chat/:clientId", wrap(async (request, response) => {
     const state = await supportChat().state(actor(response), identifier(request.params.clientId),

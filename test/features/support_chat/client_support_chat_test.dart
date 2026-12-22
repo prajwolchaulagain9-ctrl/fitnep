@@ -31,6 +31,7 @@ import '../../support/support_chat_server.dart';
 const _input = Key('client_chat_input');
 const _send = Key('client_chat_send');
 const _attachments = Key('client_chat_attachments');
+const _camera = Key('client_chat_camera');
 const _emergency = Key('client_chat_emergency');
 const _sharingOff = Key('client_chat_sharing_off');
 
@@ -41,12 +42,15 @@ FakeSupportChatServer _clientServer() => FakeSupportChatServer(
 );
 
 class _AttachmentPicker extends SupportChatAttachmentPicker {
-  _AttachmentPicker() : super(ImagePicker());
+  _AttachmentPicker({this.cameraAvailable = true, this.cameraPhoto})
+    : super(ImagePicker());
 
+  final bool cameraAvailable;
+  final String? cameraPhoto;
   final choices = <SupportChatAttachmentSource>[];
 
   @override
-  bool get supportsCamera => true;
+  bool get supportsCamera => cameraAvailable;
 
   @override
   Future<SupportChatAttachmentDraft?> pick(
@@ -55,7 +59,7 @@ class _AttachmentPicker extends SupportChatAttachmentPicker {
     choices.add(source);
     final name = switch (source) {
       SupportChatAttachmentSource.photos => 'Meal.png',
-      SupportChatAttachmentSource.camera => null,
+      SupportChatAttachmentSource.camera => cameraPhoto,
       SupportChatAttachmentSource.pdf => 'Care notes.pdf',
     };
     if (name == null) return null;
@@ -450,31 +454,86 @@ void main() {
     },
   );
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('the ${mode.name} attachment tray fits at 320 px and 2x text', (
+  testWidgets('camera shortcut picks a photo for preview', (tester) async {
+    final server = _clientServer();
+    final picker = _AttachmentPicker(cameraPhoto: 'Camera photo.png');
+    await _open(tester, server, attachmentPicker: picker);
+
+    await tester.tap(find.byKey(_camera));
+    await tester.pumpAndSettle();
+
+    expect(picker.choices, [SupportChatAttachmentSource.camera]);
+    expect(find.text('Camera photo.png'), findsOneWidget);
+    expect(find.byKey(_camera), findsNothing);
+    expect(find.byTooltip('Preview attachment'), findsOneWidget);
+    expect(server.attachments, isEmpty);
+    expect(server.sent, isEmpty);
+  });
+
+  testWidgets('camera shortcut is hidden on unsupported platforms', (
+    tester,
+  ) async {
+    await _open(
       tester,
-    ) async {
-      tester.view.physicalSize = const Size(320, 640);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await _open(
-        tester,
-        _clientServer(),
-        mode: mode,
-        textScale: 2,
-        attachmentPicker: _AttachmentPicker(),
-      );
-      await tester.tap(find.byKey(_attachments));
-      await tester.pumpAndSettle();
-      for (final label in ['Photos', 'Camera', 'Files']) {
-        expect(find.text(label).hitTestable(), findsOneWidget);
-      }
-      await tester.tap(find.byKey(_input));
-      await tester.pumpAndSettle();
-      expect(find.text('Files'), findsNothing);
-      expect(tester.testTextInput.isVisible, isTrue);
-      expect(tester.takeException(), isNull);
-    });
+      _clientServer(),
+      attachmentPicker: _AttachmentPicker(cameraAvailable: false),
+    );
+    expect(find.byKey(_camera), findsNothing);
+    expect(find.byKey(_input), findsOneWidget);
+    expect(find.byKey(_attachments), findsOneWidget);
+  });
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets(
+      'the ${mode.name} composer and tray fit at 320 px and 2x text',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await _open(
+          tester,
+          _clientServer(),
+          mode: mode,
+          textScale: 2,
+          attachmentPicker: _AttachmentPicker(),
+        );
+        final input = find.byKey(_input);
+        final camera = find.byKey(_camera);
+        final record = find.byTooltip('Record voice message');
+        expect(camera.hitTestable(), findsOneWidget);
+        expect(record.hitTestable(), findsOneWidget);
+        final emptyInput = tester.getRect(input);
+        expect(tester.getRect(camera).left, greaterThan(emptyInput.right));
+        expect(tester.getSize(camera).shortestSide, greaterThanOrEqualTo(48));
+
+        await tester.enterText(input, 'Hello 👋');
+        await tester.pumpAndSettle();
+        expect(camera, findsNothing);
+        expect(record, findsNothing);
+        expect(tester.getSize(input).width, greaterThan(emptyInput.width));
+        final sendFinder = find.byKey(_send);
+        expect(sendFinder.hitTestable(), findsOneWidget);
+        final send = tester.widget<IconButton>(sendFinder);
+        final colors = Theme.of(tester.element(input)).colorScheme;
+        expect(send.style!.backgroundColor!.resolve({}), colors.primary);
+
+        await tester.enterText(input, '');
+        await tester.pumpAndSettle();
+        expect(camera.hitTestable(), findsOneWidget);
+        expect(record.hitTestable(), findsOneWidget);
+
+        await tester.tap(find.byKey(_attachments));
+        await tester.pumpAndSettle();
+        for (final label in ['Photos', 'Camera', 'Files']) {
+          expect(find.text(label).hitTestable(), findsOneWidget);
+        }
+        await tester.tap(find.byKey(_input));
+        await tester.pumpAndSettle();
+        expect(find.text('Files'), findsNothing);
+        expect(tester.testTextInput.isVisible, isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets(
@@ -813,6 +872,24 @@ void main() {
       await chat.loadOlder();
       expect(shown(container), ['m1', 'm2', 'm3', 'm4', 'm5']);
     });
+
+    test(
+      'refresh keeps loaded history while replacing withdrawn records',
+      () async {
+        final server = FakeSupportChatServer()
+          ..pages = {
+            null: ([chatText('latest', 'Latest')], 'older'),
+            'older': ([chatText('first', 'First'), chatPhoto('photo-1')], null),
+          };
+        final (container, chat) = await start(server);
+        await chat.loadOlder();
+        expect(shown(container), ['first', 'message-of-photo-1', 'latest']);
+
+        server.pages['older'] = ([chatText('first', 'First')], null);
+        await chat.refresh();
+        expect(shown(container), ['first', 'latest']);
+      },
+    );
 
     test('a message already shown is never added twice', () async {
       final server = FakeSupportChatServer()

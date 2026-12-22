@@ -169,6 +169,34 @@ void main() {
     );
   });
 
+  testWidgets(
+    'a refresh removes a hidden meal-photo quote and keeps the draft',
+    (tester) async {
+      final server = FakeSupportChatServer()
+        ..pages = {
+          null: ([chatPhoto('photo-1'), chatText('m1', 'Client update')], null),
+        };
+      await _open(tester, server);
+      await tester.drag(find.text('View meal photo'), const Offset(180, 0));
+      await tester.pumpAndSettle();
+      final quote = find.byKey(const Key('staff_chat_reply_draft'));
+      expect(quote, findsOneWidget);
+
+      await tester.enterText(find.byKey(_input), 'I can help with that');
+      server.pages[null] = ([chatText('m1', 'Client update')], null);
+      await tester.tap(find.byTooltip('Refresh chat'));
+      await tester.pumpAndSettle();
+      expect(quote, findsNothing);
+      expect(find.text('View meal photo'), findsNothing);
+      expect(find.text('I can help with that'), findsOneWidget);
+
+      await tester.tap(find.byKey(_send));
+      await tester.pumpAndSettle();
+      expect(server.sent.single['text'], 'I can help with that');
+      expect(server.sent.single['reply_to_message_id'], isNull);
+    },
+  );
+
   for (final status in [403, 500]) {
     testWidgets('returning to the app hides messages unless access is '
         'confirmed ($status)', (tester) async {

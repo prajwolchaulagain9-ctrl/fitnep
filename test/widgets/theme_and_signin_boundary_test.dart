@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/view/app.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/view/theme/app_tokens.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
@@ -101,17 +102,22 @@ void main() {
   );
 
   test('FitNep palettes keep text and controls readable in both modes', () {
-    expect(AppTheme.light.scaffoldBackgroundColor, const Color(0xFFF7F7F0));
-    expect(AppTheme.light.colorScheme.primary, const Color(0xFF4D5D34));
-    expect(AppTheme.dark.scaffoldBackgroundColor, const Color(0xFF131E19));
-    expect(AppTheme.dark.colorScheme.primary, const Color(0xFF88E0B8));
+    expect(AppTheme.light.scaffoldBackgroundColor, const Color(0xFFF5F5EC));
+    expect(AppTheme.light.colorScheme.primary, const Color(0xFF52613B));
+    expect(AppTheme.dark.scaffoldBackgroundColor, const Color(0xFF181A19));
+    expect(AppTheme.dark.colorScheme.primary, const Color(0xFFB1C5B5));
     expect(
       AppTheme.light.colorScheme.primaryContainer,
-      const Color(0xFFE7EBD7),
+      const Color(0xFFE9EDDC),
     );
-    expect(AppTheme.dark.colorScheme.primaryContainer, const Color(0xFF263F35));
-    expect(AppTheme.light.cardTheme.color, const Color(0xFFFDFCF7));
-    expect(AppTheme.dark.cardTheme.color, const Color(0xFF192C25));
+    expect(AppTheme.dark.colorScheme.primaryContainer, const Color(0xFF2B332E));
+    expect(AppTheme.light.cardTheme.color, const Color(0xFFFBFAF5));
+    expect(AppTheme.dark.cardTheme.color, const Color(0xFF222423));
+    expect(
+      AppTheme.dark.bottomSheetTheme.backgroundColor,
+      const Color(0xFF222423),
+    );
+    expect(AppTheme.dark.dialogTheme.backgroundColor, const Color(0xFF222423));
     double contrast(Color a, Color b) {
       final x = a.computeLuminance(), y = b.computeLuminance();
       return (x > y ? (x + .05) / (y + .05) : (y + .05) / (x + .05));
@@ -119,12 +125,42 @@ void main() {
 
     for (final theme in [AppTheme.light, AppTheme.dark]) {
       final c = theme.colorScheme;
+      final cardShape = theme.cardTheme.shape! as RoundedRectangleBorder;
+      expect(cardShape.borderRadius, AppRadius.card);
+      expect(cardShape.side.color, c.outlineVariant);
+      expect(
+        contrast(cardShape.side.color, theme.cardTheme.color!),
+        lessThan(1.5),
+      );
       expect(contrast(c.onSurface, c.surface), greaterThanOrEqualTo(4.5));
       final input = theme.inputDecorationTheme;
+      final idleFill = WidgetStateProperty.resolveAs(input.fillColor!, {});
+      expect(contrast(c.outline, idleFill), greaterThanOrEqualTo(3));
+      expect(contrast(c.onSurfaceVariant, idleFill), greaterThanOrEqualTo(4.5));
+      final focusedLabel = WidgetStateProperty.resolveAs(
+        input.floatingLabelStyle!,
+        {WidgetState.focused},
+      );
       final focusedFill = WidgetStateProperty.resolveAs(input.fillColor!, {
         WidgetState.focused,
       });
+      expect(
+        contrast(focusedLabel.color!, focusedFill),
+        greaterThanOrEqualTo(4.5),
+      );
       expect(contrast(c.onSurface, focusedFill), greaterThanOrEqualTo(4.5));
+      final selection = theme.textSelectionTheme;
+      final highlightedFill = Color.alphaBlend(
+        selection.selectionColor!,
+        focusedFill,
+      );
+      expect(contrast(c.onSurface, highlightedFill), greaterThanOrEqualTo(4.5));
+      expect(
+        contrast(selection.cursorColor!, focusedFill),
+        greaterThanOrEqualTo(3),
+      );
+      final hoveredFill = Color.alphaBlend(input.hoverColor!, idleFill);
+      expect(contrast(c.outline, hoveredFill), greaterThanOrEqualTo(3));
       expect(
         contrast(c.onSurfaceVariant, focusedFill),
         greaterThanOrEqualTo(4.5),
@@ -133,7 +169,11 @@ void main() {
         contrast(input.focusedBorder!.borderSide.color, focusedFill),
         greaterThanOrEqualTo(3),
       );
-      expect(contrast(c.error, focusedFill), greaterThanOrEqualTo(3));
+      expect(contrast(c.error, focusedFill), greaterThanOrEqualTo(4.5));
+      expect(
+        contrast(c.onSurface, theme.cardTheme.color!),
+        greaterThanOrEqualTo(4.5),
+      );
       expect(
         contrast(c.primary, c.tertiaryContainer),
         greaterThanOrEqualTo(4.5),
@@ -222,10 +262,16 @@ void main() {
               body: Column(
                 children: [
                   const TextField(
-                    decoration: InputDecoration(labelText: 'Name'),
+                    decoration: InputDecoration(
+                      labelText: 'Name',
+                      prefixIcon: Icon(Icons.person_outline),
+                    ),
                   ),
                   TextFormField(
-                    decoration: const InputDecoration(labelText: 'Email'),
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      prefixIcon: Icon(Icons.email_outlined),
+                    ),
                     forceErrorText: 'Enter a valid email',
                   ),
                 ],
@@ -242,12 +288,27 @@ void main() {
           WidgetState.focused,
         });
         expect(focusedFill, isNot(idleFill));
+        Color? iconColor(IconData icon) =>
+            IconTheme.of(tester.element(find.byIcon(icon))).color;
+        final colors = theme.colorScheme;
         expect(name, paints..rrect(color: idleFill));
+        expect(iconColor(Icons.person_outline), colors.onSurfaceVariant);
 
         await tester.tap(name);
         await tester.enterText(find.byType(TextField).first, 'FitNep');
         await tester.pumpAndSettle();
-        expect(name, paints..rrect(color: focusedFill));
+        expect(
+          name,
+          paints
+            ..rrect(color: focusedFill)
+            ..path(color: colors.primary),
+        );
+        expect(iconColor(Icons.person_outline), colors.primary);
+        final editor = tester.widget<EditableText>(
+          find.byType(EditableText).first,
+        );
+        expect(editor.cursorColor, colors.primary);
+        expect(editor.selectionColor, theme.textSelectionTheme.selectionColor);
 
         await tester.tap(email);
         await tester.pumpAndSettle();
@@ -258,6 +319,8 @@ void main() {
             ..path(color: theme.colorScheme.error),
         );
         expect(name, paints..rrect(color: idleFill));
+        expect(iconColor(Icons.person_outline), colors.onSurfaceVariant);
+        expect(iconColor(Icons.email_outlined), colors.error);
         expect(find.text('Enter a valid email'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },

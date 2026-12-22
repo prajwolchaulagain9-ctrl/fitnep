@@ -90,6 +90,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   String? _sendError;
   bool _sending = false;
   int _refreshes = 0;
+  bool _refreshFromToolbar = false;
 
   SupportChatTarget get _target =>
       (clientId: widget.clientId, viewerId: widget.viewerId);
@@ -229,10 +230,15 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   Future<void> _refresh({
     bool quiet = false,
     bool hideOnFailure = false,
+    bool fromToolbar = false,
   }) async {
-    // Sending checks access and refreshes by itself.
-    if (_sending) return;
-    setState(() => _refreshes++);
+    // Sending checks access and refreshes by itself. A staff access recheck
+    // can supersede a foreground refresh when the app resumes.
+    if (_sending || (_refreshes > 0 && !hideOnFailure)) return;
+    setState(() {
+      _refreshes++;
+      if (fromToolbar) _refreshFromToolbar = true;
+    });
     try {
       await _controller.refresh(hideOnFailure: hideOnFailure);
     } catch (error) {
@@ -242,7 +248,12 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         tone: FitTone.danger,
       );
     } finally {
-      if (mounted) setState(() => _refreshes--);
+      if (mounted) {
+        setState(() {
+          _refreshes--;
+          if (_refreshes == 0) _refreshFromToolbar = false;
+        });
+      }
     }
   }
 
@@ -378,7 +389,18 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
 
   @override
   Widget build(BuildContext context) {
-    final thread = ref.watch(supportChatControllerProvider(_target));
+    final threadProvider = supportChatControllerProvider(_target);
+    final thread = ref.watch(threadProvider);
+    ref.listen(threadProvider, (_, next) {
+      final reply = _replyTo;
+      if (reply == null) return;
+      final data = next.asData?.value;
+      if (next.hasError ||
+          (data != null &&
+              !data.messages.any((message) => message.id == reply.messageId))) {
+        _replyTo = null;
+      }
+    });
     final outboxProvider = supportMessageQueueControllerProvider(
       widget.viewerId,
     );
@@ -443,8 +465,12 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
             ),
           IconButton(
             tooltip: 'Refresh chat',
-            onPressed: _refreshes > 0 || _sending ? null : _refresh,
-            icon: const Icon(LucideIcons.refreshCw, size: 20),
+            onPressed: _refreshes > 0 || _sending
+                ? null
+                : () => _refresh(fromToolbar: true),
+            icon: _refreshFromToolbar
+                ? const FitSpinner(semanticsLabel: 'Refreshing chat')
+                : const Icon(LucideIcons.refreshCw, size: 20),
           ),
         ],
       ),

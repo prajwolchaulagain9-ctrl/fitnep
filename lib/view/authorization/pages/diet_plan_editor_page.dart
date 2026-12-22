@@ -327,7 +327,9 @@ class _DietPlanEditorPageState extends ConsumerState<DietPlanEditorPage> {
         ),
         const SizedBox(height: 12),
         AnimatedSwitcher(
-          duration: AppMotion.fast,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : AppMotion.fast,
           child: Column(
             key: ValueKey(day.number),
             crossAxisAlignment: CrossAxisAlignment.stretch,

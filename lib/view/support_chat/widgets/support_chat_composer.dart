@@ -10,6 +10,7 @@ import '../../../model/support_chat/support_chat_message.dart';
 import '../../../repo/support_chat/support_chat_attachment_picker.dart';
 import '../../../repo/support_chat/support_chat_voice_recorder.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../theme/app_theme.dart';
 import 'support_chat_file_card.dart';
 import 'support_chat_reply.dart';
 
@@ -102,6 +103,7 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
 
   Future<void> _pick(SupportChatAttachmentSource source) async {
     if (_picking || widget.sending) return;
+    if (source == SupportChatAttachmentSource.camera) _textFocus.unfocus();
     setState(() => _picking = true);
     try {
       final file = await ref
@@ -213,6 +215,20 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
   Widget build(BuildContext context) {
     final canPick = !_picking && !widget.sending;
     final colors = Theme.of(context).colorScheme;
+    final cameraAvailable = ref
+        .watch(supportChatAttachmentPickerProvider)
+        .supportsCamera;
+    ButtonStyle shortcutStyle({bool active = false}) => IconButton.styleFrom(
+      minimumSize: const Size.square(AppSizes.tapTarget),
+      shape: const CircleBorder(),
+      side: BorderSide(color: colors.outlineVariant),
+      backgroundColor: active
+          ? colors.primaryContainer
+          : colors.surfaceContainerLow,
+      foregroundColor: active ? colors.primary : colors.onSurfaceVariant,
+      disabledBackgroundColor: colors.surfaceContainerLow,
+      disabledForegroundColor: colors.onSurface.withValues(alpha: .38),
+    );
     return PopScope(
       canPop: !_trayOpen && _recordingTimer == null,
       onPopInvokedWithResult: (didPop, _) {
@@ -253,45 +269,34 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
               builder: (context, value, _) {
                 final length = supportChatMessageLength(value.text);
                 final tooLong = length > maxSupportChatMessageLength;
-                final number = NumberFormat.decimalPattern();
-                final showMic =
-                    supportsChatRecording &&
-                    length == 0 &&
-                    _selectedFile == null;
+                final emptyDraft = length == 0 && _selectedFile == null;
+                final showMic = supportsChatRecording && emptyDraft;
                 return Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  spacing: AppSpacing.xxs,
+                  crossAxisAlignment: tooLong
+                      ? CrossAxisAlignment.start
+                      : CrossAxisAlignment.end,
+                  spacing: AppSpacing.xs,
                   children: [
-                    IconButton(
+                    IconButton.filledTonal(
                       key: _key('attachments'),
                       tooltip: _trayOpen ? 'Show keyboard' : 'Add attachment',
                       isSelected: _trayOpen,
                       onPressed: canPick ? _toggleTray : null,
+                      style: shortcutStyle(active: _trayOpen),
                       icon: const Icon(Icons.add_rounded),
                       selectedIcon: const Icon(Icons.keyboard_alt_outlined),
                     ),
-                    Expanded(
-                      child: TextField(
-                        key: _key('input'),
-                        controller: widget.text,
-                        focusNode: _textFocus,
-                        enabled: !widget.sending && !_picking,
-                        minLines: 1,
-                        maxLines: 4,
-                        textCapitalization: TextCapitalization.sentences,
-                        decoration: InputDecoration(
-                          hintText: widget.ownChat
-                              ? 'Write a message'
-                              : 'Write a reply',
-                          errorMaxLines: 4,
-                          errorText: tooLong
-                              ? 'Too long: ${number.format(length)} of '
-                                    '${number.format(maxSupportChatMessageLength)} '
-                                    'characters.'
-                              : null,
-                        ),
+                    Expanded(child: _messageField(tooLong ? length : null)),
+                    if (cameraAvailable && emptyDraft && !widget.sending)
+                      IconButton.filledTonal(
+                        key: _key('camera'),
+                        tooltip: 'Take a photo',
+                        onPressed: canPick
+                            ? () => _pick(SupportChatAttachmentSource.camera)
+                            : null,
+                        style: shortcutStyle(),
+                        icon: const Icon(Icons.photo_camera_outlined),
                       ),
-                    ),
                     if (widget.sending)
                       const SizedBox.square(
                         dimension: AppSizes.tapTarget,
@@ -304,8 +309,9 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
                         key: _key(showMic ? 'record' : 'send'),
                         style: IconButton.styleFrom(
                           minimumSize: const Size.square(AppSizes.tapTarget),
-                          backgroundColor: colors.tertiary,
-                          foregroundColor: colors.onTertiary,
+                          shape: const CircleBorder(),
+                          backgroundColor: colors.primary,
+                          foregroundColor: colors.onPrimary,
                           disabledBackgroundColor:
                               colors.surfaceContainerHighest,
                           disabledForegroundColor: colors.onSurfaceVariant,
@@ -325,7 +331,7 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
                             ? null
                             : widget.onSend,
                         icon: Icon(
-                          showMic ? LucideIcons.mic : LucideIcons.arrowUp,
+                          showMic ? LucideIcons.mic : Icons.send_rounded,
                           size: AppSizes.icon,
                         ),
                       ),
@@ -342,15 +348,53 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
                 ? Padding(
                     padding: const EdgeInsets.only(top: AppSpacing.sm),
                     child: _AttachmentTray(
-                      cameraAvailable: ref
-                          .watch(supportChatAttachmentPickerProvider)
-                          .supportsCamera,
+                      cameraAvailable: cameraAvailable,
                       onPick: canPick ? _pick : null,
                     ),
                   )
                 : const SizedBox.shrink(),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _messageField(int? invalidLength) {
+    final colors = Theme.of(context).colorScheme;
+    OutlineInputBorder rounded(Color color, {double width = 1}) =>
+        AppTheme.fieldBorder(color, width: width, borderRadius: AppRadius.hero);
+    String? error;
+    if (invalidLength != null) {
+      final number = NumberFormat.decimalPattern();
+      error =
+          'Too long: ${number.format(invalidLength)} of '
+          '${number.format(maxSupportChatMessageLength)} characters.';
+    }
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: AppSizes.tapTarget),
+      child: TextField(
+        key: _key('input'),
+        controller: widget.text,
+        focusNode: _textFocus,
+        enabled: !widget.sending && !_picking,
+        minLines: 1,
+        maxLines: 4,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(
+          hintText: widget.ownChat ? 'Write a message' : 'Write a reply',
+          hintMaxLines: 1,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.md,
+          ),
+          enabledBorder: rounded(colors.outline),
+          focusedBorder: rounded(colors.primary, width: 2),
+          disabledBorder: rounded(colors.outlineVariant),
+          errorBorder: rounded(colors.error),
+          focusedErrorBorder: rounded(colors.error, width: 2),
+          errorMaxLines: 4,
+          errorText: error,
+        ),
       ),
     );
   }

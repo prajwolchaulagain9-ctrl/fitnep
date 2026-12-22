@@ -6,7 +6,7 @@ import '../../support_chat/widgets/support_chat_thread_view.dart';
 import '../widgets/staff_client_directory.dart';
 
 /// The staff Chat tab: pick an assigned client to open their Support Chat.
-/// The directory shows an unread indicator without opening message history.
+/// The inbox shows the latest shared message and the unread client count.
 class StaffChatPage extends StatelessWidget {
   const StaffChatPage({super.key});
 

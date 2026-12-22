@@ -1269,6 +1269,7 @@ void main() {
     addTearDown(tester.view.resetPadding);
 
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      final reducedMotion = mode == ThemeMode.dark;
       final navigated = <ClientTab>[];
       await tester.pumpWidget(
         ProviderScope(
@@ -1278,8 +1279,10 @@ void main() {
             darkTheme: AppTheme.dark,
             themeMode: mode,
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: const TextScaler.linear(2)),
+              data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(2),
+                disableAnimations: reducedMotion,
+              ),
               child: child!,
             ),
             home: Scaffold(
@@ -1302,8 +1305,32 @@ void main() {
       expect((surface.decoration as BoxDecoration).color, colors.surface);
       final home = find.widgetWithText(TextButton, 'Home');
       final style = tester.widget<TextButton>(home).style!;
-      expect(style.foregroundColor!.resolve({}), colors.onPrimary);
-      expect(style.backgroundColor!.resolve({}), colors.primary);
+      expect(
+        style.animationDuration,
+        reducedMotion ? Duration.zero : AppMotion.fast,
+      );
+      final ink = style.foregroundColor!.resolve({})!;
+      final fill = style.backgroundColor!.resolve({})!;
+      expect(
+        ink,
+        mode == ThemeMode.dark ? const Color(0xFFC2D1C5) : colors.onPrimary,
+      );
+      expect(
+        fill,
+        mode == ThemeMode.dark ? const Color(0xFF2B332E) : colors.primary,
+      );
+      final pressedFill = Color.alphaBlend(
+        style.overlayColor!.resolve({WidgetState.pressed})!,
+        fill,
+      );
+      final luminances = [
+        ink.computeLuminance(),
+        pressedFill.computeLuminance(),
+      ]..sort();
+      expect(
+        (luminances.last + .05) / (luminances.first + .05),
+        greaterThanOrEqualTo(4.5),
+      );
       for (final label in ['Pro', 'Store', 'Tools', 'Notifications']) {
         expect(find.text(label), findsNothing);
       }
@@ -1321,6 +1348,7 @@ void main() {
       }
       expect(navigated, ClientTab.values.skip(1).toList());
       expect(tester.getBottomLeft(home).dy, lessThanOrEqualTo(640 - 24));
+      expect(tester.getSize(home).shortestSide, greaterThanOrEqualTo(48));
       expect(tester.takeException(), isNull);
     }
   });

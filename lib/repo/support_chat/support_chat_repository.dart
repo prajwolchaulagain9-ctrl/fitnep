@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/shared/support_chat_text.dart';
+import '../../model/support_chat/staff_chat_summary.dart';
 import '../../model/support_chat/support_chat_attachment_draft.dart';
 import '../../model/support_chat/support_chat_message.dart';
 import '../shared/api_client.dart';
@@ -17,8 +18,7 @@ final supportChatRepositoryProvider = Provider<SupportChatRepository>(
 
 /// The Support Chat API, for the client and their assigned staff. The server
 /// checks the reader, the care team, the client's consent and the unlock on
-/// every request, and records each read, so a chat is loaded only when someone
-/// opens it.
+/// every request and audits reads of message content.
 class SupportChatRepository {
   SupportChatRepository(this._dio);
 
@@ -125,27 +125,48 @@ class SupportChatRepository {
     return message;
   }, action: 'send the attachment');
 
-  Future<Set<String>> staffUnread({
+  Future<Map<String, StaffChatSummary>> staffInbox({
     required String viewerId,
     required List<String> clientIds,
   }) => _request(viewerId, viewerId, () async {
-    final result = <String>{};
+    final result = <String, StaffChatSummary>{};
     for (var i = 0; i < clientIds.length; i += 25) {
       final batch = clientIds.skip(i).take(25).toList(growable: false);
       final response = await _dio.post<Object?>(
         'support-chat/unread',
-        data: {'client_ids': batch},
+        data: {'client_ids': batch, 'include_summaries': true},
         options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
       );
-      final ids = _data(response.data)['unread_client_ids'];
-      if (ids is! List ||
-          ids.any((id) => id is! String || !batch.contains(id))) {
-        throw const FormatException('Invalid Support Chat unread status.');
+      final data = _data(response.data);
+      if (!data.containsKey('summaries')) {
+        // An older backend can still provide an unread dot during rollout.
+        final ids = data['unread_client_ids'];
+        if (ids is! List ||
+            ids.any((id) => id is! String || !batch.contains(id))) {
+          throw const FormatException('Invalid Support Chat unread status.');
+        }
+        for (final id in ids.cast<String>()) {
+          result[id] = const StaffChatSummary(unreadCount: null);
+        }
+        continue;
       }
-      result.addAll(ids.cast<String>());
+      final summaries = data['summaries'];
+      if (summaries is! List) {
+        throw const FormatException('Invalid Support Chat inbox.');
+      }
+      for (final summary in summaries) {
+        if (summary is! Map ||
+            summary['client_id'] is! String ||
+            !batch.contains(summary['client_id'])) {
+          throw const FormatException('Invalid Support Chat inbox client.');
+        }
+        result[summary['client_id'] as String] = StaffChatSummary.fromJson(
+          summary,
+        );
+      }
     }
     return result;
-  }, action: 'check unread chats');
+  }, action: 'load the chat inbox');
 
   Future<SupportChatReceipts> syncReceipts(
     String clientId, {

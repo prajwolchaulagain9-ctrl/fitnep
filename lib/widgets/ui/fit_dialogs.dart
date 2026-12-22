@@ -213,7 +213,9 @@ extension FitMessages on ScaffoldMessengerState {
     final icon = switch (tone) {
       FitTone.success => Icons.check_circle_outline_rounded,
       FitTone.danger || FitTone.warning => Icons.error_outline_rounded,
-      FitTone.info || FitTone.brand => Icons.info_outline_rounded,
+      FitTone.info ||
+      FitTone.brand ||
+      FitTone.review => Icons.info_outline_rounded,
       FitTone.neutral || null => null,
     };
     hideCurrentSnackBar();

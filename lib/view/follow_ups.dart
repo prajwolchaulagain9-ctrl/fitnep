@@ -24,23 +24,7 @@ class AddFollowUp extends ConsumerWidget {
   final bool chat, compact;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    Future<void> open() async {
-      final uid = ref.read(routeSessionProvider).value?.uid;
-      if (uid == null) return;
-      final saved = await showFitSheet<bool>(
-        context,
-        maxWidth: 560,
-        showDragHandle: false,
-        shape: const RoundedRectangleBorder(
-          borderRadius: AppRadius.followUpSheet,
-        ),
-        builder: (_) => _Form(client, uid, chat),
-      );
-      if (context.mounted && saved == true) {
-        ref.invalidate(followUpsProvider(uid));
-        ScaffoldMessenger.of(context).showMessage('Follow-up created');
-      }
-    }
+    Future<void> open() => showAddFollowUp(context, ref, client, chat: chat);
 
     final style = FollowUpStyle(context);
     final icon = Icon(LucideIcons.circlePlus);
@@ -60,6 +44,27 @@ class AddFollowUp extends ConsumerWidget {
             icon: icon,
             label: const Text('Create follow-up'),
           );
+  }
+}
+
+Future<void> showAddFollowUp(
+  BuildContext context,
+  WidgetRef ref,
+  String client, {
+  bool chat = false,
+}) async {
+  final uid = ref.read(routeSessionProvider).value?.uid;
+  if (uid == null) return;
+  final saved = await showFitSheet<bool>(
+    context,
+    maxWidth: 560,
+    showDragHandle: false,
+    shape: const RoundedRectangleBorder(borderRadius: AppRadius.followUpSheet),
+    builder: (_) => _Form(client, uid, chat),
+  );
+  if (context.mounted && saved == true) {
+    ref.invalidate(followUpsProvider(uid));
+    ScaffoldMessenger.of(context).showMessage('Follow-up created');
   }
 }
 
@@ -168,7 +173,7 @@ class _FormState extends ConsumerState<_Form> {
                   if (result.hasError) {
                     return Text(
                       'Could not load the care team. Close and try again.',
-                      style: TextStyle(color: style.coral),
+                      style: TextStyle(color: style.danger),
                     );
                   }
                   if (!result.hasData) return _loading(context);
@@ -251,7 +256,7 @@ class _FormState extends ConsumerState<_Form> {
                                   child: Text(
                                     'Any assigned staff member can finish this on their shift.',
                                     style: text.bodySmall?.copyWith(
-                                      color: style.teal,
+                                      color: style.success,
                                     ),
                                   ),
                                 )
@@ -262,7 +267,7 @@ class _FormState extends ConsumerState<_Form> {
                             padding: const EdgeInsets.only(top: 12),
                             child: Text(
                               error!,
-                              style: TextStyle(color: style.coral),
+                              style: TextStyle(color: style.danger),
                             ),
                           ),
                         const SizedBox(height: 24),
@@ -299,7 +304,7 @@ class _Recipient extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = FollowUpStyle(context);
-    final color = queue ? style.teal : style.violet;
+    final color = queue ? style.success : style.violet;
     return Row(
       children: [
         CircleAvatar(

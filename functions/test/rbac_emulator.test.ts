@@ -3633,6 +3633,59 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual((await unread("staff").expect(200)).body.data.unread_client_ids, []);
   });
 
+  it("shows authorized staff inbox previews and counts only visible unread client messages", async () => {
+    await openChat();
+    await extraStaff("other-staff");
+    const inbox = (viewer = "staff") => request(api).post("/support-chat/unread").set(bearer(viewer))
+      .send({ client_ids: ["client", "other"], include_summaries: true });
+    const read = (id: string) => request(api).post("/support-chat/client/receipts").set(bearer("staff"))
+      .send({ read_ids: [id], outgoing_ids: [] }).expect(200);
+
+    const first = (await sendChat("client", "First").expect(201)).body.data.message;
+    const second = (await sendChat("client", "Unread").expect(201)).body.data.message;
+    const reply = (await sendChat("staff", "Private reply\nwith a line break").expect(201)).body.data.message;
+    const latestReply = { preview: "Private reply with a line break", sender_role: "staff", created_at: reply.created_at };
+    const initial = await inbox().expect("Cache-Control", "no-store").expect(200);
+    assert.deepEqual(initial.body.data, {
+      unread_client_ids: ["client"],
+      summaries: [{ client_id: "client", unread_count: 2, latest: latestReply }],
+    });
+    assert.deepEqual((await inbox("other-staff").expect(200)).body.data, { unread_client_ids: [], summaries: [] });
+    denied(await inbox("client"));
+    const audit = (await chatAudits()).find(event => event.get("action") === "chat.inbox_viewed");
+    assert.equal(audit?.get("actor_id"), "staff");
+    assert.deepEqual(audit?.get("record_ids"), [reply.id]);
+    assert(!JSON.stringify(audit?.data()).includes("Private reply"));
+
+    // Reading the newest incoming message must not clear an older unread one.
+    await read(second.id);
+    assert.equal((await inbox().expect(200)).body.data.summaries[0].unread_count, 1);
+    await read(first.id);
+    assert.equal((await inbox().expect(200)).body.data.summaries[0].unread_count, 0);
+
+    await shareMealPhotos();
+    const meal = await seedMealPhotoPlan();
+    const photo = (await scheduledPhoto("chat-inbox-photo-0001", meal).expect(201)).body.data.record;
+    const photoId = supportChatPhotoMessageId("client", photo.id);
+    const visible = (await inbox().expect(200)).body.data.summaries[0];
+    assert.equal(visible.latest.preview, "Meal photo");
+    assert.equal(visible.unread_count, 1);
+
+    await request(api).patch("/privacy/preferences").set(bearer("client")).send({ share_meal_photos: false }).expect(200);
+    const hidden = (await inbox().expect(200)).body.data.summaries[0];
+    assert.deepEqual(hidden.latest, latestReply);
+    assert.equal(hidden.unread_count, 0);
+
+    await shareMealPhotos();
+    assert.deepEqual((await read(photoId)).body.data.read_ids, [photoId]);
+    const readPhoto = (await inbox().expect(200)).body.data.summaries[0];
+    assert.equal(readPhoto.latest.preview, "Meal photo");
+    assert.equal(readPhoto.unread_count, 0);
+
+    await request(api).patch("/privacy/preferences").set(bearer("client")).send({ share_support_chat: false }).expect(200);
+    assert.deepEqual((await inbox().expect(200)).body.data, { unread_client_ids: [], summaries: [] });
+  });
+
   it("refuses Support Chat messages from anyone but the client and current, assigned, active staff", async () => {
     await openChat(["staff", "ceo"]);
     await extraStaff("other-staff");

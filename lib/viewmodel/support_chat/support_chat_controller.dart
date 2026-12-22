@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../model/support_chat/staff_chat_summary.dart';
 import '../../model/support_chat/support_chat_attachment_draft.dart';
 import '../../model/support_chat/support_chat_message.dart';
 import '../../repo/support_chat/support_chat_repository.dart';
@@ -24,11 +25,14 @@ final supportChatControllerProvider = AsyncNotifierProvider.autoDispose
       retry: (_, _) => null,
     );
 
-final staffChatUnreadProvider = FutureProvider.autoDispose
-    .family<Set<String>, ({String viewerId, String clientIds})>(
+final staffChatInboxProvider = FutureProvider.autoDispose
+    .family<
+      Map<String, StaffChatSummary>,
+      ({String viewerId, String clientIds})
+    >(
       (ref, target) => ref
           .watch(supportChatRepositoryProvider)
-          .staffUnread(
+          .staffInbox(
             viewerId: target.viewerId,
             clientIds: target.clientIds.split(','),
           ),
@@ -48,6 +52,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
   /// Counts the threads shown: an older page fits only the thread whose
   /// cursor asked for it.
   int _shownThread = 0;
+  int _loadedPages = 1;
 
   SupportChatRepository get _repository =>
       ref.read(supportChatRepositoryProvider);
@@ -58,41 +63,60 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
   Future<SupportChatThread> build() {
     _latestRefresh++;
     _shownThread++;
+    _loadedPages = 1;
     return _newest();
   }
 
-  Future<SupportChatThread> _newest() async {
+  Future<SupportChatThread> _newest({int pageCount = 1}) async {
+    final repository = _repository;
     var canSend = true;
     if (_ownChat) {
       // Only a client can read without being able to send.
-      final access = await _repository.access(
+      final access = await repository.access(
         _target.clientId,
         viewerId: _target.viewerId,
       );
       if (!access.unlocked) throw supportChatLocked(ownChat: true);
       canSend = access.canSend;
     }
-    final page = await _repository.history(
+    final first = await repository.history(
       _target.clientId,
       viewerId: _target.viewerId,
     );
+    var messages = first.messages;
+    var before = first.nextBefore;
+    final seen = {for (final message in messages) message.id};
+    for (var index = 1; index < pageCount && before != null; index++) {
+      if (!ref.mounted) break;
+      final older = await repository.history(
+        _target.clientId,
+        viewerId: _target.viewerId,
+        before: before,
+      );
+      messages = [
+        ...older.messages.where((message) => seen.add(message.id)),
+        ...messages,
+      ];
+      before = older.nextBefore;
+    }
     return (
-      messages: page.messages,
-      nextBefore: page.nextBefore,
+      messages: messages,
+      nextBefore: before,
       canSend: canSend,
       loadingOlder: false,
       olderError: null,
     );
   }
 
-  /// Replaces the thread with the newest page, so messages the client no
-  /// longer shares are never kept on screen. Keeps the shown messages and
+  /// Revalidates the newest page and the loaded depth, so older messages stay
+  /// available while messages the client no longer shares are removed. Keeps
+  /// the shown messages and
   /// throws when the refresh fails for a passing reason, unless
   /// [hideOnFailure] says they may stay only if access is confirmed.
   Future<void> refresh({bool hideOnFailure = false}) async {
     final request = ++_latestRefresh;
     try {
-      final thread = await _newest();
+      final thread = await _newest(pageCount: _loadedPages);
       if (!ref.mounted || request != _latestRefresh) return;
       _shownThread++;
       state = AsyncData(thread);
@@ -136,6 +160,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
       return;
     }
     final seen = {for (final message in latest.messages) message.id};
+    if (page != null) _loadedPages++;
     state = AsyncData((
       messages: [
         ...?page?.messages.where((message) => seen.add(message.id)),

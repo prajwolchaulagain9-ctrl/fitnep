@@ -11,6 +11,7 @@ import 'package:fitnep/model/packages/payment_models.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/notifications/notification_repository.dart';
 import 'package:fitnep/repo/packages/package_repository.dart';
+import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
 import 'package:fitnep/view/admin/pages/audit_log_page.dart';
 import 'package:fitnep/view/authentication/pages/change_staff_password_page.dart';
 import 'package:fitnep/view/authorization/pages/assigned_clients_page.dart';
@@ -42,6 +43,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../support/offline_hosted_session.dart';
+import '../../support/support_chat_server.dart';
 import '../admin/admin_fakes.dart' show pendingPayment;
 
 const _denied = 'You do not have permission to access this feature.';
@@ -448,6 +450,193 @@ void main() {
       );
     });
 
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets(
+        'chat inbox shows recent previews and swipe actions in ${mode.name}',
+        (tester) async {
+          tester.view.physicalSize = const Size(320, 640);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+
+          final now = DateTime.now();
+          final server = FakeSupportChatServer()
+            ..inboxSummaries = [
+              {
+                'client_id': 'asha',
+                'unread_count': 0,
+                'latest': {
+                  'preview': 'Thanks for checking in',
+                  'sender_role': 'staff',
+                  'created_at': DateTime(
+                    now.year,
+                    now.month,
+                    now.day - 1,
+                    12,
+                  ).toIso8601String(),
+                },
+              },
+              {
+                'client_id': 'bina',
+                'unread_count': 3,
+                'latest': {
+                  'preview': 'I have a meal question',
+                  'sender_role': 'client',
+                  'created_at': now.toIso8601String(),
+                },
+              },
+            ];
+          final harness = await _StaffHarness.open(
+            tester,
+            mode: mode,
+            textScale: 2,
+            inbox: server,
+          );
+          harness.api.clientPages = const [
+            ['Asha', 'Bina'],
+          ];
+          harness.router.go(AppRoutes.staffChat);
+          await tester.pumpAndSettle();
+
+          final bina = find.byKey(StaffClientDirectoryPage.clientKey('bina'));
+          final asha = find.byKey(StaffClientDirectoryPage.clientKey('asha'));
+          expect(
+            tester.getTopLeft(bina).dy,
+            lessThan(tester.getTopLeft(asha).dy),
+          );
+          expect(find.text('I have a meal question'), findsOneWidget);
+          expect(find.text('Staff: Thanks for checking in'), findsOneWidget);
+          expect(find.text('Yesterday'), findsOneWidget);
+          expect(find.text('3'), findsOneWidget);
+          expect(find.text('bina@example.test'), findsNothing);
+          expect(server.historyReads, 0);
+          expect(server.requests.single.path, 'support-chat/unread');
+
+          await tester.drag(bina, const Offset(-200, 0));
+          await tester.pumpAndSettle();
+          expect(find.text('Follow-up').hitTestable(), findsOneWidget);
+          await tester.tap(find.text('More'));
+          await tester.pumpAndSettle();
+          expect(find.text('Open conversation').hitTestable(), findsOneWidget);
+          expect(find.text('Client records').hitTestable(), findsOneWidget);
+          final followUp = find.text('Create follow-up');
+          await tester.ensureVisible(followUp);
+          await tester.pumpAndSettle();
+          expect(followUp.hitTestable(), findsOneWidget);
+
+          final openConversation = find.text('Open conversation');
+          await tester.ensureVisible(openConversation);
+          await tester.pumpAndSettle();
+          await tester.tap(openConversation);
+          await tester.pumpAndSettle();
+          expect(find.byType(StaffChatThreadPage), findsOneWidget);
+          expect(server.historyReads, 1);
+
+          server.inboxSummaries!.last['unread_count'] = 0;
+          harness.router.pop();
+          await tester.pumpAndSettle();
+          expect(find.byType(StaffChatPage), findsOneWidget);
+          expect(find.text('I have a meal question'), findsOneWidget);
+          expect(find.text('3'), findsNothing);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets('refresh keeps loaded inbox pages and waits for previews', (
+      tester,
+    ) async {
+      final server = FakeSupportChatServer();
+      Map<String, dynamic> summary(String preview, int unread) => {
+        'client_id': 'bina',
+        'unread_count': unread,
+        'latest': {
+          'preview': preview,
+          'sender_role': 'client',
+          'created_at': DateTime.now().toIso8601String(),
+        },
+      };
+      server.inboxSummaries = [summary('Previous message', 1)];
+      final harness = await _StaffHarness.open(tester, inbox: server);
+      harness.api.clientPages = const [
+        ['Asha'],
+        ['Bina'],
+      ];
+      harness.router.go(AppRoutes.staffChat);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Load more clients'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Bina');
+      await tester.pumpAndSettle();
+      final before = tester.getTopLeft(
+        find.byKey(StaffClientDirectoryPage.clientKey('bina')),
+      );
+
+      final directory = harness.api.holdNextClientPage = Completer<void>();
+      final inbox = server.holdNextInbox = Completer<void>();
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pump();
+      final refreshIndicator = tester.widget<RefreshIndicator>(
+        find.byType(RefreshIndicator),
+      );
+      final joinedRefresh = refreshIndicator.onRefresh();
+      final requestCount = server.requests.length;
+      expect(find.text('Previous message'), findsOneWidget);
+      expect(find.text('Loading your clients'), findsNothing);
+      expect(
+        tester.getTopLeft(
+          find.byKey(StaffClientDirectoryPage.clientKey('bina')),
+        ),
+        before,
+      );
+      expect(find.bySemanticsLabel('Refreshing'), findsOneWidget);
+
+      directory.complete();
+      for (
+        var frame = 0;
+        frame < 10 && server.requests.length == requestCount;
+        frame++
+      ) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(server.requests.length, requestCount + 1);
+      expect(find.bySemanticsLabel('Refreshing'), findsOneWidget);
+      expect(find.text('Previous message'), findsOneWidget);
+      expect(find.text('Asha'), findsNothing);
+
+      server.inboxSummaries = [summary('New message', 2)];
+      inbox.complete();
+      await tester.pumpAndSettle();
+      await joinedRefresh;
+      expect(find.bySemanticsLabel('Refreshing'), findsNothing);
+      expect(find.text('New message'), findsOneWidget);
+      expect(find.text('Asha'), findsNothing);
+      expect(
+        tester.getTopLeft(
+          find.byKey(StaffClientDirectoryPage.clientKey('bina')),
+        ),
+        before,
+      );
+
+      server.inboxStatus = 503;
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bina'), findsWidgets);
+      expect(find.text('New message'), findsNothing);
+      expect(
+        find.textContaining('Chat previews are unavailable'),
+        findsOneWidget,
+      );
+
+      server.inboxStatus = 200;
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.text('New message'), findsOneWidget);
+      expect(
+        find.textContaining('Chat previews are unavailable'),
+        findsNothing,
+      );
+    });
+
     testWidgets('a failed client list can be tried again', (tester) async {
       final harness = await _StaffHarness.open(tester);
       harness.api.clientsError = StateError('');
@@ -663,6 +852,7 @@ class _StaffHarness {
     bool passwordChange = false,
     ThemeMode mode = ThemeMode.light,
     double textScale = 1,
+    FakeSupportChatServer? inbox,
   }) async {
     final api = _StaffApi(payments: payments, audit: audit, reviews: reviews);
     final accounts = StreamController<FitNepAccount?>();
@@ -686,6 +876,8 @@ class _StaffHarness {
         }),
         accountSessionProvider.overrideWith((ref) => accounts.stream),
         authorizationRepositoryProvider.overrideWithValue(api),
+        if (inbox != null)
+          supportChatRepositoryProvider.overrideWithValue(inbox.repository),
         notificationRepositoryProvider.overrideWithValue(notifications),
         paymentReviewQueueProvider.overrideWith((ref, status) async {
           harness.paymentLoads++;
@@ -753,6 +945,7 @@ class _StaffApi extends Fake implements AuthorizationRepository {
   /// Names of the assigned clients, page by page.
   List<List<String>> clientPages = const [[]];
   Object? clientsError;
+  Completer<void>? holdNextClientPage;
   final paths = <String>[];
 
   Map<String, dynamic> get account => {
@@ -791,6 +984,9 @@ class _StaffApi extends Fake implements AuthorizationRepository {
     String? after,
   }) async {
     paths.add('clients/assigned');
+    final hold = holdNextClientPage;
+    holdNextClientPage = null;
+    if (hold != null) await hold.future;
     if (clientsError case final error?) throw error;
     final index = after == null ? 0 : int.parse(after);
     return (

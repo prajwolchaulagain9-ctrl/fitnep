@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { DocumentData, FieldValue, Firestore, Timestamp, Transaction } from "firebase-admin/firestore";
+import { DocumentData, FieldValue, Firestore, Query, Timestamp, Transaction } from "firebase-admin/firestore";
 
 import { AccountInputError } from "./account_service";
 import { parseScheduledMealIdentity, ScheduledMealIdentity } from "./client_daily_meals";
@@ -333,13 +333,14 @@ const photoMessageKeys = ["client_id", "content_type", "created_at", "kind", "me
 
 /**
  * The API shape of a stored photo message, or null if the document is not a
- * valid one: exactly the photo fields (any text, fingerprint or other field
- * makes it invalid), sent by this client, with a known image type.
+ * valid one: the photo fields and an optional read receipt, sent by this
+ * client, with a known image type.
  */
 export function toSupportChatPhotoMessage(
   id: string, clientId: string, data: Record<string, unknown> | undefined,
 ): SupportChatPhotoMessage | null {
-  if (!data || Object.keys(data).sort().join() !== photoMessageKeys.join() ||
+  if (!data || Object.keys(data).filter(key => key !== "read_by_recipient").sort().join() !== photoMessageKeys.join() ||
+      (data.read_by_recipient !== undefined && typeof data.read_by_recipient !== "boolean") ||
       data.kind !== supportChatMessageKind || data.client_id !== clientId || data.type !== mealPhotoMessageType ||
       !Number.isSafeInteger(data.sequence) || (data.sequence as number) < 1 ||
       data.sender_id !== clientId || data.sender_role !== "client" || typeof data.sender_name !== "string" ||
@@ -600,11 +601,30 @@ function replyQuote(
     : message.type === attachmentMessageType
       ? (message.attachment.content_type === "audio/wav" ? "Voice message" : message.attachment.file_name)
       : "Meal photo";
-  const characters = Array.from(content.replace(/\s+/gu, " ").trim());
   return {
     message_id: message.id, sender_id: message.sender_id, sender_name: message.sender_name,
-    excerpt: characters.length > 140 ? characters.slice(0, 139).join("") + "…" : characters.join(""),
+    excerpt: chatExcerpt(content),
   };
+}
+
+function chatExcerpt(content: string): string {
+  const characters = Array.from(content.replace(/\s+/gu, " ").trim());
+  return characters.length > 140 ? characters.slice(0, 139).join("") + "…" : characters.join("");
+}
+
+interface StaffChatSummary {
+  client_id: string;
+  unread_count: number;
+  latest: { preview: string; sender_role: SupportChatSenderRole; created_at: string } | null;
+}
+
+function inboxPreview(message: SupportChatTimelineMessage): string {
+  if (message.type === "text") return chatExcerpt(message.text);
+  if (message.type === mealPhotoMessageType) return "Meal photo";
+  const contentType = message.attachment.content_type;
+  if (contentType === "audio/wav") return "Voice message";
+  if (photoContentTypes.includes(contentType)) return "Photo";
+  return contentType === "application/pdf" ? "PDF document" : "Text file";
 }
 
 export type PublicSupportChatMessage =
@@ -811,29 +831,87 @@ export class SupportChatMessageService {
     });
   }
 
-  /** Return the staff directory's unread indicators without opening chat history. */
-  async unreadForStaff(actor: AuthenticatedUser, input: unknown): Promise<string[]> {
+  /** The staff inbox uses the same care team and consent checks as chat history. */
+  async inboxForStaff(actor: AuthenticatedUser, input: unknown, correlationId: string): Promise<{
+    unread_client_ids: string[]; summaries?: StaffChatSummary[];
+  }> {
     if (actor.role !== "staff") throw new PrivateRecordAuthorizationError();
-    const ids: unknown = input && typeof input === "object" && "client_ids" in input ? input.client_ids : null;
+    const body = input && typeof input === "object" ? input as Record<string, unknown> : {};
+    const ids = body.client_ids;
     if (!Array.isArray(ids) || ids.length > 25 ||
         ids.some(id => typeof id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(id))) {
       throw new AccountInputError("Supply up to 25 client IDs.");
     }
-    const unread = await Promise.all([...new Set<string>(ids)].map(async clientId => {
+    if (body.include_summaries !== undefined && typeof body.include_summaries !== "boolean") {
+      throw new AccountInputError("Supply include_summaries as a boolean.");
+    }
+
+    const includeSummaries = body.include_summaries === true;
+    const entries = await Promise.all([...new Set<string>(ids)].map(async clientId => {
       try {
         return await runSupportChatTransaction(this.db, async transaction => {
           await this.chat.authorize(transaction, actor, clientId, "read");
-          const doc = await transaction.get(this.db.collection(supportChatCollection).doc(clientId));
-          const data = doc.data();
-          return isSupportChatRecord(data) && data?.client_id === clientId &&
-            typeof data.staff_unread_message_id === "string" ? clientId : null;
+          const ref = this.db.collection(supportChatCollection).doc(clientId);
+          const data = (await transaction.get(ref)).data();
+          if (!isSupportChatRecord(data) || data?.client_id !== clientId) return null;
+          if (!includeSummaries) {
+            return { clientId, unread: typeof data.staff_unread_message_id === "string" };
+          }
+
+          const showPhotos = await this.showsPhotos(transaction, actor, clientId);
+          const messages = ref.collection("messages");
+          const incoming = messages.where("sender_role", "==", "client");
+          const [latest, allUnread, hiddenUnread] = await Promise.all([
+            this.latestInboxMessage(transaction, clientId, messages, showPhotos),
+            this.unreadCount(transaction, incoming),
+            showPhotos ? 0 : this.unreadCount(transaction, incoming.where("type", "==", mealPhotoMessageType)),
+          ]);
+          const summary: StaffChatSummary = {
+            client_id: clientId,
+            unread_count: allUnread - hiddenUnread,
+            latest: latest && { preview: inboxPreview(latest), sender_role: latest.sender_role, created_at: latest.created_at },
+          };
+          if (latest || summary.unread_count > 0) {
+            this.audit.appendInTransaction(transaction, {
+              actor, action: "chat.inbox_viewed", outcome: "succeeded", targetType: "support_chat_inbox",
+              targetId: actor.uid, clientId, correlationId, ...(latest ? { recordIds: [latest.id] } : {}),
+            });
+          }
+          return { clientId, unread: summary.unread_count > 0, summary };
         });
       } catch (error) {
         if (error instanceof PrivateRecordAuthorizationError) return null;
         throw error;
       }
     }));
-    return unread.filter((id): id is string => id !== null);
+    return {
+      unread_client_ids: entries.flatMap(entry => entry?.unread ? [entry.clientId] : []),
+      ...(includeSummaries ? { summaries: entries.flatMap(entry => entry?.summary ? [entry.summary] : []) } : {}),
+    };
+  }
+
+  private async unreadCount(transaction: Transaction, incoming: Query): Promise<number> {
+    // Older messages omit the receipt field, so subtract the known reads.
+    const [total, read] = await Promise.all([
+      transaction.get(incoming.count()),
+      transaction.get(incoming.where("read_by_recipient", "==", true).count()),
+    ]);
+    return total.data().count - read.data().count;
+  }
+
+  private async latestInboxMessage(
+    transaction: Transaction, clientId: string, messages: Query, showPhotos: boolean,
+  ): Promise<SupportChatTimelineMessage | null> {
+    const newest = messages.orderBy("sequence", "desc");
+    let batch = await transaction.get(newest.limit(1));
+    while (!batch.empty) {
+      for (const doc of batch.docs) {
+        const message = toSupportChatTimelineMessage(doc.id, clientId, doc.data());
+        if (message && (showPhotos || message.type !== mealPhotoMessageType)) return message;
+      }
+      batch = await transaction.get(newest.startAfter(batch.docs.at(-1)!).limit(historyScanBatchSize));
+    }
+    return null;
   }
 
   /**

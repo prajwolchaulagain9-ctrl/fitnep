@@ -62,6 +62,9 @@ class FakeSupportChatServer extends Interceptor {
   String? sendCode;
   bool loseNextSendResponse = false;
   final unreadClients = <String>{};
+  List<Map<String, dynamic>>? inboxSummaries;
+  int inboxStatus = 200;
+  Completer<void>? holdNextInbox;
   int attachmentStatus = 201;
   String? attachmentCode;
   bool saveAttachmentBeforeError = false;
@@ -130,8 +133,18 @@ class FakeSupportChatServer extends Interceptor {
     var status = 200;
     String? code;
     if (options.path == 'support-chat/unread') {
+      final hold = holdNextInbox;
+      holdNextInbox = null;
+      if (hold != null) await hold.future;
+      status = inboxStatus;
       final ids = (options.data as Map)['client_ids'] as List<String>;
-      data = {'unread_client_ids': ids.where(unreadClients.contains).toList()};
+      data = {
+        'unread_client_ids': ids.where(unreadClients.contains).toList(),
+        if (inboxSummaries case final summaries?)
+          'summaries': summaries
+              .where((summary) => ids.contains(summary['client_id']))
+              .toList(),
+      };
     } else if (options.method == 'POST' && options.path.endsWith('/receipts')) {
       final body = options.data as Map<String, Object?>;
       final outgoing = body['outgoing_ids'] as List<String>;
