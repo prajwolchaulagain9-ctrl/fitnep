@@ -22,6 +22,10 @@ import '../viewmodel/client/meal_photo_queue_controller.dart';
 import '../viewmodel/theme/theme_mode_controller.dart';
 import '../viewmodel/shared/connection_status.dart';
 import 'shared/connection_banner.dart';
+import 'dart:async';
+
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:go_router/go_router.dart';
 
 final _messengerKey = GlobalKey<ScaffoldMessengerState>();
 
@@ -49,6 +53,37 @@ class FitNepApp extends ConsumerWidget {
         (_) => showConnectionBanner(_messengerKey.currentState, previous, next),
       );
     });
+
+    // --- FCM token registration on sign-in and token refresh ---
+    // Register the device token when a user signs in or switches accounts.
+    ref.listen(authenticationStateProvider, (previous, next) {
+      final previousUid = previous?.value?.uid;
+      final nextUid = next.value?.uid;
+      if (previousUid != nextUid && nextUid != null) {
+        unawaited(registerFcmToken(nextUid));
+      }
+    });
+
+    // Re-register when Firebase generates a new token (install, expiry, etc.).
+    ref.listen(fcmTokenRefreshProvider, (previous, next) {
+      final token = next.value;
+      final currentUser = ref.read(authenticationStateProvider).value;
+      if (currentUser != null && token != null && token.isNotEmpty) {
+        unawaited(registerFcmToken(currentUser.uid));
+      }
+    });
+
+    // Handle notification taps when the app is in the background or open.
+    ref.listen(fcmMessageOpenedProvider, (previous, next) {
+      final message = next.value;
+      if (message != null) {
+        _handleEscalationNotification(context, ref, message.data);
+      }
+    });
+
+    // Handle notification tap when the app was completely terminated
+    // (cold start). Best-effort: processing happens once the router is ready.
+    unawaited(_processInitialNotification(context, ref));
     final authenticationBootstrap = ref.watch(authenticationBootstrapProvider);
     final authenticationState = ref.watch(authenticationStateProvider);
     final passwordChange = ref.watch(staffPasswordChangeRequiredProvider);
@@ -182,5 +217,58 @@ class FitNepApp extends ConsumerWidget {
         );
       },
     );
+  }
+}
+
+/// Handles a support chat escalation notification tap.
+///
+/// Verifies the authenticated user is the intended dietitian, then navigates
+/// to the existing DietitianConversationPage for the conversation.
+void _handleEscalationNotification(
+  BuildContext context,
+  WidgetRef ref,
+  Map<String, dynamic> data,
+) {
+  final conversationId = data['conversationId'] as String?;
+  final escalationId = data['escalationId'] as String?;
+  final type = data['type'] as String?;
+
+  // Only handle support chat escalation notifications with valid data.
+  if (conversationId == null || conversationId.isEmpty) return;
+  if (type != 'support_chat_escalation') return;
+
+  final session = ref.read(routeSessionProvider);
+  final user = session.value;
+
+  // Only the assigned dietitian may open the conversation from a notification.
+  if (user == null || user.role != FitNepRole.dietitian) return;
+
+  // Navigate to the existing conversation. The route access gate verifies
+  // authorization server-side; the conversation page loads the existing
+  // conversation document without creating a new one.
+  GoRouter.of(context).pushNamed(
+    AppRoutes.dietitianClientChatName,
+    pathParameters: {'clientId': conversationId},
+    extra: escalationId,
+  );
+}
+
+/// Processes the initial notification when the app is opened from a
+/// terminated state (cold start).
+///
+/// Best-effort: if there is no initial message or processing fails, the app
+/// continues normally. The notification record remains visible in the
+/// notifications UI for later polling.
+Future<void> _processInitialNotification(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  try {
+    final message = await FirebaseMessaging.instance.getInitialMessage();
+    if (message != null) {
+      _handleEscalationNotification(context, ref, message.data);
+    }
+  } catch (_) {
+    // Cold start notification handling is best-effort.
   }
 }

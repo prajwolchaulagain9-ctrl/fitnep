@@ -47,6 +47,16 @@ final supportMessagesProvider = StreamProvider.autoDispose
   return repo.messagesStream(conversationId);
 });
 
+/// Provider for a single support conversation stream by client ID.
+///
+/// Used by the client's support chat page to show real-time escalation
+/// status updates.
+final supportConversationProvider =
+    StreamProvider.family<SupportConversation?, String>((ref, clientId) {
+  final repo = ref.watch(supportChatFirestoreRepositoryProvider);
+  return repo.conversationStream(clientId);
+});
+
 /// Controller for sending messages and marking conversations read.
 class SupportChatController extends Notifier<AsyncValue<void>> {
   SupportChatController();

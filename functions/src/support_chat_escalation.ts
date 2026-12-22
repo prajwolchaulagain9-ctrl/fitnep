@@ -21,7 +21,7 @@ const notificationRepository = new FirestoreNotificationRepository(db);
  * Output: { escalationId: string, dietitianId: string, conversationId: string }
  */
 export const escalateToDietitian = onCall(
-  { region: "asia-south1" },
+  { region: "us-central1" },
   async (request) => {
     // 1. Verify the authenticated user's identity.
     if (!request.auth) {

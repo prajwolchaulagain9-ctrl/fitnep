@@ -129,6 +129,20 @@ final firebaseMessagingProvider = Provider<FirebaseMessaging>((ref) {
   return FirebaseMessaging.instance;
 });
 
+/// Stream of FCM token refresh events. Emits the new token whenever Firebase
+/// generates one (app install, token expiry, etc.).
+final fcmTokenRefreshProvider = StreamProvider<String?>((ref) async* {
+  final messaging = FirebaseMessaging.instance;
+  yield* messaging.onTokenRefresh;
+}, retry: (_, _) => null);
+
+/// Stream of notification tap events when the app is opened from the
+/// background or terminated state. Emits the [RemoteMessage] data.
+final fcmMessageOpenedProvider =
+    StreamProvider<RemoteMessage?>((ref) async* {
+  yield* FirebaseMessaging.onMessageOpenedApp;
+}, retry: (_, _) => null);
+
 /// Registers the current FCM device token for [uid] by storing it in
 /// `users/{uid}/fcmTokens/{token}`. Called after sign-in and whenever the
 /// token refreshes. Best-effort: failures do not block app startup.

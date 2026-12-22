@@ -184,6 +184,21 @@ class SupportChatFirestoreRepository {
     });
   }
 
+  /// Stream of a single conversation document by client ID.
+  ///
+  /// Used by the client's support chat page to show real-time escalation
+  /// status updates without manual refresh.
+  Stream<SupportConversation?> conversationStream(String clientId) {
+    return firestore
+        .collection('conversations')
+        .doc(clientId)
+        .snapshots()
+        .map((snapshot) {
+          if (!snapshot.exists) return null;
+          return SupportConversation.fromMap(snapshot.id, snapshot.data()!);
+        });
+  }
+
   /// Stream of messages for a conversation, newest first.
   Stream<List<SupportMessage>> messagesStream(String conversationId) {
     return _messagesCollection(conversationId)

@@ -72,7 +72,7 @@ class _ConversationBodyState extends ConsumerState<_ConversationBody> {
   Future<void> _loadConversation() async {
     try {
       final conversations = await ref
-          .read(dietitianEscalatedConversationsProvider(widget.clientId).future);
+          .read(dietitianEscalatedConversationsProvider(widget.viewerId).future);
       if (mounted && conversations.isNotEmpty) {
         setState(() => _conversation = conversations.first);
       }

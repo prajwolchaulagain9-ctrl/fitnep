@@ -5,12 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../model/support_chat/queued_support_message.dart';
+import '../../../model/support_chat/support_chat_escalation_status.dart';
 import '../../../model/support_chat/support_conversation.dart';
 import '../../../model/support_chat/support_message.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/support_chat/support_chat_firestore_controller.dart';
 import '../../../viewmodel/support_chat/support_message_queue_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/status_badges.dart';
 
 /// The client's Staff Support chat: their one-to-one conversation with
 /// FitNep support staff. Uses Cloud Firestore for real-time messaging.
@@ -34,22 +36,17 @@ class ClientSupportChatPage extends ConsumerStatefulWidget {
 class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
   final _text = TextEditingController();
 
-  SupportConversation? _conversation;
   String? _sendError;
-  bool _initializing = true;
-  Object? _initError;
   @override
   void initState() {
     super.initState();
-    _initialize();
-    // Mark the conversation as read when the client opens it.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _conversation != null) {
-        ref.read(supportChatControllerProvider.notifier).markConversationRead(
-              conversationId: _conversation!.id,
-              participantUid: widget.clientId,
-            );
-      }
+    // Ensure the conversation exists on first visit; after that the stream
+    // keeps it in sync with the server, including escalation status changes.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await ref
+          .read(supportChatControllerProvider.notifier)
+          .getOrCreateConversation(widget.clientId);
     });
   }
 
@@ -59,54 +56,19 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
     super.dispose();
   }
 
-  Future<void> _initialize() async {
-    try {
-      final conv = await ref
-          .read(supportChatControllerProvider.notifier)
-          .getOrCreateConversation(widget.clientId);
-      if (!mounted) return;
-      setState(() {
-        _conversation = conv;
-        _initializing = false;
-        _initError = null;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _conversation = null;
-        _initializing = false;
-        _initError = error;
-      });
-    }
-  }
-
-  /// Re-opens the conversation after a transient load failure instead of
-  /// leaving the user stuck on a loading icon.
-  Future<void> _retryOpen() async {
-    setState(() {
-      _initializing = true;
-      _initError = null;
-    });
-    await _initialize();
-  }
-
-  Widget _openError() => FitErrorState(
-        title: 'Could not open support chat',
-        message: friendlyErrorMessage(_initError, action: 'open this chat'),
-        onRetry: _retryOpen,
-      );
-
   SupportMessageQueueController get _queue =>
       ref.read(supportMessageQueueControllerProvider(widget.clientId).notifier);
 
   Future<void> _send() async {
+    final conversation = ref.read(supportConversationProvider(widget.clientId));
+    final conv = conversation.value;
     final text = _text.text.trim();
-    if (_conversation == null || text.isEmpty) return;
+    if (conv == null || text.isEmpty) return;
 
     setState(() => _sendError = null);
     try {
       await _queue.queue(
-        conversationId: _conversation!.id,
+        conversationId: conv.id,
         text: text,
         senderId: widget.clientId,
         senderRole: 'client',
@@ -140,70 +102,96 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: const FitAppBar(title: 'Staff Support'),
-      body: _initializing
-          ? const Center(child: FitLoadingState(label: 'Opening support chat…'))
-          : _conversation == null
-          ? _openError()
-          : Column(
-              children: [
-                // Urgent-care notice: always visible, never scrolls away.
-                const _EmergencyNotice(),
-                Expanded(
-                  child: Consumer(
-                    builder: (context, ref, child) {
-                      final items = ref.watch(
-                        supportThreadProvider(_conversation!.id),
-                      );
-                      if (items.isEmpty) {
-                        return const FitEmptyState(
-                          icon: Icons.chat_bubble_outline_rounded,
-                          title: 'No messages yet',
-                          message:
-                              'Messages with your FitNep support staff will appear here.',
-                        );
-                      }
-                      // Newest first (stream returns newest first).
-                      final display = items.reversed.toList();
-                      return ListView.builder(
-                        reverse: true,
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                        itemCount: display.length,
-                        itemBuilder: (context, index) {
-                          final item = display[index];
-                          final isOwn =
-                              item.message.senderId == widget.clientId;
-                          return _MessageBubble(
-                            message: item.message,
-                            own: isOwn,
-                            deliveryState: item.deliveryState,
-                            onRetry: isOwn &&
-                                    item.deliveryState ==
-                                        SupportMessageDeliveryState.failed
-                                ? () => unawaited(_retry(item.message.id))
-                                : null,
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-                // Message composer: scrolls with keyboard, never takes all room.
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.of(context).size.height * 0.35,
-                  ),
-                  child: _Composer(
-                    onSend: _send,
-                    sending: _isSending,
-                    error: _sendError,
-                    textController: _text,
-                  ),
-                ),
-              ],
+    final conversationAsync = ref.watch(supportConversationProvider(widget.clientId));
+    return conversationAsync.when(
+      loading: () => const Scaffold(
+        body: Center(child: FitLoadingState(label: 'Opening support chat…')),
+      ),
+      error: (error, _) => Scaffold(
+        body: FitErrorState(
+          title: 'Could not open support chat',
+          message: friendlyErrorMessage(error, action: 'open this chat'),
+          onRetry: () => ref.invalidate(supportConversationProvider(widget.clientId)),
+        ),
+      ),
+      data: (conversation) {
+        if (conversation == null) {
+          return Scaffold(
+            body: FitErrorState(
+              title: 'Could not open support chat',
+              message: 'No support conversation found for this account.',
+              onRetry: () => ref.invalidate(supportConversationProvider(widget.clientId)),
             ),
+          );
+        }
+        return Scaffold(
+          appBar: const FitAppBar(title: 'Staff Support'),
+          body: Column(
+            children: [
+              // Urgent-care notice: always visible, never scrolls away.
+              const _EmergencyNotice(),
+              // Escalation progress card: shown when the concern has been
+              // escalated to a dietitian; hidden otherwise.
+              if (conversation.status != SupportChatEscalationStatus.notEscalated)
+                _EscalationProgressCard(
+                  conversation: conversation,
+                ),
+              Expanded(
+                child: Consumer(
+                  builder: (context, ref, child) {
+                    final items = ref.watch(
+                      supportThreadProvider(conversation.id),
+                    );
+                    if (items.isEmpty) {
+                      return const FitEmptyState(
+                        icon: Icons.chat_bubble_outline_rounded,
+                        title: 'No messages yet',
+                        message:
+                            'Messages with your FitNep support staff will appear here.',
+                      );
+                    }
+                    // Newest first (stream returns newest first).
+                    final display = items.reversed.toList();
+                    return ListView.builder(
+                      reverse: true,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                      itemCount: display.length,
+                      itemBuilder: (context, index) {
+                        final item = display[index];
+                        final isOwn =
+                            item.message.senderId == widget.clientId;
+                        return _MessageBubble(
+                          message: item.message,
+                          own: isOwn,
+                          deliveryState: item.deliveryState,
+                          onRetry: isOwn &&
+                                  item.deliveryState ==
+                                      SupportMessageDeliveryState.failed
+                              ? () => unawaited(_retry(item.message.id))
+                              : null,
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+              // Message composer: scrolls with keyboard, never takes all room.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.35,
+                ),
+                child: _Composer(
+                  onSend: _send,
+                  sending: _isSending,
+                  error: _sendError,
+                  textController: _text,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -265,6 +253,126 @@ class _EmergencyNotice extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Escalation progress card shown on the client's support chat page when the
+/// concern has been escalated to a dietitian.
+///
+/// Displays the current status, when it was escalated, the reason, and a
+/// short explanation. Hidden when the conversation has not been escalated.
+class _EscalationProgressCard extends StatelessWidget {
+  const _EscalationProgressCard({required this.conversation});
+
+  final SupportConversation conversation;
+
+  String _formatDate(DateTime date) {
+    return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+  }
+
+  String _statusText(SupportChatEscalationStatus status) {
+    switch (status) {
+      case SupportChatEscalationStatus.escalated:
+        return 'Your concern has been escalated to your assigned dietitian. '
+            'They will review it and respond in this conversation.';
+      case SupportChatEscalationStatus.inProgress:
+        return 'Your dietitian is reviewing your concern and will reply in '
+            'this conversation.';
+      case SupportChatEscalationStatus.resolved:
+        return 'Your concern has been resolved. The conversation remains open '
+            'if you need further help.';
+      case SupportChatEscalationStatus.notEscalated:
+        return '';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final tone = supportChatEscalationStatusTone(conversation.status);
+    final label = supportChatEscalationStatusLabel(conversation.status);
+    final icon = supportChatEscalationStatusIcon(conversation.status);
+
+    return FitCard(
+      color: tone == FitTone.success
+          ? colors.primaryContainer
+          : tone == FitTone.warning
+          ? colors.secondaryContainer
+          : null,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                icon,
+                size: AppSizes.iconSmall,
+                color: colors.onSurfaceVariant,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Dietitian Assistance',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      label,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: tone == FitTone.success
+                            ? Colors.green
+                            : tone == FitTone.warning
+                            ? Colors.orange
+                            : Colors.blue,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (conversation.escalationReason != null
+              && conversation.escalationReason!.isNotEmpty) ...[
+            Text(
+              conversation.escalationReason!,
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (conversation.escalatedAt != null) ...[
+            Row(
+              children: [
+                Icon(
+                  Icons.access_time_rounded,
+                  size: AppSizes.iconSmall,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Escalated on ${_formatDate(conversation.escalatedAt!)}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 8),
+          Text(
+            _statusText(conversation.status),
+            style: theme.textTheme.bodyMedium,
+          ),
+        ],
       ),
     );
   }
