@@ -247,19 +247,13 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   }
 
   /// Opens the escalation confirmation dialog. Staff only.
+  ///
+  /// The dietitian ID is determined server-side by the Cloud Function — the
+  /// Flutter application never supplies it.
   Future<void> _escalate() async {
     if (_conversationId == null) return;
 
     String? reason;
-    String? dietitianId;
-
-    final conversationSnapshot = await _repo.firestore
-        .collection('conversations')
-        .doc(_conversationId)
-        .get();
-    if (conversationSnapshot.exists) {
-      dietitianId = conversationSnapshot.data()?['dietitian_id'] as String?;
-    }
 
     final confirmed = await confirmAction(
       context,
@@ -270,12 +264,6 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (dietitianId == null)
-            Text(
-              'No dietitian is assigned to this client yet. '
-              'Escalation will be recorded once a dietitian is assigned.',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
           Text(
             SupportChatScreenText.escalateMessage(widget.title),
             style: Theme.of(context).textTheme.bodyMedium,
@@ -308,21 +296,10 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       return;
     }
 
-    if (dietitianId == null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showMessage(
-          'Cannot escalate: no dietitian is assigned to this client.',
-          tone: FitTone.danger,
-        );
-      }
-      return;
-    }
-
     if (mounted) setState(() => _escalating = true);
     try {
       await _repo.escalateToDietitian(
         conversationId: _conversationId!,
-        dietitianId: dietitianId,
         reason: r,
       );
       if (!mounted) return;

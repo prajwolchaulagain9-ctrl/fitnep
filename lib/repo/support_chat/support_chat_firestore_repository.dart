@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:async/async.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -424,16 +425,14 @@ class SupportChatFirestoreRepository {
     });
   }
 
-  /// Escalates [conversationId] to [dietitianId].
+  /// Escalates [conversationId] to the client's currently assigned dietitian.
   ///
-  /// Before escalating, verifies server-side that [dietitianId] is assigned
-  /// to the conversation's client. Never trusts a dietitian ID supplied by
-  /// the Flutter application. The original assignment is preserved; changing
-  /// an assignment does not automatically grant access to old conversations
-  /// without the required authorization.
-  Future<void> escalateToDietitian({
+  /// All authorization and dietitian assignment are verified server-side by the
+  /// Cloud Function. The Flutter application never supplies a dietitian ID.
+  /// On success, returns the dietitian ID and escalation ID assigned by the
+  /// backend.
+  Future<SupportChatEscalationResult> escalateToDietitian({
     required String conversationId,
-    required String dietitianId,
     required String reason,
   }) async {
     final user = auth.currentUser;
@@ -444,6 +443,7 @@ class SupportChatFirestoreRepository {
       );
     }
 
+    // Only a participant can escalate.
     final conversationDoc = firestore
         .collection('conversations')
         .doc(conversationId);
@@ -460,7 +460,6 @@ class SupportChatFirestoreRepository {
       conversationSnapshot.data()!,
     );
 
-    // Only a participant can escalate.
     if (conversation.clientId != user.uid &&
         conversation.staffId != user.uid) {
       throw FirebaseAuthException(
@@ -469,35 +468,24 @@ class SupportChatFirestoreRepository {
       );
     }
 
-    // Server-side verification: the dietitian must be assigned to this
-    // client. Never trust a dietitian ID from the client.
-    final allowed = await authorization.canEscalateToDietitian(
-      clientId: conversation.clientId,
-      viewerId: user.uid,
-      dietitianId: dietitianId,
-    );
-    if (!allowed) {
-      throw FirebaseAuthException(
-        code: 'permission-denied',
-        message: 'The dietitian is not assigned to this client.',
-      );
-    }
-
-    // If the assignment changed, the new dietitian must be re-authorized
-    // before accessing old conversations.
-    if (conversation.dietitianId != null && conversation.dietitianId != dietitianId) {
-      throw FirebaseAuthException(
-        code: 'permission-denied',
-        message: 'This conversation is already escalated to another dietitian.',
-      );
-    }
-
-    await conversationDoc.update({
-      'dietitian_id': dietitianId,
-      'escalated_at': FieldValue.serverTimestamp(),
-      'escalation_reason': reason.trim(),
-      'updated_at': FieldValue.serverTimestamp(),
+    // Call the backend Cloud Function which performs all server-side
+    // authorization, retrieves the current dietitian assignment, writes the
+    // escalation record, creates an audit entry, and sends an FCM
+    // notification to the dietitian. The dietitian ID is never accepted from
+    // the Flutter application.
+    final functions = FirebaseFunctions.instance;
+    final callable = functions.httpsCallable('escalateToDietitian');
+    final result = await callable.call<Map<String, dynamic>>({
+      'clientId': conversation.clientId,
+      'reason': reason.trim(),
     });
+
+    final data = result.data;
+    return SupportChatEscalationResult(
+      escalationId: data['escalationId'] as String,
+      dietitianId: data['dietitianId'] as String,
+      conversationId: data['conversationId'] as String,
+    );
   }
 
   /// Stream of escalated conversations for the given dietitian, ordered by
@@ -729,4 +717,17 @@ class SupportChatFirestoreRepository {
           .toList();
     });
   }
+}
+
+/// Result of a successful escalation, returned by the backend Cloud Function.
+class SupportChatEscalationResult {
+  const SupportChatEscalationResult({
+    required this.escalationId,
+    required this.dietitianId,
+    required this.conversationId,
+  });
+
+  final String escalationId;
+  final String dietitianId;
+  final String conversationId;
 }

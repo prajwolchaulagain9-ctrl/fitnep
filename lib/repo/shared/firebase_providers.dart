@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -74,6 +77,16 @@ final firebaseInitializationProvider = FutureProvider<void>((ref) async {
     // The locally queued message store survives restarts via
     // FlutterSecureStorage regardless of Firestore persistence.
   }
+
+  // Initialize Firebase Messaging so FCM device tokens can be registered
+  // for support chat escalation notifications. Best-effort: if messaging
+  // cannot be initialized, the app continues without push notifications.
+  try {
+    FirebaseMessaging.instance;
+  } catch (_) {
+    // Messaging is best-effort; escalation notifications fall back to the
+    // notification record which is visible when the dietitian polls.
+  }
 }, retry: (retryCount, error) => null);
 
 // Read these after firebaseInitializationProvider has completed successfully.
@@ -109,3 +122,33 @@ final firebaseFunctionsProvider = Provider<FirebaseFunctions>((ref) {
   }
   return functions;
 });
+
+/// Firebase Messaging instance for FCM device token management.
+final firebaseMessagingProvider = Provider<FirebaseMessaging>((ref) {
+  ref.watch(firebaseInitializationProvider);
+  return FirebaseMessaging.instance;
+});
+
+/// Registers the current FCM device token for [uid] by storing it in
+/// `users/{uid}/fcmTokens/{token}`. Called after sign-in and whenever the
+/// token refreshes. Best-effort: failures do not block app startup.
+Future<void> registerFcmToken(String uid) async {
+  try {
+    final messaging = FirebaseMessaging.instance;
+    final token = await messaging.getToken();
+    if (token == null || token.isEmpty) return;
+    await FirebaseFirestore.instanceFor(app: _activeApp())
+        .collection('users')
+        .doc(uid)
+        .collection('fcmTokens')
+        .doc(token)
+        .set({
+          'token': token,
+          'created_at': FieldValue.serverTimestamp(),
+          'platform': Platform.operatingSystem,
+        }, SetOptions(merge: true));
+  } catch (_) {
+    // Token registration is best-effort; escalation notifications fall back
+    // to the notification record visible when the dietitian polls.
+  }
+}

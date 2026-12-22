@@ -12,6 +12,7 @@ import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/fire
 import { logger } from "firebase-functions";
 import { PackageError } from "./package_membership_service";
 import { HostedWorkflowDelivery } from "./workflow_delivery";
+import { escalateToDietitian as supportChatEscalateToDietitian } from "./support_chat_escalation";
 
 if (getApps().length === 0) initializeApp();
 
@@ -47,6 +48,7 @@ export const onDietPlanAssigned = workflowTriggers.dietPlanAssigned;
 export const onMessageReceived = workflowTriggers.messageReceived;
 export const onTaskAssigned = workflowTriggers.taskAssigned;
 export const onPaymentConfirmed = workflowTriggers.paymentConfirmed;
+export const escalateToDietitian = supportChatEscalateToDietitian;
 
 export const deliverWorkflowOutbox = onDocumentCreated(
   { document: "workflow_outbox/{id}", region: "asia-south1", retry: true },

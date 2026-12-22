@@ -1,7 +1,6 @@
 import 'package:fitnep/model/support_chat/support_conversation.dart';
 import 'package:fitnep/model/support_chat/support_message.dart';
-import 'package:fitnep/repo/support_chat/support_chat_firestore_repository.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:fitnep/repo/support_chat/support_chat_firestore_repository.dart';import 'package:flutter_test/flutter_test.dart';
 
 /// A minimal fake [SupportChatFirestoreRepository] backed by an in-memory
 /// message list, so the repository can be tested without a real backend.
@@ -54,11 +53,16 @@ class _FakeFirestoreRepo extends Fake implements SupportChatFirestoreRepository 
   }) async {}
 
   @override
-  Future<void> escalateToDietitian({
+  Future<SupportChatEscalationResult> escalateToDietitian({
     required String conversationId,
-    required String dietitianId,
     required String reason,
-  }) async {}
+  }) async {
+    return SupportChatEscalationResult(
+      escalationId: 'esc-1',
+      dietitianId: 'dietitian-1',
+      conversationId: conversationId,
+    );
+  }
 
   @override
   Stream<List<SupportConversation>> conversationsStream() {
@@ -139,7 +143,6 @@ void main() {
       final repo = _FakeFirestoreRepo();
       await repo.escalateToDietitian(
         conversationId: 'client-1',
-        dietitianId: 'dietitian-1',
         reason: 'Test escalation',
       );
       // No exception means success.
