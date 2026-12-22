@@ -73,6 +73,10 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   bool _sending = false;
   int _refreshes = 0;
 
+  /// Escalation state: whether a request is in flight. Used to disable the
+  /// escalate button while a request is being processed.
+  bool _escalating = false;
+
   SupportChatTarget get _target =>
       (clientId: widget.clientId, viewerId: widget.viewerId);
 
@@ -172,6 +176,77 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     }
   }
 
+  /// Opens the escalation confirmation dialog. Staff only.
+  ///
+  /// The server determines the assigned dietitian — the Flutter app never
+  /// sends a dietitian ID. Uses [confirmAction] for a simple, reliable dialog
+  /// lifecycle.
+  Future<void> _escalate() async {
+    String? reason;
+
+    final confirmed = await confirmAction(
+      context,
+      title: SupportChatScreenText.escalateTitle,
+      confirmLabel: SupportChatScreenText.escalateConfirm,
+      confirmKey: const Key('staff_chat_escalate_confirm'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            SupportChatScreenText.escalateMessage(widget.title),
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            key: const Key('staff_chat_escalation_reason'),
+            decoration: InputDecoration(
+              labelText: SupportChatScreenText.escalateReasonLabel,
+              hintText: SupportChatScreenText.escalateReasonHint,
+            ),
+            maxLines: 3,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (value) => reason = value.trim(),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final r = reason?.trim() ?? '';
+    if (r.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showMessage(
+          'Please enter a reason.',
+          tone: FitTone.danger,
+        );
+      }
+      return;
+    }
+
+    if (mounted) setState(() => _escalating = true);
+    try {
+      await _controller.escalate(r);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showMessage(
+        SupportChatScreenText.escalationSuccess,
+        tone: FitTone.success,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      final message = error is SupportChatFailure
+          ? error.message
+          : friendlyErrorMessage(error, action: 'escalate to the dietitian');
+      ScaffoldMessenger.of(context).showMessage(
+        message,
+        tone: FitTone.danger,
+      );
+    } finally {
+      if (mounted) setState(() => _escalating = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final thread = ref.watch(supportChatControllerProvider(_target));
@@ -186,6 +261,17 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         actions: [
           if (!_ownChat && thread.hasValue && !thread.hasError)
             AddFollowUp(widget.clientId, chat: true, compact: true),
+          if (!_ownChat && thread.hasValue && !thread.hasError)
+            IconButton(
+              key: const Key('staff_chat_escalate'),
+              tooltip: SupportChatScreenText.escalateButton,
+              onPressed: _escalating ||
+                      _refreshes > 0 ||
+                      _sending
+                  ? null
+                  : _escalate,
+              icon: const Icon(LucideIcons.alertTriangle, size: 20),
+            ),
           IconButton(
             tooltip: 'Refresh chat',
             onPressed: _refreshes > 0 || _sending ? null : _refresh,

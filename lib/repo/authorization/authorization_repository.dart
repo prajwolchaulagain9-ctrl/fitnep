@@ -224,12 +224,14 @@ class AuthorizationRepository {
   /// preference is checked separately by [canSendSupportChat] so that a
   /// conversation can be opened (and read) even when sharing is off.
   ///
+  /// For a client opening their own conversation, identity is verified from
+  /// Firebase Auth alone — no backend round-trip is needed, so the chat can
+  /// still open when the backend is temporarily unreachable.
+  ///
   /// Returns `true` only when:
   /// - [viewerId] is the client and [clientId] == [viewerId]; or
   /// - [viewerId] is staff/dietitian/admin and is assigned to [clientId] on
   ///   the server.
-  ///
-  /// If the server cannot be reached, returns `false` rather than throwing.
   Future<bool> canAccessSupportChat({
     required String clientId,
     required String viewerId,
@@ -237,7 +239,8 @@ class AuthorizationRepository {
     try {
       final account = await current();
 
-      // Client: can only access their own conversation.
+      // Client: can only access their own conversation. Identity comes from
+      // the server-verified account, so no extra backend call is needed.
       if (account.role == FitNepRole.client) {
         return account.id == clientId && account.id == viewerId;
       }

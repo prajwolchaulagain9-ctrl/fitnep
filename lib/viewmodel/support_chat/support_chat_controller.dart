@@ -174,6 +174,42 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
     }
   }
 
+  /// Escalates the conversation to the client's assigned dietitian.
+  ///
+  /// The server verifies the staff member's authorization, the client's
+  /// identity, the assigned dietitian, and sharing permissions. The dietitian
+  /// ID is determined server-side and is never supplied by the client.
+  /// On success, the conversation is refreshed to show the escalation status.
+  Future<void> escalate(String reason) async {
+    try {
+      await _repository.escalate(
+        _target.clientId,
+        viewerId: _target.viewerId,
+        reason: reason,
+      );
+    } catch (error, stack) {
+      if (ref.mounted) {
+        final current = state.asData?.value;
+        if (_endsAccess(error)) {
+          _shownThread++;
+          state = AsyncError(error, stack);
+        } else if (error is SupportChatFailure &&
+            error.kind == SupportChatFailureKind.escalationFailed &&
+            current != null) {
+          state = AsyncData(_with(current, canSend: false));
+        }
+      }
+      rethrow;
+    }
+    if (!ref.mounted) return;
+    try {
+      await refresh();
+    } catch (_) {
+      // The escalation was confirmed by the server; the next refresh
+      // catches up with the updated conversation.
+    }
+  }
+
   static SupportChatThread _with(
     SupportChatThread thread, {
     List<SupportChatMessage>? messages,
@@ -194,6 +230,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
         SupportChatFailureKind.accessDenied ||
         SupportChatFailureKind.sessionExpired => true,
         SupportChatFailureKind.sharingOff ||
+        SupportChatFailureKind.escalationFailed ||
         SupportChatFailureKind.other => false,
       };
 }

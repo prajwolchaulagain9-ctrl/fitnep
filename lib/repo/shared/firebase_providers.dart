@@ -68,10 +68,11 @@ final firebaseInitializationProvider = FutureProvider<void>((ref) async {
       persistenceEnabled: true,
       cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
     );
-  } on FirebaseException {
-    // Settings were already applied on this instance, or persistence cannot
-    // be enabled on this platform; the locally queued message store still
-    // survives restarts via FlutterSecureStorage.
+  } catch (_) {
+    // Persistence is best-effort: if it cannot be enabled, Firebase
+    // initialization still succeeds so the user can sign in and open chats.
+    // The locally queued message store survives restarts via
+    // FlutterSecureStorage regardless of Firestore persistence.
   }
 }, retry: (retryCount, error) => null);
 

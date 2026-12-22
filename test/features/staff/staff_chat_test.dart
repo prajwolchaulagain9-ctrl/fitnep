@@ -241,6 +241,125 @@ void main() {
       expect(find.byKey(_send).hitTestable(), findsOneWidget);
     });
   }
+
+  group('escalate to dietitian', () {
+    testWidgets('staff see the escalate button', (tester) async {
+      await _open(tester, FakeSupportChatServer());
+      expect(find.byKey(const Key('staff_chat_escalate')), findsOneWidget);
+    });
+
+    testWidgets('client does not see the escalate button', (tester) async {
+      await _openClient(tester, FakeSupportChatServer());
+      expect(find.byKey(const Key('staff_chat_escalate')), findsNothing);
+    });
+
+    testWidgets('empty reason is rejected without contacting the server', (
+      tester,
+    ) async {
+      final server = FakeSupportChatServer();
+      await _open(tester, server);
+      await tester.tap(find.byKey(const Key('staff_chat_escalate')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('staff_chat_escalate_confirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('Please enter a reason.'), findsOneWidget);
+      expect(server.escalations, isEmpty);
+    });
+
+    testWidgets('successful escalation sends reason only, no dietitian ID', (
+      tester,
+    ) async {
+      final server = FakeSupportChatServer();
+      await _open(tester, server);
+      await tester.tap(find.byKey(const Key('staff_chat_escalate')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('staff_chat_escalation_reason')),
+        'Client needs nutrition review',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('staff_chat_escalate_confirm')));
+      await tester.pumpAndSettle();
+      expect(server.escalations, hasLength(1));
+      expect(
+        server.escalations.single['reason'],
+        'Client needs nutrition review',
+      );
+      // The client must never supply a dietitian ID.
+      expect(server.escalations.single.containsKey('dietitian_id'), isFalse);
+      expect(
+        find.text(SupportChatScreenText.escalationSuccess),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('duplicate escalation (409) shows error and stays open', (
+      tester,
+    ) async {
+      final server = FakeSupportChatServer()
+        ..escalateStatus = 409
+        ..escalateCode = 'support-chat-already-escalated';
+      await _open(tester, server);
+      await tester.tap(find.byKey(const Key('staff_chat_escalate')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('staff_chat_escalation_reason')),
+        'Review needed',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('staff_chat_escalate_confirm')));
+      await tester.pumpAndSettle();
+      // Server received exactly one escalation request.
+      expect(server.escalations, hasLength(1));
+      // Button should be re-enabled after failure.
+      expect(
+        tester.widget<IconButton>(find.byKey(const Key('staff_chat_escalate')))
+            .onPressed,
+        isNotNull,
+      );
+    });
+
+    testWidgets('no assigned dietitian (403) shows error', (tester) async {
+      final server = FakeSupportChatServer()
+        ..escalateStatus = 403
+        ..escalateCode = 'support-chat-no-assigned-dietitian';
+      await _open(tester, server);
+      await tester.tap(find.byKey(const Key('staff_chat_escalate')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('staff_chat_escalation_reason')),
+        'Review needed',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('staff_chat_escalate_confirm')));
+      await tester.pumpAndSettle();
+      // Server received exactly one escalation request.
+      expect(server.escalations, hasLength(1));
+    });
+
+    testWidgets('escalation is disabled while in flight', (tester) async {
+      final server = FakeSupportChatServer();
+      await _open(tester, server);
+      await tester.tap(find.byKey(const Key('staff_chat_escalate')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('staff_chat_escalation_reason')),
+        'Review needed',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('staff_chat_escalate_confirm')));
+      await tester.pump();
+      // While in flight, the button should be disabled.
+      expect(
+        tester.widget<IconButton>(find.byKey(const Key('staff_chat_escalate')))
+            .onPressed,
+        isNull,
+      );
+      await tester.pumpAndSettle();
+      // Only one escalation request was sent.
+      expect(server.escalations, hasLength(1));
+    });
+  });
 }
 
 Future<void> _reply(WidgetTester tester, String text) async {
@@ -273,6 +392,39 @@ Future<void> _open(
         home: const StaffChatThreadPage(
           clientId: 'asha',
           viewerId: 'staff-1',
+          clientName: 'Asha Sharma',
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Opens the client's own chat view (clientId == viewerId) so staff-only
+/// controls are not shown.
+Future<void> _openClient(
+  WidgetTester tester,
+  FakeSupportChatServer server, {
+  ThemeMode mode = ThemeMode.light,
+  double textScale = 1,
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        supportChatRepositoryProvider.overrideWithValue(server.repository),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: mode,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+        home: const StaffChatThreadPage(
+          clientId: 'asha',
+          viewerId: 'asha',
           clientName: 'Asha Sharma',
         ),
       ),

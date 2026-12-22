@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/shared/support_chat_text.dart';
+import '../../model/support_chat/support_chat_escalation.dart';
 import '../../model/support_chat/support_chat_message.dart';
 import '../shared/api_client.dart';
 import '../shared/api_client_provider.dart';
@@ -80,6 +81,29 @@ class SupportChatRepository {
     return SupportChatMessage.fromJson(_data(response.data)['message']);
   }, action: 'send your message');
 
+  /// Escalates the conversation to the client's assigned dietitian.
+  ///
+  /// Only [reason] is sent to the server — the dietitian ID is determined
+  /// server-side from the client's current assignment and is never accepted
+  /// from the client application. The server verifies the staff member's
+  /// authorization, the client's identity, the assigned dietitian, and
+  /// sharing permissions before creating the escalation record and sending
+  /// a Firebase Cloud Messaging notification to the dietitian.
+  Future<SupportChatEscalation> escalate(
+    String clientId, {
+    required String viewerId,
+    required String reason,
+  }) => _request(clientId, viewerId, () async {
+    final response = await _dio.post<Object?>(
+      '${_path(clientId)}/escalate',
+      data: {'reason': reason},
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+    return SupportChatEscalation.fromJson(
+      _data(response.data)['escalation'],
+    );
+  }, action: 'escalate to dietitian');
+
   String _path(String clientId) =>
       'support-chat/${Uri.encodeComponent(clientId)}';
 
@@ -154,6 +178,16 @@ SupportChatFailure _failure(
     409 when code == 'support-chat-locked' => supportChatLocked(
       ownChat: ownChat,
     ),
+    409 when code == 'support-chat-escalation-failed' =>
+        SupportChatFailure(
+          SupportChatFailureKind.escalationFailed,
+          detail ?? 'Escalation could not be completed. Please try again.',
+        ),
+    409 when code == 'support-chat-duplicate-escalation' =>
+        const SupportChatFailure(
+          SupportChatFailureKind.escalationFailed,
+          'This conversation has already been escalated to a dietitian.',
+        ),
     400 || 409 || 429 => SupportChatFailure(
       SupportChatFailureKind.other,
       detail ?? 'Check your message and try again.',

@@ -60,6 +60,11 @@ class FakeSupportChatServer extends Interceptor {
   int sendStatus = 201;
   String? sendCode;
 
+  /// Escalation endpoint configuration.
+  int escalateStatus = 200;
+  String? escalateCode;
+  final escalationRequests = <Map<String, dynamic>>[];
+
   /// When set, the next history answer waits for it.
   Completer<void>? holdNextHistory;
   final requests = <RequestOptions>[];
@@ -75,6 +80,9 @@ class FakeSupportChatServer extends Interceptor {
       .where((request) => request.path.endsWith('/messages'))
       .length;
 
+  /// The escalation requests received by the server, in order.
+  List<Map<String, dynamic>> get escalations => escalationRequests;
+
   @override
   Future<void> onRequest(
     RequestOptions options,
@@ -86,23 +94,44 @@ class FakeSupportChatServer extends Interceptor {
     String? code;
     if (options.method == 'POST') {
       final body = Map<String, dynamic>.from(options.data as Map);
-      sent.add(body);
-      status = sendStatus;
-      code = sendCode;
-      final message = chatText(
-        'sent-${body['request_id']}',
-        body['text'] as String,
-        sender: senderId,
-        role: senderRole,
-        name: senderName,
-      );
-      if (status < 300) {
-        final (shown, next) = pages[null]!;
-        if (shown.every((stored) => stored['id'] != message['id'])) {
-          pages[null] = ([...shown, message], next);
+      if (options.path.endsWith('/escalate')) {
+        escalationRequests.add(body);
+        status = escalateStatus;
+        code = escalateCode;
+        if (status < 300) {
+          data = {
+            'escalation': {
+              'conversation_id': 'conv-1',
+              'client_id': 'asha',
+              'staff_id': 'staff-1',
+              'dietitian_id': 'dietitian-1',
+              'reason': body['reason'],
+              'escalated_at': '2026-12-15T04:00:00.000Z',
+              'status': 'pending',
+            },
+          };
+        } else {
+          data = {'code': code, 'error': 'No'};
         }
+      } else {
+        sent.add(body);
+        status = sendStatus;
+        code = sendCode;
+        final message = chatText(
+          'sent-${body['request_id']}',
+          body['text'] as String,
+          sender: senderId,
+          role: senderRole,
+          name: senderName,
+        );
+        if (status < 300) {
+          final (shown, next) = pages[null]!;
+          if (shown.every((stored) => stored['id'] != message['id'])) {
+            pages[null] = ([...shown, message], next);
+          }
+        }
+        data = {'message': message};
       }
-      data = {'message': message};
     } else if (options.path.endsWith('/messages')) {
       // Read when the request arrives, as a slow server answer would be.
       final page = pages[options.queryParameters['before']]!;

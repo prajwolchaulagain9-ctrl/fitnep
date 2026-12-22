@@ -76,6 +76,10 @@ enum SupportChatFailureKind {
 
   /// The client's own Share Support Chat is off: they can read, not send.
   sharingOff,
+
+  /// Escalation failed: invalid assignment, missing dietitian, duplicate,
+  /// or notification failure.
+  escalationFailed,
   sessionExpired,
   other,
 }

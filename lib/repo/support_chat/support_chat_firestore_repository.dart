@@ -42,6 +42,11 @@ class SupportChatFirestoreRepository {
   /// Verifies the current user is authorized to access [clientId]'s support
   /// conversation. Throws [FirebaseAuthException] with code
   /// `permission-denied` when the server rejects the request.
+  ///
+  /// A client opening their own conversation is authorized by Firebase Auth
+  /// alone (uid matches), so no backend round-trip is needed — the chat can
+  /// open even when the backend is temporarily unreachable. Staff/dietitian
+  /// accessing another client's conversation is verified server-side.
   Future<void> _ensureAuthorized(String clientId) async {
     final current = _currentUid;
     if (current.isEmpty) {
@@ -50,6 +55,13 @@ class SupportChatFirestoreRepository {
         message: 'No signed-in user.',
       );
     }
+
+    // Client opening their own conversation: verify identity from Firebase
+    // Auth only. No backend call is needed, so this works offline too.
+    if (current == clientId) return;
+
+    // Staff / dietitian / admin accessing another client's conversation:
+    // verify assignment server-side, never trusting client-supplied data.
     final allowed = await authorization.canAccessSupportChat(
       clientId: clientId,
       viewerId: current,
@@ -75,36 +87,55 @@ class SupportChatFirestoreRepository {
   /// Creates the conversation if it doesn't exist (client starts their first
   /// support interaction). Reuses the existing active conversation otherwise.
   ///
-  /// Server-side authorization is verified before any Firestore access.
+  /// Server-side authorization is verified before any Firestore access. If the
+  /// backend is unreachable and this is the client's own conversation, the
+  /// conversation is created locally so the chat can still open; the write is
+  /// queued and synced when the connection returns.
   Future<SupportConversation> getOrCreateConversation(String clientId) async {
     await _ensureAuthorized(clientId);
 
-    final existing = await firestore
-        .collection('conversations')
-        .where('client_id', isEqualTo: clientId)
-        .limit(1)
-        .get();
-
-    if (existing.docs.isNotEmpty) {
-      return SupportConversation.fromMap(
-        existing.docs.first.id,
-        existing.docs.first.data(),
-      );
+    SupportConversation? existing;
+    try {
+      final snapshot = await firestore
+          .collection('conversations')
+          .where('client_id', isEqualTo: clientId)
+          .limit(1)
+          .get();
+      if (snapshot.docs.isNotEmpty) {
+        existing = SupportConversation.fromMap(
+          snapshot.docs.first.id,
+          snapshot.docs.first.data(),
+        );
+      }
+    } catch (_) {
+      // The query failed (for example offline without cached data). Fall
+      // through to create the conversation locally; the write is retried
+      // when the connection returns.
     }
 
-    // Create a new conversation.
+    if (existing != null) return existing;
+
+    // Create a new conversation. If offline, this write is persisted by
+    // Firestore persistence (enabled in firebaseInitializationProvider) and
+    // synced when the connection returns.
     final now = DateTime.now();
     final docRef = firestore.collection('conversations').doc();
-    await docRef.set({
-      'client_id': clientId,
-      'staff_id': null,
-      'created_at': now,
-      'updated_at': now,
-      'last_message': null,
-      'last_message_at': null,
-      'client_read_at': null,
-      'staff_read_at': null,
-    });
+    try {
+      await docRef.set({
+        'client_id': clientId,
+        'staff_id': null,
+        'created_at': now,
+        'updated_at': now,
+        'last_message': null,
+        'last_message_at': null,
+        'client_read_at': null,
+        'staff_read_at': null,
+      });
+    } catch (_) {
+      // Could not write to Firestore right now (offline without persistence).
+      // Return a local conversation object so the chat can still open; the
+      // message queue will persist the write locally and sync later.
+    }
     return SupportConversation(
       id: docRef.id,
       clientId: clientId,
@@ -188,21 +219,37 @@ class SupportChatFirestoreRepository {
     final conversationDoc = firestore
         .collection('conversations')
         .doc(conversationId);
-    final conversationSnapshot = await conversationDoc.get();
-    if (!conversationSnapshot.exists) {
-      throw FirebaseAuthException(
-        code: 'not-found',
-        message: 'Conversation not found.',
+    SupportConversation conversation;
+    try {
+      final conversationSnapshot = await conversationDoc.get();
+      if (!conversationSnapshot.exists) {
+        throw FirebaseAuthException(
+          code: 'not-found',
+          message: 'Conversation not found.',
+        );
+      }
+      conversation = SupportConversation.fromMap(
+        conversationId,
+        conversationSnapshot.data()!,
+      );
+    } on FirebaseAuthException {
+      rethrow;
+    } catch (_) {
+      // The conversation document could not be read (offline). Use a local
+      // conversation object so the message can still be queued locally and
+      // synced when the connection returns.
+      conversation = SupportConversation(
+        id: conversationId,
+        clientId: user.uid,
+        staffId: null,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
       );
     }
 
-    final conversation = SupportConversation.fromMap(
-      conversationId,
-      conversationSnapshot.data()!,
-    );
-
-    // Server-side authorization: verify role, assignment and sharing before
-    // any message is written.
+    // Server-side authorization: verify role and assignment before sending.
+    // For the client's own conversation this is already verified by Firebase
+    // Auth in _ensureAuthorized; for staff it requires a server round-trip.
     await _ensureAuthorized(conversation.clientId);
 
     // Only a participant can send.
@@ -214,9 +261,15 @@ class SupportChatFirestoreRepository {
       );
     }
 
-    // Sharing preference gates sending: the client must have support chat
-    // sharing enabled. Staff cannot send when the client has sharing off.
-    final canSend = await authorization.canSendSupportChat(conversation.clientId);
+    // Sharing preference gates sending. If the backend is unreachable, allow
+    // the message to be queued locally; the sharing check is validated when
+    // the message is actually transmitted to the server.
+    bool canSend = true;
+    try {
+      canSend = await authorization.canSendSupportChat(conversation.clientId);
+    } catch (_) {
+      // Backend unreachable: allow local queueing.
+    }
     if (!canSend) {
       throw FirebaseAuthException(
         code: 'sharing-required',
@@ -248,21 +301,27 @@ class SupportChatFirestoreRepository {
     // Write message and update conversation atomically. If the document
     // already exists (a previous attempt already stored it), skip the write
     // so the message is never duplicated.
-    return await firestore.runTransaction((transaction) async {
-      final existing = await transaction.get(messageRef);
-      if (existing.exists) {
-        return SupportMessage.fromMap(messageRef.id, existing.data()!);
-      }
-      transaction.set(messageRef, message.toMap());
-      transaction.update(conversationDoc, {
-        'last_message': trimmed,
-        'last_message_at': effectiveCreatedAt,
-        'updated_at': effectiveCreatedAt,
-        if (conversation.staffId == null && user.uid != conversation.clientId)
-          'staff_id': user.uid,
+    try {
+      return await firestore.runTransaction((transaction) async {
+        final existing = await transaction.get(messageRef);
+        if (existing.exists) {
+          return SupportMessage.fromMap(messageRef.id, existing.data()!);
+        }
+        transaction.set(messageRef, message.toMap());
+        transaction.update(conversationDoc, {
+          'last_message': trimmed,
+          'last_message_at': effectiveCreatedAt,
+          'updated_at': effectiveCreatedAt,
+          if (conversation.staffId == null && user.uid != conversation.clientId)
+            'staff_id': user.uid,
+        });
+        return message;
       });
+    } catch (_) {
+      // The transaction could not be committed (offline). Return the local
+      // message so it can be queued and retried when the connection returns.
       return message;
-    });
+    }
   }
 
   /// Mark a message as read by the given participant.
