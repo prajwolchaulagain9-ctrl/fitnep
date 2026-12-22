@@ -36,6 +36,8 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
 
   SupportConversation? _conversation;
   String? _sendError;
+  bool _initializing = true;
+  Object? _initError;
 
   @override
   void initState() {
@@ -64,12 +66,36 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
           .read(supportChatControllerProvider.notifier)
           .getOrCreateConversation(widget.clientId);
       if (!mounted) return;
-      setState(() => _conversation = conv);
+      setState(() {
+        _conversation = conv;
+        _initializing = false;
+        _initError = null;
+      });
     } catch (error) {
       if (!mounted) return;
-      setState(() => _conversation = null);
+      setState(() {
+        _conversation = null;
+        _initializing = false;
+        _initError = error;
+      });
     }
   }
+
+  /// Re-opens the conversation after a transient load failure instead of
+  /// leaving the user stuck on a loading icon.
+  Future<void> _retryOpen() async {
+    setState(() {
+      _initializing = true;
+      _initError = null;
+    });
+    await _initialize();
+  }
+
+  Widget _openError() => FitErrorState(
+        title: 'Could not open support chat',
+        message: friendlyErrorMessage(_initError, action: 'open this chat'),
+        onRetry: _retryOpen,
+      );
 
   SupportMessageQueueController get _queue =>
       ref.read(supportMessageQueueControllerProvider(widget.clientId).notifier);
@@ -117,8 +143,10 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: const FitAppBar(title: 'Staff Support'),
-      body: _conversation == null
+      body: _initializing
           ? const Center(child: FitLoadingState(label: 'Opening support chat…'))
+          : _conversation == null
+          ? _openError()
           : Column(
               children: [
                 // Urgent-care notice: always visible, never scrolls away.

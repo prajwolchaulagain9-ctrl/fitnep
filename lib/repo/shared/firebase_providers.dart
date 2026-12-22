@@ -59,11 +59,20 @@ final firebaseInitializationProvider = FutureProvider<void>((ref) async {
   // while offline are preserved across restarts and sync back to the server
   // once the connection returns. [settings] must run before the first
   // Firestore use; [firestoreProvider] only resolves after this provider.
-  final firestore = FirebaseFirestore.instanceFor(app: _activeApp());
-  firestore.settings = const Settings(
-    persistenceEnabled: true,
-    cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
-  );
+  // Enabling persistence is best-effort: if the platform or instance state
+  // does not allow it, Firebase initialization must still succeed so the app
+  // can sign the user in and open chats.
+  try {
+    final firestore = FirebaseFirestore.instanceFor(app: _activeApp());
+    firestore.settings = const Settings(
+      persistenceEnabled: true,
+      cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+    );
+  } on FirebaseException {
+    // Settings were already applied on this instance, or persistence cannot
+    // be enabled on this platform; the locally queued message store still
+    // survives restarts via FlutterSecureStorage.
+  }
 }, retry: (retryCount, error) => null);
 
 // Read these after firebaseInitializationProvider has completed successfully.

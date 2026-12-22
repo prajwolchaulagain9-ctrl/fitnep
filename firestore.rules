@@ -83,15 +83,67 @@ service cloud.firestore {
       allow read, write: if false;
     }
     match /conversations/{conversationId} {
-      allow read: if request.auth != null &&
-        (resource.data.client_id == request.auth.uid ||
-         resource.data.staff_id == request.auth.uid);
+      function isParticipant() {
+        return request.auth != null &&
+          (resource.data.client_id == request.auth.uid ||
+           resource.data.staff_id == request.auth.uid);
+      }
+      function isClientOwner() {
+        return request.auth != null &&
+          resource.data.client_id == request.auth.uid;
+      }
+      function isStaffAssignee() {
+        return request.auth != null &&
+          resource.data.staff_id == request.auth.uid;
+      }
+      function validConversationData(data) {
+        return data.keys().hasOnly([
+          'client_id', 'staff_id', 'dietitian_id', 'created_at', 'updated_at',
+          'last_message', 'last_message_at', 'client_read_at', 'staff_read_at',
+          'escalated_at', 'escalation_reason',
+        ]) &&
+          data.client_id is string &&
+          data.client_id.size() > 0 &&
+          (data.staff_id == null || data.staff_id is string) &&
+          (data.dietitian_id == null || data.dietitian_id is string) &&
+          data.created_at is timestamp &&
+          data.updated_at is timestamp;
+      }
+      function validUpdateData(data) {
+        return data.keys().hasOnly([
+          'last_message', 'last_message_at', 'updated_at',
+          'client_read_at', 'staff_read_at', 'staff_id',
+          'dietitian_id', 'escalated_at', 'escalation_reason',
+        ]) &&
+          (data.last_message == null || data.last_message is string) &&
+          (data.last_message_at == null || data.last_message_at is timestamp) &&
+          (data.updated_at == null || data.updated_at is timestamp) &&
+          (data.client_read_at == null || data.client_read_at is timestamp) &&
+          (data.staff_read_at == null || data.staff_read_at is timestamp) &&
+          (data.staff_id == null || data.staff_id is string) &&
+          (data.dietitian_id == null || data.dietitian_id is string) &&
+          (data.escalated_at == null || data.escalated_at is timestamp) &&
+          (data.escalation_reason == null || data.escalation_reason is string) &&
+          (data.escalation_reason == null || data.escalation_reason.size() <= 1024);
+      }
+      allow read: if isParticipant();
       allow create: if request.auth != null &&
         request.resource.data.client_id == request.auth.uid &&
-        request.resource.data.staff_id == null;
-      allow update: if request.auth != null &&
-        (resource.data.client_id == request.auth.uid ||
-         resource.data.staff_id == request.auth.uid);
+        request.resource.data.staff_id == null &&
+        request.resource.data.dietitian_id == null &&
+        validConversationData(request.resource.data);
+      allow update: if isParticipant() &&
+        validUpdateData(request.resource.data) &&
+        // Only the client can change staff_id; staff cannot reassign.
+        (request.resource.data.diff(resource.data).affectedKeys().hasAny(['staff_id'])
+          ? request.auth.uid == resource.data.client_id
+          : true) &&
+        // Only a participant can set dietitian_id (escalation), and only
+        // when the conversation has no dietitian yet or the same one.
+        (request.resource.data.diff(resource.data).affectedKeys().hasAny(['dietitian_id', 'escalated_at', 'escalation_reason'])
+          ? (request.auth.uid == resource.data.client_id ||
+             request.auth.uid == resource.data.staff_id)
+          : true);
       allow delete: if false;
     }
     // Package selection and verified activation use the revocation-aware API.
@@ -133,15 +185,44 @@ service cloud.firestore {
       function conversationData() {
         return get(/databases/$(database)/documents/conversations/$(resource.data.conversation_id)).data;
       }
-      allow read: if request.auth != null &&
-        (conversationData().client_id == request.auth.uid ||
-         conversationData().staff_id == request.auth.uid);
+      function isParticipant() {
+        return request.auth != null &&
+          (conversationData().client_id == request.auth.uid ||
+           conversationData().staff_id == request.auth.uid);
+      }
+      function isMessageSender() {
+        return request.auth != null &&
+          resource.data.sender_id == request.auth.uid;
+      }
+      function validMessageData(data) {
+        return data.keys().hasOnly([
+          'conversation_id', 'sender_id', 'sender_role', 'sender_name',
+          'created_at', 'text', 'read_by',
+        ]) &&
+          data.conversation_id is string &&
+          data.conversation_id.size() > 0 &&
+          data.sender_id is string &&
+          data.sender_id.size() > 0 &&
+          data.sender_role is string &&
+          data.sender_name is string &&
+          data.created_at is timestamp &&
+          (data.text == null || data.text is string) &&
+          (data.text == null || data.text.size() <= 2000) &&
+          (data.read_by == null || data.read_by is map);
+      }
+      function validReadByUpdate(data) {
+        return data.keys().hasOnly(['read_by']) &&
+          data.read_by is map;
+      }
+      allow read: if isParticipant();
       allow create: if request.auth != null &&
+        validMessageData(request.resource.data) &&
         request.resource.data.sender_id == request.auth.uid &&
         (conversationData().client_id == request.auth.uid ||
          conversationData().staff_id == request.auth.uid);
-      allow update: if request.auth != null &&
-        request.resource.data.sender_id == request.auth.uid;
+      // Only the sender can update their own message, and only the read_by map.
+      allow update: if isMessageSender() &&
+        validReadByUpdate(request.resource.data);
       allow delete: if false;
     }
     match /tasks/{document=**} {

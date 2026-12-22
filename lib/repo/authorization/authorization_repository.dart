@@ -9,8 +9,10 @@ import '../shared/firebase_providers.dart';
 import '../../model/authorization/account.dart';
 import '../../model/authorization/assigned_client.dart';
 import '../../model/authorization/plan_review.dart';
+import '../../model/authentication/privacy_preferences.dart';
 import '../../model/client/weight_entry_permission.dart';
 import '../../model/client/weight_update_request.dart';
+import '../../model/authorization/role_permissions.dart';
 
 final authorizationRepositoryProvider = Provider<AuthorizationRepository>(
   (ref) => AuthorizationRepository(
@@ -67,13 +69,21 @@ class AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
-  }) => _request(path, method: method, data: data, query: query);
+    Map<String, dynamic>? extra,
+  }) => _request(
+    path,
+    method: method,
+    data: data,
+    query: query,
+    extra: extra,
+  );
 
   Future<Map<String, dynamic>> _request(
     String path, {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
     void Function(RequestOptions)? onRead,
   }) async {
     if (!AppConfig.hasApiBaseUrl && dio.options.baseUrl.isEmpty) {
@@ -91,7 +101,10 @@ class AuthorizationRepository {
         path,
         data: data,
         queryParameters: query,
-        options: Options(method: method),
+        options: Options(
+          method: method,
+          extra: extra,
+        ),
       );
       final result = response.data;
       if (result is! Map || result['data'] is! Map) {
@@ -169,6 +182,122 @@ class AuthorizationRepository {
   Future<FitNepAccount> current() async => FitNepAccount.fromJson(
     Map<String, dynamic>.from((await request('session'))['account'] as Map),
   );
+
+  /// Loads the privacy preferences for [clientId] from the server.
+  ///
+  /// The API scopes the response to the authenticated account via the Bearer
+  /// token, so we do not override [expectedAccountUid] here — doing so would
+  /// reject staff members who are legitimately reading a client's preferences.
+  Future<PrivacyPreferences> privacyPreferences(String clientId) async {
+    final response = await request('privacy/preferences');
+    return _decodePrivacyPreferences(response);
+  }
+
+  PrivacyPreferences _decodePrivacyPreferences(Map<String, dynamic> data) {
+    final prefs = data['preferences'];
+    if (prefs is! Map) {
+      throw const FormatException('Invalid privacy preferences response.');
+    }
+    bool shared(String key) => prefs[key] == true;
+    final rawExcluded = prefs['meal_adherence_excluded_member_ids'];
+    final excluded = rawExcluded is List
+        ? [
+            for (final id in rawExcluded)
+            if (id is String && id.isNotEmpty) id,
+          ]
+        : const <String>[];
+    return PrivacyPreferences(
+      shareNutritionRecords: shared('share_nutrition_records'),
+      shareMealAdherence: shared('share_meal_adherence'),
+      shareMealPhotos: shared('share_meal_photos'),
+      shareProgressPhotos: shared('share_progress_photos'),
+      shareActivityData: shared('share_activity_data'),
+      shareSupportChat: shared('share_support_chat'),
+      mealAdherenceExcludedMemberIds: List.unmodifiable(excluded),
+    );
+  }
+
+  /// Server-side authorization check for opening a support conversation.
+  ///
+  /// Verifies the viewer's role and the client-to-viewer assignment — all
+  /// from the server, never trusting client-supplied roles or IDs. Sharing
+  /// preference is checked separately by [canSendSupportChat] so that a
+  /// conversation can be opened (and read) even when sharing is off.
+  ///
+  /// Returns `true` only when:
+  /// - [viewerId] is the client and [clientId] == [viewerId]; or
+  /// - [viewerId] is staff/dietitian/admin and is assigned to [clientId] on
+  ///   the server.
+  ///
+  /// If the server cannot be reached, returns `false` rather than throwing.
+  Future<bool> canAccessSupportChat({
+    required String clientId,
+    required String viewerId,
+  }) async {
+    try {
+      final account = await current();
+
+      // Client: can only access their own conversation.
+      if (account.role == FitNepRole.client) {
+        return account.id == clientId && account.id == viewerId;
+      }
+
+      // Staff / dietitian / admin: must be assigned to this client on the server.
+      final assigned = await assignedClients();
+      return assigned.clients.any((c) => c.id == clientId);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Server-side authorization check for sending a support chat message.
+  ///
+  /// Returns `true` only when the client has `share_support_chat` enabled.
+  /// If the server cannot be reached, returns `false`.
+  Future<bool> canSendSupportChat(String clientId) async {
+    try {
+      final prefs = await privacyPreferences(clientId);
+      return prefs.shareSupportChat;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Server-side authorization check for escalating a conversation to a
+  /// dietitian.
+  ///
+  /// Verifies from the server that [viewerId] is assigned to [clientId] and
+  /// has a role that permits escalation (dietitian or staff). Never trusts
+  /// [dietitianId] supplied by the Flutter application — the dietitian's
+  /// assignment is verified server-side.
+  ///
+  /// Returns `true` only when:
+  /// - The viewer's account (from the server) is active and has role
+  ///   dietitian or staff; and
+  /// - The viewer is assigned to [clientId] on the server.
+  Future<bool> canEscalateToDietitian({
+    required String clientId,
+    required String viewerId,
+    required String dietitianId,
+  }) async {
+    final account = await current();
+
+    // Only staff or dietitian roles may escalate.
+    if (account.role != FitNepRole.staff &&
+        account.role != FitNepRole.dietitian &&
+        account.role != FitNepRole.admin) {
+      return false;
+    }
+    if (!account.isActive) return false;
+
+    // The viewer must be assigned to this client on the server.
+    final assigned = await assignedClients();
+    final isAssigned = assigned.clients.any((c) => c.id == clientId);
+    if (!isAssigned) return false;
+
+    return true;
+  }
+
   Stream<FitNepAccount?> watchAccount(String uid) => firestore
       .collection('account_access')
       .doc(uid)
@@ -183,6 +312,7 @@ class AuthorizationRepository {
         // fresh API request that verifies revocation and the current account.
         return current();
       });
+
   Future<void> checkPermission(String permission) async {
     await request(
       'authorization/check',

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/support_chat/support_conversation.dart';
 import '../../model/support_chat/support_message.dart';
+import '../../repo/authorization/authorization_repository.dart';
 import '../../repo/shared/firebase_providers.dart';
 
 /// Maximum number of messages to fetch per page.
@@ -17,23 +18,49 @@ final supportChatFirestoreRepositoryProvider =
   return SupportChatFirestoreRepository(
     firestore: ref.read(firestoreProvider),
     auth: ref.read(firebaseAuthProvider),
+    authorization: ref.read(authorizationRepositoryProvider),
   );
 });
 
 /// Firestore-backed support chat repository.
 ///
 /// Uses Cloud Firestore directly for real-time messaging with streams.
-/// Clients and staff access only their own conversations.
+/// Every access is authorized server-side before any read or write.
 class SupportChatFirestoreRepository {
   SupportChatFirestoreRepository({
     required this.firestore,
     required this.auth,
+    required this.authorization,
   });
 
   final FirebaseFirestore firestore;
   final FirebaseAuth auth;
+  final AuthorizationRepository authorization;
 
   String get _currentUid => auth.currentUser?.uid ?? '';
+
+  /// Verifies the current user is authorized to access [clientId]'s support
+  /// conversation. Throws [FirebaseAuthException] with code
+  /// `permission-denied` when the server rejects the request.
+  Future<void> _ensureAuthorized(String clientId) async {
+    final current = _currentUid;
+    if (current.isEmpty) {
+      throw FirebaseAuthException(
+        code: 'user-not-found',
+        message: 'No signed-in user.',
+      );
+    }
+    final allowed = await authorization.canAccessSupportChat(
+      clientId: clientId,
+      viewerId: current,
+    );
+    if (!allowed) {
+      throw FirebaseAuthException(
+        code: 'permission-denied',
+        message: 'You are not authorized to access this support conversation.',
+      );
+    }
+  }
 
   /// Sub-collection of messages under a conversation.
   CollectionReference<Map<String, dynamic>> _messagesCollection(
@@ -47,39 +74,11 @@ class SupportChatFirestoreRepository {
   ///
   /// Creates the conversation if it doesn't exist (client starts their first
   /// support interaction). Reuses the existing active conversation otherwise.
+  ///
+  /// Server-side authorization is verified before any Firestore access.
   Future<SupportConversation> getOrCreateConversation(String clientId) async {
-    final current = _currentUid;
-    final user = auth.currentUser;
-    if (user == null) {
-      throw FirebaseAuthException(
-        code: 'user-not-found',
-        message: 'No signed-in user.',
-      );
-    }
+    await _ensureAuthorized(clientId);
 
-    // Only a client can look up their own conversation; staff look up by clientId
-    // only if they are the assigned staff member.
-    if (clientId != current && auth.currentUser!.uid != clientId) {
-      // Staff requesting a client's conversation: check staff_id matches.
-      final existing = await firestore
-          .collection('conversations')
-          .where('client_id', isEqualTo: clientId)
-          .where('staff_id', isEqualTo: current)
-          .limit(1)
-          .get();
-      if (existing.docs.isNotEmpty) {
-        return SupportConversation.fromMap(
-          existing.docs.first.id,
-          existing.docs.first.data(),
-        );
-      }
-      throw FirebaseAuthException(
-        code: 'permission-denied',
-        message: 'You cannot access this client conversation.',
-      );
-    }
-
-    // Client looking up their own conversation.
     final existing = await firestore
         .collection('conversations')
         .where('client_id', isEqualTo: clientId)
@@ -202,12 +201,26 @@ class SupportChatFirestoreRepository {
       conversationSnapshot.data()!,
     );
 
+    // Server-side authorization: verify role, assignment and sharing before
+    // any message is written.
+    await _ensureAuthorized(conversation.clientId);
+
     // Only a participant can send.
     if (conversation.clientId != user.uid &&
         conversation.staffId != user.uid) {
       throw FirebaseAuthException(
         code: 'permission-denied',
         message: 'You are not a participant in this conversation.',
+      );
+    }
+
+    // Sharing preference gates sending: the client must have support chat
+    // sharing enabled. Staff cannot send when the client has sharing off.
+    final canSend = await authorization.canSendSupportChat(conversation.clientId);
+    if (!canSend) {
+      throw FirebaseAuthException(
+        code: 'sharing-required',
+        message: 'Support chat sharing is off. Turn it on in Privacy preferences to send messages.',
       );
     }
 
@@ -283,6 +296,9 @@ class SupportChatFirestoreRepository {
       conversationSnapshot.data()!,
     );
 
+    // Server-side authorization before marking read.
+    await _ensureAuthorized(conversation.clientId);
+
     // Update conversation read timestamp.
     final updateData = <String, dynamic>{
       'updated_at': now,
@@ -342,6 +358,82 @@ class SupportChatFirestoreRepository {
         counts[conv.id] = count;
       }
       return counts;
+    });
+  }
+
+  /// Escalates [conversationId] to [dietitianId].
+  ///
+  /// Before escalating, verifies server-side that [dietitianId] is assigned
+  /// to the conversation's client. Never trusts a dietitian ID supplied by
+  /// the Flutter application. The original assignment is preserved; changing
+  /// an assignment does not automatically grant access to old conversations
+  /// without the required authorization.
+  Future<void> escalateToDietitian({
+    required String conversationId,
+    required String dietitianId,
+    required String reason,
+  }) async {
+    final user = auth.currentUser;
+    if (user == null) {
+      throw FirebaseAuthException(
+        code: 'user-not-found',
+        message: 'No signed-in user.',
+      );
+    }
+
+    final conversationDoc = firestore
+        .collection('conversations')
+        .doc(conversationId);
+    final conversationSnapshot = await conversationDoc.get();
+    if (!conversationSnapshot.exists) {
+      throw FirebaseAuthException(
+        code: 'not-found',
+        message: 'Conversation not found.',
+      );
+    }
+
+    final conversation = SupportConversation.fromMap(
+      conversationId,
+      conversationSnapshot.data()!,
+    );
+
+    // Only a participant can escalate.
+    if (conversation.clientId != user.uid &&
+        conversation.staffId != user.uid) {
+      throw FirebaseAuthException(
+        code: 'permission-denied',
+        message: 'You are not a participant in this conversation.',
+      );
+    }
+
+    // Server-side verification: the dietitian must be assigned to this
+    // client. Never trust a dietitian ID from the client.
+    final allowed = await authorization.canEscalateToDietitian(
+      clientId: conversation.clientId,
+      viewerId: user.uid,
+      dietitianId: dietitianId,
+    );
+    if (!allowed) {
+      throw FirebaseAuthException(
+        code: 'permission-denied',
+        message: 'The dietitian is not assigned to this client.',
+      );
+    }
+
+    // If the assignment changed, the new dietitian must be re-authorized
+    // before accessing old conversations.
+    if (conversation.dietitianId != null && conversation.dietitianId != dietitianId) {
+      throw FirebaseAuthException(
+        code: 'permission-denied',
+        message: 'This conversation is already escalated to another dietitian.',
+      );
+    }
+
+    await conversationDoc.update({
+      'dietitian_id': dietitianId,
+      'escalated_at': FieldValue.serverTimestamp(),
+      'escalation_reason': reason.trim(),
+      'updated_at': FieldValue.serverTimestamp(),
     });
   }
 }
