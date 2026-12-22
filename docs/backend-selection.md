@@ -1,7 +1,8 @@
 # Local and Render backend selection
 
-Development runs try `http://127.0.0.1:3300/healthz` first. If the local server is
-ready, the app uses it. Otherwise it uses `https://fitnep-api.onrender.com/`.
+Development runs try `http://127.0.0.1:3300/healthz` first (and
+`http://10.0.2.2:3300/healthz` on Android). If the local server is ready, the
+app uses it. Otherwise it uses `https://fitnep-api.onrender.com/`.
 API operations, account checks, OTP requests and hosted session operations all
 share the same `BackendResolver`.
 
@@ -23,23 +24,30 @@ mail settings described in [signup email setup](signup-email-fixes.md) to the
 ignored `functions/.secret.local`. Both servers need the same
 `SIGNUP_OTP_HASH_SECRET` for password setup and replacement across backends.
 
+For an Android emulator, run one command from the repository root:
+
+```powershell
+node scripts/start-local-emulator.cjs
+```
+
+This builds the backend, forwards port 3300 with `adb reverse` when a device is
+connected, and starts the local API on port 3300. Launch a development app
+normally; an `API_BASE_URL` override is no longer required. The emulator reaches
+the server through `127.0.0.1:3300` (USB forward) or `10.0.2.2:3300` (direct).
+
+The local server does not call Render. If `functions/.secret.local` has no
+Brevo keys, signup verification codes are printed in this terminal.
+
+To start only the server without the build and `adb reverse` step:
+
 ```powershell
 npm --prefix functions run build
 node functions/scripts/start-live-local.cjs
 ```
 
-Launch a development app normally; an `API_BASE_URL` override is no longer
-required to choose localhost automatically.
-
-For an Android emulator, use its laptop address:
-
-```powershell
-flutter run --dart-define=LOCAL_API_BASE_URL=http://10.0.2.2:3300/
-```
-
-For a physical Android device when device testing is requested, forward port
-3300 over USB or set `LOCAL_API_BASE_URL` to the laptop's reachable LAN address.
-The local server currently binds loopback, so USB forwarding is the standard path.
+For a physical Android device, forward port 3300 over USB (`adb reverse tcp:3300
+tcp:3300`) or set `LOCAL_API_BASE_URL` to the laptop's reachable LAN address.
+The local server binds all interfaces, so both paths work.
 
 Force remote-only testing:
 

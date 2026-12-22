@@ -96,6 +96,10 @@ abstract final class AppRoutes {
 
   /// Client Support Chat tab: a UI-only placeholder until Phase C.
   static const clientSupportChat = '/client/support-chat';
+  /// Staff Support: the client's one-to-one conversation with FitNep support
+  /// staff, reachable from the client dashboard.
+  static const clientStaffSupport = '/client/staff-support';
+  static const clientStaffSupportName = 'client-staff-support';
   static const clientConsultationsName = 'client-consultations';
   static const clientWellness = '/client/wellness';
   static const clientWellnessName = 'client-wellness';

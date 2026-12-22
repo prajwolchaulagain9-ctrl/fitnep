@@ -63,6 +63,9 @@ class AppConfig {
     }
     return {
       _normalize(localApiBaseUrl),
+      // Android emulators reach the developer computer through 10.0.2.2.
+      if (defaultTargetPlatform == TargetPlatform.android)
+        'http://10.0.2.2:3300/',
       apiBaseUrl,
       renderApiBaseUrl,
     }.where((url) => url.isNotEmpty).toList();

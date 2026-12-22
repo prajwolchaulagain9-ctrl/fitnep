@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../model/authorization/assigned_client.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../../viewmodel/support_chat/support_chat_firestore_controller.dart';
 import '../../../viewmodel/staff/staff_client_directory_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../follow_ups.dart';
+import '../../support_chat/widgets/unread_badge.dart';
 
 /// A staff page that starts with the assigned clients: the staff member picks
 /// one to open that client's plans, chat or meal photos. Only the client's
@@ -152,8 +154,8 @@ class _DirectoryState extends ConsumerState<StaffClientDirectoryPage> {
   }
 }
 
-/// One assigned client in a staff list: initials, name and email.
-class StaffClientRow extends StatelessWidget {
+/// One assigned client in a staff list: initials, name, email and unread count.
+class StaffClientRow extends ConsumerWidget {
   const StaffClientRow({
     required this.client,
     required this.onTap,
@@ -170,9 +172,25 @@ class StaffClientRow extends StatelessWidget {
   final Widget trailing;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final named = client.fullName.trim().isNotEmpty;
     final name = named ? client.fullName : client.email;
+
+    // Look up this client's conversation to show unread count.
+    final conversations = ref.watch(supportConversationsProvider);
+    final unreadCount = conversations.when(
+      data: (convs) {
+        try {
+          final conv = convs.firstWhere((c) => c.clientId == client.id);
+          return conv.staffHasUnread ? 1 : 0;
+        } on StateError {
+          return 0;
+        }
+      },
+      loading: () => 0,
+      error: (_, _) => 0,
+    );
+
     return FitCard(
       padding: EdgeInsets.zero,
       child: ListTile(
@@ -188,7 +206,14 @@ class StaffClientRow extends StatelessWidget {
             : FitAvatar(name: name),
         title: Text(name),
         subtitle: named ? Text(client.email) : null,
-        trailing: trailing,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (unreadCount > 0) UnreadBadge(count: unreadCount),
+            const SizedBox(width: 6),
+            trailing,
+          ],
+        ),
         onTap: onTap,
       ),
     );

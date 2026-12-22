@@ -1,26 +1,444 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../routes/app_routes.dart';
-import '../../support_chat/widgets/support_chat_thread_view.dart';
+import '../../../model/support_chat/queued_support_message.dart';
+import '../../../model/support_chat/support_conversation.dart';
+import '../../../model/support_chat/support_message.dart';
+import '../../../repo/shared/friendly_error.dart';
+import '../../../viewmodel/support_chat/support_chat_firestore_controller.dart';
+import '../../../viewmodel/support_chat/support_message_queue_controller.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 
-/// The client's Support Chat tab: their one conversation with the assigned
-/// FitNep support staff. The server keeps it closed until the first diet plan
-/// is published, and refuses new messages while Share Support Chat is off.
-/// Meal photos are added on the Meals page, where each belongs to a planned
-/// meal, and then appear here.
-class ClientSupportChatPage extends StatelessWidget {
+/// The client's Staff Support chat: their one-to-one conversation with
+/// FitNep support staff. Uses Cloud Firestore for real-time messaging.
+///
+/// Creates the conversation on the client's first support interaction,
+/// or reuses the existing active conversation. Messages stream in real time
+/// and read status is tracked separately for each participant.
+///
+/// Messages sent while offline are queued locally, shown at once with a
+/// Sending indicator and retried automatically when the connection returns.
+class ClientSupportChatPage extends ConsumerStatefulWidget {
   const ClientSupportChatPage({required this.clientId, super.key});
 
   final String clientId;
 
   @override
-  Widget build(BuildContext context) => SupportChatThreadView(
-    clientId: clientId,
-    viewerId: clientId,
-    onOpenPhoto: (recordId) =>
-        context.push<void>(AppRoutes.clientMealPhotoPreview(recordId)),
-    onAddPhoto: () => context.push<void>(AppRoutes.clientMeals),
-    onOpenPrivacy: () => context.push<void>(AppRoutes.clientPrivacyPreferences),
-  );
+  ConsumerState<ClientSupportChatPage> createState() =>
+      _ClientSupportChatPageState();
+}
+
+class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
+  final _text = TextEditingController();
+
+  SupportConversation? _conversation;
+  String? _sendError;
+
+  @override
+  void initState() {
+    super.initState();
+    _initialize();
+    // Mark the conversation as read when the client opens it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _conversation != null) {
+        ref.read(supportChatControllerProvider.notifier).markConversationRead(
+              conversationId: _conversation!.id,
+              participantUid: widget.clientId,
+            );
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initialize() async {
+    try {
+      final conv = await ref
+          .read(supportChatControllerProvider.notifier)
+          .getOrCreateConversation(widget.clientId);
+      if (!mounted) return;
+      setState(() => _conversation = conv);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _conversation = null);
+    }
+  }
+
+  SupportMessageQueueController get _queue =>
+      ref.read(supportMessageQueueControllerProvider(widget.clientId).notifier);
+
+  Future<void> _send() async {
+    final text = _text.text.trim();
+    if (_conversation == null || text.isEmpty) return;
+
+    setState(() => _sendError = null);
+    try {
+      await _queue.queue(
+        conversationId: _conversation!.id,
+        text: text,
+        senderId: widget.clientId,
+        senderRole: 'client',
+      );
+      if (!mounted) return;
+      _text.clear();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _sendError = friendlyErrorMessage(error, action: 'send your message');
+      });
+    }
+  }
+
+  /// Retries a failed queued message without creating a new one.
+  Future<void> _retry(String id) async {
+    try {
+      await _queue.send(id);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _sendError = friendlyErrorMessage(error, action: 'send your message');
+      });
+    }
+  }
+
+  bool get _isSending {
+    final state = ref.watch(supportMessageQueueControllerProvider(widget.clientId));
+    return state.value?.sending.isNotEmpty == true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: const FitAppBar(title: 'Staff Support'),
+      body: _conversation == null
+          ? const Center(child: FitLoadingState(label: 'Opening support chat…'))
+          : Column(
+              children: [
+                // Urgent-care notice: always visible, never scrolls away.
+                const _EmergencyNotice(),
+                Expanded(
+                  child: Consumer(
+                    builder: (context, ref, child) {
+                      final items = ref.watch(
+                        supportThreadProvider(_conversation!.id),
+                      );
+                      if (items.isEmpty) {
+                        return const FitEmptyState(
+                          icon: Icons.chat_bubble_outline_rounded,
+                          title: 'No messages yet',
+                          message:
+                              'Messages with your FitNep support staff will appear here.',
+                        );
+                      }
+                      // Newest first (stream returns newest first).
+                      final display = items.reversed.toList();
+                      return ListView.builder(
+                        reverse: true,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                        itemCount: display.length,
+                        itemBuilder: (context, index) {
+                          final item = display[index];
+                          final isOwn =
+                              item.message.senderId == widget.clientId;
+                          return _MessageBubble(
+                            message: item.message,
+                            own: isOwn,
+                            deliveryState: item.deliveryState,
+                            onRetry: isOwn &&
+                                    item.deliveryState ==
+                                        SupportMessageDeliveryState.failed
+                                ? () => unawaited(_retry(item.message.id))
+                                : null,
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+                // Message composer: scrolls with keyboard, never takes all room.
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(context).size.height * 0.35,
+                  ),
+                  child: _Composer(
+                    onSend: _send,
+                    sending: _isSending,
+                    error: _sendError,
+                    textController: _text,
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+/// The always-visible urgent-care notice above the message box.
+class _EmergencyNotice extends StatelessWidget {
+  const _EmergencyNotice();
+
+  void _showDetails(BuildContext context) => unawaited(
+        showDialog(
+          context: context,
+          builder: (_) => AlertDialog(
+            title: const Text('Support Chat is not an emergency service'),
+            content: const Text(
+              'Messages are not monitored around the clock and may not be '
+              'answered right away. Support Chat is not a substitute for '
+              'medical care. If you have chest pain, difficulty breathing, '
+              'severe bleeding, fainting, a severe allergic reaction or any '
+              'other urgent symptoms, call your local emergency number or '
+              'go to the nearest hospital immediately.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => context.pop(),
+                child: const Text('I understand'),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      child: Material(
+        color: colors.surfaceContainerHighest,
+        child: InkWell(
+          onTap: () => _showDetails(context),
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              spacing: 8,
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 18,
+                ),
+                Expanded(
+                  child: Text(
+                    'Not for emergencies. If you need urgent medical help, '
+                    'call your local emergency number or go to the nearest '
+                    'hospital.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One message bubble with sender name, timestamp, delivery state and retry.
+class _MessageBubble extends StatelessWidget {
+  const _MessageBubble({
+    required this.message,
+    required this.own,
+    this.deliveryState,
+    this.onRetry,
+  });
+
+  final SupportMessage message;
+  final bool own;
+  final SupportMessageDeliveryState? deliveryState;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final foreground = own ? colors.onPrimaryContainer : colors.onSurface;
+    final sender = own
+        ? 'You'
+        : message.senderRole == 'client'
+        ? message.senderName
+        : '${message.senderName} · Staff';
+    final time = '${message.createdAt.hour}:${message.createdAt.minute.toString().padLeft(2, '0')}';
+
+    // Locally queued messages show their delivery state instead of a read
+    // receipt until the server confirms them.
+    Widget? trailing;
+    String? statusLabel;
+    Color? statusColor;
+    final state = deliveryState;
+    if (own && state != null) {
+      switch (state) {
+        case SupportMessageDeliveryState.sending:
+          trailing = const SizedBox.square(
+            dimension: 16,
+            child: FitSpinner(semanticsLabel: 'Sending message'),
+          );
+          statusLabel = 'Sending';
+          statusColor = colors.onSurfaceVariant;
+        case SupportMessageDeliveryState.sent:
+          trailing = const Icon(
+            Icons.done_rounded,
+            size: 16,
+            color: Colors.green,
+          );
+          statusLabel = 'Sent';
+          statusColor = Colors.green;
+        case SupportMessageDeliveryState.failed:
+          trailing = OutlinedButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.error_outline_rounded, size: 16),
+            label: const Text('Retry'),
+          );
+          statusLabel = 'Failed';
+          statusColor = colors.error;
+      }
+    } else if (!own) {
+      final isRead = message.isReadBy('staff');
+      trailing = Icon(
+        isRead ? Icons.done_all : Icons.done,
+        size: 14,
+        color: colors.onSurfaceVariant,
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Align(
+        alignment: own
+            ? AlignmentDirectional.centerEnd
+            : AlignmentDirectional.centerStart,
+        child: FractionallySizedBox(
+          widthFactor: 0.88,
+          alignment: own
+              ? AlignmentDirectional.centerEnd
+              : AlignmentDirectional.centerStart,
+          child: FitCard(
+            color: own ? colors.primaryContainer : null,
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 4,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$sender · $time',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: own
+                                  ? colors.onPrimaryContainer
+                                  : colors.onSurfaceVariant,
+                            ),
+                          ),
+                          if (statusLabel case final label?)
+                            Text(
+                              label,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: statusColor,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (trailing != null) trailing,
+                  ],
+                ),
+                SelectableText(
+                  message.text,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: foreground,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The message composer: input field + send button.
+class _Composer extends StatelessWidget {
+  const _Composer({
+    required this.onSend,
+    required this.sending,
+    required this.error,
+    required this.textController,
+  });
+
+  final VoidCallback onSend;
+  final bool sending;
+  final String? error;
+  final TextEditingController textController;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(top: BorderSide(color: colors.outlineVariant)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (error != null) ...[
+              FitErrorText(error!),
+              const SizedBox(height: AppSpacing.sm),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: textController,
+                    enabled: !sending,
+                    minLines: 1,
+                    maxLines: 4,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      hintText: 'Write a message',
+                      errorMaxLines: 4,
+                    ),
+                    onSubmitted: sending ? null : (_) => onSend(),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (sending)
+                  const SizedBox.square(
+                    dimension: 40,
+                    child: Center(child: FitSpinner()),
+                  )
+                else
+                  IconButton(
+                    tooltip: 'Send message',
+                    onPressed:
+                        textController.text.trim().isEmpty || sending
+                            ? null
+                            : onSend,
+                    icon: const Icon(Icons.send_rounded),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
