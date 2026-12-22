@@ -79,7 +79,9 @@ function start() {
   process.once("SIGTERM", close);
 }
 
-void start().catch((error) => {
+try {
+  start();
+} catch (error) {
   console.error("Could not start the local API", error);
   process.exitCode = 1;
-});
+}
