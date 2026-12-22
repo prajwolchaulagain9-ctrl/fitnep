@@ -488,3 +488,22 @@ membership workflow. `/purchases` creates a Pending selection, and
 Both selection endpoints share the same snapshots and overlap guard; existing
 historical purchase snapshots remain readable. Admin-created packages use the
 shared `packages` catalog and preserve calendar-month durations.
+
+## Staff client flags (US 58)
+
+Deploy the collection group index for `plans` in `firestore.indexes.json` before enabling
+`GET /staff/client-flags`. Configure the optional Firestore document
+`settings/client_flags` through a trusted administrator. Each field accepts an
+integer from 1 to 365. Missing or invalid fields use their individual defaults.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `meal_days` | 3 | Nepal calendar days including today with no logged meal. Skipped meals do not count. |
+| `weight_days` | 7 | Days since the latest weight or registration when there is no reminder schedule. |
+| `inactive_days` | 7 | Nepal calendar days since last app activity or registration. |
+
+New clients get the meal interval to start logging. A scheduled weight becomes
+overdue after its due time. A measurement or submitted intake weight on or after
+the due date satisfies that period. Staff see one row per assigned client,
+subject to current sharing preferences. Flags are computed on each read and
+clear on refresh. Follow-up tasks have their own completion status.

@@ -1,4 +1,5 @@
 import { FollowUps } from "./follow_ups";
+import { listClientFlags } from "./client_flags";
 import { Router, Request, Response, NextFunction } from "express";
 import { FieldPath, Timestamp, Transaction } from "firebase-admin/firestore";
 import { PrivateRecordsError, PrivateRecordsStore } from "./private_records";
@@ -255,6 +256,10 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   router.post("/food-catalogue/custom", wrap(async (request, response) => {
     const food = await createCustomFood(store().firestore, actor(response), body(request));
     response.status(201).json({ data: { food } });
+  }));
+  router.get("/staff/client-flags", wrap(async (_request, response) => {
+    const data = await listClientFlags(store().firestore, actor(response), response.locals.correlationId);
+    response.json({ data });
   }));
   router.get("/follow-ups", wrap(async (_request, response) => {
     response.json({ data: { tasks: await new FollowUps(store()).list(actor(response)) } });

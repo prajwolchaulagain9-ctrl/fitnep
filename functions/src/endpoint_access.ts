@@ -21,6 +21,7 @@ const resources: Partial<Record<Permission, string>> = {
   log_own_water_intake: "own_water_intake", view_own_water_intake: "own_water_intake",
 };
 const endpoints: [string, RegExp, Permission][] = [
+  ["GET", /^\/staff\/client-flags$/, "view_staff_dashboard"],
   ["GET", /^\/session$/, "view_dashboard"],
   ["POST", /^\/authorization\/check$/, "view_dashboard"],
   ["POST", /^\/auth\/staff\/change-temporary-password$/, "edit_own_profile"],
