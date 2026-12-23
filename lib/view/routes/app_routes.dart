@@ -28,6 +28,7 @@ abstract final class AppRoutes {
   static String staffClientChat(String clientId) =>
       '$staffChat/${Uri.encodeComponent(clientId)}';
   static const staffShifts = '/staff/shifts';
+  static const staffAttendance = '/staff/attendance';
   static const staffMealPhotos = '/staff/meal-photos';
   static String staffClientMealPhotos(String clientId) =>
       '$staffMealPhotos/${Uri.encodeComponent(clientId)}';
@@ -37,6 +38,8 @@ abstract final class AppRoutes {
   static const adminUsers = '/admin/users';
   static const adminStaffAccounts = '/admin/staff-accounts';
   static const adminStaffHistory = '/admin/staff-accounts/history';
+  static const adminStaffShifts = '/admin/staff-shifts';
+  static const adminStaffAttendance = '/admin/staff-attendance';
   static const assignedClients = '/care/clients';
   static const clientRecords = '/client/records';
   static const assignedClientRecords = '/care/clients/:id/records';

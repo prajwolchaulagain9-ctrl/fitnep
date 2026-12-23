@@ -9,6 +9,8 @@ import '../../model/nutrition/exchange_list.dart';
 import '../../model/nutrition/library_meal.dart';
 import '../../model/packages/package_models.dart';
 import '../../model/packages/payment_models.dart' as packages;
+import '../../model/staff/admin_attendance.dart';
+import '../../model/staff/staff_attendance.dart';
 import '../../widgets/ui/fitnep_ui.dart';
 
 /// One place that decides how each FitNEP status looks, so the same status
@@ -126,6 +128,40 @@ class AccountStatusChip extends StatelessWidget {
 FitTone exchangeListStatusTone(ExchangeListStatus status) => switch (status) {
   ExchangeListStatus.active => FitTone.success,
   ExchangeListStatus.archived => FitTone.neutral,
+};
+
+/// Where a staff member's attendance for one shift stands. A shift nobody
+/// checked in to is only stated, not judged.
+FitTone attendanceStateTone(AttendanceState state) => switch (state) {
+  AttendanceState.upcoming ||
+  AttendanceState.checkInOpen ||
+  AttendanceState.checkedIn => FitTone.info,
+  AttendanceState.missingCheckout => FitTone.warning,
+  AttendanceState.checkedOut => FitTone.success,
+  AttendanceState.notCheckedIn ||
+  AttendanceState.finishUnverified => FitTone.neutral,
+};
+
+FitTone attendanceArrivalTone(AttendanceArrival arrival) => switch (arrival) {
+  AttendanceArrival.early => FitTone.info,
+  AttendanceArrival.onTime => FitTone.success,
+  AttendanceArrival.late => FitTone.warning,
+};
+
+/// An exception that was used or taken back is only stated.
+FitTone attendanceExceptionTone(AttendanceExceptionStatus status) =>
+    switch (status) {
+      AttendanceExceptionStatus.approved => FitTone.success,
+      AttendanceExceptionStatus.used => FitTone.info,
+      AttendanceExceptionStatus.revoked => FitTone.neutral,
+    };
+
+/// Time worked after the scheduled end, which an admin decides on.
+FitTone extraHoursTone(ExtraHoursStatus status) => switch (status) {
+  ExtraHoursStatus.none => FitTone.neutral,
+  ExtraHoursStatus.pending => FitTone.warning,
+  ExtraHoursStatus.approved => FitTone.success,
+  ExtraHoursStatus.rejected => FitTone.danger,
 };
 
 /// How the client reported one planned meal. Null means not reported yet.
