@@ -93,6 +93,8 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   /// The text that could not be confirmed and its request ID. Sending the
   /// same text again reuses the ID, so the server never stores it twice.
   ({String text, String requestId, String? replyToMessageId})? _unconfirmed;
+  // Staff and dietitian sends stay in this thread while awaiting confirmation.
+  ({String text, SupportChatReplyQuote? replyTo})? _sendingText;
   SupportChatReplyQuote? _replyTo;
   String? _sendError;
   bool _sending = false;
@@ -305,7 +307,11 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     setState(() {
       _sending = true;
       _sendError = null;
+      if (!_ownChat) _sendingText = (text: text, replyTo: replyTo);
     });
+    if (!_ownChat) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _latest());
+    }
     try {
       if (_ownChat) {
         final outbox = _outbox;
@@ -324,6 +330,9 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
           text,
           requestId: attempt.requestId,
           replyToMessageId: attempt.replyToMessageId,
+          onConfirmed: () {
+            if (mounted) setState(() => _sendingText = null);
+          },
         );
       }
       if (!mounted) return;
@@ -342,7 +351,12 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
           ? null
           : friendlyErrorMessage(error, action: 'send your message');
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _sendingText = null;
+        });
+      }
     }
   }
 
@@ -620,6 +634,11 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                               for (final entry in pending)
                                 if (!messageIds.contains(entry.serverMessageId))
                                   queuedRow(entry, canSend: data.canSend),
+                              if (_sendingText case final sending?)
+                                _SendingMessage(
+                                  text: sending.text,
+                                  replyTo: sending.replyTo,
+                                ),
                             ],
                             messageKey: (id) =>
                                 _messageKeys.putIfAbsent(id, GlobalKey.new),
@@ -969,6 +988,47 @@ class _Messages extends StatelessWidget {
   );
 }
 
+class _SendingMessage extends StatelessWidget {
+  const _SendingMessage({required this.text, this.replyTo});
+
+  final String text;
+  final SupportChatReplyQuote? replyTo;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = Theme.of(context).colorScheme.onTertiaryContainer;
+    return _MessageBubble(
+      own: true,
+      compact: true,
+      topGap: AppSpacing.sm,
+      onActions: () => _showMessageActions(context, {
+        _MessageAction.copy: () => _copyMessage(context, text),
+        _MessageAction.select: () => _selectMessageText(context, text),
+      }),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.xxs,
+        children: [
+          if (replyTo case final quote?) SupportChatQuote(quote: quote),
+          _MessageText(
+            text: text,
+            color: foreground,
+            trailing: Tooltip(
+              message: 'Sending message',
+              child: Icon(
+                LucideIcons.clock,
+                size: AppSizes.iconSmall,
+                color: foreground,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _QueuedMessage extends StatelessWidget {
   const _QueuedMessage({
     required this.entry,
@@ -996,6 +1056,7 @@ class _QueuedMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (sending) return _SendingMessage(text: entry.text);
     final failed = entry.state == SupportMessageDeliveryState.failed;
     final theme = Theme.of(context);
     final foreground = theme.colorScheme.onTertiaryContainer;
@@ -1006,45 +1067,28 @@ class _QueuedMessage extends StatelessWidget {
       onActions: () => _showMessageActions(context, {
         _MessageAction.copy: () => _copyMessage(context, entry.text),
         _MessageAction.select: () => _selectMessageText(context, entry.text),
-        if (!sending) ...{
-          _MessageAction.retry: ?onRetry,
-          _MessageAction.remove: () => _confirmRemoval(context),
-        },
+        _MessageAction.retry: ?onRetry,
+        _MessageAction.remove: () => _confirmRemoval(context),
       }),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: AppSpacing.xxs,
         children: [
-          _MessageText(
-            text: entry.text,
-            color: foreground,
-            trailing: sending
-                ? Tooltip(
-                    message: 'Sending message',
-                    child: Icon(
-                      LucideIcons.clock,
-                      size: AppSizes.iconSmall,
-                      color: foreground,
-                    ),
-                  )
-                : null,
+          _MessageText(text: entry.text, color: foreground),
+          Text(
+            failed ? 'Could not send' : 'Waiting for connection',
+            style: theme.textTheme.labelMedium?.copyWith(color: foreground),
           ),
-          if (!sending) ...[
-            Text(
-              failed ? 'Could not send' : 'Waiting for connection',
-              style: theme.textTheme.labelMedium?.copyWith(color: foreground),
-            ),
-            if (entry.error case final error?) FitErrorText(error),
-            Wrap(
-              spacing: AppSpacing.xxs,
-              children: [
-                if (onRetry != null)
-                  TextButton(onPressed: onRetry, child: const Text('Retry')),
-                TextButton(onPressed: onRemove, child: const Text('Remove')),
-              ],
-            ),
-          ],
+          if (entry.error case final error?) FitErrorText(error),
+          Wrap(
+            spacing: AppSpacing.xxs,
+            children: [
+              if (onRetry != null)
+                TextButton(onPressed: onRetry, child: const Text('Retry')),
+              TextButton(onPressed: onRemove, child: const Text('Remove')),
+            ],
+          ),
         ],
       ),
     );

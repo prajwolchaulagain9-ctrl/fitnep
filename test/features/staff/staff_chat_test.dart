@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fitnep/model/shared/support_chat_text.dart';
 import 'package:fitnep/model/support_chat/support_chat_message.dart';
 import 'package:fitnep/model/support_chat/support_chat_quick_reply.dart';
@@ -78,13 +80,38 @@ void main() {
       'Let’s review your options.',
     );
     expect(server.sent, isEmpty);
-    await tester.enterText(field, 'Let’s review breakfast options on Friday.');
+    const edited = 'Let’s review breakfast options on Friday.';
+    final holdSend = server.holdNextSend = Completer<void>();
+    final holdRefresh = Completer<void>();
+    addTearDown(() {
+      if (!holdSend.isCompleted) holdSend.complete();
+      if (!holdRefresh.isCompleted) holdRefresh.complete();
+    });
+
+    await tester.enterText(field, edited);
     await tester.tap(find.byKey(_send));
+    await tester.pump();
+
+    expect(_inMessages(find.text(edited)), findsOneWidget);
+    expect(find.byTooltip('Sending message'), findsOneWidget);
+    expect(find.byTooltip('Sent'), findsNothing);
+
+    server.holdNextHistory = holdRefresh;
+    holdSend.complete();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump();
+    expect(server.sent.single['text'], edited);
+    expect(find.byTooltip('Sending message'), findsNothing);
+    expect(find.byTooltip('Sent'), findsOneWidget);
+    expect(_inMessages(find.text(edited)), findsOneWidget);
+
+    holdRefresh.complete();
     await tester.pumpAndSettle();
-    expect(
-      server.sent.single['text'],
-      'Let’s review breakfast options on Friday.',
-    );
+    server.seenByRecipient.add(server.pages[null]!.$1.last['id'] as String);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Seen'), findsOneWidget);
+
     server.escalation!['status'] = 'resolved';
     await tester.tap(find.byTooltip('Refresh chat'));
     await tester.pumpAndSettle();
@@ -299,6 +326,8 @@ void main() {
     final server = FakeSupportChatServer()..sendStatus = 503;
     await _open(tester, server);
     await _reply(tester, 'Hi');
+    expect(find.byTooltip('Sending message'), findsNothing);
+    expect(_inMessages(find.text('Hi')), findsNothing);
     expect(find.byKey(_sendError), findsOneWidget);
     expect(find.text('Hi'), findsOneWidget);
     // Never resent by itself.
