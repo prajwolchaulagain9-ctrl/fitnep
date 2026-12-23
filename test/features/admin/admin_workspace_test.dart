@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
+import 'package:fitnep/view/shared/role_dashboard_app_bar.dart';
 import 'package:fitnep/view/shared/top_back_button.dart';
 import 'package:fitnep/model/packages/payment_models.dart';
 import 'package:dio/dio.dart';
@@ -141,6 +143,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(UserManagementPage), findsOneWidget);
     expect(find.byType(AdminBottomNavigation), findsNothing);
+
+    // The back arrow at the top right returns to the admin Home.
+    final back = find.byKey(TopBackButton.buttonKey);
+    expect(
+      tester.getCenter(back).dx,
+      greaterThan(tester.getSize(find.byType(UserManagementPage)).width / 2),
+    );
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    expect(find.byType(AdminHomePage), findsOneWidget);
+    expect(back, findsNothing);
+
+    // The account menu offers only Profile; Sign out has its own button.
+    await tester.tap(
+      find.byKey(RoleDashboardAppBar.profileKey(AdminHomePage.keyPrefix)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuItemButton), findsOneWidget);
+    expect(find.byKey(ProfileAvatarButton.profileItemKey), findsOneWidget);
+    expect(find.text('Sign out'), findsNothing);
+    await tester.tapAt(const Offset(20, 400));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(RoleDashboardAppBar.signOutKey(AdminHomePage.keyPrefix)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sign_out_dialog')), findsOneWidget);
   });
 
   testWidgets(

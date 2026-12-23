@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../widgets/password_form_field.dart';
 import '../../routes/app_routes.dart';
+import '../../shared/top_back_button.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../../widgets/wellness_illustration.dart';
@@ -50,21 +51,10 @@ class RecoveryPage extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  if (showBackButton)
-                    TextButton.icon(
-                      onPressed: () {
-                        if (context.canPop()) {
-                          context.pop();
-                        } else {
-                          context.goNamed(AppRoutes.welcome);
-                        }
-                      },
-                      icon: const Icon(Icons.arrow_back_rounded),
-                      label: const Text('Back'),
-                    ),
                   const Spacer(),
                   const FitNepWordmark(width: 40),
                   const ThemeModeButton(),
+                  if (showBackButton) const PublicPageBackButton(),
                 ],
               ),
               const SizedBox(height: 12),

@@ -1,4 +1,5 @@
 import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
+import 'package:fitnep/view/authentication/widgets/dashboard_sign_out_button.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
 import 'package:flutter/material.dart';
@@ -35,7 +36,10 @@ class _HomeState extends State<_Home> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text('Home $unread'),
-      actions: [ProfileAvatarButton(name: name, onPressed: widget.onProfile)],
+      actions: [
+        ProfileAvatarButton(name: name, onPressed: widget.onProfile),
+        const DashboardSignOutButton(),
+      ],
     ),
     body: const Center(child: Text('Home body')),
   );
@@ -72,7 +76,7 @@ Future<({_Auth auth, GoRouter router, List<String> opened})> _pump(
 
 final _avatar = find.byTooltip('Profile');
 final _profileItem = find.byKey(ProfileAvatarButton.profileItemKey);
-final _signOutItem = find.byKey(ProfileAvatarButton.signOutItemKey);
+final _signOut = find.byTooltip('Sign out');
 
 void main() {
   group('account menu', () {
@@ -83,7 +87,6 @@ void main() {
       await tester.tap(_avatar);
       await tester.pumpAndSettle();
       expect(_profileItem, findsOneWidget);
-      expect(_signOutItem, findsOneWidget);
       expect(find.text('Test Client'), findsOneWidget);
       // Stays open: nothing closes it on its own.
       await tester.pump(const Duration(seconds: 5));
@@ -140,13 +143,18 @@ void main() {
       expect(_profileItem, findsNothing);
     });
 
-    testWidgets('Sign out asks first and signs out only when confirmed', (
-      tester,
-    ) async {
+    testWidgets('the menu offers only Profile; the button beside the avatar '
+        'signs out once confirmed', (tester) async {
       final harness = await _pump(tester);
       await tester.tap(_avatar);
       await tester.pumpAndSettle();
-      await tester.tap(_signOutItem);
+      expect(find.byType(MenuItemButton), findsOneWidget);
+      expect(_profileItem, findsOneWidget);
+      expect(find.text('Sign out'), findsNothing);
+      await tester.tap(_avatar);
+      await tester.pumpAndSettle();
+
+      await tester.tap(_signOut);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('sign_out_dialog')), findsOneWidget);
       await tester.tap(find.byKey(const Key('sign_out_cancel')));
@@ -154,9 +162,7 @@ void main() {
       expect(harness.auth.signOuts, 0);
       expect(find.text('Home 0'), findsOneWidget);
 
-      await tester.tap(_avatar);
-      await tester.pumpAndSettle();
-      await tester.tap(_signOutItem);
+      await tester.tap(_signOut);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('sign_out_confirm')));
       await tester.pumpAndSettle();

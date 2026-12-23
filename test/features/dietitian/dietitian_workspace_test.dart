@@ -211,6 +211,18 @@ void main() {
         find.byType(DietitianBottomNavigation),
       );
       expect(bar.current, isNull);
+      // The back arrow at the top right returns to Home.
+      final back = find.byKey(TopBackButton.buttonKey);
+      expect(
+        tester.getCenter(back).dx,
+        greaterThan(tester.getSize(find.byType(NotificationsPage)).width / 2),
+      );
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(find.byType(DietitianHomePage), findsOneWidget);
+      expect(back, findsNothing);
+      router.push(AppRoutes.notifications);
+      await tester.pumpAndSettle();
       // Every tab still works from there.
       await tester.tap(find.byKey(const ValueKey('dietitian_tab_agenda')));
       await tester.pumpAndSettle();
@@ -232,19 +244,19 @@ void main() {
         DietitianApi(),
         AppRoutes.dietitianHome,
       );
-      // The avatar opens the account menu. Its Sign out asks first, like
+      // Sign out has its own button beside the avatar. It asks first, like
       // the one in Profile.
-      await tester.tap(avatar);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ProfileAvatarButton.signOutItemKey));
+      await tester.tap(find.byTooltip('Sign out'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('sign_out_dialog')), findsOneWidget);
       await tester.tap(find.byKey(const Key('sign_out_cancel')));
       await tester.pumpAndSettle();
-      expect(find.byKey(ProfileAvatarButton.signOutItemKey), findsNothing);
       expect(router.routeInformationProvider.value.uri.path, '/dietitian/home');
+      // The account menu offers only Profile.
       await tester.tap(avatar);
       await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsOneWidget);
+      expect(find.text('Sign out'), findsNothing);
       await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       expect(

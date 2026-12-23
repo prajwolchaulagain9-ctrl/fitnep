@@ -1,21 +1,18 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../viewmodel/authentication/authentication_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../authentication/confirm_sign_out.dart';
 
 /// The round initials avatar at the top right of every Home. Tapping it
-/// opens the account menu (Profile and Sign out) anchored below it; tapping
-/// it again, choosing an item or tapping anywhere else closes the menu.
+/// opens the account menu (the name and Profile) anchored below it; tapping
+/// it again, choosing Profile or tapping anywhere else closes the menu.
+/// Signing out has its own button beside the avatar.
 /// FitNEP stores no profile photos, so it always shows initials (or "?"
 /// without a name).
 ///
 /// The menu lives in an overlay owned by a [MenuController] kept in this
 /// widget's state, so rebuilds of the app bar (for example a new unread
-/// count) neither close nor reopen it. Sign out goes through
-/// [confirmAndSignOut].
-class ProfileAvatarButton extends ConsumerStatefulWidget {
+/// count) neither close nor reopen it.
+class ProfileAvatarButton extends StatefulWidget {
   const ProfileAvatarButton({
     required this.name,
     required this.onPressed,
@@ -30,14 +27,12 @@ class ProfileAvatarButton extends ConsumerStatefulWidget {
 
   static const menuKey = Key('account_menu');
   static const profileItemKey = Key('account_menu_profile');
-  static const signOutItemKey = Key('account_menu_sign_out');
 
   @override
-  ConsumerState<ProfileAvatarButton> createState() =>
-      _ProfileAvatarButtonState();
+  State<ProfileAvatarButton> createState() => _ProfileAvatarButtonState();
 }
 
-class _ProfileAvatarButtonState extends ConsumerState<ProfileAvatarButton> {
+class _ProfileAvatarButtonState extends State<ProfileAvatarButton> {
   final _menu = MenuController();
 
   void _toggle() {
@@ -52,9 +47,6 @@ class _ProfileAvatarButtonState extends ConsumerState<ProfileAvatarButton> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final name = widget.name?.trim() ?? '';
-    final signingOut = ref.watch(
-      authenticationControllerProvider.select((state) => state.isLoading),
-    );
     return MenuAnchor(
       key: ProfileAvatarButton.menuKey,
       controller: _menu,
@@ -78,12 +70,6 @@ class _ProfileAvatarButtonState extends ConsumerState<ProfileAvatarButton> {
           leadingIcon: const Icon(Icons.person_outline_rounded),
           onPressed: widget.onPressed,
           child: const Text('Profile'),
-        ),
-        MenuItemButton(
-          key: ProfileAvatarButton.signOutItemKey,
-          leadingIcon: const Icon(Icons.logout_rounded),
-          onPressed: signingOut ? null : () => confirmAndSignOut(context, ref),
-          child: const Text('Sign out'),
         ),
       ],
       builder: (context, controller, _) => IconButton(

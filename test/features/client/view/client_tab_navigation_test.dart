@@ -174,7 +174,8 @@ void main() {
     await tester.tap(avatar);
     await tester.pumpAndSettle();
     expect(find.byKey(ProfileAvatarButton.profileItemKey), findsOneWidget);
-    expect(find.byKey(ProfileAvatarButton.signOutItemKey), findsOneWidget);
+    expect(find.byType(MenuItemButton), findsOneWidget);
+    expect(find.text('Sign out'), findsNothing);
     await tester.tap(avatar);
     await tester.pumpAndSettle();
     expect(find.byKey(ProfileAvatarButton.profileItemKey), findsNothing);
@@ -182,7 +183,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tapAt(const Offset(20, 300));
     await tester.pumpAndSettle();
-    expect(find.byKey(ProfileAvatarButton.signOutItemKey), findsNothing);
+    expect(find.byKey(ProfileAvatarButton.profileItemKey), findsNothing);
     expect(find.byType(ClientHomePage), findsOneWidget);
     await tester.tap(avatar);
     await tester.pumpAndSettle();
