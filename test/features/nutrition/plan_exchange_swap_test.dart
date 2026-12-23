@@ -267,296 +267,318 @@ void _expectNoEquivalenceOrNutrition(WidgetTester tester) {
 }
 
 void main() {
-  testWidgets("Given a food to swap, when the user reviews and chooses an alternative, then the food is swapped", (
-    tester,
-  ) async {
-    final api = _Api();
-    final saved = await _openEditor(tester, api, plan: _dayWisePlan());
+  testWidgets(
+    "Given a food to swap, when the user reviews and chooses an alternative, then the food is swapped",
+    (tester) async {
+      final api = _Api();
+      final saved = await _openEditor(tester, api, plan: _dayWisePlan());
 
-    await _tap(tester, find.byKey(const Key('plan_exchange_swap')));
-    expect(find.text('Swap a food'), findsOneWidget);
-    expect(find.text('In 1 list'), findsOneWidget);
-    expect(find.text('Not in any exchange list'), findsOneWidget);
-    _expectNoEquivalenceOrNutrition(tester);
-    expect(api.listCalls().single.query, {'status': 'active'});
+      await _tap(tester, find.byKey(const Key('plan_exchange_swap')));
+      expect(find.text('Swap a food'), findsOneWidget);
+      expect(find.text('In 1 list'), findsOneWidget);
+      expect(find.text('Not in any exchange list'), findsOneWidget);
+      _expectNoEquivalenceOrNutrition(tester);
+      expect(api.listCalls().single.query, {'status': 'active'});
 
-    // Milk is in no list and cannot be chosen.
-    await _tap(tester, find.byKey(const Key('plan_exchange_food_1')));
-    expect(find.text('Swap a food'), findsOneWidget);
+      // Milk is in no list and cannot be chosen.
+      await _tap(tester, find.byKey(const Key('plan_exchange_food_1')));
+      expect(find.text('Swap a food'), findsOneWidget);
 
-    await _tap(tester, find.byKey(const Key('plan_exchange_food_0')));
-    expect(find.text('Choose an alternative'), findsOneWidget);
-    // Only other foods from the list: never the food being replaced.
-    expect(
-      find.byKey(const Key('plan_exchange_alternative_l1_bhat-cooked')),
-      findsNothing,
-    );
-    expect(
-      find.byKey(const Key('plan_exchange_alternative_l1_chiura-taichin')),
-      findsOneWidget,
-    );
-    expect(find.text('Contains: peanut'), findsOneWidget);
-    _expectNoEquivalenceOrNutrition(tester);
-
-    await _tap(
-      tester,
-      find.byKey(const Key('plan_exchange_alternative_l1_chiura-taichin')),
-    );
-    // The list portion is pre-filled and can be changed.
-    final amount = find.widgetWithText(TextFormField, 'Assigned amount');
-    expect(tester.widget<TextFormField>(amount).controller!.text, '40');
-    await tester.enterText(amount, '45');
-    await _tap(tester, find.text('Use amount'));
-
-    expect(find.byKey(const Key('plan_exchange_review')), findsOneWidget);
-    expect(find.text('Replace: $_rice · 150 g'), findsOneWidget);
-    expect(find.text('With: $_chiura · 45 g'), findsOneWidget);
-    expect(find.text('From: Test cereal alternatives'), findsOneWidget);
-    expect(find.text('In: Breakfast, day 1'), findsOneWidget);
-    expect(
-      find.byKey(const Key('plan_exchange_already_in_meal')),
-      findsNothing,
-    );
-
-    await _tap(tester, find.byKey(const Key('plan_exchange_confirm')));
-    expect(
-      find.text('Replaced $_rice with $_chiura in Breakfast, day 1.'),
-      findsOneWidget,
-    );
-    expect(find.byKey(const Key('plan_exchange_undo')), findsOneWidget);
-
-    await _tap(tester, find.text('Save plan'));
-    // Same position; the milk is untouched.
-    expect(_items(saved.single), [
-      {'food_id': 'chiura-taichin', 'amount': 45.0},
-      {'food_id': 'dudh-cow', 'amount_text': '1 cup / 250 ml'},
-    ]);
-    expect(api.listCalls().every((call) => call.method == 'GET'), isTrue);
-  });
-
-  testWidgets("Given the swap flow, when the user cancels at any step, then nothing changes", (tester) async {
-    final api = _Api();
-    final saved = await _openEditor(tester, api, plan: _dayWisePlan());
-
-    // Step 1: close the food chooser.
-    await _tap(tester, find.byKey(const Key('plan_exchange_swap')));
-    await _tap(tester, find.text('Cancel').last);
-    // Step 2: back out of the alternatives, then cancel.
-    await _tap(tester, find.byKey(const Key('plan_exchange_swap')));
-    await _tap(tester, find.byKey(const Key('plan_exchange_food_0')));
-    await _tap(tester, find.byKey(const Key('plan_exchange_back')));
-    expect(find.text('Swap a food'), findsOneWidget);
-    await _tap(tester, find.text('Cancel').last);
-    // Step 3: cancel the portion.
-    await _chooseAlternative(tester);
-    await _tap(tester, find.text('Cancel').last);
-    // Step 4: cancel the review.
-    await _chooseAlternative(tester);
-    await _tap(tester, find.text('Use amount'));
-    await _tap(tester, find.text('Cancel').last);
-
-    expect(find.byKey(const Key('plan_exchange_undo')), findsNothing);
-    expect(find.textContaining('Replaced'), findsNothing);
-    await _tap(tester, find.text('Save plan'));
-    expect(_items(saved.single), [
-      {'food_id': 'bhat-cooked', 'amount': 150.0},
-      {'food_id': 'dudh-cow', 'amount_text': '1 cup / 250 ml'},
-    ]);
-  });
-
-  testWidgets("Given a completed swap, when the user taps Undo, then the original food and portion are restored exactly", (
-    tester,
-  ) async {
-    final api = _Api();
-    final saved = await _openEditor(
-      tester,
-      api,
-      plan: _dayWisePlan(items: [_rice_(137.5), _milk_()]),
-    );
-    await _chooseAlternative(tester, foodId: 'peanuts-roasted');
-    await _tap(tester, find.text('Use amount'));
-    expect(find.text('Contains: peanut'), findsOneWidget);
-    await _tap(tester, find.byKey(const Key('plan_exchange_confirm')));
-    await _tap(tester, find.byKey(const Key('plan_exchange_undo')));
-    expect(find.text('Swap undone. $_rice is back.'), findsOneWidget);
-    expect(find.byKey(const Key('plan_exchange_undo')), findsNothing);
-
-    await _tap(tester, find.text('Save plan'));
-    expect(_items(saved.single), [
-      {'food_id': 'bhat-cooked', 'amount': 137.5},
-      {'food_id': 'dudh-cow', 'amount_text': '1 cup / 250 ml'},
-    ]);
-  });
-
-  testWidgets("Given a completed swap, when the plan changes next, then Undo ends", (tester) async {
-    final api = _Api();
-    final saved = await _openEditor(tester, api, plan: _dayWisePlan());
-    await _chooseAlternative(tester);
-    await _tap(tester, find.text('Use amount'));
-    await _tap(tester, find.byKey(const Key('plan_exchange_confirm')));
-    expect(find.byKey(const Key('plan_exchange_undo')), findsOneWidget);
-
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Eat slowly'),
-      'Eat slowly, sit down',
-    );
-    await tester.pumpAndSettle();
-    await _tap(tester, find.byKey(const Key('plan_exchange_undo')));
-    expect(
-      find.text('The plan changed after the swap, so it cannot be undone.'),
-      findsOneWidget,
-    );
-    expect(find.byKey(const Key('plan_exchange_undo')), findsNothing);
-    await _tap(tester, find.text('Save plan'));
-    expect(_items(saved.single).first, {
-      'food_id': 'chiura-taichin',
-      'amount': 40.0,
-    });
-  });
-
-  testWidgets("Given a text portion or a food already in the meal, when a swap runs, then the text portion is kept and the duplicate food is flagged", (tester) async {
-    final api = _Api(
-      lists: [
-        _listJson(
-          'l1',
-          items: [
-            _rice_(),
-            _chiura_(text: '1 cup / 40 g'),
-          ],
-        ),
-      ],
-    );
-    final saved = await _openEditor(
-      tester,
-      api,
-      plan: _dayWisePlan(items: [_rice_(), _chiura_(amount: 20)]),
-    );
-    await _chooseAlternative(tester);
-    expect(find.text('1 cup / 40 g'), findsOneWidget);
-    await _tap(tester, find.text('Use amount'));
-    expect(
-      find.byKey(const Key('plan_exchange_already_in_meal')),
-      findsOneWidget,
-    );
-    await _tap(tester, find.byKey(const Key('plan_exchange_confirm')));
-    await _tap(tester, find.text('Save plan'));
-    expect(_items(saved.single).first, {
-      'food_id': 'chiura-taichin',
-      'amount_text': '1 cup / 40 g',
-    });
-  });
-
-  testWidgets("Given a food measured in another unit in the plan, when a swap runs, then the swap is refused", (
-    tester,
-  ) async {
-    final api = _Api();
-    final saved = await _openEditor(
-      tester,
-      api,
-      plan: {
-        'title': 'Test weekly plan',
-        'description': 'Test description',
-        'days': [
-          {
-            'meals': [
-              {
-                'title': 'Breakfast',
-                'items': [_rice_()],
-              },
-              {
-                'title': 'Snack',
-                'items': [_peanuts_(unit: 'piece')],
-              },
-            ],
-          },
-        ],
-      },
-    );
-    await _chooseAlternative(tester, foodId: 'peanuts-roasted');
-    expect(find.byKey(const Key('plan_exchange_conflict')), findsOneWidget);
-    await _tap(tester, find.text('OK'));
-    expect(find.byKey(const Key('plan_exchange_review')), findsNothing);
-    await _tap(tester, find.text('Save plan'));
-    expect(_items(saved.single), [
-      {'food_id': 'bhat-cooked', 'amount': 150.0},
-    ]);
-  });
-
-  testWidgets("Given archived exchange lists, when alternatives show, then archived lists are not offered", (tester) async {
-    final api = _Api(lists: [_listJson('l1', status: 'archived')]);
-    await _openEditor(tester, api, plan: _dayWisePlan());
-    await _tap(tester, find.byKey(const Key('plan_exchange_swap')));
-    expect(find.text('Not in any exchange list'), findsNWidgets(2));
-    await _tap(tester, find.byKey(const Key('plan_exchange_food_0')));
-    expect(find.text('Choose an alternative'), findsNothing);
-  });
-
-  testWidgets("Given the exchange list list fails to load, when the error shows, then Try again is offered", (tester) async {
-    final api = _Api()
-      ..listFailure = AuthorizationRequestFailure(
-        'Connection failed',
-        host: 'api.example.test',
-        type: DioExceptionType.connectionError,
-      );
-    await _openEditor(tester, api, plan: _dayWisePlan());
-    await _tap(tester, find.byKey(const Key('plan_exchange_swap')));
-    expect(find.byKey(const Key('plan_exchange_error')), findsOneWidget);
-    api.listFailure = null;
-    await _tap(tester, find.byKey(const Key('fit_error_retry')));
-    expect(find.byKey(const Key('plan_exchange_food_0')), findsOneWidget);
-  });
-
-  testWidgets("Given a legacy flat plan or another role, when the plan opens, then no swap action is offered", (
-    tester,
-  ) async {
-    final api = _Api();
-    await _openEditor(
-      tester,
-      api,
-      plan: {
-        'title': 'Test legacy plan',
-        'description': 'Test description',
-        'food_items': [_rice_()],
-      },
-    );
-    expect(find.byKey(const Key('plan_exchange_swap')), findsNothing);
-
-    for (final role in [FitNepRole.staff, FitNepRole.admin]) {
-      await _openEditor(tester, api, plan: _dayWisePlan(), role: role);
+      await _tap(tester, find.byKey(const Key('plan_exchange_food_0')));
+      expect(find.text('Choose an alternative'), findsOneWidget);
+      // Only other foods from the list: never the food being replaced.
       expect(
-        find.byKey(const Key('plan_exchange_swap')),
+        find.byKey(const Key('plan_exchange_alternative_l1_bhat-cooked')),
         findsNothing,
-        reason: role.name,
       );
-    }
-    expect(api.listCalls(), isEmpty);
-  });
+      expect(
+        find.byKey(const Key('plan_exchange_alternative_l1_chiura-taichin')),
+        findsOneWidget,
+      );
+      expect(find.text('Contains: peanut'), findsOneWidget);
+      _expectNoEquivalenceOrNutrition(tester);
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets("Given the exchange swap flow in ${mode.name} mode at 320 px and 2x text, when it opens, then it fits the screen", (tester) async {
+      await _tap(
+        tester,
+        find.byKey(const Key('plan_exchange_alternative_l1_chiura-taichin')),
+      );
+      // The list portion is pre-filled and can be changed.
+      final amount = find.widgetWithText(TextFormField, 'Assigned amount');
+      expect(tester.widget<TextFormField>(amount).controller!.text, '40');
+      await tester.enterText(amount, '45');
+      await _tap(tester, find.text('Use amount'));
+
+      expect(find.byKey(const Key('plan_exchange_review')), findsOneWidget);
+      expect(find.text('Replace: $_rice · 150 g'), findsOneWidget);
+      expect(find.text('With: $_chiura · 45 g'), findsOneWidget);
+      expect(find.text('From: Test cereal alternatives'), findsOneWidget);
+      expect(find.text('In: Breakfast, day 1'), findsOneWidget);
+      expect(
+        find.byKey(const Key('plan_exchange_already_in_meal')),
+        findsNothing,
+      );
+
+      await _tap(tester, find.byKey(const Key('plan_exchange_confirm')));
+      expect(
+        find.text('Replaced $_rice with $_chiura in Breakfast, day 1.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('plan_exchange_undo')), findsOneWidget);
+
+      await _tap(tester, find.text('Save plan'));
+      // Same position; the milk is untouched.
+      expect(_items(saved.single), [
+        {'food_id': 'chiura-taichin', 'amount': 45.0},
+        {'food_id': 'dudh-cow', 'amount_text': '1 cup / 250 ml'},
+      ]);
+      expect(api.listCalls().every((call) => call.method == 'GET'), isTrue);
+    },
+  );
+
+  testWidgets(
+    "Given the swap flow, when the user cancels at any step, then nothing changes",
+    (tester) async {
+      final api = _Api();
+      final saved = await _openEditor(tester, api, plan: _dayWisePlan());
+
+      // Step 1: close the food chooser.
+      await _tap(tester, find.byKey(const Key('plan_exchange_swap')));
+      await _tap(tester, find.text('Cancel').last);
+      // Step 2: back out of the alternatives, then cancel.
+      await _tap(tester, find.byKey(const Key('plan_exchange_swap')));
+      await _tap(tester, find.byKey(const Key('plan_exchange_food_0')));
+      await _tap(tester, find.byKey(const Key('plan_exchange_back')));
+      expect(find.text('Swap a food'), findsOneWidget);
+      await _tap(tester, find.text('Cancel').last);
+      // Step 3: cancel the portion.
+      await _chooseAlternative(tester);
+      await _tap(tester, find.text('Cancel').last);
+      // Step 4: cancel the review.
+      await _chooseAlternative(tester);
+      await _tap(tester, find.text('Use amount'));
+      await _tap(tester, find.text('Cancel').last);
+
+      expect(find.byKey(const Key('plan_exchange_undo')), findsNothing);
+      expect(find.textContaining('Replaced'), findsNothing);
+      await _tap(tester, find.text('Save plan'));
+      expect(_items(saved.single), [
+        {'food_id': 'bhat-cooked', 'amount': 150.0},
+        {'food_id': 'dudh-cow', 'amount_text': '1 cup / 250 ml'},
+      ]);
+    },
+  );
+
+  testWidgets(
+    "Given a completed swap, when the user taps Undo, then the original food and portion are restored exactly",
+    (tester) async {
+      final api = _Api();
+      final saved = await _openEditor(
+        tester,
+        api,
+        plan: _dayWisePlan(items: [_rice_(137.5), _milk_()]),
+      );
+      await _chooseAlternative(tester, foodId: 'peanuts-roasted');
+      await _tap(tester, find.text('Use amount'));
+      expect(find.text('Contains: peanut'), findsOneWidget);
+      await _tap(tester, find.byKey(const Key('plan_exchange_confirm')));
+      await _tap(tester, find.byKey(const Key('plan_exchange_undo')));
+      expect(find.text('Swap undone. $_rice is back.'), findsOneWidget);
+      expect(find.byKey(const Key('plan_exchange_undo')), findsNothing);
+
+      await _tap(tester, find.text('Save plan'));
+      expect(_items(saved.single), [
+        {'food_id': 'bhat-cooked', 'amount': 137.5},
+        {'food_id': 'dudh-cow', 'amount_text': '1 cup / 250 ml'},
+      ]);
+    },
+  );
+
+  testWidgets(
+    "Given a completed swap, when the plan changes next, then Undo ends",
+    (tester) async {
+      final api = _Api();
+      final saved = await _openEditor(tester, api, plan: _dayWisePlan());
+      await _chooseAlternative(tester);
+      await _tap(tester, find.text('Use amount'));
+      await _tap(tester, find.byKey(const Key('plan_exchange_confirm')));
+      expect(find.byKey(const Key('plan_exchange_undo')), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Eat slowly'),
+        'Eat slowly, sit down',
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byKey(const Key('plan_exchange_undo')));
+      expect(
+        find.text('The plan changed after the swap, so it cannot be undone.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('plan_exchange_undo')), findsNothing);
+      await _tap(tester, find.text('Save plan'));
+      expect(_items(saved.single).first, {
+        'food_id': 'chiura-taichin',
+        'amount': 40.0,
+      });
+    },
+  );
+
+  testWidgets(
+    "Given a text portion or a food already in the meal, when a swap runs, then the text portion is kept and the duplicate food is flagged",
+    (tester) async {
+      final api = _Api(
+        lists: [
+          _listJson(
+            'l1',
+            items: [
+              _rice_(),
+              _chiura_(text: '1 cup / 40 g'),
+            ],
+          ),
+        ],
+      );
+      final saved = await _openEditor(
+        tester,
+        api,
+        plan: _dayWisePlan(items: [_rice_(), _chiura_(amount: 20)]),
+      );
+      await _chooseAlternative(tester);
+      expect(find.text('1 cup / 40 g'), findsOneWidget);
+      await _tap(tester, find.text('Use amount'));
+      expect(
+        find.byKey(const Key('plan_exchange_already_in_meal')),
+        findsOneWidget,
+      );
+      await _tap(tester, find.byKey(const Key('plan_exchange_confirm')));
+      await _tap(tester, find.text('Save plan'));
+      expect(_items(saved.single).first, {
+        'food_id': 'chiura-taichin',
+        'amount_text': '1 cup / 40 g',
+      });
+    },
+  );
+
+  testWidgets(
+    "Given a food measured in another unit in the plan, when a swap runs, then the swap is refused",
+    (tester) async {
+      final api = _Api();
+      final saved = await _openEditor(
+        tester,
+        api,
+        plan: {
+          'title': 'Test weekly plan',
+          'description': 'Test description',
+          'days': [
+            {
+              'meals': [
+                {
+                  'title': 'Breakfast',
+                  'items': [_rice_()],
+                },
+                {
+                  'title': 'Snack',
+                  'items': [_peanuts_(unit: 'piece')],
+                },
+              ],
+            },
+          ],
+        },
+      );
+      await _chooseAlternative(tester, foodId: 'peanuts-roasted');
+      expect(find.byKey(const Key('plan_exchange_conflict')), findsOneWidget);
+      await _tap(tester, find.text('OK'));
+      expect(find.byKey(const Key('plan_exchange_review')), findsNothing);
+      await _tap(tester, find.text('Save plan'));
+      expect(_items(saved.single), [
+        {'food_id': 'bhat-cooked', 'amount': 150.0},
+      ]);
+    },
+  );
+
+  testWidgets(
+    "Given archived exchange lists, when alternatives show, then archived lists are not offered",
+    (tester) async {
+      final api = _Api(lists: [_listJson('l1', status: 'archived')]);
+      await _openEditor(tester, api, plan: _dayWisePlan());
+      await _tap(tester, find.byKey(const Key('plan_exchange_swap')));
+      expect(find.text('Not in any exchange list'), findsNWidgets(2));
+      await _tap(tester, find.byKey(const Key('plan_exchange_food_0')));
+      expect(find.text('Choose an alternative'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    "Given the exchange list list fails to load, when the error shows, then Try again is offered",
+    (tester) async {
+      final api = _Api()
+        ..listFailure = AuthorizationRequestFailure(
+          'Connection failed',
+          host: 'api.example.test',
+          type: DioExceptionType.connectionError,
+        );
+      await _openEditor(tester, api, plan: _dayWisePlan());
+      await _tap(tester, find.byKey(const Key('plan_exchange_swap')));
+      expect(find.byKey(const Key('plan_exchange_error')), findsOneWidget);
+      api.listFailure = null;
+      await _tap(tester, find.byKey(const Key('fit_error_retry')));
+      expect(find.byKey(const Key('plan_exchange_food_0')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given a legacy flat plan or another role, when the plan opens, then no swap action is offered",
+    (tester) async {
       final api = _Api();
       await _openEditor(
         tester,
         api,
-        plan: _dayWisePlan(),
-        mode: mode,
-        textScale: 2,
-        size: const Size(320, 640),
+        plan: {
+          'title': 'Test legacy plan',
+          'description': 'Test description',
+          'food_items': [_rice_()],
+        },
       );
-      expect(tester.takeException(), isNull);
-      await _tap(tester, find.byKey(const Key('plan_exchange_swap')));
-      expect(tester.takeException(), isNull);
-      await _tap(tester, find.byKey(const Key('plan_exchange_food_0')));
-      expect(tester.takeException(), isNull);
-      await _tap(
-        tester,
-        find.byKey(const Key('plan_exchange_alternative_l1_peanuts-roasted')),
-      );
-      await _tap(tester, find.text('Use amount'));
-      expect(tester.takeException(), isNull);
-      await _tap(tester, find.byKey(const Key('plan_exchange_confirm')));
-      expect(tester.takeException(), isNull);
-      expect(find.byKey(const Key('plan_exchange_undo')), findsOneWidget);
-    });
+      expect(find.byKey(const Key('plan_exchange_swap')), findsNothing);
+
+      for (final role in [FitNepRole.staff, FitNepRole.admin]) {
+        await _openEditor(tester, api, plan: _dayWisePlan(), role: role);
+        expect(
+          find.byKey(const Key('plan_exchange_swap')),
+          findsNothing,
+          reason: role.name,
+        );
+      }
+      expect(api.listCalls(), isEmpty);
+    },
+  );
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets(
+      "Given the exchange swap flow in ${mode.name} mode at 320 px and 2x text, when it opens, then it fits the screen",
+      (tester) async {
+        final api = _Api();
+        await _openEditor(
+          tester,
+          api,
+          plan: _dayWisePlan(),
+          mode: mode,
+          textScale: 2,
+          size: const Size(320, 640),
+        );
+        expect(tester.takeException(), isNull);
+        await _tap(tester, find.byKey(const Key('plan_exchange_swap')));
+        expect(tester.takeException(), isNull);
+        await _tap(tester, find.byKey(const Key('plan_exchange_food_0')));
+        expect(tester.takeException(), isNull);
+        await _tap(
+          tester,
+          find.byKey(const Key('plan_exchange_alternative_l1_peanuts-roasted')),
+        );
+        await _tap(tester, find.text('Use amount'));
+        expect(tester.takeException(), isNull);
+        await _tap(tester, find.byKey(const Key('plan_exchange_confirm')));
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('plan_exchange_undo')), findsOneWidget);
+      },
+    );
   }
 }

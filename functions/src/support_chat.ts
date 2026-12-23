@@ -152,7 +152,7 @@ export class SupportChatService {
    * own conversation (sending and downloading need Support Chat consent);
    * staff only when currently on the care team, the client has
    * accepted the privacy policy and Support Chat consent is on. Dietitians
-   * and admins are always refused, even when listed on the team.
+   * also need an escalation assigned to them. Only active escalations allow replies.
    */
   async authorize(
     transaction: Transaction, actor: AuthenticatedUser, clientId: string, access: SupportChatAccess,
@@ -172,7 +172,8 @@ export class SupportChatService {
       }
       return { canSend: consent, fullName };
     }
-    if (actor.role !== "staff") throw new PrivateRecordAuthorizationError();
+    if (actor.role !== "staff" && actor.role !== "dietitian") throw new PrivateRecordAuthorizationError();
+    if (actor.role === "dietitian" && access === "download") throw new PrivateRecordAuthorizationError();
 
     await new PrivateRecordAccessService({
       getCurrentTeam: async id => {
@@ -183,7 +184,18 @@ export class SupportChatService {
       getForClient: id => preferences.getForClient(id, transaction),
     }, {
       hasCurrentAcceptance: id => new FirestorePrivacyAcceptanceStore(this.db).hasCurrentAcceptance(id, transaction),
-    }).assertCanRead(actor, clientId, healthSharingChoices["support-chat"], false, true);
+    }).assertCanRead(actor, clientId, healthSharingChoices["support-chat"], false);
+    if (actor.role === "dietitian") {
+      const data = (await transaction.get(this.db.collection(supportChatCollection).doc(clientId))).data();
+      const status = escalationStatus(data);
+      if (!isSupportChatRecord(data) || data!.client_id !== clientId || data!.dietitian_id !== actor.uid || !status) {
+        throw new PrivateRecordAuthorizationError();
+      }
+      if (access === "send" && status === "resolved") {
+        throw new SupportChatError(409, "escalation-closed", "This escalation is closed.");
+      }
+      return { canSend: status !== "resolved", fullName };
+    }
     return { canSend: true, fullName };
   }
 
@@ -251,4 +263,14 @@ export function toConversation(clientId: string, data: DocumentData | undefined)
     last_client_message_at: time(data!.last_client_message_at),
     last_staff_message_at: time(data!.last_staff_message_at),
   };
+}
+
+export function escalationStatus(data: DocumentData | undefined): "escalated" | "in_progress" | "resolved" | null {
+  if (!(data?.escalated_at instanceof Timestamp) || typeof data.dietitian_id !== "string") return null;
+  return data.escalation_status === "resolved" || data.escalation_status === "in_progress"
+    ? data.escalation_status : "escalated";
+}
+
+export function dietitianEscalationId(data: DocumentData): string {
+  return data.escalation_id ?? `legacy-${(data.escalated_at as Timestamp).toMillis()}`;
 }

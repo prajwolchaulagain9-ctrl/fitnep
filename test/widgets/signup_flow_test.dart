@@ -453,27 +453,28 @@ void main() {
     },
   );
 
-  testWidgets("Given an account service error after login, when it shows, then sign-out is still allowed", (
-    tester,
-  ) async {
-    final auth = _Auth();
-    final container = await _open(
-      tester,
-      auth,
-      staffPasswordCheck: () async {
-        throw StateError('Session endpoint unavailable');
-      },
-    );
-    await _signInExisting(tester, container);
-    await tester.pumpAndSettle();
-    expect(find.text('We couldn’t connect.'), findsOneWidget);
-    expect(find.byType(ClientHomePage), findsNothing);
-    await tester.tap(find.text('Use another account'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('welcome_carousel')), findsOneWidget);
-    expect(auth.currentUser, isNull);
-    await _close(tester, auth);
-  });
+  testWidgets(
+    "Given an account service error after login, when it shows, then sign-out is still allowed",
+    (tester) async {
+      final auth = _Auth();
+      final container = await _open(
+        tester,
+        auth,
+        staffPasswordCheck: () async {
+          throw StateError('Session endpoint unavailable');
+        },
+      );
+      await _signInExisting(tester, container);
+      await tester.pumpAndSettle();
+      expect(find.text('We couldn’t connect.'), findsOneWidget);
+      expect(find.byType(ClientHomePage), findsNothing);
+      await tester.tap(find.text('Use another account'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('welcome_carousel')), findsOneWidget);
+      expect(auth.currentUser, isNull);
+      await _close(tester, auth);
+    },
+  );
 
   testWidgets(
     "Given an existing client and a privacy service failure, when they read the policy and retry, then the policy shows and retry works",
@@ -596,96 +597,103 @@ void main() {
     },
   );
 
-  testWidgets("Given the privacy policy, when the user reads it before signup and OTP verification, then it is readable", (
-    tester,
-  ) async {
-    final auth = _Auth();
-    final container = await _open(tester, auth);
-    final router = container.read(appRouterProvider);
-    router.goNamed(AppRoutes.privacyPolicy);
-    await tester.pumpAndSettle();
-    expect(find.text('How FitNep handles your data'), findsOneWidget);
+  testWidgets(
+    "Given the privacy policy, when the user reads it before signup and OTP verification, then it is readable",
+    (tester) async {
+      final auth = _Auth();
+      final container = await _open(tester, auth);
+      final router = container.read(appRouterProvider);
+      router.goNamed(AppRoutes.privacyPolicy);
+      await tester.pumpAndSettle();
+      expect(find.text('How FitNep handles your data'), findsOneWidget);
 
-    await auth.createUserWithEmailAndPassword(
-      email: 'client@example.com',
-      password: 'Password!12',
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('How FitNep handles your data'), findsOneWidget);
+      await auth.createUserWithEmailAndPassword(
+        email: 'client@example.com',
+        password: 'Password!12',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('How FitNep handles your data'), findsOneWidget);
 
-    router.go(AppRoutes.clientHome);
-    await tester.pumpAndSettle();
-    expect(find.text('Verify your email'), findsOneWidget);
-    router.goNamed(AppRoutes.privacyPolicy);
-    await tester.pumpAndSettle();
-    expect(find.text('How FitNep handles your data'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await _close(tester, auth);
-  });
+      router.go(AppRoutes.clientHome);
+      await tester.pumpAndSettle();
+      expect(find.text('Verify your email'), findsOneWidget);
+      router.goNamed(AppRoutes.privacyPolicy);
+      await tester.pumpAndSettle();
+      expect(find.text('How FitNep handles your data'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _close(tester, auth);
+    },
+  );
 
-  testWidgets("Given the Login page, when the user opens branded signup, then the signup page has consistent mobile fields", (
-    tester,
-  ) async {
-    final auth = _Auth();
-    final container = await _open(tester, auth);
-    container.read(appRouterProvider).go(AppRoutes.loginPath);
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.widgetWithText(TextButton, 'Sign up'));
-    await tester.tap(find.widgetWithText(TextButton, 'Sign up'));
-    await tester.pumpAndSettle();
-    expect(find.text('Create your account'), findsOneWidget);
-    expect(find.byType(FitNepWordmark), findsOneWidget);
-    expect(find.text('Continue with Google'), findsOneWidget);
-    expect(find.byType(TextFormField), findsNWidgets(4));
-    await _snapshot(tester, 'signup-top');
-    await tester.ensureVisible(
-      find.widgetWithText(FilledButton, 'Create account'),
-    );
-    await tester.pumpAndSettle();
-    await _snapshot(tester, 'signup-bottom');
-    expect(tester.takeException(), isNull);
-    await _close(tester, auth);
-  });
+  testWidgets(
+    "Given the Login page, when the user opens branded signup, then the signup page has consistent mobile fields",
+    (tester) async {
+      final auth = _Auth();
+      final container = await _open(tester, auth);
+      container.read(appRouterProvider).go(AppRoutes.loginPath);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.widgetWithText(TextButton, 'Sign up'));
+      await tester.tap(find.widgetWithText(TextButton, 'Sign up'));
+      await tester.pumpAndSettle();
+      expect(find.text('Create your account'), findsOneWidget);
+      expect(find.byType(FitNepWordmark), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.byType(TextFormField), findsNWidgets(4));
+      await _snapshot(tester, 'signup-top');
+      await tester.ensureVisible(
+        find.widgetWithText(FilledButton, 'Create account'),
+      );
+      await tester.pumpAndSettle();
+      await _snapshot(tester, 'signup-bottom');
+      expect(tester.takeException(), isNull);
+      await _close(tester, auth);
+    },
+  );
 
-  testWidgets("Given mismatched signup passwords, when the user submits, then account creation is prevented", (
-    tester,
-  ) async {
-    final auth = _Auth();
-    final container = await _open(tester, auth);
-    container.read(appRouterProvider).go(AppRoutes.signupPath);
-    await tester.pumpAndSettle();
-    await _fill(tester, confirmation: 'Different!12');
-    final continueButton = find.widgetWithText(FilledButton, 'Create account');
-    await tester.ensureVisible(continueButton);
-    await tester.tap(continueButton);
-    await tester.pumpAndSettle();
-    expect(find.text('Passwords do not match.'), findsOneWidget);
-    expect(auth.signUps, 0);
-    await _close(tester, auth);
-  });
+  testWidgets(
+    "Given mismatched signup passwords, when the user submits, then account creation is prevented",
+    (tester) async {
+      final auth = _Auth();
+      final container = await _open(tester, auth);
+      container.read(appRouterProvider).go(AppRoutes.signupPath);
+      await tester.pumpAndSettle();
+      await _fill(tester, confirmation: 'Different!12');
+      final continueButton = find.widgetWithText(
+        FilledButton,
+        'Create account',
+      );
+      await tester.ensureVisible(continueButton);
+      await tester.tap(continueButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Passwords do not match.'), findsOneWidget);
+      expect(auth.signUps, 0);
+      await _close(tester, auth);
+    },
+  );
 
-  testWidgets("Given code delivery fails, when signup continues, then signup can use a verification link", (
-    tester,
-  ) async {
-    final auth = _Auth();
-    final verification = _Verification(auth)..failToSendCode = true;
-    final container = await _open(tester, auth, verification: verification);
-    container.read(appRouterProvider).go(AppRoutes.signupPath);
-    await tester.pumpAndSettle();
-    await _fill(tester);
-    await _createAccount(tester);
-    final fallback = find.text('Send a verification link instead');
-    await tester.ensureVisible(fallback);
-    await tester.tap(fallback);
-    await tester.pumpAndSettle();
-    expect(find.byType(TextFormField), findsNothing);
-    final verify = find.text('I verified my email');
-    await tester.ensureVisible(verify);
-    await tester.tap(verify);
-    await tester.pumpAndSettle();
-    expect(find.text('A little about you'), findsOneWidget);
-    await _close(tester, auth);
-  });
+  testWidgets(
+    "Given code delivery fails, when signup continues, then signup can use a verification link",
+    (tester) async {
+      final auth = _Auth();
+      final verification = _Verification(auth)..failToSendCode = true;
+      final container = await _open(tester, auth, verification: verification);
+      container.read(appRouterProvider).go(AppRoutes.signupPath);
+      await tester.pumpAndSettle();
+      await _fill(tester);
+      await _createAccount(tester);
+      final fallback = find.text('Send a verification link instead');
+      await tester.ensureVisible(fallback);
+      await tester.tap(fallback);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextFormField), findsNothing);
+      final verify = find.text('I verified my email');
+      await tester.ensureVisible(verify);
+      await tester.tap(verify);
+      await tester.pumpAndSettle();
+      expect(find.text('A little about you'), findsOneWidget);
+      await _close(tester, auth);
+    },
+  );
 
   testWidgets(
     "Given terms consent and age during signup, when verification completes, then terms consent is saved after verification while age is deferred",
@@ -763,36 +771,37 @@ void main() {
     },
   );
 
-  testWidgets("Given the OTP phase, when a protected route is opened, then it is blocked until the code verifies", (
-    tester,
-  ) async {
-    final auth = _Auth();
-    final verification = _Verification(auth);
-    final container = await _open(tester, auth, verification: verification);
-    container.read(appRouterProvider).go(AppRoutes.signupPath);
-    await tester.pumpAndSettle();
-    await _fill(tester);
-    await _createAccount(tester);
-    expect(find.text('Verify your email'), findsOneWidget);
-    expect(verification.sends, 1);
-    expect(find.text('Resend code in 60s'), findsOneWidget);
-    await _snapshot(tester, 'verify-email');
-    container.read(appRouterProvider).go(AppRoutes.clientHome);
-    await tester.pumpAndSettle();
-    expect(find.text('Verify your email'), findsOneWidget);
-    await tester.enterText(find.byType(TextFormField), '000000');
-    await tester.tap(find.widgetWithText(FilledButton, 'Verify email'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('That code is incorrect. Please try again.'),
-      findsOneWidget,
-    );
-    await tester.enterText(find.byType(TextFormField), '123456');
-    await tester.tap(find.widgetWithText(FilledButton, 'Verify email'));
-    await tester.pumpAndSettle();
-    expect(find.text('A little about you'), findsOneWidget);
-    await _close(tester, auth);
-  });
+  testWidgets(
+    "Given the OTP phase, when a protected route is opened, then it is blocked until the code verifies",
+    (tester) async {
+      final auth = _Auth();
+      final verification = _Verification(auth);
+      final container = await _open(tester, auth, verification: verification);
+      container.read(appRouterProvider).go(AppRoutes.signupPath);
+      await tester.pumpAndSettle();
+      await _fill(tester);
+      await _createAccount(tester);
+      expect(find.text('Verify your email'), findsOneWidget);
+      expect(verification.sends, 1);
+      expect(find.text('Resend code in 60s'), findsOneWidget);
+      await _snapshot(tester, 'verify-email');
+      container.read(appRouterProvider).go(AppRoutes.clientHome);
+      await tester.pumpAndSettle();
+      expect(find.text('Verify your email'), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField), '000000');
+      await tester.tap(find.widgetWithText(FilledButton, 'Verify email'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('That code is incorrect. Please try again.'),
+        findsOneWidget,
+      );
+      await tester.enterText(find.byType(TextFormField), '123456');
+      await tester.tap(find.widgetWithText(FilledButton, 'Verify email'));
+      await tester.pumpAndSettle();
+      expect(find.text('A little about you'), findsOneWidget);
+      await _close(tester, auth);
+    },
+  );
 
   testWidgets(
     "Given the Google signup prompt, when the user cancels and then succeeds, then signup stays usable and success enters the app",

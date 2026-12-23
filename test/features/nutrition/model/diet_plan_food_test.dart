@@ -149,84 +149,76 @@ void main() {
       expect(food('bhat-cooked').isCustom, isFalse);
     });
 
-    test(
-      "Given missing, duplicate, empty, overlong, or malformed quantities, when a plan food is parsed, then they are rejected",
-      () {
-        final invalid = <Object?>[
-          'foods',
-          [null],
-          [
-            {'food_id': 'bhat-cooked', 'name': 'Bhat', 'unit': 'g'},
-          ],
-          [
-            {
-              'food_id': 'bhat-cooked',
-              'name': 'Bhat',
-              'unit': 'g',
-              'amount': 150,
-              'amount_text': '150 g',
-            },
-          ],
-          [
-            {
-              'food_id': 'bhat-cooked',
-              'name': 'Bhat',
-              'unit': 'g',
-              'amount_text': '   ',
-            },
-          ],
-          [
-            {
-              'food_id': 'bhat-cooked',
-              'name': 'Bhat',
-              'unit': 'g',
-              'amount_text': 'x' * 41,
-            },
-          ],
-          [
-            {
-              'food_id': 'bhat-cooked',
-              'name': 'Bhat',
-              'unit': 'g',
-              'amount_text': '50\n60 gms',
-            },
-          ],
-          [
-            {
-              'food_id': 'bhat-cooked',
-              'name': 'Bhat',
-              'unit': 'g',
-              'amount': '150',
-            },
-          ],
-          [
-            {
-              'food_id': 'bhat-cooked',
-              'name': 'Bhat',
-              'unit': 'g',
-              'amount': 0,
-            },
-          ],
-          [
-            {
-              'food_id': 'bhat-cooked',
-              'name': 'Bhat',
-              'unit': 'g',
-              'amount': double.infinity,
-            },
-          ],
-        ];
+    test("Given missing, duplicate, empty, overlong, or malformed quantities, when a plan food is parsed, then they are rejected", () {
+      final invalid = <Object?>[
+        'foods',
+        [null],
+        [
+          {'food_id': 'bhat-cooked', 'name': 'Bhat', 'unit': 'g'},
+        ],
+        [
+          {
+            'food_id': 'bhat-cooked',
+            'name': 'Bhat',
+            'unit': 'g',
+            'amount': 150,
+            'amount_text': '150 g',
+          },
+        ],
+        [
+          {
+            'food_id': 'bhat-cooked',
+            'name': 'Bhat',
+            'unit': 'g',
+            'amount_text': '   ',
+          },
+        ],
+        [
+          {
+            'food_id': 'bhat-cooked',
+            'name': 'Bhat',
+            'unit': 'g',
+            'amount_text': 'x' * 41,
+          },
+        ],
+        [
+          {
+            'food_id': 'bhat-cooked',
+            'name': 'Bhat',
+            'unit': 'g',
+            'amount_text': '50\n60 gms',
+          },
+        ],
+        [
+          {
+            'food_id': 'bhat-cooked',
+            'name': 'Bhat',
+            'unit': 'g',
+            'amount': '150',
+          },
+        ],
+        [
+          {'food_id': 'bhat-cooked', 'name': 'Bhat', 'unit': 'g', 'amount': 0},
+        ],
+        [
+          {
+            'food_id': 'bhat-cooked',
+            'name': 'Bhat',
+            'unit': 'g',
+            'amount': double.infinity,
+          },
+        ],
+      ];
 
-        for (final value in invalid) {
-          expect(
-            () => DietPlanFood.readList(value),
-            throwsFormatException,
-            reason: '$value',
-          );
-        }
-        expect(DietPlanFood.readList(null), isEmpty);
-      },
-    );
+      for (final value in invalid) {
+        expect(
+          () => DietPlanFood.readList(value),
+          throwsFormatException,
+          reason: '$value',
+        );
+      }
+      expect(DietPlanFood.readList(null), isEmpty);
+    });
 
     test("Given a plan food constructor call, when it runs, then it requires exactly one quantity", () {
       expect(

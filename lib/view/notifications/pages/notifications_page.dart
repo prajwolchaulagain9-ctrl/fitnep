@@ -27,10 +27,8 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.isCustomer) {
-      _lifecycle = AppLifecycleListener(onResume: _refreshHistory);
-      WidgetsBinding.instance.addPostFrameCallback((_) => _refreshHistory());
-    }
+    _lifecycle = AppLifecycleListener(onResume: _refreshHistory);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshHistory());
   }
 
   @override
@@ -164,7 +162,9 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
         notification,
         isClient:
             widget.isCustomer ||
-            (notification.type == NotificationType.intake &&
+            ((notification.type == NotificationType.intake ||
+                    notification.type ==
+                        NotificationType.supportChatEscalation) &&
                 ref.read(routeSessionProvider).value?.role ==
                     FitNepRole.client),
       );

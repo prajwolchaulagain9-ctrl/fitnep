@@ -1199,7 +1199,8 @@ void main() {
           matching: find.byType(FitCard),
         );
         final tools = find.widgetWithText(SectionHeader, 'Tools');
-        final gap = tester.getTopLeft(header).dy - tester.getBottomLeft(above).dy;
+        final gap =
+            tester.getTopLeft(header).dy - tester.getBottomLeft(above).dy;
         // The gap between stats and Your Tasks should be positive and reasonable
         // (allowing for FollowUpDashboard and agenda widgets in between).
         expect(gap, greaterThanOrEqualTo(20), reason: name);

@@ -24,30 +24,34 @@ void main() {
     test(
       'Given the rule named ${rule.name}, when the sources are checked, then the rule has no violation',
       () {
-      final found = [
-        for (final source in sources)
-          if (!rule.allowed.any(source.path.endsWith))
-            for (final match in rule.pattern.allMatches(source.code))
-              if (rule.breaks(match))
-                '${source.path}:${source.lineOf(match.start)}  '
-                    '${match.group(0)!.replaceAll(RegExp(r'\s+'), ' ')}',
-      ];
-      expect(found, isEmpty, reason: '${rule.use}\n${found.join('\n')}');
-    });
+        final found = [
+          for (final source in sources)
+            if (!rule.allowed.any(source.path.endsWith))
+              for (final match in rule.pattern.allMatches(source.code))
+                if (rule.breaks(match))
+                  '${source.path}:${source.lineOf(match.start)}  '
+                      '${match.group(0)!.replaceAll(RegExp(r'\s+'), ' ')}',
+        ];
+        expect(found, isEmpty, reason: '${rule.use}\n${found.join('\n')}');
+      },
+    );
 
-    test("Given the ${rule.name} rule, when its exception is checked, then no exception is out of date", () {
-      for (final allowed in rule.allowed) {
-        final source = sources
-            .where((source) => source.path.endsWith(allowed))
-            .firstOrNull;
-        expect(source, isNotNull, reason: '$allowed no longer exists.');
-        expect(
-          rule.pattern.allMatches(source!.code).any(rule.breaks),
-          isTrue,
-          reason: '$allowed no longer needs this exception. Remove it.',
-        );
-      }
-    });
+    test(
+      "Given the ${rule.name} rule, when its exception is checked, then no exception is out of date",
+      () {
+        for (final allowed in rule.allowed) {
+          final source = sources
+              .where((source) => source.path.endsWith(allowed))
+              .firstOrNull;
+          expect(source, isNotNull, reason: '$allowed no longer exists.');
+          expect(
+            rule.pattern.allMatches(source!.code).any(rule.breaks),
+            isTrue,
+            reason: '$allowed no longer needs this exception. Remove it.',
+          );
+        }
+      },
+    );
   }
 }
 

@@ -23,10 +23,9 @@ enum SupportChatEscalationStatus {
 /// unknown values.
 SupportChatEscalationStatus supportChatEscalationStatusFromString(
   String? value,
-) =>
-    switch (value) {
-      'escalated' => SupportChatEscalationStatus.escalated,
-      'in_progress' => SupportChatEscalationStatus.inProgress,
-      'resolved' => SupportChatEscalationStatus.resolved,
-      _ => SupportChatEscalationStatus.notEscalated,
-    };
+) => switch (value) {
+  'escalated' => SupportChatEscalationStatus.escalated,
+  'in_progress' => SupportChatEscalationStatus.inProgress,
+  'resolved' => SupportChatEscalationStatus.resolved,
+  _ => SupportChatEscalationStatus.notEscalated,
+};

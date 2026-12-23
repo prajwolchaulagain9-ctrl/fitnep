@@ -9,6 +9,7 @@ enum NotificationType {
   consultation,
   mealReminder,
   weightReminder,
+  supportChatEscalation,
   other,
 }
 

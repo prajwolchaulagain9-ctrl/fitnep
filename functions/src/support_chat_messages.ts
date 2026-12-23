@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DocumentData, FieldPath, FieldValue, Firestore, Query, Timestamp, Transaction } from "firebase-admin/firestore";
 
-import { AccountInputError } from "./account_service";
+import { AccountInputError, getCurrentAssignment } from "./account_service";
 import { parseScheduledMealIdentity, ScheduledMealIdentity } from "./client_daily_meals";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { photoContentTypes } from "./private_records";
@@ -9,7 +9,7 @@ import { PrivateRecordAuthorizationError } from "./nutrition_record_access_servi
 import { AuditWriter } from "./audit";
 import { AuthenticatedUser } from "./domain";
 import {
-  isSupportChatRecord, runSupportChatTransaction, supportChatCollection, SupportChatConversation, SupportChatService,
+  dietitianEscalationId, escalationStatus, isSupportChatRecord, runSupportChatTransaction, supportChatCollection, SupportChatConversation, SupportChatService,
   SupportChatUnavailableError, supportChatErrors, toConversation,
 } from "./support_chat";
 
@@ -38,7 +38,7 @@ export const messageTextErrors = {
   reply: "The original message is unavailable in this chat.",
 } as const;
 
-export type SupportChatSenderRole = "client" | "staff";
+export type SupportChatSenderRole = "client" | "staff" | "dietitian";
 
 /** The stored message document. Every field is set by the server. */
 export interface SupportChatMessageRecord {
@@ -194,7 +194,8 @@ export function toSupportChatMessage(
       Object.hasOwn(data, "attachment") ||
       !Number.isSafeInteger(data.sequence) || (data.sequence as number) < 1 ||
       typeof data.sender_id !== "string" || !data.sender_id ||
-      (data.sender_role !== "client" && data.sender_role !== "staff") ||
+      (data.sender_role !== "client" && data.sender_role !== "staff" && data.sender_role !== "dietitian") ||
+      (data.sender_role === "dietitian" && (typeof data.escalation_id !== "string" || !data.escalation_id)) ||
       typeof data.sender_name !== "string" || typeof data.text !== "string" ||
       !(data.created_at instanceof Timestamp)) {
     return null;
@@ -669,7 +670,21 @@ export interface SupportChatHistoryPage {
 export const historyScanBatchSize = 50;
 
 /** When the account has no stored name, the message shows the role instead (never an e-mail address). */
-export const fallbackSenderNames: Record<SupportChatSenderRole, string> = { client: "Client", staff: "FitNep staff" };
+export const fallbackSenderNames: Record<SupportChatSenderRole, string> = {
+  client: "Client", staff: "FitNep staff", dietitian: "FitNep dietitian",
+};
+
+function messageIsInScope(actor: AuthenticatedUser, conversation: DocumentData, message?: DocumentData): boolean {
+  if (actor.role !== "dietitian") return true;
+  return message?.escalation_id === dietitianEscalationId(conversation) &&
+    (message?.deleted_for_everyone === true || (message?.type === "text" &&
+      (message.sender_id === actor.uid || message.sender_role === "client")));
+}
+
+function scopeQuery(messages: Query, actor: AuthenticatedUser, conversation: DocumentData): Query {
+  return actor.role === "dietitian" ? messages.where("escalation_id", "==", dietitianEscalationId(conversation))
+    : messages;
+}
 
 export class SupportChatMessageService {
   private readonly chat: SupportChatService;
@@ -690,7 +705,10 @@ export class SupportChatMessageService {
       const prepared = await this.chat.prepareConversation(transaction, clientId);
       if (!prepared) return { status: "locked" };
       let conversation = { ...toConversation(clientId, prepared.data), message_count: messageCount(prepared.data) };
-      if (!prepared.create) {
+      if (actor.role === "dietitian") {
+        conversation = { ...conversation, message_count: 0, last_message_at: null,
+          last_client_message_at: null, last_staff_message_at: null };
+      } else if (!prepared.create) {
         const showPhotos = await this.showsPhotos(transaction, actor, clientId);
         const hasRemovals = visibilityRevision(prepared.data, actor.uid) > 0;
         if (!showPhotos || hasRemovals) {
@@ -739,21 +757,22 @@ export class SupportChatMessageService {
       if (before !== undefined) {
         const anchor = await transaction.get(messages.doc(before));
         const message = toSupportChatTimelineMessage(anchor.id, clientId, anchor.data());
-        if (!message && !isDeletedMessage(anchor.data(), clientId)) throw new AccountInputError(historyQueryErrors.before);
+        if (!messageIsInScope(actor, prepared.data, anchor.data()) ||
+            (!message && !isDeletedMessage(anchor.data(), clientId))) throw new AccountInputError(historyQueryErrors.before);
         cursor = message?.sequence ?? anchor.get("sequence");
       }
       const visible: SupportChatTimelineMessage[] = [];
       const seenOwn = new Set<string>();
       while (visible.length <= limit) {
         // The range filter keeps the query to numeric sequences.
-        const batch = await transaction.get(messages.where("sequence", "<", cursor)
+        const batch = await transaction.get(scopeQuery(messages, actor, prepared.data).where("sequence", "<", cursor)
           .orderBy("sequence", "desc").limit(historyScanBatchSize));
         for (const document of batch.docs) {
           const sequence = document.get("sequence");
           if (!Number.isSafeInteger(sequence) || sequence < 1) throw new SupportChatUnavailableError();
           cursor = sequence;
           const message = visibleSupportChatMessage(document.id, clientId, document.data(), actor.uid);
-          if (!message || (message.type === mealPhotoMessageType && !showPhotos) ||
+          if (!messageIsInScope(actor, prepared.data, document.data()) || !message || (message.type === mealPhotoMessageType && !showPhotos) ||
               (message.type === attachmentMessageType && !includeAttachments)) continue;
           if (message.sender_id === actor.uid && document.get("read_by_recipient") === true) seenOwn.add(message.id);
           visible.push(message);
@@ -769,6 +788,7 @@ export class SupportChatMessageService {
         // Look up quotes against today's sharing settings instead of copying private content into replies.
         const originals = await transaction.getAll(...replyIds.map(id => messages.doc(id)));
         for (const original of originals) {
+          if (!messageIsInScope(actor, prepared.data, original.data())) continue;
           quotes.set(original.id, replyQuote(visibleSupportChatMessage(original.id, clientId, original.data(), actor.uid),
             showPhotos, includeAttachments === true));
         }
@@ -780,6 +800,9 @@ export class SupportChatMessageService {
         }
       }
       if (prepared.create) this.chat.createConversation(transaction, actor, clientId, correlationId, prepared.data);
+      if (actor.role === "dietitian" && escalationStatus(prepared.data) === "escalated") {
+        transaction.update(messages.parent!, { escalation_status: "in_progress" });
+      }
       this.appendRead(transaction, actor, clientId, correlationId, page.map(message => message.id));
       const revision = visibilityRevision(prepared.data, actor.uid);
       return {
@@ -827,23 +850,23 @@ export class SupportChatMessageService {
       if (!prepared) throw supportChatErrors.locked();
       const revisionStatus = knownRevision === undefined ? {}
         : { history_changed: knownRevision !== visibilityRevision(prepared.data, actor.uid) };
-      if (!canSend) return { seen_ids: [], read_ids: [], ...revisionStatus };
+      if (!canSend && actor.role === "client") return { seen_ids: [], read_ids: [], ...revisionStatus };
 
       const documents = ids.length ? await transaction.getAll(...ids.map(id => messages.doc(id))) : [];
       const showPhotos = (read.size > 0 || after !== undefined) && await this.showsPhotos(transaction, actor, clientId);
       let hasNew: boolean | undefined;
       if (after !== undefined) {
         const anchor = typeof after === "string" ? await transaction.get(messages.doc(after)) : null;
-        const sequence = anchor?.get("sequence") ?? 0;
+        const sequence = anchor && messageIsInScope(actor, prepared.data, anchor.data()) ? anchor.get("sequence") ?? 0 : 0;
         if (!Number.isSafeInteger(sequence) || sequence < 0) throw new SupportChatUnavailableError();
         let upper = Number.MAX_SAFE_INTEGER;
         hasNew = false;
         while (!hasNew) {
-          const batch = await transaction.get(messages.where("sequence", ">", sequence)
+          const batch = await transaction.get(scopeQuery(messages, actor, prepared.data).where("sequence", ">", sequence)
             .where("sequence", "<", upper).orderBy("sequence", "desc").limit(historyScanBatchSize));
           hasNew = batch.docs.some(doc => {
             const message = visibleSupportChatMessage(doc.id, clientId, doc.data(), actor.uid);
-            return message && (showPhotos || message.type !== mealPhotoMessageType);
+            return messageIsInScope(actor, prepared.data, doc.data()) && message && (showPhotos || message.type !== mealPhotoMessageType);
           });
           if (batch.size < historyScanBatchSize) break;
           upper = batch.docs.at(-1)!.get("sequence");
@@ -853,10 +876,11 @@ export class SupportChatMessageService {
       const readIds: string[] = [];
       for (const document of documents) {
         const message = visibleSupportChatMessage(document.id, clientId, document.data(), actor.uid);
-        if (!message) continue;
+        if (!messageIsInScope(actor, prepared.data, document.data()) || !message) continue;
         const seen = document.get("read_by_recipient") === true;
         if (outgoing.has(message.id) && message.sender_id === actor.uid && seen) seenIds.push(message.id);
         if (read.has(message.id) && message.sender_role !== actor.role &&
+            (message.sender_role !== "dietitian" || actor.role === "client") &&
             (message.type !== mealPhotoMessageType || showPhotos)) {
           readIds.push(message.id);
           if (!seen) transaction.update(document.ref, { read_by_recipient: true });
@@ -887,7 +911,9 @@ export class SupportChatMessageService {
       const prepared = await this.chat.prepareConversation(transaction, clientId);
       if (!prepared || prepared.create) throw supportChatErrors.locked();
       const stored = (await transaction.get(ref)).data();
-      if (!stored || stored.sender_id !== actor.uid) throw supportChatErrors.messageNotFound();
+      if (!stored || stored.sender_id !== actor.uid || !messageIsInScope(actor, prepared.data, stored)) {
+        throw supportChatErrors.messageNotFound();
+      }
       if (isDeletedMessage(stored, clientId)) return;
       const message = toSupportChatTimelineMessage(messageId, clientId, stored);
       if (!message) throw supportChatErrors.messageNotFound();
@@ -898,6 +924,7 @@ export class SupportChatMessageService {
         transaction.set(ref, {
           kind: supportChatMessageKind, client_id: clientId, sender_id: actor.uid,
           sequence: message.sequence, deleted_for_everyone: true,
+          ...(stored.escalation_id ? { escalation_id: stored.escalation_id } : {}),
         });
         transaction.update(conversation, { visibility_revision: FieldValue.increment(1) });
       } else {
@@ -1000,8 +1027,8 @@ export class SupportChatMessageService {
    * transaction, so the answer matches the consent at read time).
    */
   private async showsPhotos(transaction: Transaction, actor: AuthenticatedUser, clientId: string): Promise<boolean> {
-    return actor.role === "client" ||
-      (await new FirestorePrivacyPreferencesRepository(this.db).getForClient(clientId, transaction)).shareMealPhotos;
+    return actor.role === "client" || (actor.role === "staff" &&
+      (await new FirestorePrivacyPreferencesRepository(this.db).getForClient(clientId, transaction)).shareMealPhotos);
   }
 
   /** The sequence counter never moves backwards, even when messages leave someone's history. */
@@ -1034,7 +1061,7 @@ export class SupportChatMessageService {
         if (!message || (!showPhotos && message.type === mealPhotoMessageType)) continue;
         lastMessage ??= message.created_at;
         if (message.sender_role === "client") lastClientMessage ??= message.created_at;
-        if (message.sender_role === "staff") lastStaffMessage ??= message.created_at;
+        if (message.sender_role !== "client") lastStaffMessage ??= message.created_at;
         if (lastMessage && lastClientMessage && !waitingForStaff()) break;
       }
       if (batch.size < historyScanBatchSize) break;
@@ -1089,7 +1116,7 @@ export class SupportChatMessageService {
     const result = await runSupportChatTransaction(this.db, async transaction => {
       const { fullName } = await this.chat.authorize(transaction, actor, clientId, "send");
       const role = actor.role;
-      if (role !== "client" && role !== "staff") throw new SupportChatUnavailableError();
+      if (role !== "client" && role !== "staff" && role !== "dietitian") throw new SupportChatUnavailableError();
       const existing = await transaction.get(messageRef);
       const prepared = await this.chat.prepareConversation(transaction, clientId);
       if (!prepared) throw supportChatErrors.locked();
@@ -1100,16 +1127,27 @@ export class SupportChatMessageService {
         if (stored.deleted_for_everyone === true || stored.hidden_by_sender === true) throw supportChatErrors.messageRemoved();
         const message = toSupportChatMessage(messageId, clientId, stored);
         if (!message || stored.sender_id !== actor.uid) throw new SupportChatUnavailableError();
+        if (!messageIsInScope(actor, prepared.data, stored)) throw supportChatErrors.requestConflict();
         if (stored.request_fingerprint !== fingerprint || stored.reply_to_message_id !== replyToMessageId) {
           throw supportChatErrors.requestConflict();
         }
         replay = message;
       }
 
+      const status = escalationStatus(prepared.data);
+      let escalationId = role === "dietitian" ? dietitianEscalationId(prepared.data) : undefined;
       let quote: SupportChatReplyQuote | undefined;
       if (replyToMessageId) {
         const original = await transaction.get(messages.doc(replyToMessageId));
-        const target = visibleSupportChatMessage(original.id, clientId, original.data(), actor.uid);
+        const target = messageIsInScope(actor, prepared.data, original.data())
+          ? visibleSupportChatMessage(original.id, clientId, original.data(), actor.uid) : null;
+        // The client explicitly shares this reply by quoting a message from the current dietitian.
+        if (role === "client" && status && status !== "resolved" &&
+            target?.sender_role === "dietitian" && target.sender_id === prepared.data.dietitian_id &&
+            original.get("escalation_id") === dietitianEscalationId(prepared.data) &&
+            (await getCurrentAssignment(this.db, clientId, transaction))?.team.dietitianId === target.sender_id) {
+          escalationId = dietitianEscalationId(prepared.data);
+        }
         const showPhotos = target?.type !== mealPhotoMessageType || await this.showsPhotos(transaction, actor, clientId);
         quote = replyQuote(target, showPhotos, true);
         if (!quote && !replay) throw new AccountInputError(messageTextErrors.reply);
@@ -1125,6 +1163,7 @@ export class SupportChatMessageService {
         kind: supportChatMessageKind, client_id: clientId, sequence, type: "text",
         sender_id: actor.uid, sender_role: role, sender_name: fullName || fallbackSenderNames[role],
         text, request_fingerprint: fingerprint, created_at: now,
+        ...(escalationId ? { escalation_id: escalationId } : {}),
         ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}),
       });
       const latest = {

@@ -259,43 +259,40 @@ void main() {
     expect(doc.containsKey('previous_weight_kg'), isFalse);
   });
 
-  test(
-    "Given an existing weight record, when replaceWeightRecord runs, then createdAt is preserved and updatedAt changes",
-    () async {
-      final saved = await saveInitialRecord();
-      final originalCreatedAt = saved.createdAt;
+  test("Given an existing weight record, when replaceWeightRecord runs, then createdAt is preserved and updatedAt changes", () async {
+    final saved = await saveInitialRecord();
+    final originalCreatedAt = saved.createdAt;
 
-      final replacement = WeightRecord(
-        id: '2026-12-17',
-        clientId: 'client-1',
-        weightKg: 72.0,
-        measurementDate: '2026-12-17',
-        source: WeightRecordSource.client,
-        createdAt: DateTime.utc(2026, 12, 17, 10, 0),
-        updatedAt: DateTime.utc(2026, 12, 17, 10, 0),
-        enteredBy: 'client-1',
-        syncStatus: WeightRecordSyncStatus.synced,
-      );
-      await repository.replaceWeightRecord(replacement);
+    final replacement = WeightRecord(
+      id: '2026-12-17',
+      clientId: 'client-1',
+      weightKg: 72.0,
+      measurementDate: '2026-12-17',
+      source: WeightRecordSource.client,
+      createdAt: DateTime.utc(2026, 12, 17, 10, 0),
+      updatedAt: DateTime.utc(2026, 12, 17, 10, 0),
+      enteredBy: 'client-1',
+      syncStatus: WeightRecordSyncStatus.synced,
+    );
+    await repository.replaceWeightRecord(replacement);
 
-      final fullPath = 'clients/client-1/weight_records/2026-12-17';
-      final doc = firestore._store._docs[fullPath];
-      expect(doc, isNotNull);
-      expect(doc!['weight_kg'], 72.0);
-      // createdAt preserved from original
-      expect(
-        (doc['created_at'] as Timestamp).toDate().toUtc(),
-        originalCreatedAt,
-      );
-      // updatedAt and replacedAt are set to the replacement time (approximately now)
-      final updatedAt = (doc['updated_at'] as Timestamp).toDate().toUtc();
-      final replacedAt = (doc['replaced_at'] as Timestamp).toDate().toUtc();
-      expect(updatedAt.isAfter(originalCreatedAt), isTrue);
-      expect(replacedAt, updatedAt);
-      // previousWeightKg recorded
-      expect(doc['previous_weight_kg'], 70.0);
-    },
-  );
+    final fullPath = 'clients/client-1/weight_records/2026-12-17';
+    final doc = firestore._store._docs[fullPath];
+    expect(doc, isNotNull);
+    expect(doc!['weight_kg'], 72.0);
+    // createdAt preserved from original
+    expect(
+      (doc['created_at'] as Timestamp).toDate().toUtc(),
+      originalCreatedAt,
+    );
+    // updatedAt and replacedAt are set to the replacement time (approximately now)
+    final updatedAt = (doc['updated_at'] as Timestamp).toDate().toUtc();
+    final replacedAt = (doc['replaced_at'] as Timestamp).toDate().toUtc();
+    expect(updatedAt.isAfter(originalCreatedAt), isTrue);
+    expect(replacedAt, updatedAt);
+    // previousWeightKg recorded
+    expect(doc['previous_weight_kg'], 70.0);
+  });
 
   test("Given no weight record exists, when replaceWeightRecord runs, then it throws", () async {
     final now = DateTime.utc(2026, 12, 17, 8, 30);

@@ -58,140 +58,131 @@ void main() {
     expect(prefs.getKeys().single, isNot(contains('private_revision')));
   });
 
-  test(
-    "Given a session rotation, when the fetched plan is saved, then the cache saves the session that fetched the plan",
-    () async {
-      final previousSession = 'a' * 43;
-      final currentSession = 'b' * 43;
-      final dio = Dio(BaseOptions(baseUrl: 'https://fitnep.test/'));
-      addTearDown(dio.close);
-      var session = previousSession;
-      dio.interceptors.add(
-        InterceptorsWrapper(
-          onRequest: (request, handler) {
-            request.extra['account_uid'] = 'client';
-            request.headers['X-FitNEP-Session'] = session;
-            handler.resolve(
-              Response(
-                requestOptions: request,
-                data: {
-                  'data': {
-                    'plans': [_plan(session == previousSession ? 1 : 2)],
-                  },
+  test("Given a session rotation, when the fetched plan is saved, then the cache saves the session that fetched the plan", () async {
+    final previousSession = 'a' * 43;
+    final currentSession = 'b' * 43;
+    final dio = Dio(BaseOptions(baseUrl: 'https://fitnep.test/'));
+    addTearDown(dio.close);
+    var session = previousSession;
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) {
+          request.extra['account_uid'] = 'client';
+          request.headers['X-FitNEP-Session'] = session;
+          handler.resolve(
+            Response(
+              requestOptions: request,
+              data: {
+                'data': {
+                  'plans': [_plan(session == previousSession ? 1 : 2)],
                 },
-              ),
-            );
-          },
-        ),
-      );
-      final repository = AuthorizationRepository(dio, _Firestore());
-      await loadPublishedDietPlans(repository, 'client', cache: cache);
-      expect((await cache.read('client'))?.sessionId, previousSession);
+              },
+            ),
+          );
+        },
+      ),
+    );
+    final repository = AuthorizationRepository(dio, _Firestore());
+    await loadPublishedDietPlans(repository, 'client', cache: cache);
+    expect((await cache.read('client'))?.sessionId, previousSession);
 
-      session = currentSession;
-      await loadPublishedDietPlans(repository, 'client', cache: cache);
-      final saved = await cache.read('client');
-      expect(saved?.plan.version, 2);
-      expect(saved?.sessionId, currentSession);
-    },
-  );
+    session = currentSession;
+    await loadPublishedDietPlans(repository, 'client', cache: cache);
+    final saved = await cache.read('client');
+    expect(saved?.plan.version, 2);
+    expect(saved?.sessionId, currentSession);
+  });
 
-  test(
-    "Given a failed or malformed refresh, when the cache updates, then the saved version is kept",
-    () async {
-      await load();
+  test("Given a failed or malformed refresh, when the cache updates, then the saved version is kept", () async {
+    await load();
 
-      api.failure = const AuthorizationRequestFailure(
-        'Unavailable',
-        host: 'test',
-        type: DioExceptionType.badResponse,
-        statusCode: 503,
-      );
-      await expectLater(load(), throwsA(same(api.failure)));
-      expect((await cache.read('client'))?.plan.version, 1);
+    api.failure = const AuthorizationRequestFailure(
+      'Unavailable',
+      host: 'test',
+      type: DioExceptionType.badResponse,
+      statusCode: 503,
+    );
+    await expectLater(load(), throwsA(same(api.failure)));
+    expect((await cache.read('client'))?.plan.version, 1);
 
-      api.failure = null;
-      api.rows = [
-        {..._plan(2), 'version': 'invalid'},
-      ];
-      await expectLater(load(), throwsFormatException);
-      expect((await cache.read('client'))?.plan.version, 1);
+    api.failure = null;
+    api.rows = [
+      {..._plan(2), 'version': 'invalid'},
+    ];
+    await expectLater(load(), throwsFormatException);
+    expect((await cache.read('client'))?.plan.version, 1);
 
-      api.rows = [_plan(2)];
-      await load();
-      expect((await cache.read('client'))?.plan.version, 2);
-    },
-  );
+    api.rows = [_plan(2)];
+    await load();
+    expect((await cache.read('client'))?.plan.version, 2);
+  });
 
   for (final status in [401, 403]) {
-    test("Given a saved plan copy, when access is denied ($status), then the saved copy is discarded", () async {
-      await load();
-      expect(await cache.read('client'), isNotNull);
-      api.failure = AuthorizationRequestFailure(
-        'Denied',
-        host: 'test',
-        type: DioExceptionType.badResponse,
-        statusCode: status,
-      );
+    test(
+      "Given a saved plan copy, when access is denied ($status), then the saved copy is discarded",
+      () async {
+        await load();
+        expect(await cache.read('client'), isNotNull);
+        api.failure = AuthorizationRequestFailure(
+          'Denied',
+          host: 'test',
+          type: DioExceptionType.badResponse,
+          statusCode: status,
+        );
 
-      await expectLater(load(), throwsA(same(api.failure)));
-      expect(await cache.read('client'), isNull);
-      expect(await PublishedDietPlanCache().read('client'), isNull);
-    });
+        await expectLater(load(), throwsA(same(api.failure)));
+        expect(await cache.read('client'), isNull);
+        expect(await PublishedDietPlanCache().read('client'), isNull);
+      },
+    );
   }
 
-  test(
-    "Given the server returns no published plans, when the cache updates, then the saved copy is cleared",
-    () async {
-      await load();
-      expect(await cache.read('client'), isNotNull);
-      api.rows = [];
+  test("Given the server returns no published plans, when the cache updates, then the saved copy is cleared", () async {
+    await load();
+    expect(await cache.read('client'), isNotNull);
+    api.rows = [];
 
-      await load();
+    await load();
 
-      expect(await cache.read('client'), isNull);
-      expect(await PublishedDietPlanCache().read('client'), isNull);
-    },
-  );
+    expect(await cache.read('client'), isNull);
+    expect(await PublishedDietPlanCache().read('client'), isNull);
+  });
 
-  test(
-    "Given an account becomes inactive, when its plan is read outside My Plan, then the plan is cleared",
-    () async {
-      await load();
-      expect(await cache.read('client'), isNotNull);
-      final accounts = StreamController<FitNepAccount?>();
-      api.accountUpdates = accounts.stream;
-      final container = ProviderContainer(
-        overrides: [
-          authenticationStateProvider.overrideWith(
-            (ref) => Stream.value(_Client()),
-          ),
-          authorizationRepositoryProvider.overrideWithValue(api),
-          publishedDietPlanCacheProvider.overrideWithValue(cache),
-        ],
-      );
-      addTearDown(() async {
-        container.dispose();
-        await accounts.close();
-      });
-      final inactive = Completer<void>();
-      container.listen(accountSessionProvider, (_, next) {
-        if (next.value?.isActive == false && !inactive.isCompleted) {
-          inactive.complete();
-        }
-      });
-      expect(
-        (await container.read(accountSessionProvider.future))?.isActive,
-        isTrue,
-      );
+  test("Given an account becomes inactive, when its plan is read outside My Plan, then the plan is cleared", () async {
+    await load();
+    expect(await cache.read('client'), isNotNull);
+    final accounts = StreamController<FitNepAccount?>();
+    api.accountUpdates = accounts.stream;
+    final container = ProviderContainer(
+      overrides: [
+        authenticationStateProvider.overrideWith(
+          (ref) => Stream.value(_Client()),
+        ),
+        authorizationRepositoryProvider.overrideWithValue(api),
+        publishedDietPlanCacheProvider.overrideWithValue(cache),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await accounts.close();
+    });
+    final inactive = Completer<void>();
+    container.listen(accountSessionProvider, (_, next) {
+      if (next.value?.isActive == false && !inactive.isCompleted) {
+        inactive.complete();
+      }
+    });
+    expect(
+      (await container.read(accountSessionProvider.future))?.isActive,
+      isTrue,
+    );
 
-      accounts.add(_account(isActive: false));
-      await inactive.future;
+    accounts.add(_account(isActive: false));
+    await inactive.future;
 
-      expect(await cache.read('client'), isNull);
-      expect(await PublishedDietPlanCache().read('client'), isNull);
-    },
-  );
+    expect(await cache.read('client'), isNull);
+    expect(await PublishedDietPlanCache().read('client'), isNull);
+  });
 
   test("Given a cleared or newer plan copy, when a late response arrives, then it cannot restore a cleared or newer copy", () async {
     await load();

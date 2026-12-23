@@ -11,43 +11,44 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 void main() {
-  testWidgets("Given client onboarding, when height and weight are entered, then they are validated and saved before packages open", (
-    tester,
-  ) async {
-    final profile = _ProfileApi();
-    await _open(tester, profile);
-    expect(find.text('Step 1 of 3'), findsOneWidget);
-    await _tap(tester, 'Get started');
+  testWidgets(
+    "Given client onboarding, when height and weight are entered, then they are validated and saved before packages open",
+    (tester) async {
+      final profile = _ProfileApi();
+      await _open(tester, profile);
+      expect(find.text('Step 1 of 3'), findsOneWidget);
+      await _tap(tester, 'Get started');
 
-    expect(find.byType(TextFormField), findsNWidgets(2));
-    await tester.enterText(find.byKey(const ValueKey('height_cm')), '10');
-    await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
-    await _tap(tester, 'Review setup');
-    expect(find.text('Enter a value from 30 to 300.'), findsOneWidget);
-    expect(profile.writes, isEmpty);
+      expect(find.byType(TextFormField), findsNWidgets(2));
+      await tester.enterText(find.byKey(const ValueKey('height_cm')), '10');
+      await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
+      await _tap(tester, 'Review setup');
+      expect(find.text('Enter a value from 30 to 300.'), findsOneWidget);
+      expect(profile.writes, isEmpty);
 
-    await tester.enterText(find.byKey(const ValueKey('height_cm')), '175');
-    await tester.pump();
-    expect(find.text('22.9 kg/m²'), findsOneWidget);
-    await _tap(tester, 'Review setup');
-    expect(find.text('Step 3 of 3'), findsOneWidget);
-    expect(find.text('Package selection'), findsNothing);
-    expect(profile.writes.single, {
-      'expected_client_id': 'client-1',
-      'status': 'draft',
-      'heightCm': 175,
-      'weightKg': 70,
-    });
+      await tester.enterText(find.byKey(const ValueKey('height_cm')), '175');
+      await tester.pump();
+      expect(find.text('22.9 kg/m²'), findsOneWidget);
+      await _tap(tester, 'Review setup');
+      expect(find.text('Step 3 of 3'), findsOneWidget);
+      expect(find.text('Package selection'), findsNothing);
+      expect(profile.writes.single, {
+        'expected_client_id': 'client-1',
+        'status': 'draft',
+        'heightCm': 175,
+        'weightKg': 70,
+      });
 
-    profile.failNext = true;
-    await _tap(tester, 'Explore packages');
-    expect(find.text('Try saving again.'), findsOneWidget);
-    expect(find.text('22.9 kg/m²'), findsOneWidget);
-    expect(find.text('Package selection'), findsNothing);
-    await _tap(tester, 'Explore packages');
-    expect(find.text('Package selection'), findsOneWidget);
-    expect(profile.saved['status'], 'completed');
-  });
+      profile.failNext = true;
+      await _tap(tester, 'Explore packages');
+      expect(find.text('Try saving again.'), findsOneWidget);
+      expect(find.text('22.9 kg/m²'), findsOneWidget);
+      expect(find.text('Package selection'), findsNothing);
+      await _tap(tester, 'Explore packages');
+      expect(find.text('Package selection'), findsOneWidget);
+      expect(profile.saved['status'], 'completed');
+    },
+  );
 
   testWidgets(
     "Given the review screen, when the user skips, then measurements are saved and Home opens",
@@ -72,79 +73,81 @@ void main() {
     },
   );
 
-  testWidgets("Given client setup, when feet-and-inches measurements are entered, then they show and save", (
-    tester,
-  ) async {
-    final profile = _ProfileApi();
-    await _open(tester, profile, theme: AppTheme.dark);
-    await _tap(tester, 'Get started');
-    await _tap(tester, 'ft and in');
+  testWidgets(
+    "Given client setup, when feet-and-inches measurements are entered, then they show and save",
+    (tester) async {
+      final profile = _ProfileApi();
+      await _open(tester, profile, theme: AppTheme.dark);
+      await _tap(tester, 'Get started');
+      await _tap(tester, 'ft and in');
 
-    final feet = find.byKey(const ValueKey('height_feet'));
-    final inches = find.byKey(const ValueKey('height_inches'));
-    await tester.enterText(feet, '5');
-    await tester.enterText(inches, '12');
-    await tester.enterText(find.byKey(const ValueKey('weight_kg')), '65.5');
-    await _tap(tester, 'Review setup');
-    expect(find.text('Use whole feet and inches under 12.'), findsOneWidget);
-    expect(profile.writes, isEmpty);
+      final feet = find.byKey(const ValueKey('height_feet'));
+      final inches = find.byKey(const ValueKey('height_inches'));
+      await tester.enterText(feet, '5');
+      await tester.enterText(inches, '12');
+      await tester.enterText(find.byKey(const ValueKey('weight_kg')), '65.5');
+      await _tap(tester, 'Review setup');
+      expect(find.text('Use whole feet and inches under 12.'), findsOneWidget);
+      expect(profile.writes, isEmpty);
 
-    await tester.enterText(inches, '7');
-    await tester.pumpAndSettle();
-    expect(find.text('22.6 kg/m²'), findsOneWidget);
-    await _tap(tester, 'cm');
-    expect(find.text('170.18'), findsOneWidget);
-    await _tap(tester, 'ft and in');
-    expect(tester.widget<TextFormField>(inches).controller?.text, '7');
-    await _tap(tester, 'Review setup');
-    expect(find.text('Height 5 ft 7 in'), findsOneWidget);
-    expect(find.text('22.6 kg/m²'), findsOneWidget);
-    expect(profile.writes.single, {
-      'expected_client_id': 'client-1',
-      'status': 'draft',
-      'heightCm': 170.18,
-      'weightKg': 65.5,
-    });
+      await tester.enterText(inches, '7');
+      await tester.pumpAndSettle();
+      expect(find.text('22.6 kg/m²'), findsOneWidget);
+      await _tap(tester, 'cm');
+      expect(find.text('170.18'), findsOneWidget);
+      await _tap(tester, 'ft and in');
+      expect(tester.widget<TextFormField>(inches).controller?.text, '7');
+      await _tap(tester, 'Review setup');
+      expect(find.text('Height 5 ft 7 in'), findsOneWidget);
+      expect(find.text('22.6 kg/m²'), findsOneWidget);
+      expect(profile.writes.single, {
+        'expected_client_id': 'client-1',
+        'status': 'draft',
+        'heightCm': 170.18,
+        'weightKg': 65.5,
+      });
 
-    await _tap(tester, 'Explore packages');
-    expect(find.text('Package selection'), findsOneWidget);
-    expect(profile.saved['heightCm'], 170.18);
-    expect(profile.saved['status'], 'completed');
-  });
+      await _tap(tester, 'Explore packages');
+      expect(find.text('Package selection'), findsOneWidget);
+      expect(profile.saved['heightCm'], 170.18);
+      expect(profile.saved['status'], 'completed');
+    },
+  );
 
-  testWidgets("Given partial onboarding input, when the user skips and returns later, then setup resumes", (
-    tester,
-  ) async {
-    final profile = _ProfileApi();
-    await _open(tester, profile);
-    await _tap(tester, 'Get started');
-    await tester.enterText(find.byKey(const ValueKey('height_cm')), '165.5');
-    await tester.enterText(find.byKey(const ValueKey('weight_kg')), '0');
-    await _tap(tester, 'Skip for now');
-    expect(find.text('Client Home'), findsOneWidget);
-    expect(profile.saved, {'status': 'skipped', 'heightCm': 165.5});
+  testWidgets(
+    "Given partial onboarding input, when the user skips and returns later, then setup resumes",
+    (tester) async {
+      final profile = _ProfileApi();
+      await _open(tester, profile);
+      await _tap(tester, 'Get started');
+      await tester.enterText(find.byKey(const ValueKey('height_cm')), '165.5');
+      await tester.enterText(find.byKey(const ValueKey('weight_kg')), '0');
+      await _tap(tester, 'Skip for now');
+      expect(find.text('Client Home'), findsOneWidget);
+      expect(profile.saved, {'status': 'skipped', 'heightCm': 165.5});
 
-    await _tap(tester, 'Resume setup');
-    expect(find.text('Step 2 of 3'), findsOneWidget);
-    expect(find.text('165.5'), findsOneWidget);
-    await tester.enterText(find.byKey(const ValueKey('weight_kg')), '65');
-    await _tap(tester, 'Review setup');
-    expect(profile.saved['status'], 'skipped');
-    await tester.tap(find.byTooltip('Back'));
-    await tester.pumpAndSettle();
-    await _tap(tester, 'Resume setup');
-    final weight = tester.widget<EditableText>(
-      find.descendant(
-        of: find.byKey(const ValueKey('weight_kg')),
-        matching: find.byType(EditableText),
-      ),
-    );
-    expect(double.tryParse(weight.controller.text), 65);
-    await _tap(tester, 'Review setup');
-    await _tap(tester, 'Finish setup');
-    expect(find.text('Client Home'), findsOneWidget);
-    expect(profile.saved['status'], 'completed');
-  });
+      await _tap(tester, 'Resume setup');
+      expect(find.text('Step 2 of 3'), findsOneWidget);
+      expect(find.text('165.5'), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('weight_kg')), '65');
+      await _tap(tester, 'Review setup');
+      expect(profile.saved['status'], 'skipped');
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await _tap(tester, 'Resume setup');
+      final weight = tester.widget<EditableText>(
+        find.descendant(
+          of: find.byKey(const ValueKey('weight_kg')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(double.tryParse(weight.controller.text), 65);
+      await _tap(tester, 'Review setup');
+      await _tap(tester, 'Finish setup');
+      expect(find.text('Client Home'), findsOneWidget);
+      expect(profile.saved['status'], 'completed');
+    },
+  );
 }
 
 Future<void> _open(

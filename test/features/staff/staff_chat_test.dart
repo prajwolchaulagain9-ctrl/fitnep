@@ -3,6 +3,7 @@ import 'package:fitnep/model/support_chat/support_chat_message.dart';
 import 'package:fitnep/model/support_chat/support_chat_quick_reply.dart';
 import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:fitnep/view/dietitian/pages/dietitian_conversation_page.dart';
 import 'package:fitnep/view/staff/pages/staff_chat_page.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/viewmodel/support_chat/support_chat_quick_replies.dart';
@@ -38,6 +39,57 @@ void main() {
     await tester.tap(find.byKey(_send));
     await tester.pumpAndSettle();
     expect(server.sent.single['text'], 'How have things been going this week?');
+  });
+
+  testWidgets('assigned dietitian edits a saved reply before sending it', (
+    tester,
+  ) async {
+    final server =
+        FakeSupportChatServer(senderId: 'dietitian-1', senderRole: 'dietitian')
+          ..escalation = {
+            'client_id': 'asha',
+            'client_name': 'Asha Sharma',
+            'escalated_at': '2026-12-15T04:00:00.000Z',
+            'status': 'in_progress',
+            'reason': 'Needs a follow-up.',
+          };
+    await _open(
+      tester,
+      server,
+      role: FitNepRole.dietitian,
+      quickReplies: [
+        const SupportChatQuickReply(
+          id: 'review',
+          title: 'Review options',
+          text: 'Let’s review your options.',
+          revision: 1,
+        ),
+      ],
+    );
+    expect(find.byTooltip('Add attachment'), findsNothing);
+    expect(find.byTooltip('Record voice message'), findsNothing);
+    await tester.tap(find.text('Quick replies'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ActionChip, 'Review options'));
+    await tester.pumpAndSettle();
+    final field = find.byKey(_input);
+    expect(
+      tester.widget<TextField>(field).controller!.text,
+      'Let’s review your options.',
+    );
+    expect(server.sent, isEmpty);
+    await tester.enterText(field, 'Let’s review breakfast options on Friday.');
+    await tester.tap(find.byKey(_send));
+    await tester.pumpAndSettle();
+    expect(
+      server.sent.single['text'],
+      'Let’s review breakfast options on Friday.',
+    );
+    server.escalation!['status'] = 'resolved';
+    await tester.tap(find.byTooltip('Refresh chat'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_input), findsNothing);
+    expect(find.text('This escalation has been resolved.'), findsOneWidget);
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
@@ -213,6 +265,7 @@ void main() {
     expect(find.text('Load older messages'), findsNothing);
     expect(server.requests.map((request) => request.path).toSet(), {
       'support-chat/asha/messages',
+      'support-chat/asha/escalation',
       'support-chat/asha/receipts',
     });
     final lastHistory = server.requests.lastWhere(
@@ -428,6 +481,7 @@ Future<void> _open(
   ThemeMode mode = ThemeMode.light,
   double textScale = 1,
   List<SupportChatQuickReply> quickReplies = const [],
+  FitNepRole role = FitNepRole.staff,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -435,15 +489,15 @@ Future<void> _open(
         supportChatRepositoryProvider.overrideWithValue(server.repository),
         routeSessionProvider.overrideWith(
           (ref) async => (
-            uid: 'staff-1',
-            role: FitNepRole.staff,
+            uid: server.senderId,
+            role: role,
             auditRead: false,
             paymentsVerify: false,
             plansReview: false,
           ),
         ),
         supportChatQuickRepliesProvider.overrideWith((ref, uid) async {
-          expect(uid, 'staff-1');
+          expect(uid, server.senderId);
           return quickReplies;
         }),
       ],
@@ -456,11 +510,13 @@ Future<void> _open(
               .copyWith(textScaler: TextScaler.linear(textScale)),
           child: child!,
         ),
-        home: const StaffChatThreadPage(
-          clientId: 'asha',
-          viewerId: 'staff-1',
-          clientName: 'Asha Sharma',
-        ),
+        home: role == FitNepRole.dietitian
+            ? const DietitianConversationPage(clientId: 'asha')
+            : const StaffChatThreadPage(
+                clientId: 'asha',
+                viewerId: 'staff-1',
+                clientName: 'Asha Sharma',
+              ),
       ),
     ),
   );

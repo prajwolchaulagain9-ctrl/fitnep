@@ -352,6 +352,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
         SupportChatFailureKind.sharingOff ||
         SupportChatFailureKind.messageAlreadySeen ||
         SupportChatFailureKind.messageRemoved ||
+        SupportChatFailureKind.escalationFailed ||
         SupportChatFailureKind.other => false,
       };
 }

@@ -153,40 +153,41 @@ void main() {
       test(
         "Given the ${entry['name']} food case, when conflict checks run, then the result matches the shared fixture",
         () {
-        final raw = entry['food'] as Map<String, dynamic>;
-        final tags = [...?(raw['allergen_tags'] as List?)?.cast<String>()];
-        final food = raw['source'] == 'manual'
-            ? DietPlanFood.manual(
-                foodId: raw['food_id'] as String,
-                name: raw['name'] as String,
-                unit: raw['unit'] as String,
-                amount: (raw['amount'] as num).toDouble(),
-                preparation: raw['preparation'] as String?,
-                allergenTags: tags,
-              )
-            : DietPlanFood(
-                foodId: raw['food_id'] as String,
-                name: raw['name'] as String,
-                unit: raw['unit'] as String,
-                amount: (raw['amount'] as num).toDouble(),
-                preparation: raw['preparation'] as String?,
-                allergenTags: tags,
-              );
-        final checks = DayPlanFoodChecks(
-          ClientIntake(
-            clientId: 'client',
-            allergies: (entry['allergies'] as List).cast<String>(),
-            medicalConditions: const [],
-            sections: const [],
-            submittedAt: null,
-            updatedAt: null,
-          ),
-        );
-        expect(
-          checks.conflicts(food).keys.toSet(),
-          (entry['conflicts'] as List).cast<String>().toSet(),
-        );
-      });
+          final raw = entry['food'] as Map<String, dynamic>;
+          final tags = [...?(raw['allergen_tags'] as List?)?.cast<String>()];
+          final food = raw['source'] == 'manual'
+              ? DietPlanFood.manual(
+                  foodId: raw['food_id'] as String,
+                  name: raw['name'] as String,
+                  unit: raw['unit'] as String,
+                  amount: (raw['amount'] as num).toDouble(),
+                  preparation: raw['preparation'] as String?,
+                  allergenTags: tags,
+                )
+              : DietPlanFood(
+                  foodId: raw['food_id'] as String,
+                  name: raw['name'] as String,
+                  unit: raw['unit'] as String,
+                  amount: (raw['amount'] as num).toDouble(),
+                  preparation: raw['preparation'] as String?,
+                  allergenTags: tags,
+                );
+          final checks = DayPlanFoodChecks(
+            ClientIntake(
+              clientId: 'client',
+              allergies: (entry['allergies'] as List).cast<String>(),
+              medicalConditions: const [],
+              sections: const [],
+              submittedAt: null,
+              updatedAt: null,
+            ),
+          );
+          expect(
+            checks.conflicts(food).keys.toSet(),
+            (entry['conflicts'] as List).cast<String>().toSet(),
+          );
+        },
+      );
     }
 
     test("Given a saved food without tags, when day plan checks run, then catalogue tags stand in", () {

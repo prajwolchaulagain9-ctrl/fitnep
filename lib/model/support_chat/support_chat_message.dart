@@ -99,6 +99,7 @@ class SupportChatMessage {
     required this.id,
     required this.senderId,
     required this.fromClient,
+    this.fromDietitian = false,
     required this.senderName,
     required this.createdAt,
     this.text,
@@ -130,6 +131,7 @@ class SupportChatMessage {
           id: id,
           senderId: senderId,
           fromClient: role == 'client',
+          fromDietitian: role == 'dietitian',
           senderName: senderName,
           createdAt: createdAt,
           text: text is String ? text : null,
@@ -146,6 +148,7 @@ class SupportChatMessage {
   final String id;
   final String senderId;
   final bool fromClient;
+  final bool fromDietitian;
   final String senderName;
   final DateTime createdAt;
 
@@ -164,6 +167,7 @@ class SupportChatMessage {
     id: id,
     senderId: senderId,
     fromClient: fromClient,
+    fromDietitian: fromDietitian,
     senderName: senderName,
     createdAt: createdAt,
     text: text,

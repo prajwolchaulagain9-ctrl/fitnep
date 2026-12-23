@@ -53,6 +53,24 @@ void main() {
     expect(payment.routeName, 'payment-details');
   });
 
+  test('routes an escalation alert to the same chat for both roles', () {
+    final alert = _notification(
+      type: NotificationType.supportChatEscalation,
+      referenceId: 'client-1',
+    );
+    expect(
+      NotificationNavigationTarget.fromNotification(
+        alert,
+        isClient: true,
+      ).location,
+      '/client/support-chat',
+    );
+    expect(
+      NotificationNavigationTarget.fromNotification(alert).location,
+      '/dietitian/chat/client-1',
+    );
+  });
+
   test("Given an unsupported notification type, when it opens, then it is still rejected", () {
     expect(
       () => NotificationNavigationTarget.fromNotification(

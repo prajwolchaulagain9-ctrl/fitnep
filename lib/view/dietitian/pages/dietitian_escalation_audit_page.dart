@@ -21,39 +21,42 @@ class DietitianEscalationAuditPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return ref.watch(dietitianEscalationAuditControllerProvider).when(
-      data: (records) {
-        return Scaffold(
-          appBar: const FitAppBar(title: 'Escalation History'),
-          body: records.isEmpty
-              ? const FitEmptyState(
-                  key: Key('${DietitianEscalationAuditPage.kPrefix}_empty'),
-                  icon: Icons.history_outlined,
-                  title: 'No escalation history',
-                  message:
-                      'This conversation has no escalation audit records yet.',
-                )
-              : ListView.builder(
-                  key: const Key('${DietitianEscalationAuditPage.kPrefix}_list'),
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                  itemCount: records.length,
-                  itemBuilder: (context, index) {
-                    final record = records[index];
-                    return _AuditRecordTile(record: record);
-                  },
-                ),
-        );
-      },
-      loading: () => const FitLoadingState(label: 'Loading escalation history'),
-      error: (error, _) => FitErrorState(
-        key: const Key('${DietitianEscalationAuditPage.kPrefix}_error'),
-        title: 'Could not load escalation history',
-        message: friendlyErrorMessage(
-          error,
-          action: 'load escalation history',
-        ),
-        onRetry: () => ref.invalidate(dietitianEscalationAuditControllerProvider),
-      ),
+    final provider = dietitianEscalationAuditControllerProvider(conversationId);
+    return Scaffold(
+      appBar: const FitAppBar(title: 'Escalation history'),
+      body: ref
+          .watch(provider)
+          .when(
+            data: (records) => records.isEmpty
+                ? const FitEmptyState(
+                    key: Key('${DietitianEscalationAuditPage.kPrefix}_empty'),
+                    icon: Icons.history_outlined,
+                    title: 'No escalation history',
+                    message: 'This conversation has no escalation audit records yet.',
+                  )
+                : ListView.builder(
+                    key: const Key(
+                      '${DietitianEscalationAuditPage.kPrefix}_list',
+                    ),
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                    itemCount: records.length,
+                    itemBuilder: (context, index) {
+                      final record = records[index];
+                      return _AuditRecordTile(record: record);
+                    },
+                  ),
+            loading: () =>
+                const FitLoadingState(label: 'Loading escalation history'),
+            error: (error, _) => FitErrorState(
+              key: const Key('${DietitianEscalationAuditPage.kPrefix}_error'),
+              title: 'Could not load escalation history',
+              message: friendlyErrorMessage(
+                error,
+                action: 'load escalation history',
+              ),
+              onRetry: () => ref.invalidate(provider),
+            ),
+          ),
     );
   }
 }
@@ -85,8 +88,8 @@ class _AuditRecordTile extends StatelessWidget {
                   child: Text(
                     record.escalatingStaffUid.isNotEmpty
                         ? record.escalatingStaffUid
-                            .substring(0, 1)
-                            .toUpperCase()
+                              .substring(0, 1)
+                              .toUpperCase()
                         : '?',
                   ),
                 ),
@@ -140,22 +143,6 @@ class _AuditRecordTile extends StatelessWidget {
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                const Spacer(),
-                if (record.isResolved) ...[
-                  Icon(
-                    Icons.check_circle_rounded,
-                    size: AppSizes.iconSmall,
-                    color: Colors.green,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Resolved',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: Colors.green,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
               ],
             ),
             if (record.resolvedAt != null) ...[

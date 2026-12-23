@@ -240,6 +240,7 @@ void main() {
     expect(server.requests.map((request) => request.path).toSet(), {
       'support-chat/asha',
       'support-chat/asha/messages',
+      'support-chat/asha/escalation',
       'support-chat/asha/receipts',
     });
   });

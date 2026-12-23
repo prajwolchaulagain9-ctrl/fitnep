@@ -9,6 +9,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../model/shared/support_chat_text.dart';
 import '../../../model/support_chat/queued_support_message.dart';
 import '../../../model/support_chat/support_chat_attachment_draft.dart';
+import '../../../model/support_chat/support_chat_escalation_status.dart';
 import '../../../model/support_chat/support_chat_message.dart';
 import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
@@ -21,6 +22,7 @@ import '../../follow_ups.dart';
 import '../pages/support_chat_attachment_page.dart';
 import 'support_chat_composer.dart';
 import 'support_chat_file_card.dart';
+import 'support_chat_escalation_actions.dart';
 import 'support_chat_reply.dart';
 
 /// One client's Support Chat, shared by the client's own tab and the staff
@@ -30,7 +32,9 @@ class SupportChatThreadView extends ConsumerStatefulWidget {
   const SupportChatThreadView({
     required this.clientId,
     required this.viewerId,
-    required this.onOpenPhoto,
+    this.onOpenPhoto,
+    this.showEscalation = false,
+    this.escalationOnly = false,
     this.title = 'Support Chat',
     this.onAddPhoto,
     this.onOpenPrivacy,
@@ -40,9 +44,11 @@ class SupportChatThreadView extends ConsumerStatefulWidget {
   final String clientId;
   final String viewerId;
   final String title;
+  final bool showEscalation;
+  final bool escalationOnly;
 
   /// Opens a meal photo by its record ID on the existing protected preview.
-  final Future<void> Function(String recordId) onOpenPhoto;
+  final Future<void> Function(String recordId)? onOpenPhoto;
 
   /// Opens the client's meals to add a photo. Client only.
   final Future<void> Function()? onAddPhoto;
@@ -162,6 +168,9 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
 
     final viewport = _messageBounds(_messagesViewport);
     if (viewport == null) return;
+    if (checkAgain && widget.showEscalation) {
+      ref.invalidate(supportChatEscalationProvider(_target));
+    }
     final checkForNewMessages =
         thread.canSend && checkAgain && !_awayFromLatest.value && !_sending;
     final read = <String>[];
@@ -212,8 +221,15 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
           _refreshes == 0) {
         await _refresh(quiet: true);
       }
-    } catch (_) {
-      // A receipt is optional. Keep the sent tick and try again with the next check.
+    } catch (error, stack) {
+      // An unavailable receipt can wait. A definitive access denial clears the view.
+      if (mounted &&
+          target == _target &&
+          error is SupportChatFailure &&
+          (error.kind == SupportChatFailureKind.accessDenied ||
+              error.kind == SupportChatFailureKind.sessionExpired)) {
+        _controller.reportSendFailure(error, stack);
+      }
     } finally {
       _updatingReceipts = false;
     }
@@ -249,6 +265,9 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     });
     try {
       await _controller.refresh(hideOnFailure: hideOnFailure);
+      if (mounted && widget.showEscalation) {
+        ref.invalidate(supportChatEscalationProvider(_target));
+      }
     } catch (error) {
       if (!mounted || quiet) return;
       ScaffoldMessenger.of(context).showMessage(
@@ -454,6 +473,25 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   Widget build(BuildContext context) {
     final threadProvider = supportChatControllerProvider(_target);
     final thread = ref.watch(threadProvider);
+    final escalation =
+        widget.showEscalation && thread.hasValue && !thread.hasError
+        ? ref.watch(supportChatEscalationProvider(_target))
+        : null;
+    final escalationStatus = escalation?.hasError == true
+        ? null
+        : escalation?.value?.status;
+    final resolved = escalationStatus == SupportChatEscalationStatus.resolved;
+    final hasActiveEscalation =
+        escalationStatus == SupportChatEscalationStatus.escalated ||
+        escalationStatus == SupportChatEscalationStatus.inProgress;
+    final sharesReplyWithDietitian =
+        _ownChat &&
+        hasActiveEscalation &&
+        (thread.value?.messages.any(
+              (message) =>
+                  message.fromDietitian && message.id == _replyTo?.messageId,
+            ) ??
+            false);
     ref.listen(threadProvider, (_, next) {
       final reply = _replyTo;
       if (reply == null) return;
@@ -514,7 +552,10 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
             ? 'Your care team'
             : 'Client conversation',
         actions: [
-          if (!_ownChat && thread.hasValue && !thread.hasError)
+          if (!_ownChat &&
+              !widget.escalationOnly &&
+              thread.hasValue &&
+              !thread.hasError)
             AddFollowUp(widget.clientId, chat: true, compact: true),
           if (thread.asData?.value.canSend == true && widget.onAddPhoto != null)
             IconButton(
@@ -554,6 +595,13 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
           data: (data) => LayoutBuilder(
             builder: (context, constraints) => Column(
               children: [
+                if (widget.showEscalation)
+                  SupportChatEscalationActions(
+                    target: _target,
+                    client: _ownChat,
+                    dietitian: widget.escalationOnly,
+                    onChanged: _refresh,
+                  ),
                 Expanded(
                   child: Stack(
                     fit: StackFit.expand,
@@ -581,13 +629,21 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                             loadAttachment: _refreshes == 0 && data.canSend
                                 ? _controller.downloadAttachment
                                 : null,
-                            onReply: data.canSend && !_sending
+                            onReply:
+                                data.canSend &&
+                                    (!widget.escalationOnly ||
+                                        hasActiveEscalation) &&
+                                    !_sending
                                 ? _beginReply
                                 : null,
                             onDelete: _deleteMessage,
-                            onOpenPhoto: (recordId) => _openThenRecheck(
-                              () => widget.onOpenPhoto(recordId),
-                            ),
+                            onOpenPhoto: (recordId) {
+                              if (widget.onOpenPhoto case final open?) {
+                                unawaited(
+                                  _openThenRecheck(() => open(recordId)),
+                                );
+                              }
+                            },
                           ),
                         ),
                       ),
@@ -622,7 +678,14 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                   constraints: BoxConstraints(
                     maxHeight: constraints.maxHeight * 0.7,
                   ),
-                  child: _footer(context, canSend: data.canSend),
+                  child: _footer(
+                    context,
+                    canSend:
+                        data.canSend &&
+                        (!widget.escalationOnly || hasActiveEscalation),
+                    resolved: resolved,
+                    sharesReplyWithDietitian: sharesReplyWithDietitian,
+                  ),
                 ),
               ],
             ),
@@ -645,15 +708,26 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       );
     }
     return FitErrorState(
-      title: kind == SupportChatFailureKind.accessDenied && !_ownChat
+      title:
+          kind == SupportChatFailureKind.accessDenied &&
+              !_ownChat &&
+              !widget.escalationOnly
           ? SupportChatScreenText.staffUnavailableTitle
           : 'This chat is not available',
-      message: friendlyErrorMessage(error, action: 'load this chat'),
+      message:
+          widget.escalationOnly && kind == SupportChatFailureKind.accessDenied
+          ? 'This concern is unavailable. Check the current assignment and the client’s sharing settings.'
+          : friendlyErrorMessage(error, action: 'load this chat'),
       onRetry: () => ref.invalidate(supportChatControllerProvider(_target)),
     );
   }
 
-  Widget _footer(BuildContext context, {required bool canSend}) {
+  Widget _footer(
+    BuildContext context, {
+    required bool canSend,
+    required bool resolved,
+    required bool sharesReplyWithDietitian,
+  }) {
     final colors = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -674,6 +748,8 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                       key: ValueKey(_target),
                       text: _text,
                       ownChat: _ownChat,
+                      textOnly: widget.escalationOnly,
+                      sharesReplyWithDietitian: sharesReplyWithDietitian,
                       viewerId: widget.viewerId,
                       sending: _sending,
                       sendError: _sendError,
@@ -681,6 +757,12 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                       onPreviewAttachment: _previewUpload,
                       replyTo: _replyTo,
                       onClearReply: () => setState(() => _replyTo = null),
+                    )
+                  : widget.escalationOnly
+                  ? Text(
+                      resolved
+                          ? 'This escalation has been resolved.'
+                          : 'Checking escalation status…',
                     )
                   : _sharingOff(context),
             ),
@@ -1042,7 +1124,7 @@ class _Bubble extends StatelessWidget {
         ? 'You'
         : message.fromClient
         ? message.senderName
-        : '${message.senderName} · Staff';
+        : '${message.senderName} · ${message.fromDietitian ? 'Dietitian' : 'Staff'}';
     final time = DateFormat.jm().format(message.createdAt.toLocal());
     final text = message.text;
     final receipt = own

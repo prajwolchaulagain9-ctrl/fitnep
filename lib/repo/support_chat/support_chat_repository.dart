@@ -8,6 +8,8 @@ import '../../model/shared/support_chat_text.dart';
 import '../../model/support_chat/staff_chat_summary.dart';
 import '../../model/support_chat/support_chat_attachment_draft.dart';
 import '../../model/support_chat/support_chat_message.dart';
+import '../../model/support_chat/support_chat_escalation.dart';
+import '../../model/support_chat/support_chat_escalation_audit.dart';
 import '../shared/api_client.dart';
 import '../shared/api_client_provider.dart';
 import '../shared/connection_failure.dart';
@@ -253,6 +255,65 @@ class SupportChatRepository {
     }
     return bytes;
   }, action: 'open the attachment');
+
+  Future<List<SupportChatEscalation>> escalatedRequests({
+    required String viewerId,
+  }) => _request('', viewerId, () async {
+    final response = await _dio.get<Object?>(
+      'support-chat-escalations',
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+    final items = _data(response.data)['escalations'] as List;
+    return items
+        .cast<Map<String, dynamic>>()
+        .map(SupportChatEscalation.fromJson)
+        .toList();
+  }, action: 'load escalated requests');
+
+  Future<SupportChatEscalation?> escalation(
+    String clientId, {
+    required String viewerId,
+  }) => _request(clientId, viewerId, () async {
+    final response = await _dio.get<Object?>(
+      '${_path(clientId)}/escalation',
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+    final data = _data(response.data)['escalation'] as Map<String, dynamic>?;
+    return data == null ? null : SupportChatEscalation.fromJson(data);
+  }, action: 'load the escalation');
+
+  Future<void> changeEscalation(
+    String clientId, {
+    required String viewerId,
+    required bool resolve,
+    required String text,
+  }) => _request(clientId, viewerId, () async {
+    final action = resolve ? 'resolve' : 'escalate';
+    final field = resolve ? 'summary' : 'reason';
+    await _dio.post<Object?>(
+      '${_path(clientId)}/escalation/$action',
+      data: {field: text},
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+  }, action: resolve ? 'resolve the escalation' : 'escalate the concern');
+
+  Future<List<SupportChatEscalationAudit>> escalationAudit(
+    String clientId, {
+    required String viewerId,
+  }) => _request(clientId, viewerId, () async {
+    final response = await _dio.get<Object?>(
+      '${_path(clientId)}/escalation/audit',
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+    final records = _data(response.data)['records'] as List;
+    return records
+        .cast<Map<String, dynamic>>()
+        .map(
+          (item) =>
+              SupportChatEscalationAudit.fromMap(item['id'] as String, item),
+        )
+        .toList();
+  }, action: 'load escalation history');
 
   String _path(String clientId) =>
       'support-chat/${Uri.encodeComponent(clientId)}';

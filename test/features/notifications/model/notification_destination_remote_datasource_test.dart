@@ -25,45 +25,48 @@ void main() {
   ];
 
   for (final testCase in cases) {
-    test("Given a notification reference, when it loads, then it loads the referenced ${testCase.$1.name} record", () async {
-      late RequestOptions capturedRequest;
-      final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
-      dio.interceptors.add(
-        InterceptorsWrapper(
-          onRequest: (options, handler) {
-            capturedRequest = options;
-            handler.resolve(
-              Response<Object?>(
-                requestOptions: options,
-                statusCode: 200,
-                data: {
-                  'data': {
-                    testCase.$4: {
-                      'id': testCase.$2,
-                      'title': 'Referenced record',
-                      'status': 'active',
+    test(
+      "Given a notification reference, when it loads, then it loads the referenced ${testCase.$1.name} record",
+      () async {
+        late RequestOptions capturedRequest;
+        final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
+        dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              capturedRequest = options;
+              handler.resolve(
+                Response<Object?>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: {
+                    'data': {
+                      testCase.$4: {
+                        'id': testCase.$2,
+                        'title': 'Referenced record',
+                        'status': 'active',
+                      },
                     },
                   },
-                },
-              ),
-            );
-          },
-        ),
-      );
-      final datasource = NotificationDestinationRemoteDatasourceImpl(
-        ApiClient(tokenStorage: const TokenStorage(), dio: dio),
-      );
+                ),
+              );
+            },
+          ),
+        );
+        final datasource = NotificationDestinationRemoteDatasourceImpl(
+          ApiClient(tokenStorage: const TokenStorage(), dio: dio),
+        );
 
-      final record = await datasource.getRecord(testCase.$1, testCase.$2);
+        final record = await datasource.getRecord(testCase.$1, testCase.$2);
 
-      expect(capturedRequest.method, 'GET');
-      expect(
-        capturedRequest.uri.toString(),
-        'https://api.fitnep.test/${testCase.$3}',
-      );
-      expect(record.id, testCase.$2);
-      expect(record.title, 'Referenced record');
-    });
+        expect(capturedRequest.method, 'GET');
+        expect(
+          capturedRequest.uri.toString(),
+          'https://api.fitnep.test/${testCase.$3}',
+        );
+        expect(record.id, testCase.$2);
+        expect(record.title, 'Referenced record');
+      },
+    );
   }
 
   test("Given a deleted record, when it loads, then it maps to a mobile-friendly not-found error", () async {
@@ -83,20 +86,23 @@ void main() {
     );
   });
 
-  test("Given a forbidden record, when it loads, then it maps to an access error", () async {
-    final datasource = _datasourceWithFailure(statusCode: 403);
+  test(
+    "Given a forbidden record, when it loads, then it maps to an access error",
+    () async {
+      final datasource = _datasourceWithFailure(statusCode: 403);
 
-    await expectLater(
-      datasource.getRecord(NotificationType.payment, 'payment-1'),
-      throwsA(
-        isA<NotificationDestinationException>().having(
-          (error) => error.failure,
-          'failure',
-          NotificationDestinationFailure.forbidden,
+      await expectLater(
+        datasource.getRecord(NotificationType.payment, 'payment-1'),
+        throwsA(
+          isA<NotificationDestinationException>().having(
+            (error) => error.failure,
+            'failure',
+            NotificationDestinationFailure.forbidden,
+          ),
         ),
-      ),
-    );
-  });
+      );
+    },
+  );
 
   test("Given a connection failure, when a record loads, then it maps to a retryable network error", () async {
     final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));

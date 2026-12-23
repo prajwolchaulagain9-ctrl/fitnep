@@ -336,32 +336,35 @@ void main() {
       }
     });
 
-    test("Given a meal draft, when it is sent, then only meal content is sent", () {
-      final meal = LibraryMeal.fromJson(_mealJson('m1'));
-      final json = LibraryMealDraft(
-        title: '  Test lunch ',
-        note: '   ',
-        mealType: LibraryMealType.lunch,
-        foods: meal.foods,
-      ).toJson();
-      expect(json, {
-        'title': 'Test lunch',
-        'meal_type': 'lunch',
-        'items': [
-          {'food_id': 'chiura-taichin', 'amount': 100.0},
-          {'food_id': 'dudh-cow', 'amount_text': '1 cup / 250 ml'},
-        ],
-      });
-      expect(
-        LibraryMealDraft(
-          title: 'Test',
-          note: ' Eat slowly ',
-          mealType: LibraryMealType.other,
-          foods: const <DietPlanFood>[],
-        ).toJson()['note'],
-        'Eat slowly',
-      );
-    });
+    test(
+      "Given a meal draft, when it is sent, then only meal content is sent",
+      () {
+        final meal = LibraryMeal.fromJson(_mealJson('m1'));
+        final json = LibraryMealDraft(
+          title: '  Test lunch ',
+          note: '   ',
+          mealType: LibraryMealType.lunch,
+          foods: meal.foods,
+        ).toJson();
+        expect(json, {
+          'title': 'Test lunch',
+          'meal_type': 'lunch',
+          'items': [
+            {'food_id': 'chiura-taichin', 'amount': 100.0},
+            {'food_id': 'dudh-cow', 'amount_text': '1 cup / 250 ml'},
+          ],
+        });
+        expect(
+          LibraryMealDraft(
+            title: 'Test',
+            note: ' Eat slowly ',
+            mealType: LibraryMealType.other,
+            foods: const <DietPlanFood>[],
+          ).toJson()['note'],
+          'Eat slowly',
+        );
+      },
+    );
   });
 
   group('meal library repository', () {
@@ -411,50 +414,51 @@ void main() {
     });
   });
 
-  testWidgets("Given the meal library, when it loads, then it lists active meals with counts and filters by type and status", (
-    tester,
-  ) async {
-    final api = _LibraryApi(
-      meals: [
-        _mealJson('m1'),
-        _mealJson(
-          'm2',
-          title: 'Test archived dinner',
-          type: 'dinner',
-          status: 'archived',
-        ),
-      ],
-    );
-    await _pumpRouter(tester, api);
+  testWidgets(
+    "Given the meal library, when it loads, then it lists active meals with counts and filters by type and status",
+    (tester) async {
+      final api = _LibraryApi(
+        meals: [
+          _mealJson('m1'),
+          _mealJson(
+            'm2',
+            title: 'Test archived dinner',
+            type: 'dinner',
+            status: 'archived',
+          ),
+        ],
+      );
+      await _pumpRouter(tester, api);
 
-    expect(find.byType(MealLibraryPage), findsOneWidget);
-    expect(find.text('Meal library'), findsOneWidget);
-    expect(find.text('Active: 1 of 200'), findsOneWidget);
-    expect(find.text('Archived: 1 of 200'), findsOneWidget);
-    expect(find.text('Test oats breakfast'), findsOneWidget);
-    expect(find.text('Test archived dinner'), findsNothing);
-    expect(find.text('2 foods · 360 kcal'), findsOneWidget);
-    expect(find.byKey(const Key('meal_library_new')), findsOneWidget);
+      expect(find.byType(MealLibraryPage), findsOneWidget);
+      expect(find.text('Meal library'), findsOneWidget);
+      expect(find.text('Active: 1 of 200'), findsOneWidget);
+      expect(find.text('Archived: 1 of 200'), findsOneWidget);
+      expect(find.text('Test oats breakfast'), findsOneWidget);
+      expect(find.text('Test archived dinner'), findsNothing);
+      expect(find.text('2 foods · 360 kcal'), findsOneWidget);
+      expect(find.byKey(const Key('meal_library_new')), findsOneWidget);
 
-    await _tap(tester, find.byKey(const Key('meal_library_type_lunch')));
-    expect(api.libraryCalls('GET').last.query, {
-      'status': 'active',
-      'meal_type': 'lunch',
-    });
-    expect(find.byKey(const Key('meal_library_empty')), findsOneWidget);
-    expect(
-      find.text('No meals of this type. Choose another meal type.'),
-      findsOne,
-    );
+      await _tap(tester, find.byKey(const Key('meal_library_type_lunch')));
+      expect(api.libraryCalls('GET').last.query, {
+        'status': 'active',
+        'meal_type': 'lunch',
+      });
+      expect(find.byKey(const Key('meal_library_empty')), findsOneWidget);
+      expect(
+        find.text('No meals of this type. Choose another meal type.'),
+        findsOne,
+      );
 
-    await _tap(tester, find.byKey(const Key('meal_library_type_all')));
-    await _tap(tester, find.byKey(const Key('meal_library_status_archived')));
-    expect(api.libraryCalls('GET').last.query, {'status': 'archived'});
-    expect(find.text('Test archived dinner'), findsOneWidget);
-    expect(find.text('Archived'), findsWidgets);
-    expect(find.byKey(const Key('meal_library_new')), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+      await _tap(tester, find.byKey(const Key('meal_library_type_all')));
+      await _tap(tester, find.byKey(const Key('meal_library_status_archived')));
+      expect(api.libraryCalls('GET').last.query, {'status': 'archived'});
+      expect(find.text('Test archived dinner'), findsOneWidget);
+      expect(find.text('Archived'), findsWidgets);
+      expect(find.byKey(const Key('meal_library_new')), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     "Given a meal library meal, when it is viewed, archived, or restored, then foods, quantities, units, and notes show and archive and restore ask for confirmation",
@@ -500,74 +504,84 @@ void main() {
     },
   );
 
-  testWidgets("Given a valid meal draft, when it is created, then only meal content is sent after validation", (
-    tester,
-  ) async {
-    final api = _LibraryApi();
-    await _pumpRouter(tester, api);
-    expect(find.text('No saved meals yet'), findsOneWidget);
+  testWidgets(
+    "Given a valid meal draft, when it is created, then only meal content is sent after validation",
+    (tester) async {
+      final api = _LibraryApi();
+      await _pumpRouter(tester, api);
+      expect(find.text('No saved meals yet'), findsOneWidget);
 
-    await _tap(tester, find.byKey(const Key('meal_library_new')));
-    expect(find.byType(LibraryMealFormPage), findsOneWidget);
-    expect(find.byKey(const Key('library_meal_privacy_hint')), findsOneWidget);
-    await _tap(tester, find.byKey(const Key('library_meal_save')));
-    expect(find.text('Add at least one food to the meal.'), findsOneWidget);
-    expect(api.libraryCalls('POST'), isEmpty);
+      await _tap(tester, find.byKey(const Key('meal_library_new')));
+      expect(find.byType(LibraryMealFormPage), findsOneWidget);
+      expect(
+        find.byKey(const Key('library_meal_privacy_hint')),
+        findsOneWidget,
+      );
+      await _tap(tester, find.byKey(const Key('library_meal_save')));
+      expect(find.text('Add at least one food to the meal.'), findsOneWidget);
+      expect(api.libraryCalls('POST'), isEmpty);
 
-    await tester.enterText(
-      find.byKey(const Key('library_meal_title')),
-      '  Test chiura snack ',
-    );
-    await _tap(tester, find.byKey(const Key('library_meal_type')));
-    await tester.tap(find.text('Snack').last);
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const Key('library_meal_note')),
-      'Serve with tea',
-    );
+      await tester.enterText(
+        find.byKey(const Key('library_meal_title')),
+        '  Test chiura snack ',
+      );
+      await _tap(tester, find.byKey(const Key('library_meal_type')));
+      await tester.tap(find.text('Snack').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('library_meal_note')),
+        'Serve with tea',
+      );
 
-    await _tap(tester, find.byKey(const Key('library_meal_add_food')));
-    await _tap(tester, find.text(_chiura));
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Assigned amount'),
-      '60',
-    );
-    await _tap(tester, find.text('Use amount'));
-    expect(find.text('60 g'), findsOneWidget);
+      await _tap(tester, find.byKey(const Key('library_meal_add_food')));
+      await _tap(tester, find.text(_chiura));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Assigned amount'),
+        '60',
+      );
+      await _tap(tester, find.text('Use amount'));
+      expect(find.text('60 g'), findsOneWidget);
 
-    await _tap(tester, find.byKey(const Key('library_meal_save')));
-    final post = api.libraryCalls('POST').single;
-    expect(post.path, 'meal-library');
-    expect(post.data!.keys.toSet(), {
-      'title',
-      'note',
-      'meal_type',
-      'items',
-      'request_id',
-    });
-    expect(post.data!['title'], 'Test chiura snack');
-    expect(post.data!['note'], 'Serve with tea');
-    expect(post.data!['meal_type'], 'snack');
-    expect(post.data!['items'], [
-      {'food_id': 'chiura-taichin', 'amount': 60.0},
-    ]);
-    expect(post.data!['request_id'], isA<String>());
-    expect(find.byType(LibraryMealFormPage), findsNothing);
-    expect(find.text('Meal saved.'), findsOneWidget);
-    expect(find.text('Test chiura snack'), findsOneWidget);
-    expect(find.text('Active: 1 of 200'), findsOneWidget);
-  });
+      await _tap(tester, find.byKey(const Key('library_meal_save')));
+      final post = api.libraryCalls('POST').single;
+      expect(post.path, 'meal-library');
+      expect(post.data!.keys.toSet(), {
+        'title',
+        'note',
+        'meal_type',
+        'items',
+        'request_id',
+      });
+      expect(post.data!['title'], 'Test chiura snack');
+      expect(post.data!['note'], 'Serve with tea');
+      expect(post.data!['meal_type'], 'snack');
+      expect(post.data!['items'], [
+        {'food_id': 'chiura-taichin', 'amount': 60.0},
+      ]);
+      expect(post.data!['request_id'], isA<String>());
+      expect(find.byType(LibraryMealFormPage), findsNothing);
+      expect(find.text('Meal saved.'), findsOneWidget);
+      expect(find.text('Test chiura snack'), findsOneWidget);
+      expect(find.text('Active: 1 of 200'), findsOneWidget);
+    },
+  );
 
-  testWidgets("Given a meal without a name, when it is saved, then a meal name is required", (tester) async {
-    final api = _LibraryApi(meals: [_mealJson('m1')]);
-    await _pumpRouter(tester, api);
-    await _tap(tester, find.byKey(const Key('library_meal_m1')));
-    await _tap(tester, find.byKey(const Key('library_meal_edit')));
-    await tester.enterText(find.byKey(const Key('library_meal_title')), '   ');
-    await _tap(tester, find.byKey(const Key('library_meal_save')));
-    expect(find.text('Enter a meal name.'), findsOneWidget);
-    expect(api.libraryCalls('PATCH'), isEmpty);
-  });
+  testWidgets(
+    "Given a meal without a name, when it is saved, then a meal name is required",
+    (tester) async {
+      final api = _LibraryApi(meals: [_mealJson('m1')]);
+      await _pumpRouter(tester, api);
+      await _tap(tester, find.byKey(const Key('library_meal_m1')));
+      await _tap(tester, find.byKey(const Key('library_meal_edit')));
+      await tester.enterText(
+        find.byKey(const Key('library_meal_title')),
+        '   ',
+      );
+      await _tap(tester, find.byKey(const Key('library_meal_save')));
+      expect(find.text('Enter a meal name.'), findsOneWidget);
+      expect(api.libraryCalls('PATCH'), isEmpty);
+    },
+  );
 
   testWidgets(
     "Given a meal edit with the current revision, when it is saved, then backend validation errors show",
@@ -618,119 +632,136 @@ void main() {
     },
   );
 
-  testWidgets("Given permission or network errors, when the library loads, then the errors show with Try again", (
-    tester,
-  ) async {
-    final api = _LibraryApi(meals: [_mealJson('m1')])
-      ..listFailure = _failure(
-        'You do not have permission to access this feature.',
-        403,
-      );
-    await _pumpRouter(tester, api);
-    expect(find.text('Meal library unavailable'), findsOneWidget);
-    expect(
-      find.text('You do not have permission to access this feature.'),
-      findsOneWidget,
-    );
-    expect(find.byKey(const Key('meal_library_new')), findsNothing);
-
-    api.listFailure = AuthorizationRequestFailure(
-      'FitNEP could not reach the server.',
-      host: 'api.example.test',
-      type: DioExceptionType.connectionError,
-    );
-    await _tap(tester, find.byKey(const Key('fit_error_retry')));
-    expect(find.text('Meal library unavailable'), findsOneWidget);
-
-    api.listFailure = null;
-    await _tap(tester, find.byKey(const Key('fit_error_retry')));
-    expect(find.text('Test oats breakfast'), findsOneWidget);
-  });
-
-  testWidgets("Given a full meal library, when the page shows, then New meal is hidden", (tester) async {
-    await _pumpRouter(
-      tester,
-      _LibraryApi(meals: [_mealJson('m1')], activeMax: 1),
-    );
-    expect(find.text('Active: 1 of 1'), findsOneWidget);
-    expect(
-      find.text('Your library is full. Archive a meal before adding another.'),
-      findsOneWidget,
-    );
-    expect(find.byKey(const Key('meal_library_new')), findsNothing);
-  });
-
-  testWidgets("Given a non-dietitian, when they try to open the meal library, then only dietitians can open it", (tester) async {
-    for (final role in [
-      FitNepRole.staff,
-      FitNepRole.admin,
-      FitNepRole.client,
-    ]) {
-      final api = _LibraryApi(meals: [_mealJson('m1')]);
-      await _pumpRouter(tester, api, role: role);
-      expect(find.byType(AccessDeniedPage), findsOneWidget, reason: role.name);
-      expect(find.byType(MealLibraryPage), findsNothing);
-      expect(api.libraryCalls(), isEmpty, reason: role.name);
-    }
-    expect(
-      permissionForRoute(AppRoutes.dietitianMealLibrary),
-      'manage_meal_library',
-    );
-    for (final role in FitNepRole.values) {
+  testWidgets(
+    "Given permission or network errors, when the library loads, then the errors show with Try again",
+    (tester) async {
+      final api = _LibraryApi(meals: [_mealJson('m1')])
+        ..listFailure = _failure(
+          'You do not have permission to access this feature.',
+          403,
+        );
+      await _pumpRouter(tester, api);
+      expect(find.text('Meal library unavailable'), findsOneWidget);
       expect(
-        AuthorizationService(role).hasPermission('manage_meal_library'),
-        role == FitNepRole.dietitian,
+        find.text('You do not have permission to access this feature.'),
+        findsOneWidget,
       );
-    }
-  });
+      expect(find.byKey(const Key('meal_library_new')), findsNothing);
 
-  testWidgets("Given the dietitian Home shortcut, when it is tapped, then the library opens and can be returned from", (
-    tester,
-  ) async {
-    final api = _LibraryApi();
-    await _pumpRouter(tester, api, location: AppRoutes.dietitianHome);
-    expect(
-      api.libraryCalls(),
-      isEmpty,
-      reason: 'Home does not load the library',
-    );
-    await _tap(
-      tester,
-      find.byKey(const Key('dietitian_home_meal_library_shortcut')),
-    );
-    expect(find.byType(MealLibraryPage), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.byType(DietitianHomePage), findsOneWidget);
-  });
-
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets("Given the meal library in ${mode.name} mode at 320 px and 2x text, when it opens, then it fits the screen", (tester) async {
-      final api = _LibraryApi(
-        meals: [
-          _mealJson(
-            'm1',
-            title: 'Test very long early morning lemon water and seeds',
-            type: 'early_morning',
-            note: 'Drink slowly before breakfast; add seeds after soaking',
-          ),
-        ],
+      api.listFailure = AuthorizationRequestFailure(
+        'FitNEP could not reach the server.',
+        host: 'api.example.test',
+        type: DioExceptionType.connectionError,
       );
+      await _tap(tester, find.byKey(const Key('fit_error_retry')));
+      expect(find.text('Meal library unavailable'), findsOneWidget);
+
+      api.listFailure = null;
+      await _tap(tester, find.byKey(const Key('fit_error_retry')));
+      expect(find.text('Test oats breakfast'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given a full meal library, when the page shows, then New meal is hidden",
+    (tester) async {
       await _pumpRouter(
         tester,
-        api,
-        mode: mode,
-        textScale: 2,
-        size: const Size(320, 640),
+        _LibraryApi(meals: [_mealJson('m1')], activeMax: 1),
       );
-      expect(tester.takeException(), isNull);
-      await _tap(tester, find.byKey(const Key('library_meal_m1')));
-      expect(tester.takeException(), isNull);
-      await _tap(tester, find.byKey(const Key('library_meal_edit')));
-      expect(tester.takeException(), isNull);
-      await _tap(tester, find.byKey(const Key('library_meal_save')));
-      expect(tester.takeException(), isNull);
-      expect(find.byType(LibraryMealDetailsPage), findsOneWidget);
-    });
+      expect(find.text('Active: 1 of 1'), findsOneWidget);
+      expect(
+        find.text(
+          'Your library is full. Archive a meal before adding another.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('meal_library_new')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    "Given a non-dietitian, when they try to open the meal library, then only dietitians can open it",
+    (tester) async {
+      for (final role in [
+        FitNepRole.staff,
+        FitNepRole.admin,
+        FitNepRole.client,
+      ]) {
+        final api = _LibraryApi(meals: [_mealJson('m1')]);
+        await _pumpRouter(tester, api, role: role);
+        expect(
+          find.byType(AccessDeniedPage),
+          findsOneWidget,
+          reason: role.name,
+        );
+        expect(find.byType(MealLibraryPage), findsNothing);
+        expect(api.libraryCalls(), isEmpty, reason: role.name);
+      }
+      expect(
+        permissionForRoute(AppRoutes.dietitianMealLibrary),
+        'manage_meal_library',
+      );
+      for (final role in FitNepRole.values) {
+        expect(
+          AuthorizationService(role).hasPermission('manage_meal_library'),
+          role == FitNepRole.dietitian,
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    "Given the dietitian Home shortcut, when it is tapped, then the library opens and can be returned from",
+    (tester) async {
+      final api = _LibraryApi();
+      await _pumpRouter(tester, api, location: AppRoutes.dietitianHome);
+      expect(
+        api.libraryCalls(),
+        isEmpty,
+        reason: 'Home does not load the library',
+      );
+      await _tap(
+        tester,
+        find.byKey(const Key('dietitian_home_meal_library_shortcut')),
+      );
+      expect(find.byType(MealLibraryPage), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(DietitianHomePage), findsOneWidget);
+    },
+  );
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets(
+      "Given the meal library in ${mode.name} mode at 320 px and 2x text, when it opens, then it fits the screen",
+      (tester) async {
+        final api = _LibraryApi(
+          meals: [
+            _mealJson(
+              'm1',
+              title: 'Test very long early morning lemon water and seeds',
+              type: 'early_morning',
+              note: 'Drink slowly before breakfast; add seeds after soaking',
+            ),
+          ],
+        );
+        await _pumpRouter(
+          tester,
+          api,
+          mode: mode,
+          textScale: 2,
+          size: const Size(320, 640),
+        );
+        expect(tester.takeException(), isNull);
+        await _tap(tester, find.byKey(const Key('library_meal_m1')));
+        expect(tester.takeException(), isNull);
+        await _tap(tester, find.byKey(const Key('library_meal_edit')));
+        expect(tester.takeException(), isNull);
+        await _tap(tester, find.byKey(const Key('library_meal_save')));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(LibraryMealDetailsPage), findsOneWidget);
+      },
+    );
   }
 }

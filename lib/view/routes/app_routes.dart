@@ -78,15 +78,14 @@ abstract final class AppRoutes {
   static const dietitianPlanTemplates = '/dietitian/plan-templates';
   static const dietitianPlanTemplatesName = 'dietitian-plan-templates';
   static const dietitianEscalatedRequests = '/dietitian/escalated-requests';
-  static const dietitianEscalatedRequestsName =
-      'dietitian-escalated-requests';
+  static const dietitianEscalatedRequestsName = 'dietitian-escalated-requests';
   static const dietitianEscalationAudit = '/dietitian/escalation-audit';
-  static const dietitianEscalationAuditName =
-      'dietitian-escalation-audit';
+  static const dietitianEscalationAuditName = 'dietitian-escalation-audit';
   static String dietitianEscalationAuditPath(String conversationId) =>
       '$dietitianEscalationAudit/${Uri.encodeComponent(conversationId)}';
+  static const dietitianChat = '/dietitian/chat';
   static String dietitianClientChat(String clientId) =>
-      '/dietitian/chat/${Uri.encodeComponent(clientId)}';
+      '$dietitianChat/${Uri.encodeComponent(clientId)}';
   static const dietitianClientChatName = 'dietitian-client-chat';
 
   // Client

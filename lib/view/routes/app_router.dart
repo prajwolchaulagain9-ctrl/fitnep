@@ -645,7 +645,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
-        path: AppRoutes.dietitianClientChat(':clientId'),
+        path: '${AppRoutes.dietitianChat}/:clientId',
         name: AppRoutes.dietitianClientChatName,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
@@ -655,7 +655,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
-        path: AppRoutes.dietitianEscalationAudit,
+        path: '${AppRoutes.dietitianEscalationAudit}/:conversationId',
         name: AppRoutes.dietitianEscalationAuditName,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,

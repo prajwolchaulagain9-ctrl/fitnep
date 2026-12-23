@@ -415,6 +415,13 @@ class _Tools extends ConsumerWidget {
           subtitle: 'Shared diet plan templates',
           onTap: () => context.push(AppRoutes.dietitianPlanTemplates),
         ),
+        FitActionCard(
+          key: const Key('dietitian_home_escalated_requests_shortcut'),
+          icon: Icons.forum_outlined,
+          title: 'Escalated requests',
+          subtitle: 'Concerns referred by support staff',
+          onTap: () => context.push(AppRoutes.dietitianEscalatedRequests),
+        ),
         if (account?.authorization.hasPermission('manage_own_quick_replies') ==
             true)
           FitActionCard(

@@ -73,77 +73,74 @@ void main() {
     expect(requests.map((request) => request.method), ['GET', 'PATCH', 'GET']);
   });
 
-  test(
-    "Given privacy preferences, when share_support_chat is read or saved, then it uses its own field (Phase C step 1)",
-    () async {
-      final auth = _Auth()..user = _User('client');
-      final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
-      addTearDown(dio.close);
-      final repository = PrivacyPreferencesRepositoryImpl(
-        ApiClient(
-          tokenStorage: TokenStorage(auth: auth),
-          dio: dio,
-        ),
-        'client',
-      );
-      final patches = <Object?>[];
-      var stored = <String, Object?>{
-        'share_nutrition_records': true,
-        'share_meal_photos': true,
-      };
-      dio.interceptors.add(
-        InterceptorsWrapper(
-          onRequest: (request, handler) {
-            if (request.method == 'PATCH') {
-              patches.add(request.data);
-              stored = {...stored, ...(request.data as Map<String, Object?>)};
-            }
-            handler.resolve(
-              Response<Object?>(
-                requestOptions: request,
-                statusCode: 200,
-                data: {
-                  'data': {'preferences': stored},
-                },
-              ),
-            );
-          },
-        ),
-      );
+  test("Given privacy preferences, when share_support_chat is read or saved, then it uses its own field (Phase C step 1)", () async {
+    final auth = _Auth()..user = _User('client');
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
+    addTearDown(dio.close);
+    final repository = PrivacyPreferencesRepositoryImpl(
+      ApiClient(
+        tokenStorage: TokenStorage(auth: auth),
+        dio: dio,
+      ),
+      'client',
+    );
+    final patches = <Object?>[];
+    var stored = <String, Object?>{
+      'share_nutrition_records': true,
+      'share_meal_photos': true,
+    };
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) {
+          if (request.method == 'PATCH') {
+            patches.add(request.data);
+            stored = {...stored, ...(request.data as Map<String, Object?>)};
+          }
+          handler.resolve(
+            Response<Object?>(
+              requestOptions: request,
+              statusCode: 200,
+              data: {
+                'data': {'preferences': stored},
+              },
+            ),
+          );
+        },
+      ),
+    );
 
-      // Absent from the response: off.
-      final initial = await repository.loadPreferences();
-      expect(initial.shareSupportChat, isFalse);
-      expect(initial.isShared(PrivacySharingCategory.supportChat), isFalse);
+    // Absent from the response: off.
+    final initial = await repository.loadPreferences();
+    expect(initial.shareSupportChat, isFalse);
+    expect(initial.isShared(PrivacySharingCategory.supportChat), isFalse);
 
-      final on = await repository.setSharing(
-        PrivacySharingCategory.supportChat,
-        true,
-      );
-      final off = await repository.setSharing(
-        PrivacySharingCategory.supportChat,
-        false,
-      );
-      // Only this one field is ever sent.
-      expect(patches, [
-        {'share_support_chat': true},
-        {'share_support_chat': false},
-      ]);
-      expect(on.shareSupportChat, isTrue);
-      expect(off.shareSupportChat, isFalse);
-      // The other choices come back unchanged.
-      for (final saved in [on, off]) {
-        expect(saved.shareNutritionRecords, isTrue);
-        expect(saved.shareMealPhotos, isTrue);
-        expect(saved.shareProgressPhotos, isFalse);
-        expect(saved.shareActivityData, isFalse);
-      }
+    final on = await repository.setSharing(
+      PrivacySharingCategory.supportChat,
+      true,
+    );
+    final off = await repository.setSharing(
+      PrivacySharingCategory.supportChat,
+      false,
+    );
+    // Only this one field is ever sent.
+    expect(patches, [
+      {'share_support_chat': true},
+      {'share_support_chat': false},
+    ]);
+    expect(on.shareSupportChat, isTrue);
+    expect(off.shareSupportChat, isFalse);
+    // The other choices come back unchanged.
+    for (final saved in [on, off]) {
+      expect(saved.shareNutritionRecords, isTrue);
+      expect(saved.shareMealPhotos, isTrue);
+      expect(saved.shareProgressPhotos, isFalse);
+      expect(saved.shareActivityData, isFalse);
+    }
 
-      // Only `true` counts as on.
-      stored = {'share_support_chat': 'true'};
-      expect((await repository.loadPreferences()).shareSupportChat, isFalse);
-    },
-  );
+    // Only `true` counts as on.
+    stored = {'share_support_chat': 'true'};
+    expect((await repository.loadPreferences()).shareSupportChat, isFalse);
+  });
 
   test("Given default privacy preferences, when Support Chat consent is checked, then it is off by default and part of equality", () {
     expect(PrivacyPreferences.defaults.shareSupportChat, isFalse);

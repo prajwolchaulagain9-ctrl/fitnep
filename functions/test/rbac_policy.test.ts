@@ -319,12 +319,12 @@ describe("Support Chat permission and error plumbing (B4 step 1)", () => {
     ...(privacyPreferencesRepository ? { privacyPreferencesRepository } : {}),
   });
 
-  it("grants use_support_chat to clients and staff only, on the Support Chat routes", () => {
+  it("grants Support Chat to clients, staff and dietitians, with record-level checks in the service", () => {
     for (const role of userRoles) {
-      assert.equal(hasPermission(role, "use_support_chat"), role === "client" || role === "staff", role);
+      assert.equal(hasPermission(role, "use_support_chat"), role === "client" || role === "staff" || role === "dietitian", role);
     }
     // Staff grants never add or remove it.
-    assert.equal(hasPermission("dietitian", "use_support_chat", true, true, true), false);
+    assert.equal(hasPermission("dietitian", "use_support_chat", true, true, true), true);
     assert.equal(hasPermission("admin", "use_support_chat", true, true, true), false);
     for (const [method, path] of [["GET", "/support-chat/Client_1"], ["GET", "/support-chat/Client_1/messages"],
       ["POST", "/support-chat/Client_1/messages"], ["POST", "/support-chat/Client_1/attachments/"],
@@ -343,11 +343,11 @@ describe("Support Chat permission and error plumbing (B4 step 1)", () => {
     assert.equal(endpointAccess("GET", "/messages/message-1")?.permission, "view_own_workflow");
   });
 
-  it("refuses signed-out, dietitian, admin and unverified callers before any Support Chat route", async () => {
+  it("refuses signed-out, admin and unverified callers before any Support Chat route", async () => {
     const app = tokenApp();
     for (const [method, path] of chatRoutes) {
       await request(app)[method](path).send({}).expect(401);
-      for (const token of ["dietitian", "admin", "unverified-client", "unverified-staff"]) {
+      for (const token of ["admin", "unverified-client", "unverified-staff"]) {
         const denied = await request(app)[method](path).set("Authorization", `Bearer ${token}`).send({}).expect(403);
         assert.equal(denied.body.code, "permission-denied", `${token} ${method} ${path}`);
       }

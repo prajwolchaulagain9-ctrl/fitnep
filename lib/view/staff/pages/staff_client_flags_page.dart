@@ -37,8 +37,8 @@ class _FlagsState extends ConsumerState<StaffClientFlagsPage> {
   Widget build(BuildContext context) {
     final result = ref.watch(clientFlagsProvider(widget.viewerId));
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Client flags'),
+      appBar: FitAppBar(
+        title: 'Client flags',
         actions: [
           IconButton(
             tooltip: 'Refresh flags',
@@ -53,7 +53,8 @@ class _FlagsState extends ConsumerState<StaffClientFlagsPage> {
             constraints: const BoxConstraints(maxWidth: 680),
             child: result.when(
               skipLoadingOnRefresh: false,
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () =>
+                  const FitLoadingState(label: 'Loading client flags'),
               error: (_, _) => Center(
                 child: TextButton.icon(
                   onPressed: reload,

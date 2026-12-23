@@ -41,201 +41,14 @@ import '../../../support/offline_hosted_session.dart';
 import '../../../support/support_chat_server.dart';
 
 void main() {
-  testWidgets("Given all four client tabs, when they open, then each page opens and the bar stays", (
-    tester,
-  ) async {
-    final container = _container(_ClientApi());
-    addTearDown(container.dispose);
-    final router = container.read(appRouterProvider);
-    router.goNamed(AppRoutes.clientHomeName);
-
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(ClientHomePage), findsOneWidget);
-    expect(find.text('Hello, Tab'), findsOneWidget);
-    expect(find.text('Welcome back'), findsOneWidget);
-    expect(find.byKey(const Key('client_home_bmi_tile')), findsOneWidget);
-    expect(find.text('25.0'), findsOneWidget);
-    expect(find.text('64 kg'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('client_home_bmi_tile')));
-    await tester.pumpAndSettle();
-    expect(find.byType(ClientWellnessPage), findsOneWidget);
-    expect(find.byType(ClientBottomNavigation), findsNothing);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.byType(ClientHomePage), findsOneWidget);
-
-    final expectations = <ClientTab, (String, Type)>{
-      ClientTab.plan: (AppRoutes.clientRecords, ClientRecordsPage),
-      ClientTab.supportChat: (
-        AppRoutes.clientSupportChat,
-        ClientSupportChatPage,
-      ),
-      ClientTab.consultations: (
-        AppRoutes.clientConsultations,
-        ClientConsultationsPage,
-      ),
-      ClientTab.home: (AppRoutes.clientHome, ClientHomePage),
-    };
-    expect(expectations.keys.toSet(), ClientTab.values.toSet());
-    for (final MapEntry(key: tab, value: (path, page))
-        in expectations.entries) {
-      await tester.tap(find.byKey(ValueKey('client_tab_${tab.name}')));
-      await tester.pumpAndSettle();
-      expect(router.routeInformationProvider.value.uri.path, path);
-      expect(find.byType(page), findsOneWidget, reason: tab.label);
-      final bar = tester.widget<ClientBottomNavigation>(
-        find.byType(ClientBottomNavigation),
-      );
-      expect(bar.current, tab);
-      expect(tester.takeException(), isNull);
-    }
-  });
-
-  testWidgets("Given the Progress page, when a client opens water intake and adds entries, then the entries are added", (
-    tester,
-  ) async {
-    final container = _container(_ClientApi());
-    addTearDown(container.dispose);
-    final router = container.read(appRouterProvider);
-    router.go(AppRoutes.clientWellness);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final shortcut = find.text('Log water intake');
-    await tester.scrollUntilVisible(shortcut.hitTestable(), 250);
-    await tester.tap(shortcut);
-    await tester.pumpAndSettle();
-    expect(find.text('0 ml of 2000 ml'), findsOneWidget);
-
-    for (final (amount, total) in [('250', 250), ('300', 550)]) {
-      await tester.enterText(find.byType(TextField), amount);
-      final add = find.widgetWithText(FilledButton, 'Add');
-      await tester.ensureVisible(add);
-      await tester.tap(add);
-      await tester.pumpAndSettle();
-      expect(find.text('$total ml of 2000 ml'), findsOneWidget);
-    }
-    expect(find.text('2 entries today'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets("Given the client workspace, when the user taps the bell or avatar, then Notifications or Profile opens", (
-    tester,
-  ) async {
-    final container = _container(_ClientApi());
-    addTearDown(container.dispose);
-    final router = container.read(appRouterProvider);
-    router.goNamed(AppRoutes.clientHomeName);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(ClientHomePage.notificationButtonKey));
-    await tester.pumpAndSettle();
-    expect(find.byType(NotificationsPage), findsOneWidget);
-    // A deeper page: the back arrow at the top right returns to Home.
-    expect(find.byKey(TopBackButton.buttonKey), findsOneWidget);
-    // Not a tab: the bar stays for moving on, with no tab highlighted.
-    expect(
-      tester
-          .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
-          .current,
-      isNull,
-    );
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.byType(ClientHomePage), findsOneWidget);
-
-    // The avatar shows the client's initials and opens the account hub,
-    // which keeps privacy preferences, appearance and sign-out.
-    final avatar = find.byKey(ClientHomePage.profileButtonKey);
-    expect(
-      find.descendant(of: avatar, matching: find.text('TC')),
-      findsOneWidget,
-    );
-    // The avatar opens the account menu; tapping it again, or anywhere
-    // outside, closes it.
-    await tester.tap(avatar);
-    await tester.pumpAndSettle();
-    expect(find.byKey(ProfileAvatarButton.profileItemKey), findsOneWidget);
-    expect(find.byKey(ProfileAvatarButton.signOutItemKey), findsOneWidget);
-    await tester.tap(avatar);
-    await tester.pumpAndSettle();
-    expect(find.byKey(ProfileAvatarButton.profileItemKey), findsNothing);
-    await tester.tap(avatar);
-    await tester.pumpAndSettle();
-    await tester.tapAt(const Offset(20, 300));
-    await tester.pumpAndSettle();
-    expect(find.byKey(ProfileAvatarButton.signOutItemKey), findsNothing);
-    expect(find.byType(ClientHomePage), findsOneWidget);
-    await tester.tap(avatar);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
-    await tester.pumpAndSettle();
-    expect(find.byType(ProfilePage), findsOneWidget);
-    // Sign out stays at the top right once the profile has loaded, beside
-    // the back button to Home.
-    expect(find.byTooltip('Sign out'), findsOneWidget);
-    expect(find.byKey(TopBackButton.buttonKey), findsOneWidget);
-    expect(
-      tester
-          .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
-          .current,
-      isNull,
-    );
-    final hub = find.byType(Scrollable).first;
-    for (final key in [
-      'account_privacy',
-      'account_appearance',
-      'account_sign_out',
-    ]) {
-      await tester.scrollUntilVisible(
-        find.byKey(Key(key)),
-        200,
-        scrollable: hub,
-      );
-      expect(find.byKey(Key(key)), findsOneWidget, reason: key);
-    }
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('account_privacy')),
-      -200,
-      scrollable: hub,
-    );
-    await tester.tap(find.byKey(const Key('account_privacy')));
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Privacy preferences'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  // The carousel is on Home only (owner decision D1).
-  for (final (route, page) in [(AppRoutes.clientHome, ClientHomePage)]) {
-    testWidgets("Given the $page, when Quick Access shows, then all four cards appear in one row", (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(320, 900);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets(
+    "Given all four client tabs, when they open, then each page opens and the bar stays",
+    (tester) async {
       final container = _container(_ClientApi());
       addTearDown(container.dispose);
       final router = container.read(appRouterProvider);
-      router.go(route);
+      router.goNamed(AppRoutes.clientHomeName);
+
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -243,207 +56,185 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(page), findsOneWidget);
+      expect(find.byType(ClientHomePage), findsOneWidget);
+      expect(find.text('Hello, Tab'), findsOneWidget);
+      expect(find.text('Welcome back'), findsOneWidget);
+      expect(find.byKey(const Key('client_home_bmi_tile')), findsOneWidget);
+      expect(find.text('25.0'), findsOneWidget);
+      expect(find.text('64 kg'), findsOneWidget);
 
-      final carousel = find.byKey(ClientQuickAccessCarousel.carouselKey);
-      await tester.scrollUntilVisible(
-        carousel,
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.tap(find.byKey(const Key('client_home_bmi_tile')));
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<SingleChildScrollView>(carousel).scrollDirection,
-        Axis.horizontal,
-      );
-      Finder card(ClientQuickAccess item) =>
-          find.byKey(ValueKey('client_quick_access_${item.name}'));
-      final cards = ClientQuickAccess.values;
-      expect(cards.map((item) => item.title), [
-        'Wellness Essentials',
-        'Workout Routine',
-        'Explore',
-        'Progress',
-      ]);
-      expect(
-        find.descendant(
-          of: find.byKey(ClientQuickAccessCarousel.carouselKey),
-          matching: find.text('Nutrition'),
+      expect(find.byType(ClientWellnessPage), findsOneWidget);
+      expect(find.byType(ClientBottomNavigation), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientHomePage), findsOneWidget);
+
+      final expectations = <ClientTab, (String, Type)>{
+        ClientTab.plan: (AppRoutes.clientRecords, ClientRecordsPage),
+        ClientTab.supportChat: (
+          AppRoutes.clientSupportChat,
+          ClientSupportChatPage,
         ),
-        findsNothing,
-      );
-      // Every card is built, in one row, all the same size: no grid and
-      // no shrinking to fit.
-      final rects = [for (final item in cards) tester.getRect(card(item))];
-      for (final rect in rects.skip(1)) {
-        expect(rect.top, rects.first.top);
-        expect(rect.size, rects.first.size);
+        ClientTab.consultations: (
+          AppRoutes.clientConsultations,
+          ClientConsultationsPage,
+        ),
+        ClientTab.home: (AppRoutes.clientHome, ClientHomePage),
+      };
+      expect(expectations.keys.toSet(), ClientTab.values.toSet());
+      for (final MapEntry(key: tab, value: (path, page))
+          in expectations.entries) {
+        await tester.tap(find.byKey(ValueKey('client_tab_${tab.name}')));
+        await tester.pumpAndSettle();
+        expect(router.routeInformationProvider.value.uri.path, path);
+        expect(find.byType(page), findsOneWidget, reason: tab.label);
+        final bar = tester.widget<ClientBottomNavigation>(
+          find.byType(ClientBottomNavigation),
+        );
+        expect(bar.current, tab);
+        expect(tester.takeException(), isNull);
       }
-      for (var i = 1; i < rects.length; i++) {
-        expect(rects[i].left, greaterThan(rects[i - 1].right));
-      }
-      // At 320 px only part of the row is on screen.
-      expect(rects.first.left, lessThan(320));
-      expect(rects.last.right, greaterThan(320));
-      expect(rects.first.width, greaterThanOrEqualTo(150));
+    },
+  );
 
-      // A horizontal swipe reveals the last card and leaves the page
-      // where it was vertically.
-      final pageScroll = tester
-          .state<ScrollableState>(find.byType(Scrollable).first)
-          .position
-          .pixels;
-      await tester.drag(carousel, const Offset(-900, 0));
-      await tester.pumpAndSettle();
-      expect(
-        tester.getRect(card(ClientQuickAccess.progress)).right,
-        lessThanOrEqualTo(320),
+  testWidgets(
+    "Given the Progress page, when a client opens water intake and adds entries, then the entries are added",
+    (tester) async {
+      final container = _container(_ClientApi());
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      router.go(AppRoutes.clientWellness);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
       );
+      await tester.pumpAndSettle();
+
+      final shortcut = find.text('Log water intake');
+      await tester.scrollUntilVisible(shortcut.hitTestable(), 250);
+      await tester.tap(shortcut);
+      await tester.pumpAndSettle();
+      expect(find.text('0 ml of 2000 ml'), findsOneWidget);
+
+      for (final (amount, total) in [('250', 250), ('300', 550)]) {
+        await tester.enterText(find.byType(TextField), amount);
+        final add = find.widgetWithText(FilledButton, 'Add');
+        await tester.ensureVisible(add);
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        expect(find.text('$total ml of 2000 ml'), findsOneWidget);
+      }
+      expect(find.text('2 entries today'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    "Given the client workspace, when the user taps the bell or avatar, then Notifications or Profile opens",
+    (tester) async {
+      final container = _container(_ClientApi());
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      router.goNamed(AppRoutes.clientHomeName);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(ClientHomePage.notificationButtonKey));
+      await tester.pumpAndSettle();
+      expect(find.byType(NotificationsPage), findsOneWidget);
+      // A deeper page: the back arrow at the top right returns to Home.
+      expect(find.byKey(TopBackButton.buttonKey), findsOneWidget);
+      // Not a tab: the bar stays for moving on, with no tab highlighted.
       expect(
         tester
-            .state<ScrollableState>(find.byType(Scrollable).first)
-            .position
-            .pixels,
-        pageScroll,
+            .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
+            .current,
+        isNull,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientHomePage), findsOneWidget);
+
+      // The avatar shows the client's initials and opens the account hub,
+      // which keeps privacy preferences, appearance and sign-out.
+      final avatar = find.byKey(ClientHomePage.profileButtonKey);
+      expect(
+        find.descendant(of: avatar, matching: find.text('TC')),
+        findsOneWidget,
+      );
+      // The avatar opens the account menu; tapping it again, or anywhere
+      // outside, closes it.
+      await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      expect(find.byKey(ProfileAvatarButton.profileItemKey), findsOneWidget);
+      expect(find.byKey(ProfileAvatarButton.signOutItemKey), findsOneWidget);
+      await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      expect(find.byKey(ProfileAvatarButton.profileItemKey), findsNothing);
+      await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(20, 300));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ProfileAvatarButton.signOutItemKey), findsNothing);
+      expect(find.byType(ClientHomePage), findsOneWidget);
+      await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfilePage), findsOneWidget);
+      // Sign out stays at the top right once the profile has loaded, beside
+      // the back button to Home.
+      expect(find.byTooltip('Sign out'), findsOneWidget);
+      expect(find.byKey(TopBackButton.buttonKey), findsOneWidget);
+      expect(
+        tester
+            .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
+            .current,
+        isNull,
+      );
+      final hub = find.byType(Scrollable).first;
+      for (final key in [
+        'account_privacy',
+        'account_appearance',
+        'account_sign_out',
+      ]) {
+        await tester.scrollUntilVisible(
+          find.byKey(Key(key)),
+          200,
+          scrollable: hub,
+        );
+        expect(find.byKey(Key(key)), findsOneWidget, reason: key);
+      }
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('account_privacy')),
+        -200,
+        scrollable: hub,
+      );
+      await tester.tap(find.byKey(const Key('account_privacy')));
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(AppBar, 'Privacy preferences'),
+        findsOneWidget,
       );
       expect(tester.takeException(), isNull);
-    });
-  }
+    },
+  );
 
-  testWidgets("Given each Quick Access card, when it is tapped, then it opens its page", (tester) async {
-    final container = _container(_ClientApi());
-    addTearDown(container.dispose);
-    final router = container.read(appRouterProvider);
-    router.goNamed(AppRoutes.clientHomeName);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final carousel = find.byKey(ClientQuickAccessCarousel.carouselKey);
-
-    Future<void> open(ClientQuickAccess item) async {
-      final card = find.byKey(ValueKey('client_quick_access_${item.name}'));
-      await tester.scrollUntilVisible(
-        carousel,
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.dragUntilVisible(card, carousel, const Offset(-120, 0));
-      await tester.pumpAndSettle();
-      await tester.tap(card);
-      await tester.pumpAndSettle();
-    }
-
-    // Wellness Essentials: a finished "coming soon" page, no products.
-    await open(ClientQuickAccess.wellnessEssentials);
-    expect(find.byType(ClientWellnessEssentialsPage), findsOneWidget);
-    expect(find.text('Wellness Essentials is coming soon'), findsOneWidget);
-    for (final word in ['Buy', 'Price', 'Add to cart', 'Checkout']) {
-      expect(find.textContaining(word), findsNothing, reason: word);
-    }
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-
-    // Workout Routine: locked for every client until approval exists.
-    final workout = find.byKey(
-      const ValueKey('client_quick_access_workoutRoutine'),
-    );
-    expect(
-      find.descendant(of: workout, matching: find.text('Locked')),
-      findsOneWidget,
-    );
-    await open(ClientQuickAccess.workoutRoutine);
-    expect(find.byType(ClientWorkoutRoutinePage), findsOneWidget);
-    expect(find.text('Your workout routine is locked'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('workout_routine_consultations')));
-    await tester.pumpAndSettle();
-    expect(find.byType(ClientConsultationsPage), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('client_tab_home')));
-    await tester.pumpAndSettle();
-
-    // Explore: the stories page, empty for now. It is no longer a tab, so
-    // the card is its entry point: the bar stays, nothing is highlighted,
-    // and Back returns to Home.
-    await open(ClientQuickAccess.explore);
-    expect(find.byType(ClientExplorePage), findsOneWidget);
-    expect(find.byKey(const Key('explore_stories_empty')), findsOneWidget);
-    expect(
-      tester
-          .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
-          .current,
-      isNull,
-    );
-    expect(find.byKey(const ValueKey('client_tab_explore')), findsNothing);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.byType(ClientHomePage), findsOneWidget);
-
-    // Progress: the existing BMI and weight page.
-    await open(ClientQuickAccess.progress);
-    expect(find.byType(ClientWellnessPage), findsOneWidget);
-    expect(find.widgetWithText(AppBar, 'Progress'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets("Given the Explore page, when it opens, then it shows the stories empty state and no carousel", (
-    tester,
-  ) async {
-    final container = _container(_ClientApi());
-    addTearDown(container.dispose);
-    final router = container.read(appRouterProvider);
-    router.go(AppRoutes.clientExplore);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(ClientExplorePage), findsOneWidget);
-    expect(find.text('No success stories yet'), findsOneWidget);
-    expect(
-      find.text(
-        'Success stories from FitNep clients will appear here once '
-        'clients choose to share them.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.byKey(ClientQuickAccessCarousel.carouselKey), findsNothing);
-    expect(find.byType(ClientQuickAccessCard), findsNothing);
-    // Explore is not a tab: the bar stays with nothing highlighted.
-    expect(
-      tester
-          .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
-          .current,
-      isNull,
-    );
-    // Home's Quick access header has no Explore link any more.
-    await tester.tap(find.byKey(const ValueKey('client_tab_home')));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Quick access'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(
-      tester
-          .widget<SectionHeader>(
-            find.widgetWithText(SectionHeader, 'Quick access'),
-          )
-          .actionLabel,
-      isNull,
-    );
-  });
-
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    for (final route in [AppRoutes.clientHome]) {
-      testWidgets("Given Quick Access in $mode at 320px and 2x text ($route), when it opens, then it fits the screen", (
-        tester,
-      ) async {
-        tester.view.physicalSize = const Size(320, 720);
+  // The carousel is on Home only (owner decision D1).
+  for (final (route, page) in [(AppRoutes.clientHome, ClientHomePage)]) {
+    testWidgets(
+      "Given the $page, when Quick Access shows, then all four cards appear in one row",
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -451,6 +242,302 @@ void main() {
         addTearDown(container.dispose);
         final router = container.read(appRouterProvider);
         router.go(route);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(page), findsOneWidget);
+
+        final carousel = find.byKey(ClientQuickAccessCarousel.carouselKey);
+        await tester.scrollUntilVisible(
+          carousel,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<SingleChildScrollView>(carousel).scrollDirection,
+          Axis.horizontal,
+        );
+        Finder card(ClientQuickAccess item) =>
+            find.byKey(ValueKey('client_quick_access_${item.name}'));
+        final cards = ClientQuickAccess.values;
+        expect(cards.map((item) => item.title), [
+          'Wellness Essentials',
+          'Workout Routine',
+          'Explore',
+          'Progress',
+        ]);
+        expect(
+          find.descendant(
+            of: find.byKey(ClientQuickAccessCarousel.carouselKey),
+            matching: find.text('Nutrition'),
+          ),
+          findsNothing,
+        );
+        // Every card is built, in one row, all the same size: no grid and
+        // no shrinking to fit.
+        final rects = [for (final item in cards) tester.getRect(card(item))];
+        for (final rect in rects.skip(1)) {
+          expect(rect.top, rects.first.top);
+          expect(rect.size, rects.first.size);
+        }
+        for (var i = 1; i < rects.length; i++) {
+          expect(rects[i].left, greaterThan(rects[i - 1].right));
+        }
+        // At 320 px only part of the row is on screen.
+        expect(rects.first.left, lessThan(320));
+        expect(rects.last.right, greaterThan(320));
+        expect(rects.first.width, greaterThanOrEqualTo(150));
+
+        // A horizontal swipe reveals the last card and leaves the page
+        // where it was vertically.
+        final pageScroll = tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position
+            .pixels;
+        await tester.drag(carousel, const Offset(-900, 0));
+        await tester.pumpAndSettle();
+        expect(
+          tester.getRect(card(ClientQuickAccess.progress)).right,
+          lessThanOrEqualTo(320),
+        );
+        expect(
+          tester
+              .state<ScrollableState>(find.byType(Scrollable).first)
+              .position
+              .pixels,
+          pageScroll,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    "Given each Quick Access card, when it is tapped, then it opens its page",
+    (tester) async {
+      final container = _container(_ClientApi());
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      router.goNamed(AppRoutes.clientHomeName);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final carousel = find.byKey(ClientQuickAccessCarousel.carouselKey);
+
+      Future<void> open(ClientQuickAccess item) async {
+        final card = find.byKey(ValueKey('client_quick_access_${item.name}'));
+        await tester.scrollUntilVisible(
+          carousel,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.dragUntilVisible(card, carousel, const Offset(-120, 0));
+        await tester.pumpAndSettle();
+        await tester.tap(card);
+        await tester.pumpAndSettle();
+      }
+
+      // Wellness Essentials: a finished "coming soon" page, no products.
+      await open(ClientQuickAccess.wellnessEssentials);
+      expect(find.byType(ClientWellnessEssentialsPage), findsOneWidget);
+      expect(find.text('Wellness Essentials is coming soon'), findsOneWidget);
+      for (final word in ['Buy', 'Price', 'Add to cart', 'Checkout']) {
+        expect(find.textContaining(word), findsNothing, reason: word);
+      }
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // Workout Routine: locked for every client until approval exists.
+      final workout = find.byKey(
+        const ValueKey('client_quick_access_workoutRoutine'),
+      );
+      expect(
+        find.descendant(of: workout, matching: find.text('Locked')),
+        findsOneWidget,
+      );
+      await open(ClientQuickAccess.workoutRoutine);
+      expect(find.byType(ClientWorkoutRoutinePage), findsOneWidget);
+      expect(find.text('Your workout routine is locked'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('workout_routine_consultations')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientConsultationsPage), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('client_tab_home')));
+      await tester.pumpAndSettle();
+
+      // Explore: the stories page, empty for now. It is no longer a tab, so
+      // the card is its entry point: the bar stays, nothing is highlighted,
+      // and Back returns to Home.
+      await open(ClientQuickAccess.explore);
+      expect(find.byType(ClientExplorePage), findsOneWidget);
+      expect(find.byKey(const Key('explore_stories_empty')), findsOneWidget);
+      expect(
+        tester
+            .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
+            .current,
+        isNull,
+      );
+      expect(find.byKey(const ValueKey('client_tab_explore')), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientHomePage), findsOneWidget);
+
+      // Progress: the existing BMI and weight page.
+      await open(ClientQuickAccess.progress);
+      expect(find.byType(ClientWellnessPage), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'Progress'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    "Given the Explore page, when it opens, then it shows the stories empty state and no carousel",
+    (tester) async {
+      final container = _container(_ClientApi());
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      router.go(AppRoutes.clientExplore);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientExplorePage), findsOneWidget);
+      expect(find.text('No success stories yet'), findsOneWidget);
+      expect(
+        find.text(
+          'Success stories from FitNep clients will appear here once '
+          'clients choose to share them.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(ClientQuickAccessCarousel.carouselKey), findsNothing);
+      expect(find.byType(ClientQuickAccessCard), findsNothing);
+      // Explore is not a tab: the bar stays with nothing highlighted.
+      expect(
+        tester
+            .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
+            .current,
+        isNull,
+      );
+      // Home's Quick access header has no Explore link any more.
+      await tester.tap(find.byKey(const ValueKey('client_tab_home')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Quick access'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        tester
+            .widget<SectionHeader>(
+              find.widgetWithText(SectionHeader, 'Quick access'),
+            )
+            .actionLabel,
+        isNull,
+      );
+    },
+  );
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    for (final route in [AppRoutes.clientHome]) {
+      testWidgets(
+        "Given Quick Access in $mode at 320px and 2x text ($route), when it opens, then it fits the screen",
+        (tester) async {
+          tester.view.physicalSize = const Size(320, 720);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          final container = _container(_ClientApi());
+          addTearDown(container.dispose);
+          final router = container.read(appRouterProvider);
+          router.go(route);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: MaterialApp.router(
+                theme: AppTheme.light,
+                darkTheme: AppTheme.dark,
+                themeMode: mode,
+                routerConfig: router,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: const TextScaler.linear(2)),
+                  child: child!,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final carousel = find.byKey(ClientQuickAccessCarousel.carouselKey);
+          await tester.scrollUntilVisible(
+            carousel,
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
+          expect(
+            Theme.of(tester.element(carousel)).brightness,
+            mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+          );
+          // Wider cards with large text: about one card at a time.
+          final first = tester.getRect(
+            find.byKey(
+              const ValueKey('client_quick_access_wellnessEssentials'),
+            ),
+          );
+          expect(first.width, greaterThan(200));
+          for (final item in ClientQuickAccess.values) {
+            final card = find.byKey(
+              ValueKey('client_quick_access_${item.name}'),
+            );
+            await tester.dragUntilVisible(
+              card,
+              carousel,
+              const Offset(-150, 0),
+            );
+            await tester.pumpAndSettle();
+            expect(
+              find.descendant(of: card, matching: find.text(item.title)),
+              findsOneWidget,
+              reason: item.title,
+            );
+            expect(tester.takeException(), isNull, reason: item.title);
+          }
+          for (final page in [
+            AppRoutes.clientWellnessEssentials,
+            AppRoutes.clientWorkoutRoutine,
+          ]) {
+            router.go(page);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull, reason: page);
+          }
+        },
+      );
+    }
+  }
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets(
+      "Given the Explore empty state in $mode at 320px and 2x text, when it opens, then it fits the screen",
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final container = _container(_ClientApi());
+        addTearDown(container.dispose);
+        final router = container.read(appRouterProvider);
+        router.go(AppRoutes.clientExplore);
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
@@ -468,250 +555,193 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final carousel = find.byKey(ClientQuickAccessCarousel.carouselKey);
-        await tester.scrollUntilVisible(
-          carousel,
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
+        final empty = find.byKey(const Key('explore_stories_empty'));
+        expect(empty, findsOneWidget);
         expect(
-          Theme.of(tester.element(carousel)).brightness,
+          Theme.of(tester.element(empty)).brightness,
           mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
         );
-        // Wider cards with large text: about one card at a time.
-        final first = tester.getRect(
-          find.byKey(const ValueKey('client_quick_access_wellnessEssentials')),
-        );
-        expect(first.width, greaterThan(200));
-        for (final item in ClientQuickAccess.values) {
-          final card = find.byKey(ValueKey('client_quick_access_${item.name}'));
-          await tester.dragUntilVisible(card, carousel, const Offset(-150, 0));
-          await tester.pumpAndSettle();
-          expect(
-            find.descendant(of: card, matching: find.text(item.title)),
-            findsOneWidget,
-            reason: item.title,
-          );
-          expect(tester.takeException(), isNull, reason: item.title);
-        }
-        for (final page in [
-          AppRoutes.clientWellnessEssentials,
-          AppRoutes.clientWorkoutRoutine,
-        ]) {
-          router.go(page);
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull, reason: page);
-        }
-      });
-    }
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets("Given the Explore empty state in $mode at 320px and 2x text, when it opens, then it fits the screen", (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(320, 720);
+    testWidgets(
+      "Given the client dashboard in $mode at 320px and 2x text, when it opens, then it fits the screen",
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final container = _container(_ClientApi());
+        addTearDown(container.dispose);
+        final router = container.read(appRouterProvider);
+        router.goNamed(AppRoutes.clientHomeName);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(
+              theme: AppTheme.light,
+              darkTheme: AppTheme.dark,
+              themeMode: mode,
+              routerConfig: router,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(2)),
+                child: child!,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final list = find.byType(Scrollable).first;
+        // The three account controls fit beside the title.
+        expect(
+          find.byKey(ClientHomePage.notificationButtonKey).hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(ClientHomePage.profileButtonKey).hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(ClientHomePage.signOutButtonKey).hitTestable(),
+          findsOneWidget,
+        );
+        for (final key in [
+          'client_home_bmi_tile',
+          'client_home_weight_tile',
+          'client_home_sleep_tile',
+          'client_home_steps_tile',
+          'client_quick_access_progress',
+          'client_home_dietitians_link',
+        ]) {
+          await tester.scrollUntilVisible(
+            find.byKey(Key(key)),
+            200,
+            scrollable: list,
+          );
+          expect(tester.takeException(), isNull, reason: key);
+        }
+        await tester.scrollUntilVisible(
+          find.text('Payments'),
+          200,
+          scrollable: list,
+        );
+        expect(tester.takeException(), isNull);
+        // Only notices the app really sends; no Training card without a
+        // working workout feature.
+        for (final shown in ['Diet plans', 'Intake requests', 'Payments']) {
+          expect(find.text(shown), findsOneWidget, reason: shown);
+        }
+        for (final hidden in [
+          'Training',
+          'Messages',
+          'Tasks',
+          'Strength, mobility and movement',
+        ]) {
+          expect(find.text(hidden), findsNothing, reason: hidden);
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    "Given the consultations tab, when it opens, then it lists upcoming and past consultations without booking",
+    (tester) async {
+      final api = _ClientApi(
+        consultations: [
+          _consultation('past', DateTime.utc(2024, 1, 5, 4), 'completed'),
+          _consultation('next', DateTime.utc(2099, 1, 5, 4), 'scheduled'),
+        ],
+      );
+      tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final container = _container(_ClientApi());
-      addTearDown(container.dispose);
-      final router = container.read(appRouterProvider);
-      router.go(AppRoutes.clientExplore);
       await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp.router(
-            theme: AppTheme.light,
-            darkTheme: AppTheme.dark,
-            themeMode: mode,
-            routerConfig: router,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: const TextScaler.linear(2)),
-              child: child!,
-            ),
+        ProviderScope(
+          retry: (_, _) => null,
+          overrides: [authorizationRepositoryProvider.overrideWithValue(api)],
+          child: const MaterialApp(
+            home: ClientConsultationsPage(clientId: 'tab-client'),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      final empty = find.byKey(const Key('explore_stories_empty'));
-      expect(empty, findsOneWidget);
-      expect(
-        Theme.of(tester.element(empty)).brightness,
-        mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
-      );
-      expect(tester.takeException(), isNull);
-    });
-  }
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets("Given the client dashboard in $mode at 320px and 2x text, when it opens, then it fits the screen", (tester) async {
-      tester.view.physicalSize = const Size(320, 720);
+      expect(find.text('Upcoming'), findsWidgets);
+      expect(find.text('Past consultations'), findsOneWidget);
+      expect(find.text('Completed'), findsOneWidget);
+      expect(find.text('Payment verified'), findsOneWidget);
+      expect(find.textContaining('Schedule'), findsNothing);
+      expect(find.textContaining('Book'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    "Given the Home page, when it opens, then it shows upcoming consultations and the tab keeps history",
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final container = _container(_ClientApi());
+      final api = _ClientApi(
+        consultations: [
+          _consultation(
+            'appointment',
+            DateTime.utc(2099, 1, 5, 4),
+            'scheduled',
+          ),
+        ],
+      );
+      final container = _container(api);
       addTearDown(container.dispose);
       final router = container.read(appRouterProvider);
       router.goNamed(AppRoutes.clientHomeName);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
-          child: MaterialApp.router(
-            theme: AppTheme.light,
-            darkTheme: AppTheme.dark,
-            themeMode: mode,
-            routerConfig: router,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: const TextScaler.linear(2)),
-              child: child!,
-            ),
-          ),
+          child: MaterialApp.router(routerConfig: router),
         ),
       );
       await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      final list = find.byType(Scrollable).first;
-      // The three account controls fit beside the title.
-      expect(
-        find.byKey(ClientHomePage.notificationButtonKey).hitTestable(),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(ClientHomePage.profileButtonKey).hitTestable(),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(ClientHomePage.signOutButtonKey).hitTestable(),
-        findsOneWidget,
-      );
-      for (final key in [
-        'client_home_bmi_tile',
-        'client_home_weight_tile',
-        'client_home_sleep_tile',
-        'client_home_steps_tile',
-        'client_quick_access_progress',
-        'client_home_dietitians_link',
-      ]) {
-        await tester.scrollUntilVisible(
-          find.byKey(Key(key)),
-          200,
-          scrollable: list,
-        );
-        expect(tester.takeException(), isNull, reason: key);
-      }
-      await tester.scrollUntilVisible(
-        find.text('Payments'),
-        200,
-        scrollable: list,
-      );
-      expect(tester.takeException(), isNull);
-      // Only notices the app really sends; no Training card without a
-      // working workout feature.
-      for (final shown in ['Diet plans', 'Intake requests', 'Payments']) {
-        expect(find.text(shown), findsOneWidget, reason: shown);
-      }
-      for (final hidden in [
-        'Training',
-        'Messages',
-        'Tasks',
-        'Strength, mobility and movement',
-      ]) {
-        expect(find.text(hidden), findsNothing, reason: hidden);
-      }
-    });
-  }
 
-  testWidgets("Given the consultations tab, when it opens, then it lists upcoming and past consultations without booking", (
-    tester,
-  ) async {
-    final api = _ClientApi(
-      consultations: [
-        _consultation('past', DateTime.utc(2024, 1, 5, 4), 'completed'),
-        _consultation('next', DateTime.utc(2099, 1, 5, 4), 'scheduled'),
-      ],
-    );
-    tester.view.physicalSize = const Size(800, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-      ProviderScope(
-        retry: (_, _) => null,
-        overrides: [authorizationRepositoryProvider.overrideWithValue(api)],
-        child: const MaterialApp(
-          home: ClientConsultationsPage(clientId: 'tab-client'),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Upcoming'), findsWidgets);
-    expect(find.text('Past consultations'), findsOneWidget);
-    expect(find.text('Completed'), findsOneWidget);
-    expect(find.text('Payment verified'), findsOneWidget);
-    expect(find.textContaining('Schedule'), findsNothing);
-    expect(find.textContaining('Book'), findsNothing);
-  });
-
-  testWidgets("Given the Home page, when it opens, then it shows upcoming consultations and the tab keeps history", (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(800, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final api = _ClientApi(
-      consultations: [
-        _consultation('appointment', DateTime.utc(2099, 1, 5, 4), 'scheduled'),
-      ],
-    );
-    final container = _container(api);
-    addTearDown(container.dispose);
-    final router = container.read(appRouterProvider);
-    router.goNamed(AppRoutes.clientHomeName);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final homeConsultationCard = find.byType(ConsultationCard);
-    final consultationDetails = find.descendant(
-      of: homeConsultationCard,
-      matching: find.text('Synthetic Dietitian'),
-    );
-    expect(consultationDetails, findsOneWidget);
-
-    api.consultations[0] = _consultation(
-      'appointment',
-      DateTime.utc(2024, 1, 5, 4),
-      'completed',
-    );
-    await tester
-        .widget<RefreshIndicator>(find.byType(RefreshIndicator).first)
-        .onRefresh();
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(
+      final homeConsultationCard = find.byType(ConsultationCard);
+      final consultationDetails = find.descendant(
         of: homeConsultationCard,
-        matching: find.text('Consultation'),
-      ),
-      findsNothing,
-    );
-    expect(consultationDetails, findsNothing);
+        matching: find.text('Synthetic Dietitian'),
+      );
+      expect(consultationDetails, findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('client_tab_consultations')));
-    await tester.pumpAndSettle();
-    expect(find.byType(ClientConsultationsPage), findsOneWidget);
-    expect(find.text('Past consultations'), findsOneWidget);
-    expect(find.text('Completed'), findsOneWidget);
-    expect(find.text('Synthetic Dietitian'), findsOneWidget);
-  });
+      api.consultations[0] = _consultation(
+        'appointment',
+        DateTime.utc(2024, 1, 5, 4),
+        'completed',
+      );
+      await tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator).first)
+          .onRefresh();
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: homeConsultationCard,
+          matching: find.text('Consultation'),
+        ),
+        findsNothing,
+      );
+      expect(consultationDetails, findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('client_tab_consultations')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientConsultationsPage), findsOneWidget);
+      expect(find.text('Past consultations'), findsOneWidget);
+      expect(find.text('Completed'), findsOneWidget);
+      expect(find.text('Synthetic Dietitian'), findsOneWidget);
+    },
+  );
 
   group('Support Chat tab', () {
     Future<GoRouter> pumpAt(
@@ -744,117 +774,129 @@ void main() {
       return router;
     }
 
-    testWidgets("Given the client navigation bar, when it is built, then it contains exactly Home, My Plan, Support Chat, Consultation", (tester) async {
-      await pumpAt(tester, AppRoutes.clientHome);
-      expect(ClientTab.values.map((tab) => tab.label), [
-        'Home',
-        'My Plan',
-        'Support Chat',
-        'Consultation',
-      ]);
-      for (final tab in ClientTab.values) {
-        expect(
-          find.byKey(ValueKey('client_tab_${tab.name}')),
-          findsOneWidget,
-          reason: tab.label,
-        );
-      }
-      expect(find.byKey(const ValueKey('client_tab_explore')), findsNothing);
-      expect(ClientTab.supportChat.icon, Icons.chat_bubble_outline_rounded);
-    });
+    testWidgets(
+      "Given the client navigation bar, when it is built, then it contains exactly Home, My Plan, Support Chat, Consultation",
+      (tester) async {
+        await pumpAt(tester, AppRoutes.clientHome);
+        expect(ClientTab.values.map((tab) => tab.label), [
+          'Home',
+          'My Plan',
+          'Support Chat',
+          'Consultation',
+        ]);
+        for (final tab in ClientTab.values) {
+          expect(
+            find.byKey(ValueKey('client_tab_${tab.name}')),
+            findsOneWidget,
+            reason: tab.label,
+          );
+        }
+        expect(find.byKey(const ValueKey('client_tab_explore')), findsNothing);
+        expect(ClientTab.supportChat.icon, Icons.chat_bubble_outline_rounded);
+      },
+    );
 
-    testWidgets("Given any client tab reached in any way, when it opens, then it shows no back arrow", (
-      tester,
-    ) async {
-      final router = await pumpAt(tester, AppRoutes.clientHome);
-      for (final tab in [...ClientTab.values.skip(1), ClientTab.home]) {
-        await tester.tap(find.byKey(ValueKey('client_tab_${tab.name}')));
+    testWidgets(
+      "Given any client tab reached in any way, when it opens, then it shows no back arrow",
+      (tester) async {
+        final router = await pumpAt(tester, AppRoutes.clientHome);
+        for (final tab in [...ClientTab.values.skip(1), ClientTab.home]) {
+          await tester.tap(find.byKey(ValueKey('client_tab_${tab.name}')));
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(TopBackButton.buttonKey),
+            findsNothing,
+            reason: tab.label,
+          );
+        }
+        // Explore is pushed from Home's Quick access, so it has one.
+        router.push(AppRoutes.clientExplore);
+        await tester.pumpAndSettle();
+        expect(find.byType(ClientExplorePage), findsOneWidget);
+        expect(find.byKey(TopBackButton.buttonKey), findsOneWidget);
+        await tester.tap(find.byKey(TopBackButton.buttonKey));
         await tester.pumpAndSettle();
         expect(
-          find.byKey(TopBackButton.buttonKey),
-          findsNothing,
-          reason: tab.label,
+          router.routeInformationProvider.value.uri.path,
+          AppRoutes.clientHome,
         );
-      }
-      // Explore is pushed from Home's Quick access, so it has one.
-      router.push(AppRoutes.clientExplore);
-      await tester.pumpAndSettle();
-      expect(find.byType(ClientExplorePage), findsOneWidget);
-      expect(find.byKey(TopBackButton.buttonKey), findsOneWidget);
-      await tester.tap(find.byKey(TopBackButton.buttonKey));
-      await tester.pumpAndSettle();
-      expect(
-        router.routeInformationProvider.value.uri.path,
-        AppRoutes.clientHome,
-      );
-    });
+      },
+    );
 
-    testWidgets("Given the Support Chat tab, when it opens, then it opens the client's own chat", (tester) async {
-      final router = await pumpAt(tester, AppRoutes.clientHome);
-      await tester.tap(find.byKey(const ValueKey('client_tab_supportChat')));
-      await tester.pumpAndSettle();
-      expect(
-        router.routeInformationProvider.value.uri.path,
-        '/client/support-chat',
-      );
-      expect(find.byType(ClientSupportChatPage), findsOneWidget);
-      expect(
-        tester
-            .widget<ClientSupportChatPage>(find.byType(ClientSupportChatPage))
-            .clientId,
-        'tab-client',
-      );
-      expect(find.text('Support Chat is coming soon'), findsNothing);
-      expect(find.byKey(const Key('client_chat_empty')), findsOneWidget);
-      expect(find.byKey(const Key('client_chat_input')), findsOneWidget);
-      expect(
-        tester
-            .widget<ClientBottomNavigation>(find.byType(ClientBottomNavigation))
-            .current,
-        ClientTab.supportChat,
-      );
-      // The other tabs still work from here.
-      await tester.tap(find.byKey(const ValueKey('client_tab_consultations')));
-      await tester.pumpAndSettle();
-      expect(find.byType(ClientConsultationsPage), findsOneWidget);
-    });
-
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets("Given chat and the navigation bar in ${mode.name} mode at 320px and 2x text, when they open, then they fit the screen", (
-        tester,
-      ) async {
-        tester.view.physicalSize = const Size(320, 720);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        await pumpAt(
-          tester,
-          AppRoutes.clientSupportChat,
-          mode: mode,
-          textScale: 2,
+    testWidgets(
+      "Given the Support Chat tab, when it opens, then it opens the client's own chat",
+      (tester) async {
+        final router = await pumpAt(tester, AppRoutes.clientHome);
+        await tester.tap(find.byKey(const ValueKey('client_tab_supportChat')));
+        await tester.pumpAndSettle();
+        expect(
+          router.routeInformationProvider.value.uri.path,
+          '/client/support-chat',
         );
-        expect(tester.takeException(), isNull);
         expect(find.byType(ClientSupportChatPage), findsOneWidget);
         expect(
-          Theme.of(tester.element(find.byKey(const Key('client_chat_input'))))
-              .brightness,
-          mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+          tester
+              .widget<ClientSupportChatPage>(find.byType(ClientSupportChatPage))
+              .clientId,
+          'tab-client',
         );
-        for (final tab in ClientTab.values) {
-          final rect = tester.getRect(
-            find.byKey(ValueKey('client_tab_${tab.name}')),
+        expect(find.text('Support Chat is coming soon'), findsNothing);
+        expect(find.byKey(const Key('client_chat_empty')), findsOneWidget);
+        expect(find.byKey(const Key('client_chat_input')), findsOneWidget);
+        expect(
+          tester
+              .widget<ClientBottomNavigation>(
+                find.byType(ClientBottomNavigation),
+              )
+              .current,
+          ClientTab.supportChat,
+        );
+        // The other tabs still work from here.
+        await tester.tap(
+          find.byKey(const ValueKey('client_tab_consultations')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(ClientConsultationsPage), findsOneWidget);
+      },
+    );
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets(
+        "Given chat and the navigation bar in ${mode.name} mode at 320px and 2x text, when they open, then they fit the screen",
+        (tester) async {
+          tester.view.physicalSize = const Size(320, 720);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          await pumpAt(
+            tester,
+            AppRoutes.clientSupportChat,
+            mode: mode,
+            textScale: 2,
           );
-          expect(rect.left, greaterThanOrEqualTo(0), reason: tab.label);
-          expect(rect.right, lessThanOrEqualTo(320), reason: tab.label);
-          expect(rect.height, greaterThanOrEqualTo(48), reason: tab.label);
-        }
-        final scrollable = find.byType(Scrollable);
-        if (scrollable.evaluate().isNotEmpty) {
-          await tester.fling(scrollable.first, const Offset(0, -800), 2000);
-          await tester.pumpAndSettle();
-        }
-        expect(tester.takeException(), isNull);
-      });
+          expect(tester.takeException(), isNull);
+          expect(find.byType(ClientSupportChatPage), findsOneWidget);
+          expect(
+            Theme.of(tester.element(find.byKey(const Key('client_chat_input'))))
+                .brightness,
+            mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+          );
+          for (final tab in ClientTab.values) {
+            final rect = tester.getRect(
+              find.byKey(ValueKey('client_tab_${tab.name}')),
+            );
+            expect(rect.left, greaterThanOrEqualTo(0), reason: tab.label);
+            expect(rect.right, lessThanOrEqualTo(320), reason: tab.label);
+            expect(rect.height, greaterThanOrEqualTo(48), reason: tab.label);
+          }
+          final scrollable = find.byType(Scrollable);
+          if (scrollable.evaluate().isNotEmpty) {
+            await tester.fling(scrollable.first, const Offset(0, -800), 2000);
+            await tester.pumpAndSettle();
+          }
+          expect(tester.takeException(), isNull);
+        },
+      );
     }
   });
 
@@ -921,198 +963,217 @@ void main() {
       ]);
     }
 
-    testWidgets("Given health overview cards, when they show, then four cards show real BMI and weight, and honest Sleep and Steps", (
-      tester,
-    ) async {
-      await pumpHome(tester);
-      for (final key in tileKeys) {
-        expect(find.byKey(key), findsOneWidget, reason: '$key');
-      }
-      // BMI and weight come from the recorded setup measurements.
-      expect(inTile(tileKeys[0], '25.0'), findsOneWidget);
-      expect(inTile(tileKeys[1], '64 kg'), findsOneWidget);
-      expect(inTile(tileKeys[1], 'Height 160 cm'), findsOneWidget);
-      // Sleep and Steps say they are not connected: no hours, no counts.
-      expectNotConnected(tester);
-      for (final key in tileKeys.skip(2)) {
-        final texts = tileTexts(tester, key).join(' ');
-        expect(texts, isNot(matches(RegExp(r'\d'))), reason: '$key');
-      }
-      expect(
-        find.descendant(
-          of: find.byKey(tileKeys[2]),
-          matching: find.byIcon(Icons.bedtime_outlined),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(tileKeys[3]),
-          matching: find.byIcon(Icons.directions_walk_rounded),
-        ),
-        findsOneWidget,
-      );
-      // Sleep and Steps do nothing when tapped (nothing to connect yet).
-      await tester.tap(find.byKey(tileKeys[2]));
-      await tester.pumpAndSettle();
-      expect(find.byType(ClientHomePage), findsOneWidget);
-      // BMI still opens the wellness page.
-      await tester.tap(find.byKey(tileKeys[0]));
-      await tester.pumpAndSettle();
-      expect(find.byType(ClientWellnessPage), findsOneWidget);
-    });
-
-    testWidgets("Given an unpaid client without measurements, when health overview shows, then it shows no invented values", (tester) async {
-      await pumpHome(tester, api: _ClientApi(paid: false), measured: false);
-      for (final key in tileKeys) {
-        expect(find.byKey(key), findsOneWidget, reason: '$key');
-      }
-      expect(tileTexts(tester, tileKeys[0]), ['BMI', '—', 'Not recorded yet']);
-      expect(tileTexts(tester, tileKeys[1]), [
-        'Weight',
-        '—',
-        'Not recorded yet',
-      ]);
-      expectNotConnected(tester);
-      expect(find.textContaining(' kg'), findsNothing);
-      // Without data the cards do not pretend to open anything.
-      await tester.tap(find.byKey(tileKeys[0]));
-      await tester.pumpAndSettle();
-      expect(find.byType(ClientHomePage), findsOneWidget);
-    });
-
-    testWidgets("Given submitted BMI measurements, when Home and Progress show, then both use the same measurements", (
-      tester,
-    ) async {
-      await pumpHome(
-        tester,
-        api: _ClientApi(
-          weights: [
-            {
-              'details': {'weight_kg': 70, 'height_cm': 175},
-              'recorded_at': '2026-03-01T04:00:00Z',
-            },
-          ],
-        ),
-      );
-      expect(inTile(tileKeys[0], '22.9'), findsOneWidget);
-      expect(inTile(tileKeys[1], '70 kg'), findsOneWidget);
-      expect(inTile(tileKeys[1], 'Height 175 cm'), findsOneWidget);
-
-      await tester.tap(find.byKey(tileKeys[0]));
-      await tester.pumpAndSettle();
-      expect(find.byType(ClientWellnessPage), findsOneWidget);
-      expect(find.text('22.9 kg/m²'), findsOneWidget);
-    });
-
-    testWidgets("Given the Home page, when it shows, then it keeps its sections without repeating Nutrition and Meals, which My Plan offers", (tester) async {
-      await pumpHome(tester);
-      final list = find.byType(Scrollable).first;
-      // Still on Home: onboarding, consultation, quick access, membership.
-      await tester.scrollUntilVisible(
-        find.byType(ClientOnboardingProgressCard),
-        200,
-        scrollable: list,
-      );
-      expect(find.byType(ClientOnboardingProgressCard), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.byType(ConsultationCard),
-        200,
-        scrollable: list,
-      );
-      expect(find.byType(ConsultationCard), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.byKey(ClientQuickAccessCarousel.carouselKey),
-        200,
-        scrollable: list,
-      );
-      await tester.scrollUntilVisible(
-        find.widgetWithText(SectionHeader, 'Membership'),
-        200,
-        scrollable: list,
-      );
-      expect(find.widgetWithText(SectionHeader, 'Membership'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('client_home_dietitians_link')),
-        200,
-        scrollable: list,
-      );
-      // No longer on Home.
-      for (final text in ['Your plan today', 'Nutrition', 'View nutrition']) {
-        expect(find.text(text), findsNothing, reason: text);
-      }
-      expect(find.byType(ClientMealsShortcut), findsNothing);
-
-      // My Plan has the diet plans, records and the Meals link.
-      await tester.tap(find.byKey(const ValueKey('client_tab_plan')));
-      await tester.pumpAndSettle();
-      expect(find.byType(ClientRecordsPage), findsOneWidget);
-      expect(find.text('Published diet plans'), findsOneWidget);
-      final meals = find.byKey(const Key('client_plan_meals_link'));
-      expect(meals, findsOneWidget);
-      await tester.ensureVisible(meals);
-      await tester.pumpAndSettle();
-      await tester.tap(meals.hitTestable());
-      await tester.pumpAndSettle();
-      expect(find.byType(ClientMealsPage), findsOneWidget);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      expect(find.byType(ClientRecordsPage), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Records'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Records'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets("Given health overview in ${mode.name} mode at 320px, when it opens, then it is a two-column grid", (tester) async {
-        tester.view.physicalSize = const Size(320, 900);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        await pumpHome(tester, mode: mode);
-        expect(tester.takeException(), isNull);
-        Rect rect(Key key) => tester.getRect(find.byKey(key));
-        expect(rect(tileKeys[0]).top, rect(tileKeys[1]).top);
-        expect(rect(tileKeys[2]).top, rect(tileKeys[3]).top);
-        expect(rect(tileKeys[2]).top, greaterThan(rect(tileKeys[0]).bottom));
+    testWidgets(
+      "Given health overview cards, when they show, then four cards show real BMI and weight, and honest Sleep and Steps",
+      (tester) async {
+        await pumpHome(tester);
         for (final key in tileKeys) {
-          expect(rect(key).right, lessThanOrEqualTo(320), reason: '$key');
+          expect(find.byKey(key), findsOneWidget, reason: '$key');
+        }
+        // BMI and weight come from the recorded setup measurements.
+        expect(inTile(tileKeys[0], '25.0'), findsOneWidget);
+        expect(inTile(tileKeys[1], '64 kg'), findsOneWidget);
+        expect(inTile(tileKeys[1], 'Height 160 cm'), findsOneWidget);
+        // Sleep and Steps say they are not connected: no hours, no counts.
+        expectNotConnected(tester);
+        for (final key in tileKeys.skip(2)) {
+          final texts = tileTexts(tester, key).join(' ');
+          expect(texts, isNot(matches(RegExp(r'\d'))), reason: '$key');
         }
         expect(
-          Theme.of(tester.element(find.byKey(tileKeys[2]))).brightness,
-          mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+          find.descendant(
+            of: find.byKey(tileKeys[2]),
+            matching: find.byIcon(Icons.bedtime_outlined),
+          ),
+          findsOneWidget,
         );
-      });
+        expect(
+          find.descendant(
+            of: find.byKey(tileKeys[3]),
+            matching: find.byIcon(Icons.directions_walk_rounded),
+          ),
+          findsOneWidget,
+        );
+        // Sleep and Steps do nothing when tapped (nothing to connect yet).
+        await tester.tap(find.byKey(tileKeys[2]));
+        await tester.pumpAndSettle();
+        expect(find.byType(ClientHomePage), findsOneWidget);
+        // BMI still opens the wellness page.
+        await tester.tap(find.byKey(tileKeys[0]));
+        await tester.pumpAndSettle();
+        expect(find.byType(ClientWellnessPage), findsOneWidget);
+      },
+    );
 
-      testWidgets("Given health overview in ${mode.name} mode at 320px and 2x text, when it opens, then it fits the screen", (
-        tester,
-      ) async {
-        tester.view.physicalSize = const Size(320, 900);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        Rect rect(Key key) => tester.getRect(find.byKey(key));
-        // 2x text: one column, nothing cut off or overflowing.
-        await pumpHome(tester, mode: mode, textScale: 2);
-        expect(tester.takeException(), isNull);
-        final list = find.byType(Scrollable).first;
+    testWidgets(
+      "Given an unpaid client without measurements, when health overview shows, then it shows no invented values",
+      (tester) async {
+        await pumpHome(tester, api: _ClientApi(paid: false), measured: false);
         for (final key in tileKeys) {
-          await tester.scrollUntilVisible(
-            find.byKey(key),
-            150,
-            scrollable: list,
-          );
-          expect(tester.takeException(), isNull, reason: '$key');
-          expect(rect(key).left, greaterThanOrEqualTo(0));
-          expect(rect(key).right, lessThanOrEqualTo(320));
+          expect(find.byKey(key), findsOneWidget, reason: '$key');
         }
-        expect(rect(tileKeys[1]).top, greaterThan(rect(tileKeys[0]).top));
+        expect(tileTexts(tester, tileKeys[0]), [
+          'BMI',
+          '—',
+          'Not recorded yet',
+        ]);
+        expect(tileTexts(tester, tileKeys[1]), [
+          'Weight',
+          '—',
+          'Not recorded yet',
+        ]);
         expectNotConnected(tester);
-      });
+        expect(find.textContaining(' kg'), findsNothing);
+        // Without data the cards do not pretend to open anything.
+        await tester.tap(find.byKey(tileKeys[0]));
+        await tester.pumpAndSettle();
+        expect(find.byType(ClientHomePage), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      "Given submitted BMI measurements, when Home and Progress show, then both use the same measurements",
+      (tester) async {
+        await pumpHome(
+          tester,
+          api: _ClientApi(
+            weights: [
+              {
+                'details': {'weight_kg': 70, 'height_cm': 175},
+                'recorded_at': '2026-03-01T04:00:00Z',
+              },
+            ],
+          ),
+        );
+        expect(inTile(tileKeys[0], '22.9'), findsOneWidget);
+        expect(inTile(tileKeys[1], '70 kg'), findsOneWidget);
+        expect(inTile(tileKeys[1], 'Height 175 cm'), findsOneWidget);
+
+        await tester.tap(find.byKey(tileKeys[0]));
+        await tester.pumpAndSettle();
+        expect(find.byType(ClientWellnessPage), findsOneWidget);
+        expect(find.text('22.9 kg/m²'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      "Given the Home page, when it shows, then it keeps its sections without repeating Nutrition and Meals, which My Plan offers",
+      (tester) async {
+        await pumpHome(tester);
+        final list = find.byType(Scrollable).first;
+        // Still on Home: onboarding, consultation, quick access, membership.
+        await tester.scrollUntilVisible(
+          find.byType(ClientOnboardingProgressCard),
+          200,
+          scrollable: list,
+        );
+        expect(find.byType(ClientOnboardingProgressCard), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.byType(ConsultationCard),
+          200,
+          scrollable: list,
+        );
+        expect(find.byType(ConsultationCard), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.byKey(ClientQuickAccessCarousel.carouselKey),
+          200,
+          scrollable: list,
+        );
+        await tester.scrollUntilVisible(
+          find.widgetWithText(SectionHeader, 'Membership'),
+          200,
+          scrollable: list,
+        );
+        expect(
+          find.widgetWithText(SectionHeader, 'Membership'),
+          findsOneWidget,
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('client_home_dietitians_link')),
+          200,
+          scrollable: list,
+        );
+        // No longer on Home.
+        for (final text in ['Your plan today', 'Nutrition', 'View nutrition']) {
+          expect(find.text(text), findsNothing, reason: text);
+        }
+        expect(find.byType(ClientMealsShortcut), findsNothing);
+
+        // My Plan has the diet plans, records and the Meals link.
+        await tester.tap(find.byKey(const ValueKey('client_tab_plan')));
+        await tester.pumpAndSettle();
+        expect(find.byType(ClientRecordsPage), findsOneWidget);
+        expect(find.text('Published diet plans'), findsOneWidget);
+        final meals = find.byKey(const Key('client_plan_meals_link'));
+        expect(meals, findsOneWidget);
+        await tester.ensureVisible(meals);
+        await tester.pumpAndSettle();
+        await tester.tap(meals.hitTestable());
+        await tester.pumpAndSettle();
+        expect(find.byType(ClientMealsPage), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.byType(ClientRecordsPage), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Records'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Records'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets(
+        "Given health overview in ${mode.name} mode at 320px, when it opens, then it is a two-column grid",
+        (tester) async {
+          tester.view.physicalSize = const Size(320, 900);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          await pumpHome(tester, mode: mode);
+          expect(tester.takeException(), isNull);
+          Rect rect(Key key) => tester.getRect(find.byKey(key));
+          expect(rect(tileKeys[0]).top, rect(tileKeys[1]).top);
+          expect(rect(tileKeys[2]).top, rect(tileKeys[3]).top);
+          expect(rect(tileKeys[2]).top, greaterThan(rect(tileKeys[0]).bottom));
+          for (final key in tileKeys) {
+            expect(rect(key).right, lessThanOrEqualTo(320), reason: '$key');
+          }
+          expect(
+            Theme.of(tester.element(find.byKey(tileKeys[2]))).brightness,
+            mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+          );
+        },
+      );
+
+      testWidgets(
+        "Given health overview in ${mode.name} mode at 320px and 2x text, when it opens, then it fits the screen",
+        (tester) async {
+          tester.view.physicalSize = const Size(320, 900);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          Rect rect(Key key) => tester.getRect(find.byKey(key));
+          // 2x text: one column, nothing cut off or overflowing.
+          await pumpHome(tester, mode: mode, textScale: 2);
+          expect(tester.takeException(), isNull);
+          final list = find.byType(Scrollable).first;
+          for (final key in tileKeys) {
+            await tester.scrollUntilVisible(
+              find.byKey(key),
+              150,
+              scrollable: list,
+            );
+            expect(tester.takeException(), isNull, reason: '$key');
+            expect(rect(key).left, greaterThanOrEqualTo(0));
+            expect(rect(key).right, lessThanOrEqualTo(320));
+          }
+          expect(rect(tileKeys[1]).top, greaterThan(rect(tileKeys[0]).top));
+          expectNotConnected(tester);
+        },
+      );
     }
   });
 }

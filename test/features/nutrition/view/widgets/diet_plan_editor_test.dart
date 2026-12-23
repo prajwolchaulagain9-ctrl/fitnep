@@ -349,121 +349,123 @@ void main() {
     },
   );
 
-  testWidgets("Given a saved food, when it is added, then the plan reference unit is kept", (
-    tester,
-  ) async {
-    final plan = {
-      'title': 'Test plan',
-      'description': 'Serving-based version',
-      'food_items': [
-        {
-          'food_id': 'chiura-taichin',
-          'name': _name,
-          'unit': 'serving',
-          'amount': 1.5,
-          'nutrition': {
-            'standard_portion_size': 1,
-            'calories_kcal': 100,
-            'protein_g': 2,
-            'carbohydrates_g': 22,
-            'fat_g': 0,
-          },
-        },
-      ],
-    };
-    await _openEditor(
-      tester,
-      theme: AppTheme.light,
-      size: const Size(420, 850),
-      api: _CatalogueApi(),
-      plan: plan,
-      onSave: (_) async => null,
-    );
-    await tester.tap(find.text('Add food'));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(FoodCataloguePicker),
-        matching: find.text(_name),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('serving'), findsOneWidget);
-    await tester.tap(find.text('Use amount'));
-    await tester.pumpAndSettle();
-    expect(find.text('1 serving'), findsOneWidget);
-  });
-
-  testWidgets("Given portions grouped by day, when a legacy portion joins a meal, then the portion joins the meal", (
-    tester,
-  ) async {
-    final submissions = <Map<String, dynamic>>[];
-    await _openEditor(
-      tester,
-      theme: AppTheme.light,
-      size: const Size(420, 850),
-      api: _CatalogueApi(),
-      plan: {
+  testWidgets(
+    "Given a saved food, when it is added, then the plan reference unit is kept",
+    (tester) async {
+      final plan = {
         'title': 'Test plan',
-        'description': 'Food portions across two days',
+        'description': 'Serving-based version',
         'food_items': [
-          {
-            'food_id': 'dal-cooked',
-            'name': 'Dal',
-            'unit': 'g',
-            'amount': 120,
-            'slot': {'day': 2, 'meal': 'dinner'},
-          },
           {
             'food_id': 'chiura-taichin',
             'name': _name,
-            'unit': 'g',
-            'amount': 150,
+            'unit': 'serving',
+            'amount': 1.5,
+            'nutrition': {
+              'standard_portion_size': 1,
+              'calories_kcal': 100,
+              'protein_g': 2,
+              'carbohydrates_g': 22,
+              'fat_g': 0,
+            },
           },
         ],
-      },
-      onSave: (data) async {
-        submissions.add(data);
-        return null;
-      },
-    );
-    Future<void> tap(Finder finder) async {
-      await tester.ensureVisible(finder);
-      await tester.tap(finder);
+      };
+      await _openEditor(
+        tester,
+        theme: AppTheme.light,
+        size: const Size(420, 850),
+        api: _CatalogueApi(),
+        plan: plan,
+        onSave: (_) async => null,
+      );
+      await tester.tap(find.text('Add food'));
       await tester.pumpAndSettle();
-    }
+      await tester.tap(
+        find.descendant(
+          of: find.byType(FoodCataloguePicker),
+          matching: find.text(_name),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('serving'), findsOneWidget);
+      await tester.tap(find.text('Use amount'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 serving'), findsOneWidget);
+    },
+  );
 
-    expect(find.text('Unscheduled'), findsOneWidget);
-    expect(find.text('Dinner'), findsOneWidget);
-    await tap(find.text(_name));
-    await tap(find.byType(DropdownButtonFormField<int>));
-    await tap(find.text('Day 1').last);
-    await tap(find.text('Use amount'));
-    expect(find.text('Choose a meal.'), findsOneWidget);
-    await tap(find.text('Meal'));
-    await tap(find.text('Lunch').last);
-    await tap(find.text('Use amount'));
+  testWidgets(
+    "Given portions grouped by day, when a legacy portion joins a meal, then the portion joins the meal",
+    (tester) async {
+      final submissions = <Map<String, dynamic>>[];
+      await _openEditor(
+        tester,
+        theme: AppTheme.light,
+        size: const Size(420, 850),
+        api: _CatalogueApi(),
+        plan: {
+          'title': 'Test plan',
+          'description': 'Food portions across two days',
+          'food_items': [
+            {
+              'food_id': 'dal-cooked',
+              'name': 'Dal',
+              'unit': 'g',
+              'amount': 120,
+              'slot': {'day': 2, 'meal': 'dinner'},
+            },
+            {
+              'food_id': 'chiura-taichin',
+              'name': _name,
+              'unit': 'g',
+              'amount': 150,
+            },
+          ],
+        },
+        onSave: (data) async {
+          submissions.add(data);
+          return null;
+        },
+      );
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
 
-    expect(find.text('Unscheduled'), findsNothing);
-    expect(find.text('Lunch'), findsOneWidget);
-    expect(
-      tester.getTopLeft(find.text('Day 1')).dy,
-      lessThan(tester.getTopLeft(find.text('Day 2')).dy),
-    );
-    await tap(find.text('Save plan'));
-    expect(submissions.single['food_items'], [
-      {
-        'food_id': 'dal-cooked',
-        'amount': 120.0,
-        'slot': {'day': 2, 'meal': 'dinner'},
-      },
-      {
-        'food_id': 'chiura-taichin',
-        'amount': 150.0,
-        'slot': {'day': 1, 'meal': 'lunch'},
-      },
-    ]);
-  });
+      expect(find.text('Unscheduled'), findsOneWidget);
+      expect(find.text('Dinner'), findsOneWidget);
+      await tap(find.text(_name));
+      await tap(find.byType(DropdownButtonFormField<int>));
+      await tap(find.text('Day 1').last);
+      await tap(find.text('Use amount'));
+      expect(find.text('Choose a meal.'), findsOneWidget);
+      await tap(find.text('Meal'));
+      await tap(find.text('Lunch').last);
+      await tap(find.text('Use amount'));
+
+      expect(find.text('Unscheduled'), findsNothing);
+      expect(find.text('Lunch'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Day 1')).dy,
+        lessThan(tester.getTopLeft(find.text('Day 2')).dy),
+      );
+      await tap(find.text('Save plan'));
+      expect(submissions.single['food_items'], [
+        {
+          'food_id': 'dal-cooked',
+          'amount': 120.0,
+          'slot': {'day': 2, 'meal': 'dinner'},
+        },
+        {
+          'food_id': 'chiura-taichin',
+          'amount': 150.0,
+          'slot': {'day': 1, 'meal': 'lunch'},
+        },
+      ]);
+    },
+  );
 
   testWidgets(
     "Given a short phone with the keyboard open, when the food picker opens, then it scrolls",
@@ -520,59 +522,60 @@ void main() {
     },
   );
 
-  testWidgets("Given the no-results state, when the user adds a labelled custom food, then the custom food is added", (
-    tester,
-  ) async {
-    final api = _CatalogueApi();
-    await _openEditor(
-      tester,
-      theme: AppTheme.dark,
-      size: const Size(360, 690),
-      api: api,
-      onSave: (_) async => null,
-    );
-    await tester.ensureVisible(find.text('Add food'));
-    await tester.tap(find.text('Add food'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Search foods'),
-      'Berry smoothie',
-    );
-    await tester.pump(const Duration(milliseconds: 260));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Add custom food'));
-    await tester.pumpAndSettle();
-    expect(
-      find.widgetWithText(TextFormField, 'Berry smoothie'),
-      findsOneWidget,
-    );
-    final fields = {
-      'Standard portion size': '200',
-      'Calories (kcal)': '150',
-      'Protein (g)': '7',
-      'Carbs (g)': '12',
-      'Fat (g)': '5',
-      'Allergens (comma-separated)': 'milk',
-    };
-    for (final field in fields.entries) {
-      final input = find.widgetWithText(TextFormField, field.key);
-      await tester.ensureVisible(input);
-      await tester.enterText(input, field.value);
+  testWidgets(
+    "Given the no-results state, when the user adds a labelled custom food, then the custom food is added",
+    (tester) async {
+      final api = _CatalogueApi();
+      await _openEditor(
+        tester,
+        theme: AppTheme.dark,
+        size: const Size(360, 690),
+        api: api,
+        onSave: (_) async => null,
+      );
+      await tester.ensureVisible(find.text('Add food'));
+      await tester.tap(find.text('Add food'));
       await tester.pumpAndSettle();
-    }
-    await tester.tap(find.text('Save custom food'));
-    await tester.pumpAndSettle();
-    expect(api.customFood, containsPair('standard_portion_size', 200.0));
-    expect(api.customFood, containsPair('allergen_tags', ['milk']));
-    expect(find.text('Custom'), findsOneWidget);
-    expect(find.text('Allergens: milk'), findsOneWidget);
-    await tester.tap(find.widgetWithText(ListTile, 'Berry smoothie'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Use amount'));
-    await tester.pumpAndSettle();
-    expect(find.text('200 g · Custom'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search foods'),
+        'Berry smoothie',
+      );
+      await tester.pump(const Duration(milliseconds: 260));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add custom food'));
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(TextFormField, 'Berry smoothie'),
+        findsOneWidget,
+      );
+      final fields = {
+        'Standard portion size': '200',
+        'Calories (kcal)': '150',
+        'Protein (g)': '7',
+        'Carbs (g)': '12',
+        'Fat (g)': '5',
+        'Allergens (comma-separated)': 'milk',
+      };
+      for (final field in fields.entries) {
+        final input = find.widgetWithText(TextFormField, field.key);
+        await tester.ensureVisible(input);
+        await tester.enterText(input, field.value);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('Save custom food'));
+      await tester.pumpAndSettle();
+      expect(api.customFood, containsPair('standard_portion_size', 200.0));
+      expect(api.customFood, containsPair('allergen_tags', ['milk']));
+      expect(find.text('Custom'), findsOneWidget);
+      expect(find.text('Allergens: milk'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ListTile, 'Berry smoothie'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use amount'));
+      await tester.pumpAndSettle();
+      expect(find.text('200 g · Custom'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     "Given the food picker on mobile, when the user searches, previews the reference portion, and saves a chosen amount, then the chosen amount is saved",
@@ -666,471 +669,478 @@ void main() {
     },
   );
 
-  testWidgets("Given a day-wise plan, when the user edits it and saves added days and meals, then the added days and meals are saved", (
-    tester,
-  ) async {
-    final submissions = <Map<String, dynamic>>[];
-    const reference = {
-      'food_id': 'chiura-taichin',
-      'name': _name,
-      'unit': 'g',
-      'nutrition': {
-        'standard_portion_size': 100,
-        'calories_kcal': 360,
-        'protein_g': 7.68,
-        'carbohydrates_g': 77.9,
-        'fat_g': 1.94,
-      },
-    };
-    await _openEditor(
-      tester,
-      theme: AppTheme.light,
-      size: const Size(400, 800),
-      api: _CatalogueApi(),
-      plan: {
-        'title': 'Structured plan',
-        'description': 'General guidance.',
-        'days': [
-          {
-            'meals': [
-              {
-                'title': 'Breakfast',
-                'note': 'Warm water first',
-                'items': [
-                  {...reference, 'amount': 50},
-                ],
-              },
-              {
-                'title': 'Snack',
-                'items': [
-                  {...reference, 'amount': 25},
-                ],
-              },
-            ],
-          },
-        ],
-      },
-      onSave: (data) async {
-        submissions.add(data);
-        return null;
-      },
-    );
-    expect(find.text('Plan day · Day 1'), findsOneWidget);
-    expect(find.text('Warm water first'), findsOneWidget);
-    expect(find.text('180 kcal'), findsOneWidget);
-    expect(find.text('270 kcal'), findsOneWidget);
-    await _selectScheduleOption(tester, 'Meal', 'Snack');
-    expect(find.text('180 kcal'), findsNothing);
-    expect(find.text('90 kcal'), findsOneWidget);
-    expect(find.text('270 kcal'), findsOneWidget);
+  testWidgets(
+    "Given a day-wise plan, when the user edits it and saves added days and meals, then the added days and meals are saved",
+    (tester) async {
+      final submissions = <Map<String, dynamic>>[];
+      const reference = {
+        'food_id': 'chiura-taichin',
+        'name': _name,
+        'unit': 'g',
+        'nutrition': {
+          'standard_portion_size': 100,
+          'calories_kcal': 360,
+          'protein_g': 7.68,
+          'carbohydrates_g': 77.9,
+          'fat_g': 1.94,
+        },
+      };
+      await _openEditor(
+        tester,
+        theme: AppTheme.light,
+        size: const Size(400, 800),
+        api: _CatalogueApi(),
+        plan: {
+          'title': 'Structured plan',
+          'description': 'General guidance.',
+          'days': [
+            {
+              'meals': [
+                {
+                  'title': 'Breakfast',
+                  'note': 'Warm water first',
+                  'items': [
+                    {...reference, 'amount': 50},
+                  ],
+                },
+                {
+                  'title': 'Snack',
+                  'items': [
+                    {...reference, 'amount': 25},
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        onSave: (data) async {
+          submissions.add(data);
+          return null;
+        },
+      );
+      expect(find.text('Plan day · Day 1'), findsOneWidget);
+      expect(find.text('Warm water first'), findsOneWidget);
+      expect(find.text('180 kcal'), findsOneWidget);
+      expect(find.text('270 kcal'), findsOneWidget);
+      await _selectScheduleOption(tester, 'Meal', 'Snack');
+      expect(find.text('180 kcal'), findsNothing);
+      expect(find.text('90 kcal'), findsOneWidget);
+      expect(find.text('270 kcal'), findsOneWidget);
 
-    final add = find.byTooltip('Add days');
-    await tester.ensureVisible(add);
-    await tester.tap(add);
-    await tester.pumpAndSettle();
-    final count = find.widgetWithText(TextFormField, 'Number of days');
-    final addDays = find.widgetWithText(FilledButton, 'Add days');
-    await tester.enterText(count, '60');
-    await tester.tap(addDays);
-    await tester.pumpAndSettle();
-    expect(find.text('Enter 1 to 59.'), findsOneWidget);
-    await tester.enterText(count, '2');
-    await tester.tap(addDays);
-    await tester.pumpAndSettle();
-    expect(find.text('Plan day · Day 2'), findsOneWidget);
-    await _selectScheduleOption(tester, 'Plan day', 'Day 3');
-    await tester.ensureVisible(find.byTooltip('Remove day 3'));
-    await tester.tap(find.byTooltip('Remove day 3'));
-    await tester.pumpAndSettle();
-    expect(find.text('Plan day · Day 2'), findsOneWidget);
-    expect(find.text('270 kcal'), findsNothing);
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Meal name').last,
-      'Lunch',
-    );
-    await tester.ensureVisible(find.text('Add meal'));
-    await tester.tap(find.text('Add meal'));
-    await tester.pumpAndSettle();
-    await _selectScheduleOption(tester, 'Plan day', 'Day 1');
-    await tester.tap(find.text('Save plan'));
-    await tester.pumpAndSettle();
-    expect(find.text('Enter a name for meal 2 on day 2.'), findsOneWidget);
-    expect(submissions, isEmpty);
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Meal name'),
-      'Dinner',
-    );
-    await _selectScheduleOption(tester, 'Meal', 'Lunch');
-    expect(find.widgetWithText(TextFormField, 'Lunch'), findsWidgets);
-    await _selectScheduleOption(tester, 'Plan day', 'Day 1');
-    expect(find.text('Warm water first'), findsOneWidget);
-    await tester.ensureVisible(find.text('Save plan'));
-    await tester.tap(find.text('Save plan'));
-    await tester.pumpAndSettle();
-
-    expect(submissions.single['days'], [
-      {
-        'meals': [
-          {
-            'title': 'Breakfast',
-            'reminder_id': 'meal-0',
-            'note': 'Warm water first',
-            'items': [
-              {'food_id': 'chiura-taichin', 'amount': 50.0},
-            ],
-          },
-          {
-            'title': 'Snack',
-            'reminder_id': 'meal-1',
-            'items': [
-              {'food_id': 'chiura-taichin', 'amount': 25.0},
-            ],
-          },
-        ],
-      },
-      {
-        'meals': [
-          {
-            'title': 'Lunch',
-            'reminder_id': startsWith('meal-'),
-            'items': <Map<String, Object>>[],
-          },
-          {
-            'title': 'Dinner',
-            'reminder_id': startsWith('meal-'),
-            'items': <Map<String, Object>>[],
-          },
-        ],
-      },
-    ]);
-    expect(find.byType(DietPlanEditor), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets("Given an exact text quantity, when the user enters and trims it, then it is saved", (tester) async {
-    final submissions = <Map<String, dynamic>>[];
-    await _openEditor(
-      tester,
-      theme: AppTheme.light,
-      size: const Size(400, 800),
-      api: _CatalogueApi(),
-      onSave: (data) async {
-        submissions.add(data);
-        return null;
-      },
-    );
-    await tester.tap(find.text('Day-wise meals'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Plan title'),
-      'Text quantities',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Diet plan'),
-      'Exact serving guidance.',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Meal name'),
-      'Snack',
-    );
-    await tester.ensureVisible(find.text('Add food'));
-    await tester.tap(find.text('Add food'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(_name));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Free text'));
-    await tester.pumpAndSettle();
-    final quantity = find.widgetWithText(TextFormField, 'Quantity');
-    expect(quantity, findsOneWidget);
-    await tester.enterText(quantity, '   ');
-    await tester.tap(find.text('Use amount'));
-    await tester.pumpAndSettle();
-    expect(find.text('Enter a quantity.'), findsOneWidget);
-
-    await tester.enterText(quantity, '  2–3 pcs  ');
-    await tester.tap(find.text('Use amount'));
-    await tester.pumpAndSettle();
-    expect(find.text('2–3 pcs'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('Save plan'));
-    await tester.tap(find.text('Save plan'));
-    await tester.pumpAndSettle();
-    expect(submissions.single['days'], [
-      {
-        'meals': [
-          {
-            'title': 'Snack',
-            'reminder_id': startsWith('meal-'),
-            'items': [
-              {'food_id': 'chiura-taichin', 'amount_text': '2–3 pcs'},
-            ],
-          },
-        ],
-      },
-    ]);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets("Given a saved text quantity, when it reopens, then it is preserved untouched", (
-    tester,
-  ) async {
-    final submissions = <Map<String, dynamic>>[];
-    await _openEditor(
-      tester,
-      theme: AppTheme.light,
-      size: const Size(400, 800),
-      api: _CatalogueApi(),
-      plan: {
-        'title': 'Structured plan',
-        'description': 'General guidance.',
-        'days': [
-          {
-            'meals': [
-              {
-                'title': 'Breakfast',
-                'items': [
-                  {
-                    'food_id': 'chiura-taichin',
-                    'name': _name,
-                    'unit': 'g',
-                    'amount_text': '50–60 gms',
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-      onSave: (data) async {
-        submissions.add(data);
-        return null;
-      },
-    );
-    await tester.ensureVisible(find.text('50–60 gms'));
-    await tester.tap(find.text('50–60 gms'));
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextFormField, '50–60 gms'), findsOneWidget);
-
-    await tester.tap(find.text('Use amount'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Save plan'));
-    await tester.tap(find.text('Save plan'));
-    await tester.pumpAndSettle();
-
-    final items =
-        (submissions.single['days'] as List).single['meals'][0]['items'];
-    expect(items, [
-      {'food_id': 'chiura-taichin', 'amount_text': '50–60 gms'},
-    ]);
-    expect(items.single, isNot(contains('amount')));
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets("Given a text quantity, when the user switches to an amount, then the amount replaces the text quantity", (
-    tester,
-  ) async {
-    final submissions = <Map<String, dynamic>>[];
-    await _openEditor(
-      tester,
-      theme: AppTheme.light,
-      size: const Size(400, 800),
-      api: _CatalogueApi(),
-      plan: {
-        'title': 'Structured plan',
-        'description': 'General guidance.',
-        'days': [
-          {
-            'meals': [
-              {
-                'title': 'Breakfast',
-                'items': [
-                  {
-                    'food_id': 'chiura-taichin',
-                    'name': _name,
-                    'unit': 'g',
-                    'amount_text': '50–60 gms',
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-      onSave: (data) async {
-        submissions.add(data);
-        return null;
-      },
-    );
-    await tester.ensureVisible(find.text('50–60 gms'));
-    await tester.tap(find.text('50–60 gms'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Amount'));
-    await tester.pumpAndSettle();
-    final amount = find.widgetWithText(TextFormField, 'Assigned amount');
-    expect(amount, findsOneWidget);
-    await tester.enterText(amount, '120');
-    await tester.tap(find.text('Use amount'));
-    await tester.pumpAndSettle();
-    expect(find.text('120 g'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('Save plan'));
-    await tester.tap(find.text('Save plan'));
-    await tester.pumpAndSettle();
-    final items =
-        (submissions.single['days'] as List).single['meals'][0]['items'];
-    expect(items, [
-      {'food_id': 'chiura-taichin', 'amount': 120.0},
-    ]);
-    expect(items.single, isNot(contains('amount_text')));
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets("Given plan entries, when the user browses, renames, and reorders them, then each entry changes independently", (
-    tester,
-  ) async {
-    final submissions = <Map<String, dynamic>>[];
-    await _openEditor(
-      tester,
-      theme: AppTheme.light,
-      size: const Size(360, 760),
-      api: _CatalogueApi(),
-      plan: {
-        'title': 'Ordered plan',
-        'description': 'Order matters.',
-        'days': [
-          {
-            'meals': [
-              {
-                'title': 'Breakfast',
-                'items': [
-                  {
-                    'food_id': 'chiura-taichin',
-                    'name': _name,
-                    'unit': 'g',
-                    'amount': 50,
-                  },
-                  {
-                    'food_id': 'bhat-cooked',
-                    'name': 'Bhat (cooked rice)',
-                    'unit': 'g',
-                    'amount': 150,
-                  },
-                ],
-              },
-              {'title': 'Lunch', 'note': 'Serve warm.', 'items': <Object>[]},
-            ],
-          },
-          {
-            'meals': [
-              {'title': 'Dinner', 'items': <Object>[]},
-            ],
-          },
-        ],
-      },
-      onSave: (data) async {
-        submissions.add(data);
-        return null;
-      },
-    );
-
-    Future<void> tap(Finder button) async {
-      await tester.ensureVisible(button);
-      await tester.tap(button);
+      final add = find.byTooltip('Add days');
+      await tester.ensureVisible(add);
+      await tester.tap(add);
       await tester.pumpAndSettle();
-    }
+      final count = find.widgetWithText(TextFormField, 'Number of days');
+      final addDays = find.widgetWithText(FilledButton, 'Add days');
+      await tester.enterText(count, '60');
+      await tester.tap(addDays);
+      await tester.pumpAndSettle();
+      expect(find.text('Enter 1 to 59.'), findsOneWidget);
+      await tester.enterText(count, '2');
+      await tester.tap(addDays);
+      await tester.pumpAndSettle();
+      expect(find.text('Plan day · Day 2'), findsOneWidget);
+      await _selectScheduleOption(tester, 'Plan day', 'Day 3');
+      await tester.ensureVisible(find.byTooltip('Remove day 3'));
+      await tester.tap(find.byTooltip('Remove day 3'));
+      await tester.pumpAndSettle();
+      expect(find.text('Plan day · Day 2'), findsOneWidget);
+      expect(find.text('270 kcal'), findsNothing);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Meal name').last,
+        'Lunch',
+      );
+      await tester.ensureVisible(find.text('Add meal'));
+      await tester.tap(find.text('Add meal'));
+      await tester.pumpAndSettle();
+      await _selectScheduleOption(tester, 'Plan day', 'Day 1');
+      await tester.tap(find.text('Save plan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a name for meal 2 on day 2.'), findsOneWidget);
+      expect(submissions, isEmpty);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Meal name'),
+        'Dinner',
+      );
+      await _selectScheduleOption(tester, 'Meal', 'Lunch');
+      expect(find.widgetWithText(TextFormField, 'Lunch'), findsWidgets);
+      await _selectScheduleOption(tester, 'Plan day', 'Day 1');
+      expect(find.text('Warm water first'), findsOneWidget);
+      await tester.ensureVisible(find.text('Save plan'));
+      await tester.tap(find.text('Save plan'));
+      await tester.pumpAndSettle();
 
-    final mealSelector = find.byKey(const ValueKey('Meal'));
-    final mealName = find.widgetWithText(TextFormField, 'Meal name');
-    void expectMeal(String name) {
+      expect(submissions.single['days'], [
+        {
+          'meals': [
+            {
+              'title': 'Breakfast',
+              'reminder_id': 'meal-0',
+              'note': 'Warm water first',
+              'items': [
+                {'food_id': 'chiura-taichin', 'amount': 50.0},
+              ],
+            },
+            {
+              'title': 'Snack',
+              'reminder_id': 'meal-1',
+              'items': [
+                {'food_id': 'chiura-taichin', 'amount': 25.0},
+              ],
+            },
+          ],
+        },
+        {
+          'meals': [
+            {
+              'title': 'Lunch',
+              'reminder_id': startsWith('meal-'),
+              'items': <Map<String, Object>>[],
+            },
+            {
+              'title': 'Dinner',
+              'reminder_id': startsWith('meal-'),
+              'items': <Map<String, Object>>[],
+            },
+          ],
+        },
+      ]);
+      expect(find.byType(DietPlanEditor), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    "Given an exact text quantity, when the user enters and trims it, then it is saved",
+    (tester) async {
+      final submissions = <Map<String, dynamic>>[];
+      await _openEditor(
+        tester,
+        theme: AppTheme.light,
+        size: const Size(400, 800),
+        api: _CatalogueApi(),
+        onSave: (data) async {
+          submissions.add(data);
+          return null;
+        },
+      );
+      await tester.tap(find.text('Day-wise meals'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Plan title'),
+        'Text quantities',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Diet plan'),
+        'Exact serving guidance.',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Meal name'),
+        'Snack',
+      );
+      await tester.ensureVisible(find.text('Add food'));
+      await tester.tap(find.text('Add food'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_name));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Free text'));
+      await tester.pumpAndSettle();
+      final quantity = find.widgetWithText(TextFormField, 'Quantity');
+      expect(quantity, findsOneWidget);
+      await tester.enterText(quantity, '   ');
+      await tester.tap(find.text('Use amount'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a quantity.'), findsOneWidget);
+
+      await tester.enterText(quantity, '  2–3 pcs  ');
+      await tester.tap(find.text('Use amount'));
+      await tester.pumpAndSettle();
+      expect(find.text('2–3 pcs'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Save plan'));
+      await tester.tap(find.text('Save plan'));
+      await tester.pumpAndSettle();
+      expect(submissions.single['days'], [
+        {
+          'meals': [
+            {
+              'title': 'Snack',
+              'reminder_id': startsWith('meal-'),
+              'items': [
+                {'food_id': 'chiura-taichin', 'amount_text': '2–3 pcs'},
+              ],
+            },
+          ],
+        },
+      ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    "Given a saved text quantity, when it reopens, then it is preserved untouched",
+    (tester) async {
+      final submissions = <Map<String, dynamic>>[];
+      await _openEditor(
+        tester,
+        theme: AppTheme.light,
+        size: const Size(400, 800),
+        api: _CatalogueApi(),
+        plan: {
+          'title': 'Structured plan',
+          'description': 'General guidance.',
+          'days': [
+            {
+              'meals': [
+                {
+                  'title': 'Breakfast',
+                  'items': [
+                    {
+                      'food_id': 'chiura-taichin',
+                      'name': _name,
+                      'unit': 'g',
+                      'amount_text': '50–60 gms',
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        onSave: (data) async {
+          submissions.add(data);
+          return null;
+        },
+      );
+      await tester.ensureVisible(find.text('50–60 gms'));
+      await tester.tap(find.text('50–60 gms'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextFormField, '50–60 gms'), findsOneWidget);
+
+      await tester.tap(find.text('Use amount'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Save plan'));
+      await tester.tap(find.text('Save plan'));
+      await tester.pumpAndSettle();
+
+      final items =
+          (submissions.single['days'] as List).single['meals'][0]['items'];
+      expect(items, [
+        {'food_id': 'chiura-taichin', 'amount_text': '50–60 gms'},
+      ]);
+      expect(items.single, isNot(contains('amount')));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    "Given a text quantity, when the user switches to an amount, then the amount replaces the text quantity",
+    (tester) async {
+      final submissions = <Map<String, dynamic>>[];
+      await _openEditor(
+        tester,
+        theme: AppTheme.light,
+        size: const Size(400, 800),
+        api: _CatalogueApi(),
+        plan: {
+          'title': 'Structured plan',
+          'description': 'General guidance.',
+          'days': [
+            {
+              'meals': [
+                {
+                  'title': 'Breakfast',
+                  'items': [
+                    {
+                      'food_id': 'chiura-taichin',
+                      'name': _name,
+                      'unit': 'g',
+                      'amount_text': '50–60 gms',
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        onSave: (data) async {
+          submissions.add(data);
+          return null;
+        },
+      );
+      await tester.ensureVisible(find.text('50–60 gms'));
+      await tester.tap(find.text('50–60 gms'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Amount'));
+      await tester.pumpAndSettle();
+      final amount = find.widgetWithText(TextFormField, 'Assigned amount');
+      expect(amount, findsOneWidget);
+      await tester.enterText(amount, '120');
+      await tester.tap(find.text('Use amount'));
+      await tester.pumpAndSettle();
+      expect(find.text('120 g'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Save plan'));
+      await tester.tap(find.text('Save plan'));
+      await tester.pumpAndSettle();
+      final items =
+          (submissions.single['days'] as List).single['meals'][0]['items'];
+      expect(items, [
+        {'food_id': 'chiura-taichin', 'amount': 120.0},
+      ]);
+      expect(items.single, isNot(contains('amount_text')));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    "Given plan entries, when the user browses, renames, and reorders them, then each entry changes independently",
+    (tester) async {
+      final submissions = <Map<String, dynamic>>[];
+      await _openEditor(
+        tester,
+        theme: AppTheme.light,
+        size: const Size(360, 760),
+        api: _CatalogueApi(),
+        plan: {
+          'title': 'Ordered plan',
+          'description': 'Order matters.',
+          'days': [
+            {
+              'meals': [
+                {
+                  'title': 'Breakfast',
+                  'items': [
+                    {
+                      'food_id': 'chiura-taichin',
+                      'name': _name,
+                      'unit': 'g',
+                      'amount': 50,
+                    },
+                    {
+                      'food_id': 'bhat-cooked',
+                      'name': 'Bhat (cooked rice)',
+                      'unit': 'g',
+                      'amount': 150,
+                    },
+                  ],
+                },
+                {'title': 'Lunch', 'note': 'Serve warm.', 'items': <Object>[]},
+              ],
+            },
+            {
+              'meals': [
+                {'title': 'Dinner', 'items': <Object>[]},
+              ],
+            },
+          ],
+        },
+        onSave: (data) async {
+          submissions.add(data);
+          return null;
+        },
+      );
+
+      Future<void> tap(Finder button) async {
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
+      final mealSelector = find.byKey(const ValueKey('Meal'));
+      final mealName = find.widgetWithText(TextFormField, 'Meal name');
+      void expectMeal(String name) {
+        expect(
+          find.descendant(of: mealSelector, matching: find.text(name)),
+          findsOneWidget,
+        );
+        expect(tester.widget<TextFormField>(mealName).controller!.text, name);
+      }
+
+      expectMeal('Breakfast');
+      expect(find.text(_name), findsOneWidget);
+      await tap(find.byTooltip('Next meal'));
+      expectMeal('Lunch');
+      expect(find.text('Serve warm.'), findsOneWidget);
+      expect(find.text(_name), findsNothing);
+      await tester.ensureVisible(mealName);
+      await tester.enterText(mealName, 'Midday meal');
+      await tester.pumpAndSettle();
+      expectMeal('Midday meal');
+      await tap(find.byTooltip('Previous meal'));
+      expectMeal('Breakfast');
+      expect(find.text(_name), findsOneWidget);
+      await tap(find.byTooltip('Next meal'));
+      expectMeal('Midday meal');
+
+      await _selectScheduleOption(tester, 'Plan day', 'Day 2');
+      expectMeal('Dinner');
+      await _selectScheduleOption(tester, 'Plan day', 'Day 1');
+      expectMeal('Breakfast');
+
+      await tap(find.text('Add meal'));
       expect(
-        find.descendant(of: mealSelector, matching: find.text(name)),
+        find.descendant(of: mealSelector, matching: find.text('Meal 3')),
         findsOneWidget,
       );
-      expect(tester.widget<TextFormField>(mealName).controller!.text, name);
-    }
+      await tester.ensureVisible(mealName);
+      await tester.enterText(mealName, 'Snack');
+      await tester.pumpAndSettle();
+      expectMeal('Snack');
 
-    expectMeal('Breakfast');
-    expect(find.text(_name), findsOneWidget);
-    await tap(find.byTooltip('Next meal'));
-    expectMeal('Lunch');
-    expect(find.text('Serve warm.'), findsOneWidget);
-    expect(find.text(_name), findsNothing);
-    await tester.ensureVisible(mealName);
-    await tester.enterText(mealName, 'Midday meal');
-    await tester.pumpAndSettle();
-    expectMeal('Midday meal');
-    await tap(find.byTooltip('Previous meal'));
-    expectMeal('Breakfast');
-    expect(find.text(_name), findsOneWidget);
-    await tap(find.byTooltip('Next meal'));
-    expectMeal('Midday meal');
+      await _selectScheduleOption(tester, 'Plan day', 'Day 2');
+      await tap(find.byTooltip('Reorder day 2'));
+      await tap(find.text('Move up'));
+      await _selectScheduleOption(tester, 'Plan day', 'Day 2');
+      await _selectScheduleOption(tester, 'Meal', 'Midday meal');
+      await tap(find.byTooltip('Reorder meal 2 in day 2'));
+      await tap(find.text('Move up'));
+      await _selectScheduleOption(tester, 'Meal', 'Breakfast');
+      await tap(find.byTooltip('Move Bhat (cooked rice) up'));
 
-    await _selectScheduleOption(tester, 'Plan day', 'Day 2');
-    expectMeal('Dinner');
-    await _selectScheduleOption(tester, 'Plan day', 'Day 1');
-    expectMeal('Breakfast');
+      await tester.ensureVisible(find.text('Save plan'));
+      await tester.tap(find.text('Save plan'));
+      await tester.pumpAndSettle();
 
-    await tap(find.text('Add meal'));
-    expect(
-      find.descendant(of: mealSelector, matching: find.text('Meal 3')),
-      findsOneWidget,
-    );
-    await tester.ensureVisible(mealName);
-    await tester.enterText(mealName, 'Snack');
-    await tester.pumpAndSettle();
-    expectMeal('Snack');
-
-    await _selectScheduleOption(tester, 'Plan day', 'Day 2');
-    await tap(find.byTooltip('Reorder day 2'));
-    await tap(find.text('Move up'));
-    await _selectScheduleOption(tester, 'Plan day', 'Day 2');
-    await _selectScheduleOption(tester, 'Meal', 'Midday meal');
-    await tap(find.byTooltip('Reorder meal 2 in day 2'));
-    await tap(find.text('Move up'));
-    await _selectScheduleOption(tester, 'Meal', 'Breakfast');
-    await tap(find.byTooltip('Move Bhat (cooked rice) up'));
-
-    await tester.ensureVisible(find.text('Save plan'));
-    await tester.tap(find.text('Save plan'));
-    await tester.pumpAndSettle();
-
-    expect(submissions.single['days'], [
-      {
-        'meals': [
-          {
-            'title': 'Dinner',
-            'reminder_id': 'meal-0',
-            'items': <Map<String, Object>>[],
-          },
-        ],
-      },
-      {
-        'meals': [
-          {
-            'title': 'Midday meal',
-            'reminder_id': 'meal-1',
-            'note': 'Serve warm.',
-            'items': <Map<String, Object>>[],
-          },
-          {
-            'title': 'Breakfast',
-            'reminder_id': 'meal-0',
-            'items': [
-              {'food_id': 'bhat-cooked', 'amount': 150.0},
-              {'food_id': 'chiura-taichin', 'amount': 50.0},
-            ],
-          },
-          {
-            'title': 'Snack',
-            'reminder_id': startsWith('meal-'),
-            'items': <Map<String, Object>>[],
-          },
-        ],
-      },
-    ]);
-    expect(tester.takeException(), isNull);
-  });
+      expect(submissions.single['days'], [
+        {
+          'meals': [
+            {
+              'title': 'Dinner',
+              'reminder_id': 'meal-0',
+              'items': <Map<String, Object>>[],
+            },
+          ],
+        },
+        {
+          'meals': [
+            {
+              'title': 'Midday meal',
+              'reminder_id': 'meal-1',
+              'note': 'Serve warm.',
+              'items': <Map<String, Object>>[],
+            },
+            {
+              'title': 'Breakfast',
+              'reminder_id': 'meal-0',
+              'items': [
+                {'food_id': 'bhat-cooked', 'amount': 150.0},
+                {'food_id': 'chiura-taichin', 'amount': 50.0},
+              ],
+            },
+            {
+              'title': 'Snack',
+              'reminder_id': startsWith('meal-'),
+              'items': <Map<String, Object>>[],
+            },
+          ],
+        },
+      ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     "Given saved amounts, when a save fails and the list is cleared in dark mode, then saved amounts reopen, edits are kept on failure, and the list can be cleared",
@@ -1514,229 +1524,247 @@ void main() {
       final layout = dayWise ? 'day-wise' : 'flat';
       final scope = dayWise ? 'Day 1, Lunch: ' : '';
 
-      testWidgets("Given outdated saved tags ($layout), when conflicts are checked, then current tags replace them", (
-        tester,
-      ) async {
+      testWidgets(
+        "Given outdated saved tags ($layout), when conflicts are checked, then current tags replace them",
+        (tester) async {
+          final api = _CatalogueApi()
+            ..tagged = {
+              'old-dessert': [],
+              'trail-mix': ['peanut'],
+            };
+          await open(
+            tester,
+            api,
+            [
+              food('old-dessert', 'Old dessert', tags: ['milk']),
+              food('trail-mix', 'Trail mix', tags: ['soy']),
+            ],
+            allergies: ['Milk', 'Peanuts', 'Soy'],
+            dayWise: dayWise,
+          );
+          expect(api.queries, ['']);
+          expect(anyConflict, findsOneWidget);
+          expect(
+            find.text('${scope}Trail mix - Allergy conflict: peanut'),
+            findsOneWidget,
+          );
+          expect(notice, findsNothing);
+        },
+      );
+    }
+
+    testWidgets(
+      "Given missing saved tags, when conflicts are checked, then the current catalogue tags are used",
+      (tester) async {
         final api = _CatalogueApi()
           ..tagged = {
-            'old-dessert': [],
-            'trail-mix': ['peanut'],
+            'paneer-plain': ['milk'],
           };
+        // Reported in Nepali: the conflict ID is still allergy:milk.
         await open(
           tester,
           api,
-          [
-            food('old-dessert', 'Old dessert', tags: ['milk']),
-            food('trail-mix', 'Trail mix', tags: ['soy']),
-          ],
-          allergies: ['Milk', 'Peanuts', 'Soy'],
-          dayWise: dayWise,
+          [food('paneer-plain', 'Paneer')],
+          allergies: ['दूध'],
         );
-        expect(api.queries, ['']);
-        expect(anyConflict, findsOneWidget);
+        expect(find.text('Paneer - Allergy conflict: milk'), findsOneWidget);
+        expect(notice, findsNothing);
+      },
+    );
+
+    testWidgets(
+      "Given a food no longer listed in the catalogue, when conflicts are checked, then it falls back to its saved tags",
+      (tester) async {
+        await open(tester, _CatalogueApi(), [
+          food('retired-dessert', 'Retired dessert', tags: ['milk']),
+        ]);
         expect(
-          find.text('${scope}Trail mix - Allergy conflict: peanut'),
+          find.text('Retired dessert - Allergy conflict: milk'),
           findsOneWidget,
         );
         expect(notice, findsNothing);
-      });
-    }
+      },
+    );
 
-    testWidgets("Given missing saved tags, when conflicts are checked, then the current catalogue tags are used", (
-      tester,
-    ) async {
-      final api = _CatalogueApi()
-        ..tagged = {
-          'paneer-plain': ['milk'],
-        };
-      // Reported in Nepali: the conflict ID is still allergy:milk.
-      await open(
-        tester,
-        api,
-        [food('paneer-plain', 'Paneer')],
-        allergies: ['दूध'],
-      );
-      expect(find.text('Paneer - Allergy conflict: milk'), findsOneWidget);
-      expect(notice, findsNothing);
-    });
-
-    testWidgets("Given a food no longer listed in the catalogue, when conflicts are checked, then it falls back to its saved tags", (
-      tester,
-    ) async {
-      await open(tester, _CatalogueApi(), [
-        food('retired-dessert', 'Retired dessert', tags: ['milk']),
-      ]);
-      expect(
-        find.text('Retired dessert - Allergy conflict: milk'),
-        findsOneWidget,
-      );
-      expect(notice, findsNothing);
-    });
-
-    testWidgets("Given an unlisted food without tags, when conflicts are checked, then it is flagged, not cleared", (
-      tester,
-    ) async {
-      await open(tester, _CatalogueApi(), [
-        food('retired-dessert', 'Retired dessert'),
-      ]);
-      expect(anyConflict, findsNothing);
-      expect(
-        find.descendant(
-          of: notice,
-          matching: find.textContaining(
-            'may be incomplete for Retired dessert: the FitNep catalogue no '
-            'longer lists this food',
+    testWidgets(
+      "Given an unlisted food without tags, when conflicts are checked, then it is flagged, not cleared",
+      (tester) async {
+        await open(tester, _CatalogueApi(), [
+          food('retired-dessert', 'Retired dessert'),
+        ]);
+        expect(anyConflict, findsNothing);
+        expect(
+          find.descendant(
+            of: notice,
+            matching: find.textContaining(
+              'may be incomplete for Retired dessert: the FitNep catalogue no '
+              'longer lists this food',
+            ),
           ),
-        ),
-        findsOneWidget,
-      );
-      expect(find.byKey(const Key('plan_editor_tags_retry')), findsNothing);
-    });
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('plan_editor_tags_retry')), findsNothing);
+      },
+    );
 
-    testWidgets("Given custom and manual foods, when conflicts are checked, then they only use their own tags", (
-      tester,
-    ) async {
-      final tagged = 'custom-${'a' * 64}';
-      final untagged = 'custom-${'b' * 64}';
-      final api = _CatalogueApi()
-        ..tagged = {
-          tagged: [],
-          untagged: ['milk'],
-        };
-      await open(tester, api, [
-        food(tagged, 'House shake', tags: ['milk']),
-        food(untagged, 'House mix'),
-        food('manual-typedmix1', 'Typed mix', tags: ['milk']),
-      ]);
-      expect(api.queries, isEmpty);
-      expect(anyConflict, findsNWidgets(2));
-      expect(find.text('House shake - Allergy conflict: milk'), findsOneWidget);
-      expect(find.text('Typed mix - Allergy conflict: milk'), findsOneWidget);
-      expect(notice, findsNothing);
-    });
+    testWidgets(
+      "Given custom and manual foods, when conflicts are checked, then they only use their own tags",
+      (tester) async {
+        final tagged = 'custom-${'a' * 64}';
+        final untagged = 'custom-${'b' * 64}';
+        final api = _CatalogueApi()
+          ..tagged = {
+            tagged: [],
+            untagged: ['milk'],
+          };
+        await open(tester, api, [
+          food(tagged, 'House shake', tags: ['milk']),
+          food(untagged, 'House mix'),
+          food('manual-typedmix1', 'Typed mix', tags: ['milk']),
+        ]);
+        expect(api.queries, isEmpty);
+        expect(anyConflict, findsNWidgets(2));
+        expect(
+          find.text('House shake - Allergy conflict: milk'),
+          findsOneWidget,
+        );
+        expect(find.text('Typed mix - Allergy conflict: milk'), findsOneWidget);
+        expect(notice, findsNothing);
+      },
+    );
 
-    testWidgets("Given the catalogue is loaded and custom foods exist, when conflicts are checked, then custom foods keep their tags", (
-      tester,
-    ) async {
-      final custom = 'custom-${'a' * 64}';
-      final api = _CatalogueApi()..tagged = {custom: [], 'plain-rice': []};
-      await open(tester, api, [
-        food(custom, 'House shake', tags: ['milk']),
-        food('plain-rice', 'Plain rice'),
-      ]);
-      expect(api.queries, ['']);
-      expect(anyConflict, findsOneWidget);
-      expect(find.text('House shake - Allergy conflict: milk'), findsOneWidget);
-    });
+    testWidgets(
+      "Given the catalogue is loaded and custom foods exist, when conflicts are checked, then custom foods keep their tags",
+      (tester) async {
+        final custom = 'custom-${'a' * 64}';
+        final api = _CatalogueApi()..tagged = {custom: [], 'plain-rice': []};
+        await open(tester, api, [
+          food(custom, 'House shake', tags: ['milk']),
+          food('plain-rice', 'Plain rice'),
+        ]);
+        expect(api.queries, ['']);
+        expect(anyConflict, findsOneWidget);
+        expect(
+          find.text('House shake - Allergy conflict: milk'),
+          findsOneWidget,
+        );
+      },
+    );
 
-    testWidgets("Given the catalogue fails to load, when the error shows, then nothing is invented and retry is offered", (
-      tester,
-    ) async {
-      final api = _CatalogueApi()
-        ..fail = true
-        ..tagged = {
-          'old-dessert': [],
-          'paneer-plain': ['milk'],
-        };
-      await open(tester, api, [
-        food('old-dessert', 'Old dessert', tags: ['milk']),
-        food('paneer-plain', 'Paneer'),
-      ], size: const Size(320, 700));
-      expect(
-        find.textContaining(
-          'may be incomplete for Old dessert, Paneer: the food catalogue '
-          'could not be loaded, so their current allergens are not known.',
-        ),
-        findsOneWidget,
-      );
-      // Saved tags still warn; nothing is claimed for the untagged food.
-      expect(anyConflict, findsOneWidget);
-      expect(find.text('Old dessert - Allergy conflict: milk'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-
-      api.fail = false;
-      final retry = find.byKey(const Key('plan_editor_tags_retry'));
-      await tester.ensureVisible(retry);
-      await tester.tap(retry);
-      await tester.pumpAndSettle();
-      expect(api.queries, ['', '']);
-      expect(notice, findsNothing);
-      expect(anyConflict, findsOneWidget);
-      expect(find.text('Paneer - Allergy conflict: milk'), findsOneWidget);
-    });
-
-    testWidgets("Given only dietary restrictions need a check and the load fails, when the error shows, then the failed load still shows", (
-      tester,
-    ) async {
-      await open(
-        tester,
-        _CatalogueApi()..fail = true,
-        [food('old-dessert', 'Old dessert')],
-        allergies: const [],
-        restrictions: 'Vegan',
-      );
-      expect(notice, findsOneWidget);
-    });
-
-    testWidgets("Given a conflict from current tags, when the user acknowledges it, then the reason is saved", (
-      tester,
-    ) async {
-      final api = _CatalogueApi()
-        ..tagged = {
-          'trail-mix': ['peanut'],
-          'paneer-plain': ['milk'],
-        };
-      final submissions = await open(
-        tester,
-        api,
-        [
-          food('trail-mix', 'Trail mix', tags: ['soy']),
-          food(
-            'paneer-plain',
-            'Paneer',
-            tags: ['milk'],
-            acknowledgements: [
-              {'conflict': 'allergy:milk', 'reason': 'Agreed earlier.'},
-            ],
+    testWidgets(
+      "Given the catalogue fails to load, when the error shows, then nothing is invented and retry is offered",
+      (tester) async {
+        final api = _CatalogueApi()
+          ..fail = true
+          ..tagged = {
+            'old-dessert': [],
+            'paneer-plain': ['milk'],
+          };
+        await open(tester, api, [
+          food('old-dessert', 'Old dessert', tags: ['milk']),
+          food('paneer-plain', 'Paneer'),
+        ], size: const Size(320, 700));
+        expect(
+          find.textContaining(
+            'may be incomplete for Old dessert, Paneer: the food catalogue '
+            'could not be loaded, so their current allergens are not known.',
           ),
-        ],
-        allergies: ['Milk', 'Peanuts'],
-      );
-      // The saved reason still covers the same conflict.
-      expect(find.text('Food warning acknowledged.'), findsOneWidget);
-      final acknowledge = find.text('Acknowledge');
-      await tester.ensureVisible(acknowledge);
-      await tester.tap(acknowledge);
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.widgetWithText(
-          TextFormField,
-          'Reason for keeping this food (required)',
-        ),
-        'Confirmed by the doctor.',
-      );
-      await tester.tap(find.text('Confirm acknowledgement'));
-      await tester.pumpAndSettle();
-      expect(find.text('Food warning acknowledged.'), findsNWidgets(2));
-      await save(tester);
-      expect(submissions.single['food_acknowledgements'], [
-        {
-          'food_id': 'trail-mix',
-          'conflict': 'allergy:peanut',
-          'reason': 'Confirmed by the doctor.',
-        },
-        {
-          'food_id': 'paneer-plain',
-          'conflict': 'allergy:milk',
-          'reason': 'Agreed earlier.',
-        },
-      ]);
-      // Tags are never sent: the server resolves them.
-      expect(submissions.single['food_items'], [
-        {'food_id': 'trail-mix', 'amount': 50.0},
-        {'food_id': 'paneer-plain', 'amount': 50.0},
-      ]);
-    });
+          findsOneWidget,
+        );
+        // Saved tags still warn; nothing is claimed for the untagged food.
+        expect(anyConflict, findsOneWidget);
+        expect(
+          find.text('Old dessert - Allergy conflict: milk'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        api.fail = false;
+        final retry = find.byKey(const Key('plan_editor_tags_retry'));
+        await tester.ensureVisible(retry);
+        await tester.tap(retry);
+        await tester.pumpAndSettle();
+        expect(api.queries, ['', '']);
+        expect(notice, findsNothing);
+        expect(anyConflict, findsOneWidget);
+        expect(find.text('Paneer - Allergy conflict: milk'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      "Given only dietary restrictions need a check and the load fails, when the error shows, then the failed load still shows",
+      (tester) async {
+        await open(
+          tester,
+          _CatalogueApi()..fail = true,
+          [food('old-dessert', 'Old dessert')],
+          allergies: const [],
+          restrictions: 'Vegan',
+        );
+        expect(notice, findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      "Given a conflict from current tags, when the user acknowledges it, then the reason is saved",
+      (tester) async {
+        final api = _CatalogueApi()
+          ..tagged = {
+            'trail-mix': ['peanut'],
+            'paneer-plain': ['milk'],
+          };
+        final submissions = await open(
+          tester,
+          api,
+          [
+            food('trail-mix', 'Trail mix', tags: ['soy']),
+            food(
+              'paneer-plain',
+              'Paneer',
+              tags: ['milk'],
+              acknowledgements: [
+                {'conflict': 'allergy:milk', 'reason': 'Agreed earlier.'},
+              ],
+            ),
+          ],
+          allergies: ['Milk', 'Peanuts'],
+        );
+        // The saved reason still covers the same conflict.
+        expect(find.text('Food warning acknowledged.'), findsOneWidget);
+        final acknowledge = find.text('Acknowledge');
+        await tester.ensureVisible(acknowledge);
+        await tester.tap(acknowledge);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.widgetWithText(
+            TextFormField,
+            'Reason for keeping this food (required)',
+          ),
+          'Confirmed by the doctor.',
+        );
+        await tester.tap(find.text('Confirm acknowledgement'));
+        await tester.pumpAndSettle();
+        expect(find.text('Food warning acknowledged.'), findsNWidgets(2));
+        await save(tester);
+        expect(submissions.single['food_acknowledgements'], [
+          {
+            'food_id': 'trail-mix',
+            'conflict': 'allergy:peanut',
+            'reason': 'Confirmed by the doctor.',
+          },
+          {
+            'food_id': 'paneer-plain',
+            'conflict': 'allergy:milk',
+            'reason': 'Agreed earlier.',
+          },
+        ]);
+        // Tags are never sent: the server resolves them.
+        expect(submissions.single['food_items'], [
+          {'food_id': 'trail-mix', 'amount': 50.0},
+          {'food_id': 'paneer-plain', 'amount': 50.0},
+        ]);
+      },
+    );
 
     // Fix 7: as on the server, one reason covers every use of the same food
     // ID with the same conflict.
@@ -1808,280 +1836,301 @@ void main() {
         await tap(tester, find.text('Use amount'));
       }
 
-      testWidgets("Given one reason, when another meal, day, or unscheduled use has the conflict, then the reason covers them", (
-        tester,
-      ) async {
-        final submissions = await open(tester, catalogue(), [
-          paneer(slot: (1, 'breakfast')),
-          paneer(slot: (1, 'dinner')),
-          paneer(slot: (3, 'lunch')),
-          paneer(),
-        ]);
-        expect(acknowledgeButton, findsNWidgets(4));
-        await acknowledgeFirst(tester, covers: 4);
-        expect(acknowledgeButton, findsNothing);
-        expect(acknowledged, findsNWidgets(4));
-        await save(tester);
-        expect(submissions.single['food_acknowledgements'], [
-          entry('paneer-plain'),
-        ]);
-      });
+      testWidgets(
+        "Given one reason, when another meal, day, or unscheduled use has the conflict, then the reason covers them",
+        (tester) async {
+          final submissions = await open(tester, catalogue(), [
+            paneer(slot: (1, 'breakfast')),
+            paneer(slot: (1, 'dinner')),
+            paneer(slot: (3, 'lunch')),
+            paneer(),
+          ]);
+          expect(acknowledgeButton, findsNWidgets(4));
+          await acknowledgeFirst(tester, covers: 4);
+          expect(acknowledgeButton, findsNothing);
+          expect(acknowledged, findsNWidgets(4));
+          await save(tester);
+          expect(submissions.single['food_acknowledgements'], [
+            entry('paneer-plain'),
+          ]);
+        },
+      );
 
-      testWidgets("Given other food IDs with the same name, when reasons are shared, then they stay separate", (
-        tester,
-      ) async {
-        final custom = 'custom-${'a' * 64}';
-        final submissions = await open(tester, catalogue(), [
-          paneer(),
-          food('paneer-other', 'Paneer', tags: ['milk']),
-          food(custom, 'Paneer', tags: ['milk']),
-          food('manual-paneer01', 'Paneer', tags: ['milk']),
-        ]);
-        await acknowledgeFirst(tester);
-        expect(acknowledged, findsOneWidget);
-        expect(acknowledgeButton, findsNWidgets(3));
-        await save(tester);
-        expect(submissions.single['food_acknowledgements'], [
-          entry('paneer-plain'),
-        ]);
-      });
+      testWidgets(
+        "Given other food IDs with the same name, when reasons are shared, then they stay separate",
+        (tester) async {
+          final custom = 'custom-${'a' * 64}';
+          final submissions = await open(tester, catalogue(), [
+            paneer(),
+            food('paneer-other', 'Paneer', tags: ['milk']),
+            food(custom, 'Paneer', tags: ['milk']),
+            food('manual-paneer01', 'Paneer', tags: ['milk']),
+          ]);
+          await acknowledgeFirst(tester);
+          expect(acknowledged, findsOneWidget);
+          expect(acknowledgeButton, findsNWidgets(3));
+          await save(tester);
+          expect(submissions.single['food_acknowledgements'], [
+            entry('paneer-plain'),
+          ]);
+        },
+      );
 
-      testWidgets("Given another conflict on the same food, when reasons are checked, then it needs its own reason", (
-        tester,
-      ) async {
-        final submissions = await open(
-          tester,
-          catalogue(),
-          [paneer(), paneer(preparation: 'Fried in peanut oil')],
-          allergies: ['Milk', 'Peanuts'],
-        );
-        await acknowledgeFirst(tester, covers: 2);
-        expect(acknowledged, findsOneWidget);
-        expect(find.text('Paneer - Allergy conflict: milk'), findsNothing);
-        expect(find.text('Paneer - Allergy conflict: peanut'), findsOneWidget);
-        await acknowledgeFirst(tester, text: 'Oil is peanut-free.');
-        expect(acknowledged, findsNWidgets(2));
-        await save(tester);
-        expect(submissions.single['food_acknowledgements'], [
-          entry('paneer-plain'),
-          entry(
-            'paneer-plain',
-            conflict: 'allergy:peanut',
-            text: 'Oil is peanut-free.',
-          ),
-        ]);
-      });
-
-      testWidgets("Given the acknowledged row is removed, when reasons are shared, then the other covered use keeps its coverage", (
-        tester,
-      ) async {
-        final submissions = await open(tester, catalogue(), [
-          paneer(slot: (1, 'breakfast')),
-          paneer(slot: (2, 'dinner')),
-        ]);
-        await acknowledgeFirst(tester, covers: 2);
-        await tap(tester, find.byTooltip('Remove Paneer').first);
-        expect(acknowledged, findsOneWidget);
-        expect(acknowledgeButton, findsNothing);
-
-        // Added again while a use remains: still covered.
-        await addPaneer(tester);
-        expect(acknowledged, findsNWidgets(2));
-        await save(tester);
-        expect(submissions.single['food_acknowledgements'], [
-          entry('paneer-plain'),
-        ]);
-      });
-
-      testWidgets("Given a food added back after its last use, when it returns, then it needs a new reason", (
-        tester,
-      ) async {
-        // Also for a reason saved with the plan, which the picker copies.
-        final submissions = await open(tester, catalogue(), [
-          paneer(acknowledgements: saved),
-        ]);
-        expect(acknowledged, findsOneWidget);
-        await tap(tester, find.byTooltip('Remove Paneer'));
-        await addPaneer(tester);
-        expect(acknowledged, findsNothing);
-        expect(acknowledgeButton, findsOneWidget);
-        await acknowledgeFirst(tester);
-        await save(tester);
-        expect(submissions.single['food_acknowledgements'], [
-          entry('paneer-plain'),
-        ]);
-      });
-
-      testWidgets("Given custom and manual foods, when reasons are shared, then they share by their own exact ID", (
-        tester,
-      ) async {
-        final custom = 'custom-${'a' * 64}';
-        const manual = 'manual-typedmix1';
-        final submissions = await open(tester, _CatalogueApi(), [
-          food(custom, 'House shake', tags: ['milk']),
-          food(custom, 'House shake', tags: ['milk'], slot: (2, 'lunch')),
-          food(manual, 'Typed mix', tags: ['milk']),
-          food(manual, 'Typed mix', tags: ['milk'], slot: (2, 'lunch')),
-        ]);
-        expect(acknowledgeButton, findsNWidgets(4));
-        await acknowledgeFirst(tester, covers: 2);
-        expect(acknowledged, findsNWidgets(2));
-        expect(acknowledgeButton, findsNWidgets(2));
-        await acknowledgeFirst(tester, covers: 2);
-        expect(acknowledged, findsNWidgets(4));
-        await save(tester);
-        expect(
-          submissions.single['food_acknowledgements'],
-          unorderedEquals([entry(custom), entry(manual)]),
-        );
-      });
-
-      testWidgets("Given a saved reason, when the amount changes and the plan saves again, then the reason survives", (
-        tester,
-      ) async {
-        final submissions = await open(tester, catalogue(), [
-          paneer(acknowledgements: saved, slot: (1, 'lunch')),
-          paneer(acknowledgements: saved, slot: (2, 'lunch')),
-        ]);
-        expect(acknowledged, findsNWidgets(2));
-        await tap(tester, find.text('Paneer').first);
-        await tester.enterText(
-          find.widgetWithText(TextFormField, 'Assigned amount'),
-          '75',
-        );
-        await tap(tester, find.text('Use amount'));
-        expect(find.text('75 g'), findsOneWidget);
-        expect(acknowledged, findsNWidgets(2));
-        await save(tester);
-        expect(submissions.single['food_acknowledgements'], [
-          entry('paneer-plain', text: 'Agreed earlier.'),
-        ]);
-      });
-
-      testWidgets("Given a failed catalogue read, when other uses are checked, then those uses stay to confirm", (
-        tester,
-      ) async {
-        final api = catalogue()..fail = true;
-        final submissions = await open(tester, api, [
-          paneer(slot: (1, 'lunch')),
-          paneer(slot: (2, 'lunch')),
-        ]);
-        await tap(tester, acknowledgeButton.first);
-        expect(
-          tester.widget<Text>(uses).data,
-          allOf(contains('only this place'), contains('1 other place,')),
-        );
-        await tester.enterText(
-          find.widgetWithText(
-            TextFormField,
-            'Reason for keeping this food (required)',
-          ),
-          reason,
-        );
-        await tap(tester, find.text('Confirm acknowledgement'));
-        expect(acknowledged, findsOneWidget);
-        expect(acknowledgeButton, findsOneWidget);
-
-        api.fail = false;
-        await tap(tester, find.byKey(const Key('plan_editor_tags_retry')));
-        expect(acknowledged, findsNWidgets(2));
-        expect(acknowledgeButton, findsNothing);
-        await save(tester);
-        expect(submissions.single['food_acknowledgements'], [
-          entry('paneer-plain'),
-        ]);
-      });
-
-      testWidgets("Given an ended reason in a flat plan, when reasons are shared, then it reaches no other food", (
-        tester,
-      ) async {
-        final custom = 'custom-${'a' * 64}';
-        final submissions = await open(
-          tester,
-          catalogue(),
-          [
-            paneer(
-              acknowledgements: [
-                ...saved,
-                {'conflict': 'allergy:peanut', 'reason': 'Old oil.'},
-              ],
-            ),
-            food(custom, 'Peanut mix', tags: ['peanut']),
-          ],
-          allergies: ['Milk', 'Peanuts'],
-        );
-        // The ended peanut reason reaches neither this food nor the other ID.
-        expect(acknowledged, findsOneWidget);
-        expect(acknowledgeButton, findsOneWidget);
-        await save(tester);
-        expect(submissions.single['food_acknowledgements'], [
-          entry('paneer-plain', text: 'Agreed earlier.'),
-        ]);
-      });
-
-      // The server keeps only the reasons sent with the foods (Fix 8), so a
-      // plan sends those it cannot confirm have ended.
-      for (final dayWise in [false, true]) {
-        testWidgets("Given a plan in ${dayWise ? 'day-wise' : 'flat'} layout, when the intake loads, then the plan keeps its reasons", (tester) async {
+      testWidgets(
+        "Given another conflict on the same food, when reasons are checked, then it needs its own reason",
+        (tester) async {
           final submissions = await open(
             tester,
             catalogue(),
-            [paneer(acknowledgements: saved)],
-            allergies: const [],
-            dayWise: dayWise,
-            intakeReady: Completer<void>().future,
+            [paneer(), paneer(preparation: 'Fried in peanut oil')],
+            allergies: ['Milk', 'Peanuts'],
           );
+          await acknowledgeFirst(tester, covers: 2);
+          expect(acknowledged, findsOneWidget);
+          expect(find.text('Paneer - Allergy conflict: milk'), findsNothing);
+          expect(
+            find.text('Paneer - Allergy conflict: peanut'),
+            findsOneWidget,
+          );
+          await acknowledgeFirst(tester, text: 'Oil is peanut-free.');
+          expect(acknowledged, findsNWidgets(2));
+          await save(tester);
+          expect(submissions.single['food_acknowledgements'], [
+            entry('paneer-plain'),
+            entry(
+              'paneer-plain',
+              conflict: 'allergy:peanut',
+              text: 'Oil is peanut-free.',
+            ),
+          ]);
+        },
+      );
+
+      testWidgets(
+        "Given the acknowledged row is removed, when reasons are shared, then the other covered use keeps its coverage",
+        (tester) async {
+          final submissions = await open(tester, catalogue(), [
+            paneer(slot: (1, 'breakfast')),
+            paneer(slot: (2, 'dinner')),
+          ]);
+          await acknowledgeFirst(tester, covers: 2);
+          await tap(tester, find.byTooltip('Remove Paneer').first);
+          expect(acknowledged, findsOneWidget);
+          expect(acknowledgeButton, findsNothing);
+
+          // Added again while a use remains: still covered.
+          await addPaneer(tester);
+          expect(acknowledged, findsNWidgets(2));
+          await save(tester);
+          expect(submissions.single['food_acknowledgements'], [
+            entry('paneer-plain'),
+          ]);
+        },
+      );
+
+      testWidgets(
+        "Given a food added back after its last use, when it returns, then it needs a new reason",
+        (tester) async {
+          // Also for a reason saved with the plan, which the picker copies.
+          final submissions = await open(tester, catalogue(), [
+            paneer(acknowledgements: saved),
+          ]);
+          expect(acknowledged, findsOneWidget);
+          await tap(tester, find.byTooltip('Remove Paneer'));
+          await addPaneer(tester);
+          expect(acknowledged, findsNothing);
+          expect(acknowledgeButton, findsOneWidget);
+          await acknowledgeFirst(tester);
+          await save(tester);
+          expect(submissions.single['food_acknowledgements'], [
+            entry('paneer-plain'),
+          ]);
+        },
+      );
+
+      testWidgets(
+        "Given custom and manual foods, when reasons are shared, then they share by their own exact ID",
+        (tester) async {
+          final custom = 'custom-${'a' * 64}';
+          const manual = 'manual-typedmix1';
+          final submissions = await open(tester, _CatalogueApi(), [
+            food(custom, 'House shake', tags: ['milk']),
+            food(custom, 'House shake', tags: ['milk'], slot: (2, 'lunch')),
+            food(manual, 'Typed mix', tags: ['milk']),
+            food(manual, 'Typed mix', tags: ['milk'], slot: (2, 'lunch')),
+          ]);
+          expect(acknowledgeButton, findsNWidgets(4));
+          await acknowledgeFirst(tester, covers: 2);
+          expect(acknowledged, findsNWidgets(2));
+          expect(acknowledgeButton, findsNWidgets(2));
+          await acknowledgeFirst(tester, covers: 2);
+          expect(acknowledged, findsNWidgets(4));
+          await save(tester);
+          expect(
+            submissions.single['food_acknowledgements'],
+            unorderedEquals([entry(custom), entry(manual)]),
+          );
+        },
+      );
+
+      testWidgets(
+        "Given a saved reason, when the amount changes and the plan saves again, then the reason survives",
+        (tester) async {
+          final submissions = await open(tester, catalogue(), [
+            paneer(acknowledgements: saved, slot: (1, 'lunch')),
+            paneer(acknowledgements: saved, slot: (2, 'lunch')),
+          ]);
+          expect(acknowledged, findsNWidgets(2));
+          await tap(tester, find.text('Paneer').first);
+          await tester.enterText(
+            find.widgetWithText(TextFormField, 'Assigned amount'),
+            '75',
+          );
+          await tap(tester, find.text('Use amount'));
+          expect(find.text('75 g'), findsOneWidget);
+          expect(acknowledged, findsNWidgets(2));
           await save(tester);
           expect(submissions.single['food_acknowledgements'], [
             entry('paneer-plain', text: 'Agreed earlier.'),
           ]);
-        });
+        },
+      );
 
-        testWidgets("Given a plan in ${dayWise ? 'day-wise' : 'flat'} layout, when no check finds a saved reason's conflict, then every saved reason is still sent", (tester) async {
+      testWidgets(
+        "Given a failed catalogue read, when other uses are checked, then those uses stay to confirm",
+        (tester) async {
+          final api = catalogue()..fail = true;
+          final submissions = await open(tester, api, [
+            paneer(slot: (1, 'lunch')),
+            paneer(slot: (2, 'lunch')),
+          ]);
+          await tap(tester, acknowledgeButton.first);
+          expect(
+            tester.widget<Text>(uses).data,
+            allOf(contains('only this place'), contains('1 other place,')),
+          );
+          await tester.enterText(
+            find.widgetWithText(
+              TextFormField,
+              'Reason for keeping this food (required)',
+            ),
+            reason,
+          );
+          await tap(tester, find.text('Confirm acknowledgement'));
+          expect(acknowledged, findsOneWidget);
+          expect(acknowledgeButton, findsOneWidget);
+
+          api.fail = false;
+          await tap(tester, find.byKey(const Key('plan_editor_tags_retry')));
+          expect(acknowledged, findsNWidgets(2));
+          expect(acknowledgeButton, findsNothing);
+          await save(tester);
+          expect(submissions.single['food_acknowledgements'], [
+            entry('paneer-plain'),
+          ]);
+        },
+      );
+
+      testWidgets(
+        "Given an ended reason in a flat plan, when reasons are shared, then it reaches no other food",
+        (tester) async {
+          final custom = 'custom-${'a' * 64}';
           final submissions = await open(
             tester,
-            catalogue()..fail = true,
+            catalogue(),
             [
+              paneer(
+                acknowledgements: [
+                  ...saved,
+                  {'conflict': 'allergy:peanut', 'reason': 'Old oil.'},
+                ],
+              ),
+              food(custom, 'Peanut mix', tags: ['peanut']),
+            ],
+            allergies: ['Milk', 'Peanuts'],
+          );
+          // The ended peanut reason reaches neither this food nor the other ID.
+          expect(acknowledged, findsOneWidget);
+          expect(acknowledgeButton, findsOneWidget);
+          await save(tester);
+          expect(submissions.single['food_acknowledgements'], [
+            entry('paneer-plain', text: 'Agreed earlier.'),
+          ]);
+        },
+      );
+
+      // The server keeps only the reasons sent with the foods (Fix 8), so a
+      // plan sends those it cannot confirm have ended.
+      for (final dayWise in [false, true]) {
+        testWidgets(
+          "Given a plan in ${dayWise ? 'day-wise' : 'flat'} layout, when the intake loads, then the plan keeps its reasons",
+          (tester) async {
+            final submissions = await open(
+              tester,
+              catalogue(),
+              [paneer(acknowledgements: saved)],
+              allergies: const [],
+              dayWise: dayWise,
+              intakeReady: Completer<void>().future,
+            );
+            await save(tester);
+            expect(submissions.single['food_acknowledgements'], [
+              entry('paneer-plain', text: 'Agreed earlier.'),
+            ]);
+          },
+        );
+
+        testWidgets(
+          "Given a plan in ${dayWise ? 'day-wise' : 'flat'} layout, when no check finds a saved reason's conflict, then every saved reason is still sent",
+          (tester) async {
+            final submissions = await open(
+              tester,
+              catalogue()..fail = true,
+              [
+                paneer(
+                  acknowledgements: [
+                    ...saved,
+                    {'conflict': 'restriction:vegan', 'reason': reason},
+                  ],
+                ),
+                food(
+                  'paneer-other',
+                  'Paneer',
+                  tags: ['milk'],
+                  acknowledgements: saved,
+                ),
+              ],
+              allergies: const [],
+              dayWise: dayWise,
+            );
+            expect(acknowledged, findsNothing);
+            await save(tester);
+            expect(submissions.single['food_acknowledgements'], [
+              entry('paneer-plain', text: 'Agreed earlier.'),
+              entry('paneer-plain', conflict: 'restriction:vegan'),
+              entry('paneer-other', text: 'Agreed earlier.'),
+            ]);
+          },
+        );
+
+        testWidgets(
+          "Given a plan in ${dayWise ? 'day-wise' : 'flat'} layout, when conflicts end, then the plan drops the reasons for ended conflicts",
+          (tester) async {
+            final submissions = await open(tester, catalogue(), [
               paneer(
                 acknowledgements: [
                   ...saved,
                   {'conflict': 'restriction:vegan', 'reason': reason},
                 ],
               ),
-              food(
-                'paneer-other',
-                'Paneer',
-                tags: ['milk'],
-                acknowledgements: saved,
-              ),
-            ],
-            allergies: const [],
-            dayWise: dayWise,
-          );
-          expect(acknowledged, findsNothing);
-          await save(tester);
-          expect(submissions.single['food_acknowledgements'], [
-            entry('paneer-plain', text: 'Agreed earlier.'),
-            entry('paneer-plain', conflict: 'restriction:vegan'),
-            entry('paneer-other', text: 'Agreed earlier.'),
-          ]);
-        });
-
-        testWidgets("Given a plan in ${dayWise ? 'day-wise' : 'flat'} layout, when conflicts end, then the plan drops the reasons for ended conflicts", (tester) async {
-          final submissions = await open(tester, catalogue(), [
-            paneer(
-              acknowledgements: [
-                ...saved,
-                {'conflict': 'restriction:vegan', 'reason': reason},
-              ],
-            ),
-          ], dayWise: dayWise);
-          expect(acknowledged, findsOneWidget);
-          await save(tester);
-          expect(submissions.single['food_acknowledgements'], [
-            entry('paneer-plain', text: 'Agreed earlier.'),
-          ]);
-        });
+            ], dayWise: dayWise);
+            expect(acknowledged, findsOneWidget);
+            await save(tester);
+            expect(submissions.single['food_acknowledgements'], [
+              entry('paneer-plain', text: 'Agreed earlier.'),
+            ]);
+          },
+        );
       }
     });
   });

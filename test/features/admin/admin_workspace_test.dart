@@ -68,80 +68,81 @@ void main() {
     });
   });
 
-  testWidgets("Given the admin workspace, when the admin opens the tabs, then every page opens and Home never loads client lists", (
-    tester,
-  ) async {
-    final api = AdminApi();
-    final clientLists = _RecordingClients();
-    final (router, _) = await _pumpRouter(
-      tester,
-      api,
-      AppRoutes.adminHome,
-      clients: clientLists,
-    );
+  testWidgets(
+    "Given the admin workspace, when the admin opens the tabs, then every page opens and Home never loads client lists",
+    (tester) async {
+      final api = AdminApi();
+      final clientLists = _RecordingClients();
+      final (router, _) = await _pumpRouter(
+        tester,
+        api,
+        AppRoutes.adminHome,
+        clients: clientLists,
+      );
 
-    expect(find.byType(AdminHomePage), findsOneWidget);
-    expect(find.text('Admin/CEO dashboard'), findsOneWidget);
-    expect(find.text('Hello, Sita'), findsOneWidget);
-    final pending = tester.widget<Text>(
-      find.descendant(
-        of: find.byKey(const Key('admin_home_pending_tile')),
-        matching: find.text('7'),
-      ),
-    );
-    expect(pending.data, '7');
-    expect(find.text('See all 7 pending payments'), findsOneWidget);
-    // No paged client list or audited client read on the dashboard.
-    expect(clientLists.loads, 0);
-    expect(api.paths, isNot(contains('admin/clients')));
-    expect(api.paths, isNot(contains('clients/assigned')));
+      expect(find.byType(AdminHomePage), findsOneWidget);
+      expect(find.text('Admin/CEO dashboard'), findsOneWidget);
+      expect(find.text('Hello, Sita'), findsOneWidget);
+      final pending = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const Key('admin_home_pending_tile')),
+          matching: find.text('7'),
+        ),
+      );
+      expect(pending.data, '7');
+      expect(find.text('See all 7 pending payments'), findsOneWidget);
+      // No paged client list or audited client read on the dashboard.
+      expect(clientLists.loads, 0);
+      expect(api.paths, isNot(contains('admin/clients')));
+      expect(api.paths, isNot(contains('clients/assigned')));
 
-    final expectations = <AdminTab, (String, Type)>{
-      AdminTab.clients: (AppRoutes.adminClients, ClientListPage),
-      AdminTab.payments: (
-        AppRoutes.adminPackageApprovals,
-        PackageApprovalsPage,
-      ),
-      AdminTab.notifications: (AppRoutes.notifications, NotificationsPage),
-      AdminTab.profile: (AppRoutes.ownProfile, ProfilePage),
-      AdminTab.home: (AppRoutes.adminHome, AdminHomePage),
-    };
-    for (final MapEntry(key: tab, value: (path, page))
-        in expectations.entries) {
-      await tester.tap(find.byKey(ValueKey('admin_tab_${tab.name}')));
+      final expectations = <AdminTab, (String, Type)>{
+        AdminTab.clients: (AppRoutes.adminClients, ClientListPage),
+        AdminTab.payments: (
+          AppRoutes.adminPackageApprovals,
+          PackageApprovalsPage,
+        ),
+        AdminTab.notifications: (AppRoutes.notifications, NotificationsPage),
+        AdminTab.profile: (AppRoutes.ownProfile, ProfilePage),
+        AdminTab.home: (AppRoutes.adminHome, AdminHomePage),
+      };
+      for (final MapEntry(key: tab, value: (path, page))
+          in expectations.entries) {
+        await tester.tap(find.byKey(ValueKey('admin_tab_${tab.name}')));
+        await tester.pumpAndSettle();
+        expect(router.routeInformationProvider.value.uri.path, path);
+        expect(find.byType(page), findsOneWidget, reason: tab.label);
+        final bar = tester.widget<AdminBottomNavigation>(
+          find.byType(AdminBottomNavigation),
+        );
+        expect(bar.current, tab);
+        // Tabs are not deeper pages: no back arrow.
+        expect(
+          find.byKey(TopBackButton.buttonKey),
+          findsNothing,
+          reason: tab.label,
+        );
+        expect(tester.takeException(), isNull);
+      }
+
+      // Shortcuts are filtered by permission and open the existing pages.
+      final users = find.byKey(
+        ValueKey('admin_home_shortcut_${AppRoutes.adminUsers}'),
+      );
+      await tester.scrollUntilVisible(
+        users,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      // Centre the card so neither the app bar nor the tab bar covers it.
+      await Scrollable.ensureVisible(tester.element(users), alignment: 0.5);
       await tester.pumpAndSettle();
-      expect(router.routeInformationProvider.value.uri.path, path);
-      expect(find.byType(page), findsOneWidget, reason: tab.label);
-      final bar = tester.widget<AdminBottomNavigation>(
-        find.byType(AdminBottomNavigation),
-      );
-      expect(bar.current, tab);
-      // Tabs are not deeper pages: no back arrow.
-      expect(
-        find.byKey(TopBackButton.buttonKey),
-        findsNothing,
-        reason: tab.label,
-      );
-      expect(tester.takeException(), isNull);
-    }
-
-    // Shortcuts are filtered by permission and open the existing pages.
-    final users = find.byKey(
-      ValueKey('admin_home_shortcut_${AppRoutes.adminUsers}'),
-    );
-    await tester.scrollUntilVisible(
-      users,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    // Centre the card so neither the app bar nor the tab bar covers it.
-    await Scrollable.ensureVisible(tester.element(users), alignment: 0.5);
-    await tester.pumpAndSettle();
-    await tester.tap(users);
-    await tester.pumpAndSettle();
-    expect(find.byType(UserManagementPage), findsOneWidget);
-    expect(find.byType(AdminBottomNavigation), findsNothing);
-  });
+      await tester.tap(users);
+      await tester.pumpAndSettle();
+      expect(find.byType(UserManagementPage), findsOneWidget);
+      expect(find.byType(AdminBottomNavigation), findsNothing);
+    },
+  );
 
   testWidgets(
     "Given staff who verify payments, when their workspace opens, then they use the staff workspace without payment links",
@@ -172,59 +173,63 @@ void main() {
     },
   );
 
-  testWidgets("Given staff without payment access, when they try to open payment review, then they cannot open it", (
-    tester,
-  ) async {
-    final (router, _) = await _pumpRouter(
-      tester,
-      AdminApi(role: 'staff'),
-      AppRoutes.staffHome,
-      role: FitNepRole.staff,
-    );
-    expect(find.text('Payment approvals'), findsNothing);
-    router.go(AppRoutes.adminPackageApprovals);
-    await tester.pumpAndSettle();
-    expect(find.byType(PackageApprovalsPage), findsNothing);
-    expect(
-      find.text('You do not have permission to access this feature.'),
-      findsOneWidget,
-    );
-  });
+  testWidgets(
+    "Given staff without payment access, when they try to open payment review, then they cannot open it",
+    (tester) async {
+      final (router, _) = await _pumpRouter(
+        tester,
+        AdminApi(role: 'staff'),
+        AppRoutes.staffHome,
+        role: FitNepRole.staff,
+      );
+      expect(find.text('Payment approvals'), findsNothing);
+      router.go(AppRoutes.adminPackageApprovals);
+      await tester.pumpAndSettle();
+      expect(find.byType(PackageApprovalsPage), findsNothing);
+      expect(
+        find.text('You do not have permission to access this feature.'),
+        findsOneWidget,
+      );
+    },
+  );
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets("Given the admin screens at 320px and 2x text ($mode), when they open, then they fit the screen", (tester) async {
-      tester.view.physicalSize = const Size(320, 720);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      for (final path in [
-        AppRoutes.adminHome,
-        AppRoutes.adminClients,
-        '/admin/clients/client_001',
-        AppRoutes.adminPackageApprovals,
-        '/payments/p1',
-        AppRoutes.adminUsers,
-        AppRoutes.auditLog,
-      ]) {
-        await _pumpRouter(tester, AdminApi(), path, mode: mode, textScale: 2);
-        expect(tester.takeException(), isNull, reason: path);
-        if (path == AppRoutes.adminHome) {
-          expect(find.byTooltip('Sign out').hitTestable(), findsOneWidget);
+    testWidgets(
+      "Given the admin screens at 320px and 2x text ($mode), when they open, then they fit the screen",
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        for (final path in [
+          AppRoutes.adminHome,
+          AppRoutes.adminClients,
+          '/admin/clients/client_001',
+          AppRoutes.adminPackageApprovals,
+          '/payments/p1',
+          AppRoutes.adminUsers,
+          AppRoutes.auditLog,
+        ]) {
+          await _pumpRouter(tester, AdminApi(), path, mode: mode, textScale: 2);
+          expect(tester.takeException(), isNull, reason: path);
+          if (path == AppRoutes.adminHome) {
+            expect(find.byTooltip('Sign out').hitTestable(), findsOneWidget);
+          }
+          final scrollable = find.byType(Scrollable);
+          if (scrollable.evaluate().isNotEmpty) {
+            await tester.fling(scrollable.first, const Offset(0, -3000), 3000);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull, reason: '$path scrolled');
+          }
+          if (path == '/admin/clients/client_001') {
+            expect(find.byType(ClientProfilePage), findsOneWidget);
+          }
+          if (path == AppRoutes.auditLog) {
+            expect(find.byType(AuditLogPage), findsOneWidget);
+          }
         }
-        final scrollable = find.byType(Scrollable);
-        if (scrollable.evaluate().isNotEmpty) {
-          await tester.fling(scrollable.first, const Offset(0, -3000), 3000);
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull, reason: '$path scrolled');
-        }
-        if (path == '/admin/clients/client_001') {
-          expect(find.byType(ClientProfilePage), findsOneWidget);
-        }
-        if (path == AppRoutes.auditLog) {
-          expect(find.byType(AuditLogPage), findsOneWidget);
-        }
-      }
-    });
+      },
+    );
   }
 }
 

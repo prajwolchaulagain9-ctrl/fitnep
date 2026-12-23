@@ -70,13 +70,7 @@ class AuthorizationRepository {
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
     Map<String, dynamic>? extra,
-  }) => _request(
-    path,
-    method: method,
-    data: data,
-    query: query,
-    extra: extra,
-  );
+  }) => _request(path, method: method, data: data, query: query, extra: extra);
 
   Future<Map<String, dynamic>> _request(
     String path, {
@@ -101,10 +95,7 @@ class AuthorizationRepository {
         path,
         data: data,
         queryParameters: query,
-        options: Options(
-          method: method,
-          extra: extra,
-        ),
+        options: Options(method: method, extra: extra),
       );
       final result = response.data;
       if (result is! Map || result['data'] is! Map) {
@@ -203,7 +194,7 @@ class AuthorizationRepository {
     final excluded = rawExcluded is List
         ? [
             for (final id in rawExcluded)
-            if (id is String && id.isNotEmpty) id,
+              if (id is String && id.isNotEmpty) id,
           ]
         : const <String>[];
     return PrivacyPreferences(

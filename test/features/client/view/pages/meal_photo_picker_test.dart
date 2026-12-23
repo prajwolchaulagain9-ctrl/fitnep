@@ -51,217 +51,227 @@ final _png = base64Decode(
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets("Given the meal photo picker in $mode at 320 px, when the user selects and reviews a photo for one meal, then it fits the screen", (
-      tester,
-    ) async {
-      final picker = _Picker()..file = XFile.fromData(_png);
-      await _openMeals(tester, picker, mode);
+    testWidgets(
+      "Given the meal photo picker in $mode at 320 px, when the user selects and reviews a photo for one meal, then it fits the screen",
+      (tester) async {
+        final picker = _Picker()..file = XFile.fromData(_png);
+        await _openMeals(tester, picker, mode);
 
-      await _tap(tester, find.text('Add meal photo').last);
-      expect(find.textContaining('Lunch ·'), findsOneWidget);
-      final source = mode == ThemeMode.light
-          ? ImageSource.camera
-          : ImageSource.gallery;
-      await _pick(
-        tester,
-        find.text(
-          source == ImageSource.camera ? 'Take photo' : 'Choose from gallery',
-        ),
-      );
-      expect(picker.source, source);
-      expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
-      expect(find.text('Could not preview this photo.'), findsNothing);
-      await _tap(tester, find.byTooltip('Close meal photo'));
+        await _tap(tester, find.text('Add meal photo').last);
+        expect(find.textContaining('Lunch ·'), findsOneWidget);
+        final source = mode == ThemeMode.light
+            ? ImageSource.camera
+            : ImageSource.gallery;
+        await _pick(
+          tester,
+          find.text(
+            source == ImageSource.camera ? 'Take photo' : 'Choose from gallery',
+          ),
+        );
+        expect(picker.source, source);
+        expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
+        expect(find.text('Could not preview this photo.'), findsNothing);
+        await _tap(tester, find.byTooltip('Close meal photo'));
 
-      expect(find.text('Review meal photo'), findsOneWidget);
-      expect(find.text('Add meal photo'), findsOneWidget);
-      await _tap(tester, find.text('Review meal photo'));
+        expect(find.text('Review meal photo'), findsOneWidget);
+        expect(find.text('Add meal photo'), findsOneWidget);
+        await _tap(tester, find.text('Review meal photo'));
 
-      picker.file = null;
-      await _pick(tester, find.text('Choose from gallery'));
-      expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
-      await _tap(tester, find.text('Remove photo'));
-      await _tap(tester, find.byTooltip('Close meal photo'));
-      expect(find.text('Review meal photo'), findsNothing);
-      expect(find.text('Add meal photo'), findsNWidgets(2));
-      expect(find.text('Followed'), findsOneWidget);
-      expect(find.text('Skipped'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+        picker.file = null;
+        await _pick(tester, find.text('Choose from gallery'));
+        expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
+        await _tap(tester, find.text('Remove photo'));
+        await _tap(tester, find.byTooltip('Close meal photo'));
+        expect(find.text('Review meal photo'), findsNothing);
+        expect(find.text('Add meal photo'), findsNWidgets(2));
+        expect(find.text('Followed'), findsOneWidget);
+        expect(find.text('Skipped'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
-  testWidgets("Given permission errors or invalid files, when the picker handles them, then the picker stays usable", (
-    tester,
-  ) async {
-    final picker = _Picker()
-      ..error = PlatformException(code: 'camera_access_denied');
-    await _openMeals(tester, picker, ThemeMode.dark);
-
-    await _tap(tester, find.text('Add meal photo').first);
-    await _pick(tester, find.text('Take photo'));
-    expect(find.textContaining('Allow camera access'), findsOneWidget);
-    expect(find.text('Upload photo'), findsNothing);
-
-    picker.error = null;
-    picker.file = XFile.fromData(Uint8List(maxMealPhotoBytes + 1));
-    await _pick(tester, find.text('Choose from gallery'));
-    expect(find.text(mealPhotoFileMessage), findsOneWidget);
-    expect(find.text('Upload photo'), findsNothing);
-
-    picker.file = XFile.fromData(Uint8List.fromList([0xff, 0xd8, 0xff]));
-    await _pick(tester, find.text('Choose from gallery'));
-    expect(
-      find.text('Could not read this image. Choose another photo.'),
-      findsOneWidget,
-    );
-    expect(find.text('Upload photo'), findsNothing);
-
-    picker.file = XFile.fromData(_png);
-    await _pick(tester, find.text('Choose from gallery'));
-    expect(find.text(mealPhotoFileMessage), findsNothing);
-    expect(find.text('Upload photo'), findsOneWidget);
-  });
-
-  testWidgets("Given an upload times out, when it is queued, then it retries with the original ID", (
-    tester,
-  ) async {
-    final picker = _Picker()..file = XFile.fromData(_png);
-    final repository = _Uploads();
-    await _openMeals(tester, picker, ThemeMode.dark, repository: repository);
-
-    await _tap(tester, find.text('Add meal photo').last);
-    await _pick(tester, find.text('Choose from gallery'));
-    expect(repository.requests, isEmpty);
-
-    final upload = find.widgetWithText(FilledButton, 'Upload photo');
-    await tester.ensureVisible(upload);
-    await tester.tap(upload);
-    await tester.pump();
-    final (clientId, draft, request) = repository.requests.single;
-    expect(clientId, 'client-1');
-    expect(draft.meal, (
-      planId: _day.planId,
-      planVersion: _day.version,
-      scheduledDate: _day.date,
-      mealKey: 'meal-1',
-    ));
-    expect(draft.bytes, _png);
-    final pending = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, 'Uploading photo…'),
-    );
-    expect(pending.onPressed, isNull);
-    expect(
-      tester
-          .widget<IconButton>(
-            find.byWidgetPredicate(
-              (widget) =>
-                  widget is IconButton && widget.tooltip == 'Close meal photo',
-            ),
-          )
-          .onPressed,
-      isNull,
-    );
-
-    request.completeError(
-      const MealPhotoFailure(
-        MealPhotoFailureKind.connection,
-        'The request timed out.',
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Queued on this device'), findsOneWidget);
-    expect(find.bySemanticsLabel('Selected meal photo'), findsNothing);
-    expect(find.text('Photo uploaded'), findsNothing);
-
-    final retry = find.text('Retry queued photo');
-    await tester.ensureVisible(retry);
-    await tester.tap(retry);
-    await tester.pump();
-    expect(repository.requests, hasLength(2));
-    final retried = repository.requests.last.$2;
-    expect(retried.id, draft.id);
-    expect(retried.meal, draft.meal);
-    expect(retried.bytes, draft.bytes);
-    repository.completeUpload();
-    await tester.pumpAndSettle();
-
-    expect(find.text('Meal photo uploaded'), findsOneWidget);
-    expect(find.text('Queued on this device'), findsNothing);
-    expect(find.text('Review meal photo'), findsNothing);
-    expect(find.text('Skipped'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  for (final alreadyEnabled in [false, true]) {
-    testWidgets("Given a queued photo and sharing is confirmed (already enabled: $alreadyEnabled), when it retries, then it retries the same queued photo", (tester) async {
-      final picker = _Picker()..file = XFile.fromData(_png);
-      final repository = _Uploads();
-      final privacy = _PrivacyPreferences(alreadyEnabled);
-      await _openMeals(
-        tester,
-        picker,
-        ThemeMode.light,
-        repository: repository,
-        privacy: privacy,
-      );
+  testWidgets(
+    "Given permission errors or invalid files, when the picker handles them, then the picker stays usable",
+    (tester) async {
+      final picker = _Picker()
+        ..error = PlatformException(code: 'camera_access_denied');
+      await _openMeals(tester, picker, ThemeMode.dark);
 
       await _tap(tester, find.text('Add meal photo').first);
       await _pick(tester, find.text('Take photo'));
-      final upload = find.text('Upload photo');
+      expect(find.textContaining('Allow camera access'), findsOneWidget);
+      expect(find.text('Upload photo'), findsNothing);
+
+      picker.error = null;
+      picker.file = XFile.fromData(Uint8List(maxMealPhotoBytes + 1));
+      await _pick(tester, find.text('Choose from gallery'));
+      expect(find.text(mealPhotoFileMessage), findsOneWidget);
+      expect(find.text('Upload photo'), findsNothing);
+
+      picker.file = XFile.fromData(Uint8List.fromList([0xff, 0xd8, 0xff]));
+      await _pick(tester, find.text('Choose from gallery'));
+      expect(
+        find.text('Could not read this image. Choose another photo.'),
+        findsOneWidget,
+      );
+      expect(find.text('Upload photo'), findsNothing);
+
+      picker.file = XFile.fromData(_png);
+      await _pick(tester, find.text('Choose from gallery'));
+      expect(find.text(mealPhotoFileMessage), findsNothing);
+      expect(find.text('Upload photo'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given an upload times out, when it is queued, then it retries with the original ID",
+    (tester) async {
+      final picker = _Picker()..file = XFile.fromData(_png);
+      final repository = _Uploads();
+      await _openMeals(tester, picker, ThemeMode.dark, repository: repository);
+
+      await _tap(tester, find.text('Add meal photo').last);
+      await _pick(tester, find.text('Choose from gallery'));
+      expect(repository.requests, isEmpty);
+
+      final upload = find.widgetWithText(FilledButton, 'Upload photo');
       await tester.ensureVisible(upload);
       await tester.tap(upload);
       await tester.pump();
-      final original = repository.requests.single.$2;
-      final warning = find.text(MealPhotoFailure.sharingRequired.message);
-      repository.requests.single.$3.completeError(
-        MealPhotoFailure.sharingRequired,
+      final (clientId, draft, request) = repository.requests.single;
+      expect(clientId, 'client-1');
+      expect(draft.meal, (
+        planId: _day.planId,
+        planVersion: _day.version,
+        scheduledDate: _day.date,
+        mealKey: 'meal-1',
+      ));
+      expect(draft.bytes, _png);
+      final pending = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Uploading photo…'),
       );
-      await tester.pumpAndSettle();
-      expect(warning, findsWidgets);
-      expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
+      expect(pending.onPressed, isNull);
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byWidgetPredicate(
+                (widget) =>
+                    widget is IconButton &&
+                    widget.tooltip == 'Close meal photo',
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
 
-      final privacyLink = find.text('Privacy preferences');
-      if (alreadyEnabled) {
-        await _tap(tester, find.byTooltip('Close meal photo'));
-        await _tap(tester, privacyLink);
-      } else {
-        await _tap(
-          tester,
-          find.descendant(of: find.byType(BottomSheet), matching: privacyLink),
-        );
-      }
-      final option = find.widgetWithText(SwitchListTile, 'Share meal photos');
-      final title = find.text('Share meal photos').hitTestable();
-      await tester.scrollUntilVisible(
-        title,
-        180,
-        scrollable: find.descendant(
-          of: find.byType(PrivacyPreferencesPage),
-          matching: find.byType(Scrollable),
+      request.completeError(
+        const MealPhotoFailure(
+          MealPhotoFailureKind.connection,
+          'The request timed out.',
         ),
       );
-      expect(tester.widget<SwitchListTile>(option).value, alreadyEnabled);
-      if (!alreadyEnabled) {
-        expect(repository.requests, hasLength(1));
-        await tester.tap(title);
-        await tester.pumpAndSettle();
-        expect(tester.widget<SwitchListTile>(option).value, isTrue);
-      }
-      expect(repository.requests, hasLength(2));
-      expect(repository.requests.last.$2.id, original.id);
-      expect(repository.requests.last.$2.bytes, original.bytes);
+      await tester.pumpAndSettle();
+      expect(find.text('Queued on this device'), findsOneWidget);
+      expect(find.bySemanticsLabel('Selected meal photo'), findsNothing);
+      expect(find.text('Photo uploaded'), findsNothing);
 
+      final retry = find.text('Retry queued photo');
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await tester.pump();
+      expect(repository.requests, hasLength(2));
+      final retried = repository.requests.last.$2;
+      expect(retried.id, draft.id);
+      expect(retried.meal, draft.meal);
+      expect(retried.bytes, draft.bytes);
       repository.completeUpload();
       await tester.pumpAndSettle();
-      await _tap(tester, find.byTooltip('Back'));
-      expect(warning, findsNothing);
-      expect(find.text('Retry upload'), findsNothing);
-      if (!alreadyEnabled) {
-        await _tap(tester, find.byTooltip('Close meal photo'));
-      }
-      expect(find.text('Retry queued photo'), findsNothing);
+
+      expect(find.text('Meal photo uploaded'), findsOneWidget);
+      expect(find.text('Queued on this device'), findsNothing);
       expect(find.text('Review meal photo'), findsNothing);
-    });
+      expect(find.text('Skipped'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final alreadyEnabled in [false, true]) {
+    testWidgets(
+      "Given a queued photo and sharing is confirmed (already enabled: $alreadyEnabled), when it retries, then it retries the same queued photo",
+      (tester) async {
+        final picker = _Picker()..file = XFile.fromData(_png);
+        final repository = _Uploads();
+        final privacy = _PrivacyPreferences(alreadyEnabled);
+        await _openMeals(
+          tester,
+          picker,
+          ThemeMode.light,
+          repository: repository,
+          privacy: privacy,
+        );
+
+        await _tap(tester, find.text('Add meal photo').first);
+        await _pick(tester, find.text('Take photo'));
+        final upload = find.text('Upload photo');
+        await tester.ensureVisible(upload);
+        await tester.tap(upload);
+        await tester.pump();
+        final original = repository.requests.single.$2;
+        final warning = find.text(MealPhotoFailure.sharingRequired.message);
+        repository.requests.single.$3.completeError(
+          MealPhotoFailure.sharingRequired,
+        );
+        await tester.pumpAndSettle();
+        expect(warning, findsWidgets);
+        expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
+
+        final privacyLink = find.text('Privacy preferences');
+        if (alreadyEnabled) {
+          await _tap(tester, find.byTooltip('Close meal photo'));
+          await _tap(tester, privacyLink);
+        } else {
+          await _tap(
+            tester,
+            find.descendant(
+              of: find.byType(BottomSheet),
+              matching: privacyLink,
+            ),
+          );
+        }
+        final option = find.widgetWithText(SwitchListTile, 'Share meal photos');
+        final title = find.text('Share meal photos').hitTestable();
+        await tester.scrollUntilVisible(
+          title,
+          180,
+          scrollable: find.descendant(
+            of: find.byType(PrivacyPreferencesPage),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        expect(tester.widget<SwitchListTile>(option).value, alreadyEnabled);
+        if (!alreadyEnabled) {
+          expect(repository.requests, hasLength(1));
+          await tester.tap(title);
+          await tester.pumpAndSettle();
+          expect(tester.widget<SwitchListTile>(option).value, isTrue);
+        }
+        expect(repository.requests, hasLength(2));
+        expect(repository.requests.last.$2.id, original.id);
+        expect(repository.requests.last.$2.bytes, original.bytes);
+
+        repository.completeUpload();
+        await tester.pumpAndSettle();
+        await _tap(tester, find.byTooltip('Back'));
+        expect(warning, findsNothing);
+        expect(find.text('Retry upload'), findsNothing);
+        if (!alreadyEnabled) {
+          await _tap(tester, find.byTooltip('Close meal photo'));
+        }
+        expect(find.text('Retry queued photo'), findsNothing);
+        expect(find.text('Review meal photo'), findsNothing);
+      },
+    );
   }
 }
 
