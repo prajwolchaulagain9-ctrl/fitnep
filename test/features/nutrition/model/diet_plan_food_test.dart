@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('DietPlanFood', () {
-    test('keeps exact numeric amounts unchanged', () {
+    test("Given exact numeric amounts, when a plan food is built, then the amounts stay unchanged", () {
       final food = DietPlanFood.readList([
         {
           'food_id': 'bhat-cooked',
@@ -20,7 +20,7 @@ void main() {
       expect(food.isCustom, isFalse);
     });
 
-    test('stores text and range quantities verbatim without estimating', () {
+    test("Given text and range quantities, when a plan food is built, then they are stored verbatim without estimating", () {
       final foods = DietPlanFood.readList([
         {
           'food_id': 'chiura-taichin',
@@ -46,7 +46,7 @@ void main() {
       expect(foods.first.toSelection(), isNot(contains('amount')));
     });
 
-    test('recognises custom foods in either quantity mode', () {
+    test("Given custom foods in either quantity mode, when they are checked, then custom foods are recognised in both modes", () {
       final foods = DietPlanFood.readList([
         {
           'food_id': 'custom-${'a' * 64}',
@@ -60,7 +60,7 @@ void main() {
       expect(foods.single.portionLabel, '175 ml');
     });
 
-    test('reads and preserves allergen tags and acknowledgment reasons', () {
+    test("Given allergen tags and acknowledgment reasons, when a plan food is read, then both are preserved", () {
       final food = DietPlanFood.readList([
         {
           'food_id': 'dudh-cow',
@@ -95,7 +95,7 @@ void main() {
       expect(food.toSelection(), isNot(contains('acknowledgements')));
     });
 
-    test('rejects malformed allergen and acknowledgment metadata', () {
+    test("Given malformed allergen or acknowledgment metadata, when a plan food is parsed, then it is rejected", () {
       final invalid = <Map<String, Object>>[
         {
           'food_id': 'dudh-cow',
@@ -139,7 +139,7 @@ void main() {
       }
     });
 
-    test('matches the backend custom-food ID rule exactly', () {
+    test("Given custom-food IDs, when they are checked, then the backend custom-food ID rule matches exactly", () {
       DietPlanFood food(String id) =>
           DietPlanFood(foodId: id, name: 'Food', unit: 'g', amount: 100);
 
@@ -150,7 +150,7 @@ void main() {
     });
 
     test(
-      'rejects missing, duplicate, empty, overlong and malformed quantities',
+      "Given missing, duplicate, empty, overlong, or malformed quantities, when a plan food is parsed, then they are rejected",
       () {
         final invalid = <Object?>[
           'foods',
@@ -228,7 +228,7 @@ void main() {
       },
     );
 
-    test('requires exactly one quantity in the constructor', () {
+    test("Given a plan food constructor call, when it runs, then it requires exactly one quantity", () {
       expect(
         () => DietPlanFood(
           foodId: 'bhat-cooked',

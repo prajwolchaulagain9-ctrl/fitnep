@@ -238,7 +238,7 @@ ClientIntake _intake({
 
 void main() {
   group('Diet Plan Builder', () {
-    testWidgets('starts a blank plan with 15 days and the standard meals', (
+    testWidgets("Given a new plan, when it starts, then it is blank with 15 days and the standard meals", (
       tester,
     ) async {
       final saved = await _pumpBuilder(tester);
@@ -258,7 +258,7 @@ void main() {
       ]);
     });
 
-    testWidgets('duration presets and a custom duration set the day count', (
+    testWidgets("Given duration presets or a custom duration, when the duration is set, then the day count follows it", (
       tester,
     ) async {
       final saved = await _pumpBuilder(tester);
@@ -288,7 +288,7 @@ void main() {
       expect(saved.single.days, hasLength(10));
     });
 
-    testWidgets('shortening the plan asks before removing planned days', (
+    testWidgets("Given a plan with planned days, when the user shortens it, then a prompt asks before planned days are removed", (
       tester,
     ) async {
       final days = DietPlanBuilderPage.blankDays();
@@ -317,7 +317,7 @@ void main() {
       expect(saved.single.days, hasLength(7));
     });
 
-    testWidgets('meals can be added from categories or with a custom name', (
+    testWidgets("Given the meal builder, when meals are added, then they can be added from categories or with a custom name", (
       tester,
     ) async {
       final saved = await _pumpBuilder(
@@ -353,7 +353,7 @@ void main() {
       ]);
     });
 
-    testWidgets('a day can be duplicated without linking the copies', (
+    testWidgets("Given a day, when it is duplicated, then the copies are not linked", (
       tester,
     ) async {
       final saved = await _pumpBuilder(
@@ -389,7 +389,7 @@ void main() {
       expect(days[1].meals.single.foods.single.foodId, 'bhat-cooked');
     });
 
-    testWidgets('meals are copied to other days, filling empty meals', (
+    testWidgets("Given meals on one day, when they are copied to other days, then empty meals are filled", (
       tester,
     ) async {
       final saved = await _pumpBuilder(
@@ -429,7 +429,7 @@ void main() {
       expect(days[2].meals.map((meal) => meal.title), ['Snack', 'Breakfast']);
     });
 
-    testWidgets('copying can replace the meals already on a day', (
+    testWidgets("Given a day with existing meals, when meals are copied to it, then copying can replace the existing meals", (
       tester,
     ) async {
       final saved = await _pumpBuilder(
@@ -457,7 +457,7 @@ void main() {
       expect(saved.single.days[1].meals.map((meal) => meal.title), ['Lunch']);
     });
 
-    testWidgets('one meal is replaced without changing any other meal', (
+    testWidgets("Given a day with several meals, when one meal is replaced, then no other meal changes", (
       tester,
     ) async {
       final saved = await _pumpBuilder(
@@ -493,7 +493,7 @@ void main() {
       expect(days[1].meals.single.title, 'Dinner');
     });
 
-    testWidgets('each day is edited on its own', (tester) async {
+    testWidgets("Given a plan with several days, when a day is edited, then each day is edited on its own", (tester) async {
       final saved = await _pumpBuilder(
         tester,
         days: const [
@@ -514,7 +514,7 @@ void main() {
       ]);
     });
 
-    testWidgets('the preview shows every day and flags meals without foods', (
+    testWidgets("Given a plan preview, when it shows, then it shows every day and flags meals without foods", (
       tester,
     ) async {
       await _pumpBuilder(
@@ -536,7 +536,7 @@ void main() {
       expect(find.textContaining('Day 1 · Snack'), findsOneWidget);
     });
 
-    testWidgets('a plan from a template says it is the client’s own copy', (
+    testWidgets("Given a plan from a template, when it shows, then it says it is the client's own copy", (
       tester,
     ) async {
       await _pumpBuilder(tester, sourceTemplate: 'Test weight-loss week');
@@ -547,7 +547,7 @@ void main() {
       expect(find.textContaining('never change the template'), findsOneWidget);
     });
 
-    testWidgets('a template refuses custom foods before sending anything', (
+    testWidgets("Given a template, when custom foods are checked, then the template refuses custom foods before sending anything", (
       tester,
     ) async {
       final saved = await _pumpBuilder(
@@ -581,7 +581,7 @@ void main() {
       expect(find.textContaining('catalogue foods only'), findsOneWidget);
     });
 
-    testWidgets('shows the whole day, each meal with its own Add food', (
+    testWidgets("Given a plan day, when it shows, then it shows the whole day with each meal's own Add food", (
       tester,
     ) async {
       await _pumpBuilder(
@@ -615,7 +615,7 @@ void main() {
       expect(find.text('Add Food Manually'), findsOneWidget);
     });
 
-    testWidgets('a food can be added manually, edited and saved in full', (
+    testWidgets("Given a food, when it is added manually, edited, and saved, then it is saved in full", (
       tester,
     ) async {
       final saved = await _pumpBuilder(
@@ -692,7 +692,7 @@ void main() {
       });
     });
 
-    testWidgets('empty meals are marked and can be removed together', (
+    testWidgets("Given empty meals, when they are checked, then they are marked and can be removed together", (
       tester,
     ) async {
       final saved = await _pumpBuilder(
@@ -730,7 +730,7 @@ void main() {
       ]);
     });
 
-    testWidgets('Review day summarises the day before moving on', (
+    testWidgets("Given Review day, when it opens, then it summarises the day before moving on", (
       tester,
     ) async {
       await _pumpBuilder(
@@ -771,7 +771,7 @@ void main() {
       expect(find.text('Reviewed'), findsOneWidget);
     });
 
-    testWidgets('warns about food conflicts until each has a written reason', (
+    testWidgets("Given food conflicts, when the plan is checked, then it warns about each conflict until each has a written reason", (
       tester,
     ) async {
       final saved = await _pumpBuilder(
@@ -867,7 +867,7 @@ void main() {
     );
 
     testWidgets(
-      'an older saved food without tags is checked with the catalogue tags',
+      "Given an older saved food without tags, when conflicts are checked, then it is checked with the catalogue tags",
       (tester) async {
         final catalogue = _Catalogue([
           _catalogueFood('paneer-plain', 'Paneer', ['milk']),
@@ -966,7 +966,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('one reason covers the same food in several meals', (
+    testWidgets("Given the same food in several meals, when one reason is written, then it covers the same food in several meals", (
       tester,
     ) async {
       final saved = await _pumpBuilder(
@@ -1000,7 +1000,7 @@ void main() {
     });
 
     testWidgets(
-      'one reason covers other days and outlives the row it was written on',
+      "Given a reason written on a row, when that row is removed, then the reason covers other days and outlives the row",
       (tester) async {
         final saved = await _pumpBuilder(
           tester,
@@ -1025,7 +1025,7 @@ void main() {
       },
     );
 
-    testWidgets('a food added again is covered while another use remains', (
+    testWidgets("Given a food added again while another use remains, when the reason is checked, then the food is still covered", (
       tester,
     ) async {
       await _pumpBuilder(
@@ -1058,7 +1058,7 @@ void main() {
       expect(acknowledgeButton, findsOneWidget);
     });
 
-    testWidgets('different food IDs with one name are acknowledged apart', (
+    testWidgets("Given different food IDs with one name, when they are acknowledged, then they are acknowledged apart", (
       tester,
     ) async {
       final saved = await _pumpBuilder(
@@ -1089,7 +1089,7 @@ void main() {
       expect(planFoodAcknowledgements(saved.single.days), [paneerPayload]);
     });
 
-    testWidgets('a conflict found on only one use still needs its own reason', (
+    testWidgets("Given a conflict found on only one use, when reasons are checked, then that use still needs its own reason", (
       tester,
     ) async {
       final saved = await _pumpBuilder(
@@ -1133,7 +1133,7 @@ void main() {
       expect(foods.first.acknowledgements.keys, ['allergy:milk']);
     });
 
-    testWidgets('a reopened plan shows its saved reasons on every use', (
+    testWidgets("Given a reopened plan, when it shows, then its saved reasons show on every use", (
       tester,
     ) async {
       // The saved shape: the server stores the reason on each use.
@@ -1172,7 +1172,7 @@ void main() {
     });
 
     // The server keeps only the reasons sent with the foods (Fix 8).
-    testWidgets('every saved reason is sent even without the intake checks', (
+    testWidgets("Given saved reasons, when the plan is sent without intake checks, then every saved reason is still sent", (
       tester,
     ) async {
       final foods = [
@@ -1205,7 +1205,7 @@ void main() {
       ]);
     });
 
-    testWidgets('a saved tag the catalogue dropped is no longer a conflict', (
+    testWidgets("Given a saved tag the catalogue dropped, when conflicts are checked, then it is no longer a conflict", (
       tester,
     ) async {
       final catalogue = _Catalogue([
@@ -1227,7 +1227,7 @@ void main() {
       );
     });
 
-    testWidgets('an allergen added to the catalogue since saving is found', (
+    testWidgets("Given an allergen added to the catalogue since saving, when conflicts are checked, then the new allergen is found", (
       tester,
     ) async {
       final saved = await _pumpBuilder(
@@ -1264,7 +1264,7 @@ void main() {
       ]);
     });
 
-    testWidgets('a food the catalogue no longer lists keeps its saved tags', (
+    testWidgets("Given a food the catalogue no longer lists, when conflicts are checked, then it keeps its saved tags", (
       tester,
     ) async {
       final catalogue = _Catalogue([_catalogueFood('bhat-cooked', 'Rice', [])]);
@@ -1290,8 +1290,8 @@ void main() {
     for (final fail in [false, true]) {
       testWidgets(
         fail
-            ? 'a failed catalogue read never removes a saved reason'
-            : 'a reason goes once the catalogue drops its allergen',
+            ? 'Given a failed catalogue read, when the plan saves, then it never removes a saved reason'
+            : 'Given the catalogue drops an allergen, when the plan saves, then the reason goes',
         (tester) async {
           final catalogue = _Catalogue([
             _catalogueFood('paneer-plain', 'Paneer', []),
@@ -1315,7 +1315,7 @@ void main() {
       );
     }
 
-    testWidgets('a saved plan reopens and saves again with its reasons', (
+    testWidgets("Given a saved plan, when it reopens and saves again, then it keeps its reasons", (
       tester,
     ) async {
       final intake = _intake(allergies: ['Milk']);
@@ -1336,7 +1336,7 @@ void main() {
       expect(planFoodAcknowledgements(saved.single.days), [paneerPayload]);
     });
 
-    testWidgets('a failed read keeps saved tags and says they may be old', (
+    testWidgets("Given a failed read, when saved tags show, then saved tags stay and the page says they may be old", (
       tester,
     ) async {
       final catalogue = _Catalogue([
@@ -1373,7 +1373,7 @@ void main() {
       expect(find.textContaining('Allergy conflict'), findsNothing);
     });
 
-    testWidgets('manual and custom foods keep their own saved tags', (
+    testWidgets("Given manual and custom foods, when tags are checked, then they keep their own saved tags", (
       tester,
     ) async {
       final custom = 'custom-${'b' * 64}';
@@ -1411,7 +1411,7 @@ void main() {
       );
     });
 
-    testWidgets('manual and custom foods never use catalogue tags', (
+    testWidgets("Given manual and custom foods, when catalogue tags are checked, then they never use catalogue tags", (
       tester,
     ) async {
       final custom = 'custom-${'a' * 64}';
@@ -1442,7 +1442,7 @@ void main() {
     });
 
     testWidgets(
-      'a food the catalogue no longer lists is flagged, not cleared',
+      "Given a food the catalogue no longer lists, when tags are checked, then it is flagged, not cleared",
       (tester) async {
         await _pumpBuilder(
           tester,
@@ -1481,7 +1481,7 @@ void main() {
       },
     );
 
-    testWidgets('a failed catalogue read is shown and can be retried', (
+    testWidgets("Given a failed catalogue read, when the error shows, then it can be retried", (
       tester,
     ) async {
       final catalogue = _Catalogue([
@@ -1512,7 +1512,7 @@ void main() {
       );
     });
 
-    testWidgets('no catalogue read without the client intake checks', (
+    testWidgets("Given no client intake checks, when tags are checked, then no catalogue read runs", (
       tester,
     ) async {
       final catalogue = _Catalogue();
@@ -1524,7 +1524,7 @@ void main() {
       expect(catalogue.searches, isEmpty);
     });
 
-    testWidgets('a template refuses manually added foods', (tester) async {
+    testWidgets("Given a template, when manually added foods are checked, then the template refuses them", (tester) async {
       final saved = await _pumpBuilder(
         tester,
         isTemplate: true,
@@ -1558,7 +1558,7 @@ void main() {
     });
 
     for (final mode in ThemeMode.values.where((m) => m != ThemeMode.system)) {
-      testWidgets('fits 320 px at 2x text in ${mode.name} mode', (
+      testWidgets("Given the plan builder in ${mode.name} mode at 320 px and 2x text, when it opens, then it fits the screen", (
         tester,
       ) async {
         await _pumpBuilder(
@@ -1600,7 +1600,7 @@ void main() {
   });
 
   group('Shared plan templates', () {
-    testWidgets('the start dialog offers a blank plan or a template', (
+    testWidgets("Given the start dialog, when it opens, then it offers a blank plan or a template", (
       tester,
     ) async {
       final api = _TemplateApi();
@@ -1651,7 +1651,7 @@ void main() {
       );
     });
 
-    testWidgets('the start dialog hides templates without the permission', (
+    testWidgets("Given a user without permission, when the start dialog opens, then it hides templates", (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -1675,7 +1675,7 @@ void main() {
       expect(find.text('Use shared template'), findsNothing);
     });
 
-    testWidgets('others see Duplicate but never Edit or Delete', (
+    testWidgets("Given another user's plan, when its actions show, then others see Duplicate but never Edit or Delete", (
       tester,
     ) async {
       final api = _TemplateApi();
@@ -1701,7 +1701,7 @@ void main() {
       expect(find.text('Copy of Test 7-day reset'), findsOneWidget);
     });
 
-    testWidgets('the creator can delete after confirming', (tester) async {
+    testWidgets("Given a plan created by the user, when they delete it after confirming, then the plan is deleted", (tester) async {
       final api = _TemplateApi();
       await _pumpLibrary(tester, api);
       await tester.tap(find.text('Test own plan'));
@@ -1720,7 +1720,7 @@ void main() {
       expect(find.text('Test own plan'), findsNothing);
     });
 
-    testWidgets('a refused edit shows the server message', (tester) async {
+    testWidgets("Given an edit is refused, when the refusal returns, then the server message shows", (tester) async {
       final api = _TemplateApi()..refuseEdits = true;
       await _pumpLibrary(tester, api);
       await tester.tap(find.text('Test own plan'));
@@ -1734,7 +1734,7 @@ void main() {
       );
     });
 
-    testWidgets('shows empty and error states', (tester) async {
+    testWidgets("Given the plans list, when it loads or fails, then empty and error states show", (tester) async {
       final api = _TemplateApi(templates: []);
       await _pumpLibrary(tester, api);
       expect(find.byKey(const Key('plan_templates_empty')), findsOneWidget);
@@ -1744,7 +1744,7 @@ void main() {
       expect(find.byKey(const Key('plan_templates_error')), findsOneWidget);
     });
 
-    test('templates parse strictly and send only content', () {
+    test("Given template data, when it is parsed and sent, then parsing is strict and only content is sent", () {
       final template = PlanTemplate.fromJson(_template('own', owner: true));
       expect(template.isOwner, isTrue);
       expect(template.days, hasLength(2));

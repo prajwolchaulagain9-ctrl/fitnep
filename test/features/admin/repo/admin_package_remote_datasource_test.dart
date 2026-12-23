@@ -5,7 +5,7 @@ import 'package:fitnep/repo/admin/admin_package_remote_datasource.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('loads all packages from the authenticated admin endpoint', () async {
+  test("Given an authenticated admin session, when packages are requested, then all packages load from the admin endpoint", () async {
     late RequestOptions capturedRequest;
     final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
     dio.interceptors.add(
@@ -40,7 +40,7 @@ void main() {
     expect(packages.single.name, 'Premium Fitness');
   });
 
-  test('posts every package field and request id to the API', () async {
+  test("Given a package form, when the package is saved, then every package field and the request id are posted to the API", () async {
     late RequestOptions capturedRequest;
     final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
     dio.interceptors.add(
@@ -83,7 +83,7 @@ void main() {
     expect(created.id, 'package-request-1');
   });
 
-  test('loads durable package history from the admin endpoint', () async {
+  test("Given the admin endpoint, when package history is requested, then durable package history loads", () async {
     late RequestOptions capturedRequest;
     final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
     dio.interceptors.add(

@@ -31,7 +31,7 @@ void main() {
     await loadPublishedDietPlans(api, 'client', cache: cache);
   }
 
-  test('persists only the newest published plan for its account', () async {
+  test("Given published plans, when the cache saves them, then only the newest published plan for its account is kept", () async {
     api.rows = [
       _plan(1, id: 'older'),
       _plan(2),
@@ -59,7 +59,7 @@ void main() {
   });
 
   test(
-    'saves the session which fetched the plan after a session rotation',
+    "Given a session rotation, when the fetched plan is saved, then the cache saves the session that fetched the plan",
     () async {
       final previousSession = 'a' * 43;
       final currentSession = 'b' * 43;
@@ -97,7 +97,7 @@ void main() {
   );
 
   test(
-    'keeps the saved version through failed or malformed refreshes',
+    "Given a failed or malformed refresh, when the cache updates, then the saved version is kept",
     () async {
       await load();
 
@@ -124,7 +124,7 @@ void main() {
   );
 
   for (final status in [401, 403]) {
-    test('discards a saved copy after access is denied ($status)', () async {
+    test("Given a saved plan copy, when access is denied ($status), then the saved copy is discarded", () async {
       await load();
       expect(await cache.read('client'), isNotNull);
       api.failure = AuthorizationRequestFailure(
@@ -141,7 +141,7 @@ void main() {
   }
 
   test(
-    'clears the saved copy when the server returns no published plans',
+    "Given the server returns no published plans, when the cache updates, then the saved copy is cleared",
     () async {
       await load();
       expect(await cache.read('client'), isNotNull);
@@ -155,7 +155,7 @@ void main() {
   );
 
   test(
-    'an account becoming inactive clears its plan outside My Plan',
+    "Given an account becomes inactive, when its plan is read outside My Plan, then the plan is cleared",
     () async {
       await load();
       expect(await cache.read('client'), isNotNull);
@@ -193,7 +193,7 @@ void main() {
     },
   );
 
-  test('a late response cannot restore a cleared or newer copy', () async {
+  test("Given a cleared or newer plan copy, when a late response arrives, then it cannot restore a cleared or newer copy", () async {
     await load();
     final stale = Completer<List<Map<String, dynamic>>>();
     api.pending = stale.future;

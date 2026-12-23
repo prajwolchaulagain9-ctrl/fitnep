@@ -75,7 +75,7 @@ class FakeAuthorizationRepository extends Fake
 
 void main() {
   group('WeightRequestController', () {
-    test('requestUpdate creates a weight update request', () async {
+    test("Given update data, when requestUpdate runs, then it creates a weight update request", () async {
       final repository = FakeAuthorizationRepository();
       final controller = WeightRequestController();
 
@@ -98,7 +98,7 @@ void main() {
       );
     });
 
-    test('completeRequest marks a request as completed', () async {
+    test("Given a weight update request, when completeRequest runs, then the request is marked completed", () async {
       final repository = FakeAuthorizationRepository();
       final controller = WeightRequestController();
 
@@ -118,7 +118,7 @@ void main() {
 
   group('WeightEntryController', () {
     test(
-      'hasActivePermission returns true when active permission exists',
+      "Given an active weight permission, when hasActivePermission runs, then it returns true",
       () async {
         final repository = FakeAuthorizationRepository();
         repository.permissions = [
@@ -146,7 +146,7 @@ void main() {
     );
 
     test(
-      'hasActivePermission returns false when no active permission exists',
+      "Given no active weight permission, when hasActivePermission runs, then it returns false",
       () async {
         final repository = FakeAuthorizationRepository();
         repository.permissions = [];
@@ -164,7 +164,7 @@ void main() {
       },
     );
 
-    test('grantPermission creates a weight entry permission', () async {
+    test("Given permission data, when grantPermission runs, then it creates a weight entry permission", () async {
       final repository = FakeAuthorizationRepository();
       final controller = WeightEntryController();
 
@@ -182,7 +182,7 @@ void main() {
     });
 
     test(
-      'enterWeight calls repository with staff source and permission reference',
+      "Given staff weight data, when enterWeight runs, then it calls the repository with the staff source and permission reference",
       () async {
         final repository = FakeAuthorizationRepository();
         final controller = WeightEntryController();

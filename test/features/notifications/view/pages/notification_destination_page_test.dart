@@ -13,7 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('published diet plan shows portions and totals', (tester) async {
+  testWidgets("Given a published diet plan notification, when it opens, then portions and totals show", (tester) async {
     tester.view.physicalSize = const Size(360, 680);
     tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.textScaleFactorTestValue = 1.5;
@@ -84,7 +84,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('diet-plan notifications show ordered days and quantities', (
+  testWidgets("Given a diet-plan notification, when it opens, then ordered days and quantities show", (
     tester,
   ) async {
     final record = NotificationDestinationRecordModel.fromJson(
@@ -175,7 +175,7 @@ void main() {
     expect(find.text('Food portions'), findsNothing);
   });
 
-  testWidgets('loads and displays the referenced record', (tester) async {
+  testWidgets("Given a notification with a referenced record, when the destination page opens, then the record loads and shows", (tester) async {
     final repository = _FakeDestinationRepository(
       const NotificationDestinationRecord(
         id: 'task-17',
@@ -231,7 +231,7 @@ void main() {
   ];
 
   for (final testCase in errors) {
-    testWidgets('shows ${testCase.$1.name} errors without crashing', (
+    testWidgets("Given ${testCase.$1.name} errors, when the destination page opens, then the errors show without a crash", (
       tester,
     ) async {
       final repository = _FakeDestinationRepository.error(

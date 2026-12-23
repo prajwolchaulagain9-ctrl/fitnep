@@ -45,7 +45,7 @@ void main() {
     legacyStatuses: legacyStatuses,
   );
 
-  test('scores all four adherence statuses with the agreed initial points', () {
+  test("Given all four adherence statuses, when they are scored, then the agreed initial points are used", () {
     for (final (status, expectedPoints) in const [
       (MealAdherenceStatus.followed, 100),
       (MealAdherenceStatus.partlyFollowed, 50),
@@ -69,7 +69,7 @@ void main() {
     }
   });
 
-  test('uses one configurable scoring object for both dashboards', () {
+  test("Given both dashboards, when adherence is scored, then they use one configurable scoring object", () {
     const scoring = MealAdherenceScoring(
       followed: 90,
       partlyFollowed: 30,
@@ -92,7 +92,7 @@ void main() {
     expect(adherence.isComplete, isTrue);
   });
 
-  test('in-progress day uses reported meals only and never scores Pending as Skipped', () {
+  test("Given an in-progress day, when adherence is scored, then only reported meals count and Pending never scores as Skipped", () {
     final oneReported = calculate(
       scheduled: const ['meal-0', 'meal-1', 'meal-2', 'meal-3'],
       records: [report('meal-0', MealAdherenceStatus.followed)],
@@ -120,7 +120,7 @@ void main() {
   });
 
   test(
-    'completed day calculates from all scheduled meals, each counted once',
+    "Given a completed day, when adherence is scored, then all scheduled meals count once each",
     () {
       final adherence = calculate(
         scheduled: const ['meal-0', 'meal-1', 'meal-2', 'meal-3'],
@@ -141,7 +141,7 @@ void main() {
     },
   );
 
-  test('changing a previously reported status recalculates immediately', () {
+  test("Given a previously reported status, when it changes, then the score recalculates immediately", () {
     final followed = calculate(
       scheduled: const ['meal-0', 'meal-1'],
       records: [
@@ -180,7 +180,7 @@ void main() {
     expect(skipped.earnedPoints, 100);
   });
 
-  test('day with no scheduled meals avoids division by zero', () {
+  test("Given a day with no scheduled meals, when adherence is scored, then no division by zero occurs", () {
     final adherence = calculate(
       scheduled: const [],
       records: [report('meal-0', MealAdherenceStatus.followed)],
@@ -195,7 +195,7 @@ void main() {
     expect(adherence.isComplete, isFalse);
   });
 
-  test('duplicate meal records and scheduled ids never inflate the score', () {
+  test("Given duplicate meal records and scheduled ids, when adherence is scored, then the score is never inflated", () {
     final adherence = calculate(
       scheduled: const ['meal-0', 'meal-0', 'meal-1'],
       records: [
@@ -217,7 +217,7 @@ void main() {
     expect(adherence.percentage, 50);
   });
 
-  test('filters records by client, plan, plan version and local date', () {
+  test("Given meal records, when they are filtered, then they are filtered by client, plan, plan version, and local date", () {
     final adherence = calculate(
       records: [
         report('meal-0', MealAdherenceStatus.followed, clientId: 'other'),
@@ -242,7 +242,7 @@ void main() {
     expect(matched.percentage, 50);
   });
 
-  test('a photo does not award or remove points', () {
+  test("Given a meal record with a photo, when adherence is scored, then the photo does not add or remove points", () {
     final withoutPhoto = calculate(
       scheduled: const ['meal-0'],
       records: [report('meal-0', MealAdherenceStatus.followed)],
@@ -260,7 +260,7 @@ void main() {
     expect(withPhoto.toJson(), withoutPhoto.toJson());
   });
 
-  test('pending records and photos do not count as reported meals', () {
+  test("Given pending records and photos, when reported meals are counted, then they do not count as reported meals", () {
     final pending = ClientMealRecord(
       clientId: 'client-1',
       planId: 'plan-1',
@@ -283,7 +283,7 @@ void main() {
   });
 
   test(
-    'legacy statuses fill in missing detailed records and detailed records win',
+    "Given legacy statuses and detailed records, when adherence is combined, then legacy statuses fill missing records and detailed records win",
     () {
       final adherence = calculate(
         scheduled: const ['meal-0', 'meal-1'],
@@ -300,7 +300,7 @@ void main() {
     },
   );
 
-  test('calculateForDay applies confirmed overrides before a refetch', () {
+  test("Given confirmed overrides, when calculateForDay runs before a refetch, then it applies the overrides", () {
     const day = (
       planId: 'plan-1',
       version: 2,
@@ -351,7 +351,7 @@ void main() {
     expect(edited.pendingMeals, 2);
   });
 
-  test('DailyAdherence serializes and validates server summaries', () {
+  test("Given server summaries, when DailyAdherence is built, then it serializes and validates them", () {
     const summary = DailyAdherence(
       scheduledMeals: 3,
       reportedMeals: 1,

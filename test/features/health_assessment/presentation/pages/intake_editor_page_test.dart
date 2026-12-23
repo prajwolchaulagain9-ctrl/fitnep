@@ -25,7 +25,7 @@ void main() {
   });
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets(
-    'the intake birthday rolls in both calendars and verifies guardian consent',
+    "Given an intake birthday, when the editor shows and verifies it, then the birthday rolls in both calendars and guardian consent is verified",
     (tester) async {
       final api = _IntakeApi()..profileReady = false;
       await _open(tester, api, theme: AppTheme.dark);
@@ -116,7 +116,7 @@ void main() {
     },
   );
 
-  testWidgets('a partial draft cannot be submitted with allergies blank', (
+  testWidgets("Given a partial draft with allergies blank, when the user submits, then it cannot be submitted", (
     tester,
   ) async {
     final api = _IntakeApi()..prepareRequestedRevision();
@@ -138,7 +138,7 @@ void main() {
     expect(api.lastDraft?['answers'], isNot(contains('allergies')));
   });
 
-  testWidgets('a due BMI check-in can confirm unchanged measurements', (
+  testWidgets("Given a due BMI check-in, when the user confirms unchanged measurements, then the check-in is confirmed", (
     tester,
   ) async {
     final api = _IntakeApi()..prepareRequestedRevision();
@@ -153,7 +153,7 @@ void main() {
     expect(api.submissions.single['answers']['weight_kg'], '70');
   });
 
-  testWidgets('feet and inches survive an intake draft and submit as cm', (
+  testWidgets("Given feet and inches, when an intake draft is saved and submitted, then they survive the draft and submit as cm", (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 800);
@@ -197,7 +197,7 @@ void main() {
   });
 
   testWidgets(
-    'dietary restrictions is shown, required and can be answered with None',
+    "Given the dietary restrictions field, when it shows, then it is required and can be answered with None",
     (tester) async {
       // A saved draft from before the question was shown has no answer.
       final api = _IntakeApi()
@@ -233,7 +233,7 @@ void main() {
     },
   );
 
-  testWidgets('a saved draft shows its dietary restrictions answer', (
+  testWidgets("Given a saved draft, when it reopens, then it shows its dietary restrictions answer", (
     tester,
   ) async {
     final api = _IntakeApi()..prepareRequestedRevision();
@@ -273,7 +273,7 @@ void main() {
   });
 
   testWidgets(
-    'retries resubmission with the same request ID after a lost response',
+    "Given a lost resubmission response, when the user retries, then it resubmits with the same request ID",
     (tester) async {
       final api = _IntakeApi()..prepareRequestedRevision();
       await _open(tester, api);
@@ -312,7 +312,7 @@ void main() {
   );
 
   testWidgets(
-    'an unpaid client can complete steps and resume the saved draft',
+    "Given an unpaid client, when they complete steps and resume a saved draft, then they can do both",
     (tester) async {
       final api = _IntakeApi()..membershipActive = false;
       await _open(tester, api);
@@ -376,7 +376,7 @@ void main() {
     },
   );
 
-  testWidgets('back and reopen restore the exact step and unfinished answers', (
+  testWidgets("Given an intake in progress, when the user goes back and reopens it, then the exact step and unfinished answers are restored", (
     tester,
   ) async {
     final api = _IntakeApi();
@@ -444,7 +444,7 @@ void main() {
   });
 
   for (final theme in [AppTheme.light, AppTheme.dark]) {
-    testWidgets('compact intake is readable in ${theme.brightness.name} mode', (
+    testWidgets("Given the compact intake in ${theme.brightness.name} mode, when it opens, then it is readable", (
       tester,
     ) async {
       tester.view.devicePixelRatio = 1;
@@ -491,7 +491,7 @@ void main() {
     });
   }
 
-  testWidgets('reopening keeps an edit made during cloud autosave', (
+  testWidgets("Given an edit made during cloud autosave, when the intake reopens, then the edit is kept", (
     tester,
   ) async {
     final api = _IntakeApi()
@@ -525,7 +525,7 @@ void main() {
     expect(api.lastDraft?['answers']['weight_kg'], '70');
   });
 
-  testWidgets('prefills onboarding values only for an untouched intake', (
+  testWidgets("Given an untouched intake, when onboarding values are checked, then prefills apply only to an untouched intake", (
     tester,
   ) async {
     final api = _IntakeApi()

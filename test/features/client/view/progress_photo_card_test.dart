@@ -27,7 +27,7 @@ void main() {
     (ThemeMode.light, 'Take photo', ImageSource.camera),
     (ThemeMode.dark, 'Choose from gallery', ImageSource.gallery),
   ]) {
-    testWidgets('previews $source before uploading in $mode', (tester) async {
+    testWidgets("Given $source in $mode mode, when the photo card previews it, then it previews before uploading", (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 600);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -121,7 +121,7 @@ void main() {
     });
   }
 
-  testWidgets('requires the existing progress photo sharing preference', (
+  testWidgets("Given the photo card, when it uploads, then it requires the existing progress photo sharing preference", (
     tester,
   ) async {
     await tester.pumpWidget(

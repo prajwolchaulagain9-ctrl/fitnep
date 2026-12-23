@@ -18,7 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
-    'uses Nepal plan dates and keeps a stable identity when the lead changes',
+    "Given Nepal plan dates and a changed lead, when meal reminders are built, then they use Nepal plan dates and keep a stable identity",
     () {
       final plan = _plan('2026-12-10', '2026-12-11', [
         {
@@ -67,7 +67,7 @@ void main() {
     },
   );
 
-  test('a moved meal keeps its ID when another meal is removed', () {
+  test("Given a meal is removed, when another meal is moved, then the moved meal keeps its ID", () {
     const date = '2026-12-10';
     final original = _plan(date, date, [
       {
@@ -104,7 +104,7 @@ void main() {
     expect(queue(revised), [after]);
   });
 
-  test('logged status removes only that meal on the recorded date', () {
+  test("Given a meal is logged, when reminders update, then only that meal is removed on the recorded date", () {
     const today = '2026-12-10';
     const tomorrow = '2026-12-11';
     final plan = _plan(today, tomorrow, [
@@ -136,7 +136,7 @@ void main() {
   });
 
   test(
-    'uses the saved day number and optional times in legacy structured plans',
+    "Given legacy structured plans, when reminders are built, then they use the saved day number and optional times",
     () {
       final reminders = upcomingMealReminders(
         _plan('2026-12-10', '2026-12-11', [
@@ -156,7 +156,7 @@ void main() {
     },
   );
 
-  test('meal delivery rechecks preferences and the exact occurrence', () async {
+  test("Given a meal reminder delivery, when it runs, then it rechecks preferences and the exact occurrence", () async {
     const today = '2026-12-10';
     const tomorrow = '2026-12-11';
     final plan = _plan(today, tomorrow, [
@@ -261,7 +261,7 @@ void main() {
   });
 
   test(
-    'weight delivery checks opt-in and completion for this schedule and period',
+    "Given weight reminders, when delivery runs for this schedule and period, then it checks opt-in and completion",
     () {
       final due = DateTime.utc(2026, 12, 10, 2);
       final period = DateTime.utc(2026, 12, 9, 18, 15);
@@ -302,7 +302,7 @@ void main() {
   );
 
   test(
-    'snoozes keep the saved lead and are skipped if logged or out of date',
+    "Given a snoozed reminder, when it runs, then it keeps the saved lead and is skipped if the meal is logged or out of date",
     () async {
       const date = '2026-12-10';
       const nextDate = '2026-12-11';
@@ -365,7 +365,7 @@ void main() {
   );
 
   testWidgets(
-    'sync replaces refreshed meals and cancels only the opted-out type',
+    "Given refreshed meals, when sync runs, then it replaces refreshed meals and cancels only the opted-out type",
     (tester) async {
       final auth = StreamController<User?>();
       final preferences = StreamController<ReminderPreferences>();

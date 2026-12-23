@@ -19,7 +19,7 @@ class _Team extends Fake implements FollowUpRepository {
 
 void main() {
   for (final theme in [AppTheme.light, AppTheme.dark]) {
-    testWidgets('Follow-up sheet on a narrow phone in ${theme.brightness}', (
+    testWidgets("Given a narrow phone in ${theme.brightness}, when the follow-up sheet opens, then it fits the screen", (
       tester,
     ) async {
       tester.view.physicalSize = const Size(320, 720);

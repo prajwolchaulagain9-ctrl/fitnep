@@ -76,8 +76,7 @@ final _signOutItem = find.byKey(ProfileAvatarButton.signOutItemKey);
 
 void main() {
   group('account menu', () {
-    testWidgets('tapping the avatar opens the menu and tapping again closes '
-        'it', (tester) async {
+    testWidgets("Given the profile avatar, when it is tapped twice, then the first tap opens the menu and the second closes it", (tester) async {
       await _pump(tester);
       expect(_profileItem, findsNothing);
       await tester.tap(_avatar);
@@ -97,7 +96,7 @@ void main() {
       expect(_profileItem, findsOneWidget);
     });
 
-    testWidgets('a tap outside closes it without acting', (tester) async {
+    testWidgets("Given the avatar menu is open, when the user taps outside, then the menu closes without acting", (tester) async {
       final harness = await _pump(tester);
       await tester.tap(_avatar);
       await tester.pumpAndSettle();
@@ -111,7 +110,7 @@ void main() {
       expect(harness.auth.signOuts, 0);
     });
 
-    testWidgets('stays open while the app bar rebuilds', (tester) async {
+    testWidgets("Given the avatar menu is open, when the app bar rebuilds, then the menu stays open", (tester) async {
       await _pump(tester);
       await tester.tap(_avatar);
       await tester.pumpAndSettle();
@@ -128,7 +127,7 @@ void main() {
       expect(find.text('Test Client Renamed'), findsOneWidget);
     });
 
-    testWidgets('Profile opens the profile page and closes the menu', (
+    testWidgets("Given the avatar menu, when Profile is tapped, then the profile page opens and the menu closes", (
       tester,
     ) async {
       final harness = await _pump(tester);
@@ -140,7 +139,7 @@ void main() {
       expect(_profileItem, findsNothing);
     });
 
-    testWidgets('Sign out asks first and signs out only when confirmed', (
+    testWidgets("Given the avatar menu, when Sign out is tapped, then it asks first and signs out only when confirmed", (
       tester,
     ) async {
       final harness = await _pump(tester);
@@ -164,7 +163,7 @@ void main() {
       expect(find.text('Login page'), findsOneWidget);
     });
 
-    testWidgets('shows "?" without a name and keeps its tooltip', (
+    testWidgets("Given an avatar without a name, when it shows, then it shows \\\"?\\\" and keeps its tooltip", (
       tester,
     ) async {
       await tester.pumpWidget(

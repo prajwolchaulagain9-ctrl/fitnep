@@ -64,7 +64,7 @@ const _adminOnlyRoutes = [
 
 void main() {
   group('staff tabs and permissions', () {
-    test('the bar has exactly Home, Clients, Plans, Chat and Shifts', () {
+    test("Given the staff workspace, when the bar shows, then it has exactly Home, Clients, Plans, Chat, and Shifts", () {
       expect(StaffTab.values.map((tab) => tab.label), [
         'Home',
         'Clients',
@@ -74,7 +74,7 @@ void main() {
       ]);
     });
 
-    test('staff permissions are not widened by the workspace', () {
+    test("Given staff permissions, when the workspace opens, then the workspace does not widen them", () {
       final adminOnly = FitNepPermissions.byRole[FitNepRole.admin]!.difference(
         FitNepPermissions.byRole[FitNepRole.staff]!,
       );
@@ -94,7 +94,7 @@ void main() {
       }
     });
 
-    test('staff workspace pages are for staff only', () {
+    test("Given a non-staff user, when they open staff workspace pages, then the pages are for staff only", () {
       for (final path in [
         AppRoutes.staffHome,
         AppRoutes.staffPlans,
@@ -116,7 +116,7 @@ void main() {
       }
     });
 
-    test('every staff menu destination is reachable without the side menu', () {
+    test("Given the staff workspace, when the user looks for staff menu destinations, then every one is reachable without the side menu", () {
       final reachable = {
         for (final tab in StaffTab.values) tab.path,
         AppRoutes.notifications, // Bell.
@@ -142,7 +142,7 @@ void main() {
 
     for (final payments in [false, true]) {
       for (final audit in [false, true]) {
-        testWidgets('payments $payments, audit $audit: tabs, tools, routes', (
+        testWidgets("Given payments $payments and audit $audit, when the staff workspace opens, then tabs, tools, and routes match them", (
           tester,
         ) async {
           final harness = await _StaffHarness.open(
@@ -203,7 +203,7 @@ void main() {
       }
     }
 
-    testWidgets('reviewers reach plan reviews from Home and Plans', (
+    testWidgets("Given a reviewer, when they open Home or Plans, then they reach plan reviews", (
       tester,
     ) async {
       final harness = await _StaffHarness.open(tester, reviews: true);
@@ -228,7 +228,7 @@ void main() {
     });
   });
 
-  testWidgets('revoking audit access closes an open audit log', (tester) async {
+  testWidgets("Given an open audit log, when audit access is revoked, then the audit log closes", (tester) async {
     final harness = await _StaffHarness.open(tester, audit: true);
     final shortcut = find.byKey(
       const ValueKey('staff_home_shortcut_${AppRoutes.auditLog}'),
@@ -257,7 +257,7 @@ void main() {
 
   group('top bar', () {
     for (final (count, shown) in [(0, null), (3, '3'), (120, '99+')]) {
-      testWidgets('bell with $count unread', (tester) async {
+      testWidgets("Given the bell with $count unread, when the staff workspace opens, then the bell shows the count", (tester) async {
         final harness = await _StaffHarness.open(tester, unread: count);
         if (shown == null) {
           expect(find.byKey(_badge), findsNothing);
@@ -285,7 +285,7 @@ void main() {
       });
     }
 
-    testWidgets('the bell and avatar open their pages with no tab selected', (
+    testWidgets("Given the staff workspace, when the bell and avatar are tapped, then they open their pages with no tab selected", (
       tester,
     ) async {
       await _StaffHarness.open(tester);
@@ -313,7 +313,7 @@ void main() {
   });
 
   group('Home summary', () {
-    testWidgets('shows no figures without a source and loads no client data', (
+    testWidgets("Given no source for figures, when the staff page opens, then it shows no figures and loads no client data", (
       tester,
     ) async {
       final harness = await _StaffHarness.open(
@@ -355,7 +355,7 @@ void main() {
       ('staff_home_plans_tile', StaffPlansPage),
       ('staff_home_shift_tile', StaffShiftsPage),
     ]) {
-      testWidgets('$key opens its tab', (tester) async {
+      testWidgets("Given the $key tab, when it is tapped, then it opens", (tester) async {
         await _StaffHarness.open(tester);
         await tester.ensureVisible(find.byKey(Key(key)));
         await tester.pumpAndSettle();
@@ -367,7 +367,7 @@ void main() {
   });
 
   group('navigation', () {
-    testWidgets('every tab opens its page inside the staff workspace', (
+    testWidgets("Given each staff tab, when it is opened, then it opens its page inside the staff workspace", (
       tester,
     ) async {
       await _StaffHarness.open(tester);
@@ -393,7 +393,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Plans lists clients by page and opens one client’s plans', (
+    testWidgets("Given the Plans tab, when it loads, then it lists clients by page and opens one client's plans", (
       tester,
     ) async {
       final harness = await _StaffHarness.open(tester);
@@ -426,7 +426,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('chat directory filters locally and clears the search', (
+    testWidgets("Given the chat directory, when the user filters or clears the search, then it filters locally and clears the search", (
       tester,
     ) async {
       final harness = await _StaffHarness.open(tester);
@@ -448,7 +448,7 @@ void main() {
       );
     });
 
-    testWidgets('a failed client list can be tried again', (tester) async {
+    testWidgets("Given the client list fails, when the error shows, then it can be tried again", (tester) async {
       final harness = await _StaffHarness.open(tester);
       harness.api.clientsError = StateError('');
       harness.router.go(AppRoutes.staffChat);
@@ -464,7 +464,7 @@ void main() {
       expect(find.text('Asha'), findsOneWidget);
     });
 
-    testWidgets('Shifts says shift data is not available and invents none', (
+    testWidgets("Given the Shifts tab, when it opens, then it says shift data is not available and invents none", (
       tester,
     ) async {
       final harness = await _StaffHarness.open(tester);
@@ -489,7 +489,7 @@ void main() {
       expect(harness.api.paths, hasLength(before));
     });
 
-    testWidgets('tapping Home again scrolls the dashboard to the top', (
+    testWidgets("Given the staff dashboard is scrolled down, when the user taps Home again, then the dashboard scrolls to the top", (
       tester,
     ) async {
       tester.view.physicalSize = const Size(360, 560);
@@ -519,7 +519,7 @@ void main() {
       );
     });
 
-    testWidgets('signing out is in Profile and asks for confirmation', (
+    testWidgets("Given the staff workspace, when the user signs out, then sign-out is in Profile and asks for confirmation", (
       tester,
     ) async {
       await _StaffHarness.open(tester);
@@ -557,7 +557,7 @@ void main() {
       expect(find.byType(ProfilePage), findsOneWidget);
     });
 
-    testWidgets('a required password change shows no staff tabs', (
+    testWidgets("Given a required password change, when the staff workspace opens, then no staff tabs show", (
       tester,
     ) async {
       final harness = await _StaffHarness.open(tester, passwordChange: true);
@@ -575,7 +575,7 @@ void main() {
 
   group('responsive layout', () {
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('320 px at 2x text, ${mode.name}', (tester) async {
+      testWidgets("Given the staff workspace at 320 px and 2x text, ${mode.name}, when it opens, then it fits the screen", (tester) async {
         tester.view.physicalSize = const Size(320, 640);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);

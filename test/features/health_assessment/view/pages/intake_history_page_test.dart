@@ -18,7 +18,7 @@ class _History extends Fake implements IntakeHistoryRepository {
 }
 
 void main() {
-  testWidgets('history ignores a delayed result after switching clients', (
+  testWidgets("Given the user switches clients, when a delayed intake history result arrives, then history ignores it", (
     tester,
   ) async {
     final history = _History();

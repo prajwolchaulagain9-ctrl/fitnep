@@ -9,7 +9,7 @@ import 'package:fitnep/view/follow_ups.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 void main() {
-  testWidgets('dashboard counts overdue work beyond the first three tasks', (
+  testWidgets("Given more than three overdue tasks, when the staff dashboard loads, then it counts all overdue work", (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -56,7 +56,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('follow-up dialog opens the date and time pickers', (
+  testWidgets("Given the follow-up dialog, when the user opens the date and time fields, then both pickers open", (
     tester,
   ) async {
     DateTime? selected;
@@ -85,7 +85,7 @@ void main() {
     expect(selected, isNotNull);
   });
 
-  testWidgets('staff can start a follow-up from the chat toolbar', (
+  testWidgets("Given a staff chat, when staff tap the follow-up button in the toolbar, then a follow-up starts", (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -101,7 +101,7 @@ void main() {
   });
 
   testWidgets(
-    'overdue delegated work is visible, only eligible staff can complete queued work',
+    "Given overdue delegated work, when staff open the dashboard, then it is visible and only eligible staff can complete queued work",
     (tester) async {
       var calls = 0;
       for (final allowed in [false, true]) {

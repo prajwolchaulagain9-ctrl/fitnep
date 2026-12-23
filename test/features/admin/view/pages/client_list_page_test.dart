@@ -8,7 +8,7 @@ import '../../../../support/admin_local_datasource.dart';
 import 'package:fitnep/viewmodel/admin/client_list_controller.dart';
 
 void main() {
-  testWidgets('compact app bar keeps search controls from overlapping', (
+  testWidgets("Given a compact app bar on a narrow screen, when the search controls show, then they do not overlap", (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 640);

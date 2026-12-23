@@ -12,7 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('plan review queue', () {
-    testWidgets('lists submitted plans oldest first with the empty state', (
+    testWidgets("Given submitted plans, when the review queue opens, then it lists them oldest first with the empty state", (
       tester,
     ) async {
       _useTallSurface(tester);
@@ -67,7 +67,7 @@ void main() {
       );
     });
 
-    testWidgets('queue is denied without the review permission', (
+    testWidgets("Given a user without review permission, when the review queue opens, then it is denied", (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -88,7 +88,7 @@ void main() {
 
   group('plan review detail', () {
     testWidgets(
-      'shows days, nutrition, allergies and warnings, then publishes',
+      "Given a submitted plan, when the reviewer views days, nutrition, allergies, and warnings and then publishes, then the plan is published",
       (tester) async {
         _useTallSurface(tester);
         final api = _ReviewApi(
@@ -160,7 +160,7 @@ void main() {
       },
     );
 
-    testWidgets('return requires a written reason', (tester) async {
+    testWidgets("Given the review return form, when staff return a plan, then a written reason is required", (tester) async {
       _useTallSurface(tester);
       final api = _ReviewApi(detail: _detail('submitted'));
       await tester.pumpWidget(
@@ -183,7 +183,7 @@ void main() {
       expect(api.lastReason, 'Add a lunch option on day 2.');
     });
 
-    testWidgets('a catalogue decision sends the current revision', (
+    testWidgets("Given a catalogue decision, when it is sent, then it sends the current revision", (
       tester,
     ) async {
       _useTallSurface(tester);
@@ -204,7 +204,7 @@ void main() {
       expect(api.lastVersion, isNull);
     });
 
-    testWidgets('shows the dietitian reason for revising a plan', (
+    testWidgets("Given a plan being revised, when the dietitian opens it, then the dietitian reason is shown", (
       tester,
     ) async {
       _useTallSurface(tester);
@@ -225,7 +225,7 @@ void main() {
       );
     });
 
-    testWidgets('staff can publish an already approved plan', (tester) async {
+    testWidgets("Given an already approved plan, when staff open it, then they can publish it", (tester) async {
       _useTallSurface(tester);
       final api = _ReviewApi(detail: _detail('approved'));
       await tester.pumpWidget(
@@ -241,7 +241,7 @@ void main() {
       expect(api.lastAction, 'publish');
     });
 
-    testWidgets('admins can read a submitted plan without decision buttons', (
+    testWidgets("Given an admin, when they open a submitted plan, then they can read it without decision buttons", (
       tester,
     ) async {
       _useTallSurface(tester);
@@ -260,7 +260,7 @@ void main() {
   });
 
   group('plan comments', () {
-    testWidgets('lists, adds and resolves comments with author and time', (
+    testWidgets("Given a submitted plan, when comments are listed, added, and resolved, then each comment shows with author and time", (
       tester,
     ) async {
       _useTallSurface(tester);
@@ -308,7 +308,7 @@ void main() {
       expect(find.text('Resolved'), findsWidgets);
     });
 
-    test('comments are hidden from clients by the route permission', () {
+    test("Given a client, when comments are checked, then comments are hidden from clients by the route permission", () {
       final client = AuthorizationService(FitNepRole.client);
       expect(client.hasPermission('discuss_diet_plans'), isFalse);
       final reviewer = AuthorizationService(

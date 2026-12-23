@@ -101,7 +101,7 @@ void main() {
   });
 
   test(
-    'initial send and explicit resend never supply a client UID or email',
+    "Given initial send or explicit resend, when the code is requested, then no client UID or email is supplied",
     () async {
       final delivery = await service.sendCode();
       expect(delivery.resendAfterSeconds, 60);
@@ -112,7 +112,7 @@ void main() {
   );
 
   test(
-    'falls back to a Firebase link when hosted codes are unavailable',
+    "Given hosted codes are unavailable, when verification is requested, then it falls back to a Firebase link",
     () async {
       user.verifiedOnReload = false;
       service = EmailVerificationService(
@@ -141,7 +141,7 @@ void main() {
   );
 
   test(
-    'invalid delivery responses cannot confirm that a code was sent',
+    "Given an invalid delivery response, when the code is requested, then the response cannot confirm that a code was sent",
     () async {
       for (final invalid in [
         null,
@@ -158,7 +158,7 @@ void main() {
     },
   );
 
-  test('a server cooldown provides the remaining resend time', () async {
+  test("Given a server cooldown, when resend is blocked, then the remaining resend time is shown", () async {
     functions.send.error = FirebaseFunctionsException(
       code: 'resource-exhausted',
       message: 'Wait before requesting another code.',
@@ -176,7 +176,7 @@ void main() {
     );
   });
 
-  test('verification requires the server result and refreshes Firebase user and token', () async {
+  test("Given a verification request, when it succeeds, then it requires the server result and refreshes the Firebase user and token", () async {
     await service.verifyCode('123456');
     expect(functions.verify.parameters, {'code': '123456'});
     expect(user.reloads, 1);
@@ -184,7 +184,7 @@ void main() {
     expect(user.emailVerified, isTrue);
   });
 
-  test('verification cannot complete for a different account', () async {
+  test("Given a verification code for a different account, when the code is submitted, then verification cannot complete", () async {
     functions.verify.onCall = () => auth.user = _User('client-b');
     await expectLater(
       service.verifyCode('123456'),
@@ -195,7 +195,7 @@ void main() {
   });
 
   test(
-    'false verification and unverified refreshed users cannot unlock the app',
+    "Given a false verification or an unverified refreshed user, when the app checks access, then the account cannot unlock the app",
     () async {
       functions.verify.response = {'verified': false};
       await expectLater(
@@ -214,7 +214,7 @@ void main() {
   );
 
   test(
-    'already verified accounts reconcile a stale local Firebase user',
+    "Given an already verified account with a stale local Firebase user, when verification runs, then it reconciles the local user",
     () async {
       functions.send.response = {
         'emailVerified': true,
@@ -228,7 +228,7 @@ void main() {
   );
 
   test(
-    'invalid codes and missing sessions are rejected before any callable',
+    "Given an invalid code or a missing session, when verification is requested, then it is rejected before any callable runs",
     () async {
       await expectLater(
         service.verifyCode('abc'),
@@ -249,7 +249,7 @@ void main() {
   );
 
   test(
-    'verification requires the refreshed token verification claim',
+    "Given a refreshed token without the verification claim, when verification checks it, then it requires the claim",
     () async {
       user.verifiedTokenClaim = false;
       await expectLater(
@@ -262,7 +262,7 @@ void main() {
   );
 
   test(
-    'serverless endpoints retain the callable protocol and payloads',
+    "Given serverless endpoints, when they receive requests, then they keep the callable protocol and payloads",
     () async {
       service = EmailVerificationService(
         auth: auth,
@@ -282,7 +282,7 @@ void main() {
   );
 
   test(
-    'both serverless endpoints must be present and secure before sending',
+    "Given serverless endpoints are not both present and secure, when sending is requested, then it is blocked",
     () async {
       for (final urls in [
         ['https://auth.example.test/send', ''],

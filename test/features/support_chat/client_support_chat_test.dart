@@ -26,7 +26,7 @@ FakeSupportChatServer _clientServer() => FakeSupportChatServer(
 );
 
 void main() {
-  testWidgets('the client reads staff replies and sends a message', (
+  testWidgets("Given client support chat, when the client reads staff replies and sends a message, then the reply shows and the message sends", (
     tester,
   ) async {
     final server = _clientServer()
@@ -75,7 +75,7 @@ void main() {
     });
   });
 
-  testWidgets('before the first published plan the chat is locked', (
+  testWidgets("Given no published plan yet, when the chat opens, then the chat is locked", (
     tester,
   ) async {
     final server = _clientServer()..locked = true;
@@ -87,7 +87,7 @@ void main() {
     expect(server.historyReads, 0);
   });
 
-  testWidgets('with sharing off the client can read but not write', (
+  testWidgets("Given sharing is off, when the client opens chat, then the client can read but not write", (
     tester,
   ) async {
     final server = _clientServer()
@@ -114,7 +114,7 @@ void main() {
     expect(find.byKey(_input), findsOneWidget);
   });
 
-  testWidgets('sharing turned off elsewhere keeps the history', (tester) async {
+  testWidgets("Given sharing is turned off elsewhere, when the chat updates, then the history is kept", (tester) async {
     final server = _clientServer()
       ..pages = {
         null: ([chatText('m1', 'Earlier message')], null),
@@ -131,7 +131,7 @@ void main() {
     expect(find.byKey(_input), findsNothing);
   });
 
-  testWidgets('the emergency details open only when tapped', (tester) async {
+  testWidgets("Given the emergency details, when they are not tapped, then they stay closed and open only when tapped", (tester) async {
     await _open(tester, _clientServer());
     expect(find.text(SupportChatScreenText.emergencyNotice), findsOneWidget);
     expect(find.text(SupportChatScreenText.emergencyTitle), findsNothing);
@@ -144,7 +144,7 @@ void main() {
     expect(find.text(SupportChatScreenText.emergencyTitle), findsNothing);
   });
 
-  testWidgets('photos open the client’s own preview and are added on Meals', (
+  testWidgets("Given a chat photo, when it is opened, then the client's own preview opens and photos are added on Meals", (
     tester,
   ) async {
     final server = _clientServer()
@@ -169,7 +169,7 @@ void main() {
     expect(find.text('View meal photo'), findsNWidgets(2));
   });
 
-  testWidgets('length is counted as the server counts it', (tester) async {
+  testWidgets("Given a chat message, when its length is counted, then it is counted as the server counts it", (tester) async {
     final server = _clientServer();
     await _open(tester, server);
     IconButton button() => tester.widget(find.byKey(_send));
@@ -188,7 +188,7 @@ void main() {
     expect(supportChatMessageLength(' 👨‍👩‍👧 '), 5);
   });
 
-  testWidgets('a failed refresh keeps the client’s own messages', (
+  testWidgets("Given a refresh fails, when the client chat updates, then the client's own messages stay", (
     tester,
   ) async {
     final server = _clientServer()
@@ -205,8 +205,7 @@ void main() {
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     for (final canSend in [true, false]) {
-      testWidgets('fits 320 px at 2x text with a keyboard '
-          '(${mode.name}, canSend $canSend)', (tester) async {
+      testWidgets("Given client support chat in ${mode.name} with a keyboard (canSend $canSend), when it opens at 320 px and 2x text, then it fits the screen", (tester) async {
         tester.view.physicalSize = const Size(320, 640);
         tester.view.devicePixelRatio = 1;
         tester.view.viewInsets = const FakeViewPadding(bottom: 260);
@@ -258,7 +257,7 @@ void main() {
         message.id,
     ];
 
-    test('a slow earlier refresh never hides a sent message', () async {
+    test("Given a sent message, when a slow earlier refresh returns, then it never hides the sent message", () async {
       final server = FakeSupportChatServer();
       final (container, chat) = await start(server);
       final hold = server.holdNextHistory = Completer<void>();
@@ -271,7 +270,7 @@ void main() {
       expect(shown(container), ['sent-request-0000000001']);
     });
 
-    test('an older page is dropped after a refresh, leaving no gap', () async {
+    test("Given an older chat page, when a refresh runs, then the older page is dropped and no gap is left", () async {
       final server = FakeSupportChatServer()
         ..pages = {
           null: ([chatText('m3', '3')], 'c3'),
@@ -296,7 +295,7 @@ void main() {
       expect(shown(container), ['m1', 'm2', 'm3', 'm4', 'm5']);
     });
 
-    test('a message already shown is never added twice', () async {
+    test("Given a message already shown, when the chat refreshes, then the message is never added twice", () async {
       final server = FakeSupportChatServer()
         ..pages = {
           null: ([chatText('m2', '2'), chatText('m3', '3')], 'c2'),
@@ -307,7 +306,7 @@ void main() {
       expect(shown(container), ['m1', 'm2', 'm3']);
     });
 
-    test('a failed older page can be asked for again', () async {
+    test("Given an older page fails, when the user asks for it again, then it can be requested again", () async {
       final server = FakeSupportChatServer()
         ..pages = {
           null: ([chatText('m2', '2')], 'c2'),

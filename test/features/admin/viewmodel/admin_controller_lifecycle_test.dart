@@ -27,7 +27,7 @@ void main() {
   });
 
   group('ClientListController', () {
-    test('rebuilds after invalidation and loads again', () async {
+    test("Given an invalidated admin controller, when it rebuilds, then it loads again", () async {
       final source = _ScriptedDatasource();
       final container = _container(source);
       addTearDown(container.dispose);
@@ -55,7 +55,7 @@ void main() {
       expect(state.isLoading, isFalse);
     });
 
-    test('uses the new repository when a dependency changes', () async {
+    test("Given an admin controller with a changed dependency, when it rebuilds, then it uses the new repository", () async {
       final first = _ScriptedDatasource();
       final second = _ScriptedDatasource();
       var current = first;
@@ -79,7 +79,7 @@ void main() {
       ]);
     });
 
-    test('an older load cannot overwrite a newer one', () async {
+    test("Given two overlapping loads, when the older load finishes last, then it cannot overwrite the newer one", () async {
       final source = _ScriptedDatasource();
       final container = _container(source);
       addTearDown(container.dispose);
@@ -116,7 +116,7 @@ void main() {
 
   group('ClientProfileController', () {
     test(
-      'rebuilds while listened to and keeps every dependency usable',
+      "Given a listened admin controller, when its dependencies change, then it rebuilds and keeps every dependency usable",
       () async {
         final first = _ScriptedDatasource();
         final second = _ScriptedDatasource();
@@ -209,7 +209,7 @@ void main() {
       },
     );
 
-    test('an older load cannot overwrite a newer one', () async {
+    test("Given two overlapping loads in the newer controller, when the older load finishes last, then it cannot overwrite the newer one", () async {
       final source = _ScriptedDatasource();
       final container = _container(source);
       addTearDown(container.dispose);
@@ -247,7 +247,7 @@ void main() {
       expect(state.isLoading, isFalse);
     });
 
-    test('a load finishing after disposal is ignored', () async {
+    test("Given an admin controller is disposed, when a load finishes later, then the load is ignored", () async {
       final source = _ScriptedDatasource();
       final container = _container(source);
       addTearDown(container.dispose);

@@ -15,7 +15,7 @@ import 'package:go_router/go_router.dart';
 
 void main() {
   test(
-    'admin package changes refresh an already loaded client catalog',
+    "Given an already loaded client catalog, when the admin changes a package, then the catalog refreshes",
     () async {
       final repository = _FakePackageRepository();
       final container = ProviderContainer(
@@ -57,7 +57,7 @@ void main() {
     },
   );
 
-  testWidgets('validates every required package field before saving', (
+  testWidgets("Given the package form, when the admin saves it, then every required field is validated first", (
     tester,
   ) async {
     final repository = _FakePackageRepository();
@@ -83,7 +83,7 @@ void main() {
   });
 
   testWidgets(
-    'saves once, refreshes, and shows the created package in the list',
+    "Given valid package data, when the admin saves it, then it saves once, refreshes, and shows the created package in the list",
     (tester) async {
       final repository = _FakePackageRepository(delayCreate: true);
       final router = GoRouter(
@@ -152,7 +152,7 @@ void main() {
     },
   );
 
-  testWidgets('opens package history with actor, time, and changed values', (
+  testWidgets("Given a package with history, when the admin opens package history, then the actor, time, and changed values are shown", (
     tester,
   ) async {
     final repository = _FakePackageRepository();

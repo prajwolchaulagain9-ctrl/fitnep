@@ -9,7 +9,7 @@ const _nextDay = (day: 2, meal: DietPlanMeal.breakfast);
 
 void main() {
   test(
-    'scales fractional portions and totals meals and days independently',
+    "Given fractional portions, when nutrition is calculated, then portions scale and meals and days total independently",
     () {
       final rice = _reference('rice');
       final soup = _reference(
@@ -47,7 +47,7 @@ void main() {
     },
   );
 
-  test('excludes incomplete or unmatched portions and preserves true zero', () {
+  test("Given incomplete or unmatched portions, when nutrition is calculated, then they are excluded and a true zero is preserved", () {
     final complete = _reference('water', values: [0, 0, 0, 0], unit: 'ml');
     final incomplete = _reference('incomplete', values: [80, null, 10, 2]);
     final missingNutrient = _portion('incomplete', 100, slot: _breakfast);
@@ -76,7 +76,7 @@ void main() {
     ]);
   });
 
-  test('retains fractional precision until totals are ready for display', () {
+  test("Given fractional nutrition values, when totals are calculated, then precision is kept until totals are ready for display", () {
     final oil = _reference('oil', size: 1, values: [9, 0, 0, 1]);
     final nutrition = DietPlanNutrition.calculate(
       List.generate(4, (_) => _portion('oil', 0.004, slot: _breakfast)),
@@ -86,7 +86,7 @@ void main() {
     _expectValues(nutrition.byDay[1]?.values, [0.144, 0, 0, 0.016]);
   });
 
-  test('uses each saved reference after reopening without the catalogue', () {
+  test("Given a plan reopened without the catalogue, when nutrition is calculated, then each saved reference is used", () {
     final portions = DietPlanFood.readList([
       {
         'food_id': 'rice',
@@ -141,7 +141,7 @@ void main() {
     });
   });
 
-  test('keeps non-finite nutrition out of calculated values', () {
+  test("Given non-finite nutrition values, when nutrition is calculated, then they are kept out of calculated values", () {
     final food = _reference('food');
     final invalidAmount = _portion('food', double.infinity);
     final enormousAmount = _portion('food', double.maxFinite, slot: _breakfast);

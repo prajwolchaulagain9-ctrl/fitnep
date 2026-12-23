@@ -16,7 +16,7 @@ const _path = 'clients/client-1/records/progress-photos';
 
 void main() {
   testWidgets(
-    'lists dated photos and clears a dietitian preview after consent is withdrawn',
+    "Given dated progress photos, when the history page opens or consent is withdrawn, then it lists them and clears a dietitian preview after withdrawal",
     (tester) async {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       var shared = true;
@@ -136,7 +136,7 @@ void main() {
     },
   );
 
-  testWidgets('staff cannot open progress photo history', (tester) async {
+  testWidgets("Given a staff member, when they try to open progress photo history, then they cannot open it", (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [

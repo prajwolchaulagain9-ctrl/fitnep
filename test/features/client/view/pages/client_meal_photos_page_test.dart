@@ -35,7 +35,7 @@ void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('opens uploaded meal photos and a protected preview ($mode)', (
+    testWidgets("Given uploaded meal photos in $mode, when the page opens, then the photos open with a protected preview", (
       tester,
     ) async {
       final repository = _Photos();
@@ -60,7 +60,7 @@ void main() {
   }
 
   testWidgets(
-    'retries failed pages and previews without losing loaded photos',
+    "Given meal photos are loaded, when a page or preview fails, then it retries without losing loaded photos",
     (tester) async {
       final repository = _Photos()
         ..failNextPage = true
@@ -97,7 +97,7 @@ void main() {
     },
   );
 
-  testWidgets('a direct preview route requires the client permission', (
+  testWidgets("Given a client without permission, when a direct preview route opens, then it requires the client permission", (
     tester,
   ) async {
     final repository = _Photos();
@@ -114,7 +114,7 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('dietitians can show and hide all record categories ($mode)', (
+    testWidgets("Given a dietitian in $mode, when they show or hide record categories, then all categories follow the choice", (
       tester,
     ) async {
       final repository = _Photos();
@@ -156,7 +156,7 @@ void main() {
     });
   }
 
-  testWidgets('admins viewing client plans are not shown meal photos', (
+  testWidgets("Given an admin viewing client plans, when the plan opens, then meal photos are not shown", (
     tester,
   ) async {
     final repository = _Photos();
@@ -175,8 +175,7 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('staff view an assigned client’s photos only with sharing '
-        '($mode)', (tester) async {
+    testWidgets("Given staff in $mode viewing an assigned client's photos, when sharing is on, then the photos show only with sharing", (tester) async {
       const role = FitNepRole.staff;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final repository = _Photos()..sharingEnabled = false;
@@ -237,8 +236,7 @@ void main() {
     });
   }
 
-  testWidgets('staff photo history is newest first, hides on revocation and '
-      'returns no stale list', (tester) async {
+  testWidgets("Given staff photo history, when it loads, then it is newest first, hides on revocation, and returns no stale list", (tester) async {
     final repository = _Photos()..oldestFirst = true;
     await _open(
       tester,
@@ -269,7 +267,7 @@ void main() {
   });
 
   for (final role in [FitNepRole.dietitian, FitNepRole.admin]) {
-    testWidgets('a ${role.name} cannot open the staff photo or chat pages', (
+    testWidgets("Given the ${role.name} role, when it tries to open staff photo or chat pages, then it cannot open them", (
       tester,
     ) async {
       for (final path in [
@@ -293,7 +291,7 @@ void main() {
     });
   }
 
-  testWidgets('an unassigned staff member cannot open a direct photo link', (
+  testWidgets("Given an unassigned staff member, when they open a direct photo link, then they cannot open it", (
     tester,
   ) async {
     final repository = _Photos()..assigned = false;

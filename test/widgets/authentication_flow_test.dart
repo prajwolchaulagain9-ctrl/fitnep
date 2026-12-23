@@ -123,7 +123,7 @@ Future<void> _close(WidgetTester tester, _Auth auth) async {
 }
 
 void main() {
-  testWidgets('signed-out users are redirected away from protected routes', (
+  testWidgets("Given a signed-out user, when they open a protected route, then they are redirected away", (
     tester,
   ) async {
     final auth = _Auth();
@@ -137,7 +137,7 @@ void main() {
     await _close(tester, auth);
   });
 
-  testWidgets('Login opens the public privacy policy and returns to login', (
+  testWidgets("Given the Login page, when the user opens the public privacy policy and returns, then Login shows again", (
     tester,
   ) async {
     final auth = _Auth();
@@ -159,7 +159,7 @@ void main() {
     await _close(tester, auth);
   });
 
-  testWidgets('Firebase login reaches client home and logs out', (
+  testWidgets("Given Firebase login, when the user logs in, then client home opens and the user can log out", (
     tester,
   ) async {
     FlutterSecureStorage.setMockInitialValues({});
@@ -226,7 +226,7 @@ void main() {
     await _close(tester, auth);
   });
 
-  testWidgets('login failures are shown without exposing Firebase details', (
+  testWidgets("Given a login failure, when it shows, then Firebase details are not exposed", (
     tester,
   ) async {
     final auth = _Auth()
@@ -256,7 +256,7 @@ void main() {
     await _close(tester, auth);
   });
 
-  testWidgets('remembered sessions open client home on startup', (
+  testWidgets("Given a remembered session, when the app starts, then client home opens", (
     tester,
   ) async {
     final auth = _Auth(user: _User());
@@ -271,7 +271,7 @@ void main() {
     await _close(tester, auth);
   });
 
-  testWidgets('unremembered sessions sign out before protected UI appears', (
+  testWidgets("Given an unremembered session, when the app starts, then it signs out before protected UI appears", (
     tester,
   ) async {
     final auth = _Auth(user: _User());

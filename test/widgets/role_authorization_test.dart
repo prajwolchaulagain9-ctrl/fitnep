@@ -503,7 +503,7 @@ Future<void> _revealPlanAction(WidgetTester tester, Finder action) async {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
-  testWidgets('My profile opens saved health information without a package', (
+  testWidgets("Given the My profile page, when it opens without a package, then saved health information opens", (
     tester,
   ) async {
     await _open(tester, _Repository(FitNepRole.client), AppRoutes.ownProfile);
@@ -522,7 +522,7 @@ void main() {
     expect(find.text('175'), findsOneWidget);
   });
 
-  testWidgets('the dashboard opens the intake form directly', (tester) async {
+  testWidgets("Given the dashboard, when the user opens the intake form, then it opens directly", (tester) async {
     await _open(tester, _Repository(FitNepRole.client), AppRoutes.clientHome);
     final intake = find.text('Health intake');
     await tester.scrollUntilVisible(
@@ -538,7 +538,7 @@ void main() {
   });
 
   testWidgets(
-    'staff audit grants govern navigation, filtering and revocation',
+    "Given staff audit grants, when navigation, filtering, and revocation run, then the grants govern them",
     (tester) async {
       tester.view.physicalSize = const Size(360, 780);
       tester.view.devicePixelRatio = 1;
@@ -593,7 +593,7 @@ void main() {
     },
   );
 
-  test('every role has only its permitted menu items and valid canonical identifiers', () {
+  test("Given every role, when its menu shows, then it has only its permitted menu items and valid canonical identifiers", () {
     for (final role in FitNepRole.values) {
       final menu = menusForRole(role).map((item) => item.label).toSet();
       expect(menu.contains('Users and roles'), role == FitNepRole.admin);
@@ -616,7 +616,7 @@ void main() {
   });
   for (final role in FitNepRole.values) {
     testWidgets(
-      '${role.name} login opens its dashboard and rejects restricted navigation',
+      "Given ${role.name} login, when it succeeds, then its dashboard opens and restricted navigation is rejected",
       (tester) async {
         final repository = _Repository(role);
         final container = await _open(tester, repository, AppRoutes.dashboard);
@@ -652,7 +652,7 @@ void main() {
       },
     );
   }
-  testWidgets('assigned clients use server filters and load subsequent pages', (
+  testWidgets("Given assigned clients, when the list loads, then it uses server filters and loads subsequent pages", (
     tester,
   ) async {
     final repository = _Repository(FitNepRole.dietitian)
@@ -706,7 +706,7 @@ void main() {
   });
 
   testWidgets(
-    'assigned clients refresh on resume and show an empty assignment',
+    "Given assigned clients, when the page resumes, then the list refreshes and shows an empty assignment",
     (tester) async {
       final repository = _Repository(FitNepRole.dietitian)
         ..includeAssignedClients = true;
@@ -731,7 +731,7 @@ void main() {
   );
 
   testWidgets(
-    'an admin client-list entry point remains guarded for every non-admin role',
+    "Given an admin client-list entry point, when a non-admin role tries it, then it remains guarded for every non-admin role",
     (tester) async {
       for (final role in [
         FitNepRole.client,
@@ -757,7 +757,7 @@ void main() {
     },
   );
   testWidgets(
-    'a live role change clears the forbidden page and redirects to the new dashboard',
+    "Given a live role change, when it happens, then the forbidden page clears and redirects to the new dashboard",
     (tester) async {
       final repository = _Repository(FitNepRole.admin);
       final container = await _open(tester, repository, AppRoutes.adminUsers);
@@ -780,7 +780,7 @@ void main() {
     },
   );
   testWidgets(
-    'admin role selection sends an authenticated backend operation after confirmation',
+    "Given admin role selection, when it is confirmed, then an authenticated backend operation is sent",
     (tester) async {
       final repository = _Repository(FitNepRole.admin);
       await _open(tester, repository, AppRoutes.adminUsers);
@@ -801,7 +801,7 @@ void main() {
     },
   );
 
-  testWidgets('cancelling a role change preserves the displayed server role', (
+  testWidgets("Given an admin role change, when it is cancelled, then the displayed server role is preserved", (
     tester,
   ) async {
     final repository = _Repository(FitNepRole.admin);
@@ -826,7 +826,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
   testWidgets(
-    'role changes close administrative dialogs and remove restricted content',
+    "Given a role change, when it happens, then administrative dialogs close and restricted content is removed",
     (tester) async {
       final repository = _Repository(FitNepRole.admin);
       final container = await _open(tester, repository, AppRoutes.adminUsers);
@@ -855,7 +855,7 @@ void main() {
     },
   );
   testWidgets(
-    'dietitian plans meals with intake context, copies days, and retries a private draft',
+    "Given a dietitian, when they plan meals with intake context, copy days, and retry a private draft, then each action works",
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1059,7 +1059,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
-  testWidgets('revising the current plan saves a draft, not a snapshot', (
+  testWidgets("Given the current plan, when the dietitian revises it, then a draft is saved, not a snapshot", (
     tester,
   ) async {
     final repository = _Repository(FitNepRole.dietitian)
@@ -1136,7 +1136,7 @@ void main() {
         ),
         ('unreturned', {}, false),
       ]) {
-    testWidgets('$layout plan editor shows the correction note: $hasNote', (
+    testWidgets("Given the $layout plan editor, when it opens, then it shows the correction note: $hasNote", (
       tester,
     ) async {
       const note = 'Add a snack on day 2.';
@@ -1184,7 +1184,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
-  testWidgets('the correction note fits a 320 px screen at 2x text', (
+  testWidgets("Given the correction note at a 320 px screen and 2x text, when it shows, then it fits the screen", (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -1212,7 +1212,7 @@ void main() {
     }
   });
   testWidgets(
-    'meal plan editor lets a dietitian remove or acknowledge a conflict',
+    "Given the meal plan editor, when a dietitian removes or acknowledges a conflict, then the conflict changes as chosen",
     (tester) async {
       final repository = _Repository(FitNepRole.dietitian)
         ..plans = [
@@ -1474,7 +1474,7 @@ void main() {
     Future<void> save(WidgetTester tester) =>
         tap(tester, find.text('Save draft'));
 
-    testWidgets('an untouched plan saves as before', (tester) async {
+    testWidgets("Given an untouched plan, when it is saved, then it saves as before", (tester) async {
       final repository = await open(tester, [
         [
           ['peanut-bar', 'rice'],
@@ -1493,7 +1493,7 @@ void main() {
       });
     });
 
-    testWidgets('removing one use keeps the acknowledgement for the others', (
+    testWidgets("Given a conflict acknowledged on several uses, when one use is removed, then the acknowledgement stays for the others", (
       tester,
     ) async {
       final repository = await open(tester, [
@@ -1515,7 +1515,7 @@ void main() {
       );
     });
 
-    testWidgets('a new reason also covers every use and outlives one', (
+    testWidgets("Given a new reason, when it is written and one use is removed, then it covers every use and outlives one", (
       tester,
     ) async {
       final repository = await open(tester, [
@@ -1531,7 +1531,7 @@ void main() {
       expect(repository.updates.single['food_acknowledgements'], [payload]);
     });
 
-    testWidgets('a food added back after its last use needs a new reason', (
+    testWidgets("Given a food added back after its last use, when it returns, then it needs a new reason", (
       tester,
     ) async {
       final repository = await open(tester, [
@@ -1555,7 +1555,7 @@ void main() {
       expect(repository.updates.single['food_acknowledgements'], [payload]);
     });
 
-    testWidgets('saving is blocked from another day too', (tester) async {
+    testWidgets("Given an unresolved conflict, when the user tries to save from another day, then saving is blocked", (tester) async {
       final repository = await open(tester, [
         [
           ['peanut-bar'],
@@ -1574,7 +1574,7 @@ void main() {
       expect(blocked, findsOneWidget);
     });
 
-    testWidgets('a reason written before removal is not reused', (
+    testWidgets("Given a reason written before a food was removed, when the food returns, then the old reason is not reused", (
       tester,
     ) async {
       final repository = await open(tester, [
@@ -1596,7 +1596,7 @@ void main() {
       expect(repository.updates.single['food_acknowledgements'], [payload]);
     });
 
-    testWidgets('removing a meal clears foods whose last use it held', (
+    testWidgets("Given a meal holding the last use of some foods, when the meal is removed, then foods whose last use it held are cleared", (
       tester,
     ) async {
       final repository = await open(
@@ -1624,7 +1624,7 @@ void main() {
       expect(repository.updates.single['food_acknowledgements'], [payload]);
     });
 
-    testWidgets('a food with the same name keeps its own acknowledgement', (
+    testWidgets("Given a food with the same name, when it has its own acknowledgement, then it keeps its own acknowledgement", (
       tester,
     ) async {
       final repository = await open(
@@ -1646,7 +1646,7 @@ void main() {
       expect(repository.updates.single['food_acknowledgements'], [payload]);
     });
 
-    testWidgets('removing a food for good needs no reason', (tester) async {
+    testWidgets("Given a food removed for good, when it is removed, then it needs no reason", (tester) async {
       final repository = await open(tester, [
         [
           ['peanut-bar', 'rice'],
@@ -1660,7 +1660,7 @@ void main() {
       );
     });
 
-    testWidgets('a conflict that ends and returns needs a new reason', (
+    testWidgets("Given a conflict that ends and returns, when it returns, then it needs a new reason", (
       tester,
     ) async {
       final repository = await open(tester, [
@@ -1696,7 +1696,7 @@ void main() {
       expect(repository.updates.single['food_acknowledgements'], [payload]);
     });
 
-    testWidgets('a refused save keeps the written reason for the retry', (
+    testWidgets("Given a save is refused, when the user retries, then the written reason is kept for the retry", (
       tester,
     ) async {
       final repository = await open(tester, [
@@ -1717,7 +1717,7 @@ void main() {
       expect(find.text('Save draft'), findsNothing);
     });
 
-    testWidgets('moving an unscheduled food into a meal is not a removal', (
+    testWidgets("Given an unscheduled food, when it is moved into a meal, then the move is not a removal", (
       tester,
     ) async {
       final repository = await open(
@@ -1737,7 +1737,7 @@ void main() {
   });
 
   testWidgets(
-    'meal editor warns about tagged foods and retains written reasons',
+    "Given the meal editor, when tagged foods show, then it warns about them and keeps written reasons",
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(430, 850);
@@ -1845,7 +1845,7 @@ void main() {
     },
   );
 
-  testWidgets('the client My Plan tab opens their records and diet plans', (
+  testWidgets("Given a client, when the My Plan tab opens, then their records and diet plans open", (
     tester,
   ) async {
     final repository = _Repository(FitNepRole.client);
@@ -1870,7 +1870,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
   testWidgets(
-    'client opens their profile and reaches weight history from Home',
+    "Given a client, when they open their profile and reach weight history from Home, then both open",
     (tester) async {
       final repository = _Repository(FitNepRole.client)
         ..includeClientMeasurements = true
@@ -1923,7 +1923,7 @@ void main() {
     },
   );
 
-  testWidgets('client sees meal and daily totals on a published plan', (
+  testWidgets("Given a published plan, when a client views it, then meal and daily totals show", (
     tester,
   ) async {
     final repository = _Repository(FitNepRole.client)
@@ -1940,7 +1940,7 @@ void main() {
     expect(find.text('Approve and publish'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
-  testWidgets('dietitian starts a new plan in the Diet Plan Builder', (
+  testWidgets("Given a dietitian, when they start a new plan in the Diet Plan Builder, then the builder opens", (
     tester,
   ) async {
     final repository = _Repository(FitNepRole.dietitian);
@@ -2038,7 +2038,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('a new plan is saved for the open client only', (tester) async {
+  testWidgets("Given an open client, when a new plan is saved, then it is saved for the open client only", (tester) async {
     Map<String, dynamic> previousPlan(String id, String title) => {
       'id': id,
       'title': title,
@@ -2113,7 +2113,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('Previous Plans lists each assigned client and their plans', (
+  testWidgets("Given Previous Plans, when it opens, then it lists each assigned client and their plans", (
     tester,
   ) async {
     Map<String, dynamic> previousPlan(String id, String title) => {
@@ -2296,7 +2296,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('admin reads a submitted plan without review actions', (
+  testWidgets("Given an admin, when they open a submitted plan, then they read it without review actions", (
     tester,
   ) async {
     final repository = _Repository(FitNepRole.admin)
@@ -2315,7 +2315,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('staff review the submitted version and open its details', (
+  testWidgets("Given staff, when they review a submitted version, then they open its details", (
     tester,
   ) async {
     final plan = _nutritionPlan('submitted');
@@ -2349,7 +2349,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('a saved draft still opens the meal editor and can be changed', (
+  testWidgets("Given a saved draft, when it opens, then the meal editor opens and can be changed", (
     tester,
   ) async {
     final repository = _Repository(FitNepRole.dietitian)
@@ -2411,7 +2411,7 @@ void main() {
   );
 
   testWidgets(
-    'plan submission shows validation errors, then updates to read only on success',
+    "Given plan submission, when validation fails and then succeeds, then validation errors show and the plan becomes read-only on success",
     (tester) async {
       const failure =
           'Add at least one meal to days 2, 15.\n'
@@ -2507,7 +2507,7 @@ void main() {
   final submitButton = find.widgetWithText(TextButton, 'Submit for review');
 
   testWidgets(
-    'a fresh app session shows the saved confirmation and opens the submitted plan',
+    "Given a fresh app session, when it opens, then the saved confirmation shows and the submitted plan opens",
     (tester) async {
       final repository = _Repository(FitNepRole.dietitian)
         ..plans = [submittedPlan];
@@ -2544,7 +2544,7 @@ void main() {
     },
   );
 
-  testWidgets('rapid submit taps send only one request and show progress', (
+  testWidgets("Given plan submission, when the user taps submit rapidly, then only one request is sent and progress shows", (
     tester,
   ) async {
     final reply = Completer<Map<String, dynamic>>();
@@ -2604,7 +2604,7 @@ void main() {
   ];
   for (final (scenario, type, status, code, message) in cases) {
     testWidgets(
-      '$scenario preserves the draft and restores submit for a safe retry',
+      "Given $scenario, when submit fails, then the draft is preserved and submit is restored for a safe retry",
       (tester) async {
         final repository = _Repository(FitNepRole.dietitian)
           ..plans = [draftToSubmit];
@@ -2706,9 +2706,12 @@ void main() {
   for (final unavailableChecks in [0, 1, 2]) {
     testWidgets(
       switch (unavailableChecks) {
-        0 => 'a timeout after commit refreshes to submitted without a second write',
-        1 => 'offline status check can be retried and a duplicate response refreshes the plan',
-        _ => 'a known duplicate stays locked when its status check also fails',
+        0 =>
+          'Given a timeout after commit, when the plan refreshes, then it shows submitted without a second write',
+        1 =>
+          'Given an offline status check, when it is retried and a duplicate response arrives, then the plan refreshes',
+        _ =>
+          'Given a known duplicate and its status check also fails, when it stays locked, then it remains locked',
       },
       (tester) async {
         final repository = _Repository(FitNepRole.dietitian)
@@ -2798,7 +2801,7 @@ void main() {
   }
 
   testWidgets(
-    'record screens distinguish own-client access from assigned-dietitian access',
+    "Given record screens, when access is checked, then own-client access is distinguished from assigned-dietitian access",
     (tester) async {
       for (final role in [
         FitNepRole.client,
@@ -2823,7 +2826,7 @@ void main() {
     },
   );
   testWidgets(
-    'staff open read-only assigned records and onboarding but not clinical intake',
+    "Given staff, when they open assigned records, then they read assigned records and onboarding but not clinical intake",
     (tester) async {
       final repository = _Repository(FitNepRole.staff);
       final container = await _open(tester, repository, AppRoutes.dashboard);
@@ -2849,7 +2852,7 @@ void main() {
     },
   );
   testWidgets(
-    'staff assigned-client cards show onboarding summaries and open read-only records',
+    "Given staff assigned-client cards, when they show, then onboarding summaries show and read-only records open",
     (tester) async {
       final repository = _Repository(FitNepRole.staff)
         ..includeAssignedClients = true;

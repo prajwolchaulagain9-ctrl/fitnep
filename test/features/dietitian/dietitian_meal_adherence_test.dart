@@ -46,7 +46,7 @@ void main() {
   );
 
   test(
-    'dietitian model recalculates with the shared meal adherence service',
+    "Given dietitian meal data, when the model recalculates, then it uses the shared meal adherence service",
     () {
       final json = dayJson(
         date: today,
@@ -107,7 +107,7 @@ void main() {
   );
 
   test(
-    'keeps meal adherence cache and selected dates isolated per client',
+    "Given several clients, when meal adherence loads, then the cache and selected dates stay isolated per client",
     () async {
       final api = DietitianApi(
         mealAdherenceByClient: {
@@ -193,7 +193,7 @@ void main() {
   );
 
   testWidgets(
-    'shows scoring, pending vs skipped, notes, photos, version and edit history',
+    "Given a dietitian meal adherence view, when it shows, then it shows scoring, pending vs skipped, notes, photos, version, and edit history",
     (tester) async {
       final api = DietitianApi(
         mealAdherenceByDate: {
@@ -290,7 +290,7 @@ void main() {
     },
   );
 
-  testWidgets('in-progress day excludes pending meals from the score', (
+  testWidgets("Given an in-progress day, when adherence is scored, then pending meals are excluded from the score", (
     tester,
   ) async {
     final api = DietitianApi(
@@ -326,7 +326,7 @@ void main() {
     expect(find.text('Skipped'), findsNothing);
   });
 
-  testWidgets('completed day scores every scheduled meal once', (tester) async {
+  testWidgets("Given a completed day, when adherence is scored, then every scheduled meal scores once", (tester) async {
     final api = DietitianApi(
       mealAdherenceByDate: {
         today: dayJson(
@@ -351,7 +351,7 @@ void main() {
     );
   });
 
-  testWidgets('moves to previous dates and reuses cached reads', (
+  testWidgets("Given a loaded day, when the user moves to previous dates, then cached reads are reused", (
     tester,
   ) async {
     final api = DietitianApi(
@@ -404,7 +404,7 @@ void main() {
     expect(api.mealAdherenceDates, [null, yesterday]);
   });
 
-  testWidgets('shows loading and then the day summary', (tester) async {
+  testWidgets("Given a dietitian day view, when it loads, then loading shows and then the day summary shows", (tester) async {
     final gate = Completer<void>();
     final api = DietitianApi(
       mealAdherenceGate: gate,
@@ -429,7 +429,7 @@ void main() {
     expect(find.text('Breakfast'), findsOneWidget);
   });
 
-  testWidgets('shows an empty state for a day with no scheduled meals', (
+  testWidgets("Given a day with no scheduled meals, when the day view loads, then an empty state is shown", (
     tester,
   ) async {
     final api = DietitianApi();
@@ -443,7 +443,7 @@ void main() {
     expect(find.text('50%'), findsNothing);
   });
 
-  testWidgets('distinguishes sharing denial from other permission denials', (
+  testWidgets("Given sharing is denied or another permission is denied, when the error shows, then sharing denial is distinguished from other denials", (
     tester,
   ) async {
     await _pumpSection(
@@ -470,7 +470,7 @@ void main() {
   });
 
   testWidgets(
-    'shows permission denied for an unassigned dietitian or exclusion',
+    "Given an unassigned dietitian or an exclusion, when access is checked, then permission denied is shown",
     (tester) async {
       await _pumpSection(
         tester,
@@ -491,7 +491,7 @@ void main() {
     },
   );
 
-  testWidgets('shows session-ended state for 401 responses', (tester) async {
+  testWidgets("Given a 401 response, when the day view loads, then a session-ended state is shown", (tester) async {
     await _pumpSection(
       tester,
       DietitianApi(
@@ -507,7 +507,7 @@ void main() {
     expect(find.textContaining('Please sign in again.'), findsOneWidget);
   });
 
-  testWidgets('shows a retryable error state for a failed read', (
+  testWidgets("Given a read fails, when the day view loads, then a retryable error state is shown", (
     tester,
   ) async {
     final api = DietitianApi(failedMealAdherenceLoads: 1);
@@ -525,7 +525,7 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('fits 320px at 2x text ($mode)', (tester) async {
+    testWidgets("Given the dietitian meal view in $mode at 320px and 2x text, when it opens, then it fits the screen", (tester) async {
       final api = DietitianApi(
         mealAdherenceByDate: {
           today: dayJson(

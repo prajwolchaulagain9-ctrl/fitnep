@@ -77,7 +77,7 @@ Future<void> _openPicker(WidgetTester tester, {bool? hideNutrition}) async {
 }
 
 void main() {
-  testWidgets('shows catalogue nutrition by default, as before', (
+  testWidgets("Given the food catalogue picker, when it opens, then catalogue nutrition shows by default, as before", (
     tester,
   ) async {
     await _openPicker(tester);
@@ -94,14 +94,13 @@ void main() {
     expect(find.textContaining('Measured in'), findsNothing);
   });
 
-  testWidgets('an explicit false matches the default', (tester) async {
+  testWidgets("Given an explicit false value, when the picker opens, then it matches the default", (tester) async {
     await _openPicker(tester, hideNutrition: false);
     expect(find.text('570 kcal'), findsOneWidget);
     expect(find.text('Per 100 g'), findsOneWidget);
   });
 
-  testWidgets('hides calories and macros but keeps name, unit, Custom and '
-      'allergens when hideNutrition is on', (tester) async {
+  testWidgets("Given hideNutrition is on, when the picker shows, then calories and macros are hidden but name, unit, Custom, and allergens stay", (tester) async {
     await _openPicker(tester, hideNutrition: true);
     expect(find.text('Test roasted peanuts'), findsOneWidget);
     expect(find.text('Test millet flakes'), findsOneWidget);

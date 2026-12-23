@@ -33,7 +33,7 @@ Future<void> openMembership(
 }
 
 void main() {
-  testWidgets('Transformation stays active without an expiry or day count', (
+  testWidgets("Given the Transformation package, when membership shows, then it stays active without an expiry or day count", (
     tester,
   ) async {
     final membership = PackageMembership.fromJson({
@@ -59,7 +59,7 @@ void main() {
     expect(find.text('Choose another package'), findsNothing);
   });
 
-  testWidgets('shows saved terms and dates for a verified scheduled package', (
+  testWidgets("Given a verified scheduled package, when membership shows, then saved terms and dates show", (
     tester,
   ) async {
     await openMembership(
@@ -86,7 +86,7 @@ void main() {
     expect(find.text('Choose another package'), findsOneWidget);
   });
 
-  testWidgets('pending selection and rejected proof are visible in history', (
+  testWidgets("Given history with a pending selection and rejected proof, when history shows, then both are visible", (
     tester,
   ) async {
     await openMembership(

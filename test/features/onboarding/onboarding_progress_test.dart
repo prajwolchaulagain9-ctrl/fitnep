@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('parses all three step states from the API payload', () {
+  test("Given an API payload with step states, when onboarding progress is parsed, then all three step states are parsed", () {
     final journey = ClientOnboardingJourney.fromJson({
       'current_step': 'intake',
       'completed_count': 3,
@@ -29,7 +29,7 @@ void main() {
     expect(journey.steps[4].state, OnboardingStepState.notStarted);
   });
 
-  testWidgets('renders six steps with their status labels', (tester) async {
+  testWidgets("Given onboarding progress, when it renders, then it renders six steps with their status labels", (tester) async {
     final journey = ClientOnboardingJourney.fromJson({
       'current_step': 'payment',
       'completed_count': 2,
@@ -68,7 +68,7 @@ void main() {
     expect(find.text('Not started'), findsNWidgets(3));
   });
 
-  testWidgets('shows the onboarding complete state when all six steps finish', (
+  testWidgets("Given all six onboarding steps finish, when progress renders, then the onboarding complete state shows", (
     tester,
   ) async {
     final journey = ClientOnboardingJourney.fromJson({
@@ -105,7 +105,7 @@ void main() {
     expect(find.text('Completed'), findsNWidgets(6));
   });
 
-  testWidgets('an assigned viewer reads the assignment-scoped provider', (
+  testWidgets("Given an assigned viewer, when onboarding progress is read, then the assignment-scoped provider is read", (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -175,7 +175,7 @@ void main() {
     ],
   });
 
-  testWidgets('the intake stage opens the health intake form', (tester) async {
+  testWidgets("Given the intake stage, when it is opened, then the health intake form opens", (tester) async {
     var opened = 0;
     await tester.pumpWidget(
       MaterialApp(
@@ -194,7 +194,7 @@ void main() {
     expect(opened, 1);
   });
 
-  testWidgets('only the intake stage is linked to the form', (tester) async {
+  testWidgets("Given the six onboarding stages, when links are checked, then only the intake stage links to the form", (tester) async {
     var opened = 0;
     await tester.pumpWidget(
       MaterialApp(
@@ -213,7 +213,7 @@ void main() {
     expect(opened, 0);
   });
 
-  testWidgets('a redacted intake step cannot be opened', (tester) async {
+  testWidgets("Given a redacted intake step, when it is opened, then it cannot be opened", (tester) async {
     var opened = 0;
     await tester.pumpWidget(
       MaterialApp(

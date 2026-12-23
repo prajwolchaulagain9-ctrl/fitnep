@@ -29,7 +29,7 @@ import '../dietitian/dietitian_fakes.dart' show NoNotifications;
 import 'admin_fakes.dart';
 
 void main() {
-  testWidgets('admin Clients loads again after signing out and back in', (
+  testWidgets("Given an admin signs out and back in, when the Clients page opens again, then it loads", (
     tester,
   ) async {
     final identities = StreamController<User?>();

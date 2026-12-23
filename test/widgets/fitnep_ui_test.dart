@@ -146,7 +146,7 @@ final _pageParts = Column(
 
 void main() {
   testWidgets(
-    'components render in light and dark mode at 2x text on a small phone',
+    "Given the FitNep UI components on a small phone with 2x text, when they render in light and dark mode, then they fit",
     (tester) async {
       tester.view.physicalSize = const Size(320, 2400);
       tester.view.devicePixelRatio = 1;
@@ -164,7 +164,7 @@ void main() {
     },
   );
 
-  testWidgets('metrics expose meaningful screen-reader labels', (tester) async {
+  testWidgets("Given the FitNep UI metrics, when screen readers read them, then they expose meaningful labels", (tester) async {
     final semantics = tester.ensureSemantics();
     await tester.pumpWidget(_host(_gallery()));
     await tester.pumpAndSettle();
@@ -184,14 +184,14 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('a tappable stat tile reports taps', (tester) async {
+  testWidgets("Given a tappable stat tile, when the user taps it, then it reports taps", (tester) async {
     var taps = 0;
     await tester.pumpWidget(_host(_gallery(onTap: () => taps++)));
     await tester.tap(find.text('6,240'));
     expect(taps, 1);
   });
 
-  testWidgets('ring and chart handle edge values without errors', (
+  testWidgets("Given ring and chart edge values, when they render, then they handle edge values without errors", (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -219,7 +219,7 @@ void main() {
     expect(find.text('No data yet'), findsOneWidget);
   });
 
-  testWidgets('tones keep readable contrast in both modes', (tester) async {
+  testWidgets("Given the FitNep UI tones, when they render in both modes, then they keep readable contrast", (tester) async {
     double contrast(Color a, Color b) {
       final x = a.computeLuminance(), y = b.computeLuminance();
       return x > y ? (x + .05) / (y + .05) : (y + .05) / (x + .05);
@@ -250,7 +250,7 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('page parts fit a small phone at 2x text (${mode.name})', (
+    testWidgets("Given FitNep page parts in ${mode.name} on a small phone with 2x text, when they render, then they fit the screen", (
       tester,
     ) async {
       tester.view.physicalSize = const Size(320, 4000);
@@ -266,7 +266,7 @@ void main() {
     });
   }
 
-  testWidgets('confirmAction is true only for the confirm button', (
+  testWidgets("Given confirmAction, when it is checked, then it is true only for the confirm button", (
     tester,
   ) async {
     final answers = <bool>[];
@@ -306,7 +306,7 @@ void main() {
     expect(answers, [false, false, true]);
   });
 
-  testWidgets('a bottom sheet keeps its button above the keyboard', (
+  testWidgets("Given a bottom sheet with the keyboard open, when it shows, then its button stays above the keyboard", (
     tester,
   ) async {
     addTearDown(tester.view.resetViewInsets);
@@ -349,7 +349,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a page list is centred at the content width on a tablet', (
+  testWidgets("Given a tablet, when a page list renders, then it is centred at the content width", (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1280, 900);
@@ -370,7 +370,7 @@ void main() {
     expect(card.center.dx, 640);
   });
 
-  testWidgets('the search field clears its text and tells the caller', (
+  testWidgets("Given the search field, when its text is cleared, then it clears its text and tells the caller", (
     tester,
   ) async {
     var cleared = 0;

@@ -52,7 +52,7 @@ import '../features/dietitian/dietitian_fakes.dart' show NoNotifications;
 
 void main() {
   group('status mappings', () {
-    test('plan statuses share one tone everywhere', () {
+    test("Given plan statuses, when they show across the app, then they share one tone everywhere", () {
       final expected = {
         AssignedClientPlanStatus.noPlan: FitTone.neutral,
         AssignedClientPlanStatus.draft: FitTone.neutral,
@@ -77,7 +77,7 @@ void main() {
       expect(AssignedClientPlanStatus.submitted.label, 'Submitted for review');
     });
 
-    test('membership, package and intake statuses', () {
+    test("Given membership, package, and intake statuses, when they show, then each uses the shared status tones", () {
       expect(MembershipStatus.values.map(membershipStatusTone), [
         FitTone.warning,
         FitTone.success,
@@ -105,7 +105,7 @@ void main() {
       expect(intakeStatusLabelTone('Pending information'), FitTone.warning);
     });
 
-    test('payments, consultations, accounts, packages and roles', () {
+    test("Given payments, consultations, accounts, packages, and roles, when their statuses show, then each uses the shared status tones", () {
       expect(packages.PaymentStatus.values.map(paymentStatusTone), [
         FitTone.warning,
         FitTone.success,
@@ -132,7 +132,7 @@ void main() {
 
   group('readable status colours', () {
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('every status tone meets WCAG AA ($mode)', (tester) async {
+      testWidgets("Given every status tone in $mode, when it shows, then it meets WCAG AA", (tester) async {
         await tester.pumpWidget(
           _themed(
             mode,
@@ -157,7 +157,7 @@ void main() {
         }
       });
 
-      testWidgets('allergy and condition titles are readable ($mode)', (
+      testWidgets("Given allergy and condition titles in $mode, when they show, then they are readable", (
         tester,
       ) async {
         await tester.pumpWidget(
@@ -200,7 +200,7 @@ void main() {
         }
       });
 
-      testWidgets('consultation chips use the shared tones ($mode)', (
+      testWidgets("Given consultation chips in $mode, when they show, then they use the shared tones", (
         tester,
       ) async {
         await tester.pumpWidget(
@@ -259,7 +259,7 @@ void main() {
       ],
     );
 
-    testWidgets('hidden at zero, counted, capped at 99+ and announced', (
+    testWidgets("Given a notification badge, when its count is zero, counted, or over 99, then it is hidden at zero, counted, capped at 99+, and announced", (
       tester,
     ) async {
       final semantics = tester.ensureSemantics();
@@ -282,7 +282,7 @@ void main() {
     });
 
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('dietitian and admin bars fit 320px at 2x ($mode)', (
+      testWidgets("Given the dietitian and admin bars in $mode at 320px and 2x text, when they show, then they fit the screen", (
         tester,
       ) async {
         _narrow(tester);
@@ -326,7 +326,7 @@ void main() {
       });
     }
 
-    testWidgets('badge follows the notification list without new requests', (
+    testWidgets("Given the notification list, when the badge updates, then it follows the list without new requests", (
       tester,
     ) async {
       final repository = _CountingNotifications([
@@ -388,7 +388,7 @@ void main() {
 
   group('notifications screen', () {
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('list and error states fit 320px at 2x ($mode)', (
+      testWidgets("Given list and error states in $mode at 320px and 2x text, when they show, then they fit the screen", (
         tester,
       ) async {
         _narrow(tester);
@@ -435,7 +435,7 @@ void main() {
   });
 
   group('admin payment history', () {
-    test('only real payment records are marked openable', () {
+    test("Given payment records, when they are marked openable, then only real payment records are marked openable", () {
       final model = ClientModel.fromJson({
         ..._clientJson,
         'paymentHistory': [
@@ -467,7 +467,7 @@ void main() {
       ]);
     });
 
-    testWidgets('a real payment opens its details; an older entry stays', (
+    testWidgets("Given a real payment and an older entry, when the user opens them, then the real payment opens its details and the older entry stays", (
       tester,
     ) async {
       final (router, _) = await _pumpAdmin(
@@ -515,7 +515,7 @@ void main() {
 
   group('admin clients sign-out', () {
     for (final (label, width) in [('icon', 1200.0), ('menu', 360.0)]) {
-      testWidgets('the $label asks first, then opens the login page', (
+      testWidgets("Given the $label prompt, when it is tapped, then it asks first and then opens the login page", (
         tester,
       ) async {
         tester.view.physicalSize = Size(width, 900);
@@ -561,7 +561,7 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('intake history and privacy states fit 320px at 2x ($mode)', (
+    testWidgets("Given intake history and privacy states in $mode at 320px and 2x text, when they show, then they fit the screen", (
       tester,
     ) async {
       _narrow(tester);
@@ -615,7 +615,7 @@ void main() {
     });
   }
 
-  testWidgets('My Plan shows friendly text instead of technical errors', (
+  testWidgets("Given a plan error on My Plan, when the error shows, then My Plan shows friendly text instead of technical errors", (
     tester,
   ) async {
     await tester.pumpWidget(

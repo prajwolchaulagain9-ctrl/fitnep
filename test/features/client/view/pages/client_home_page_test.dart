@@ -45,7 +45,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
-  testWidgets('Home hides the intake and onboarding cards as each completes', (
+  testWidgets("Given the Home page, when the intake and onboarding cards complete, then each card hides", (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 1600);
@@ -191,7 +191,7 @@ void main() {
     expect(find.text('Weight · 72 kg'), findsOneWidget);
   });
 
-  testWidgets('client home opens notifications and a pending intake request', (
+  testWidgets("Given the client home page, when the user opens notifications or a pending intake request, then the target opens", (
     tester,
   ) async {
     tester.view.physicalSize = const Size(320, 640);
@@ -444,7 +444,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('daily meals retry failed loads and show times and portions', (
+  testWidgets("Given daily meals fail to load, when the user retries, then the meals show with times and portions", (
     tester,
   ) async {
     final repository = _MealPlanRepository(deferLoads: true);
@@ -489,7 +489,7 @@ void main() {
     ),
     (200, 'The server returned an unexpected meal schedule.'),
   ]) {
-    testWidgets('daily meals reports API failure ($status) and retries', (
+    testWidgets("Given daily meals return API failure ($status), when the page shows it, then the user can retry", (
       tester,
     ) async {
       final dio = Dio(BaseOptions(baseUrl: 'https://meals.example.test/'));
@@ -573,7 +573,7 @@ void main() {
     });
   }
 
-  testWidgets('only the Meals screen loads and displays the schedule', (
+  testWidgets("Given the Meals screen, when it opens, then only it loads and displays the schedule", (
     tester,
   ) async {
     tester.view.physicalSize = const Size(320, 640);
@@ -719,7 +719,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('meal date controls update the plan day, meals, and statuses', (
+  testWidgets("Given the meal date controls, when the date changes, then the plan day, meals, and statuses update", (
     tester,
   ) async {
     tester.view.physicalSize = const Size(320, 640);
@@ -845,7 +845,7 @@ void main() {
     expect(repository.writes, isEmpty);
   });
 
-  testWidgets('meal dates step through leap day across the month boundary', (
+  testWidgets("Given meal dates around a leap day, when the user steps across the month boundary, then the dates step correctly", (
     tester,
   ) async {
     final repository = _MealPlanRepository(deferLoads: true);
@@ -893,7 +893,7 @@ void main() {
       'Your diet plan start date is unavailable.',
     ),
   ]) {
-    testWidgets('blocks navigation outside an active plan: $period', (
+    testWidgets("Given an active plan period, when the user tries to navigate outside it, then navigation is blocked: $period", (
       tester,
     ) async {
       final repository = _MealPlanRepository(deferLoads: true);
@@ -931,7 +931,7 @@ void main() {
     });
   }
 
-  testWidgets('selecting a meal shows details and all four status choices', (
+  testWidgets("Given a meal, when it is selected, then details and all four status choices show", (
     tester,
   ) async {
     final repository = _MealPlanRepository();
@@ -974,7 +974,7 @@ void main() {
     ('replaced', 'replaced', 'logged', 'Replaced', 50),
     ('skipped', 'skipped', 'skipped', 'Skipped', 0),
   ]) {
-    testWidgets('saves $adherence without a photo or note', (tester) async {
+    testWidgets("Given no photo or note, when the user saves $adherence, then the status is saved", (tester) async {
       final repository = _MealPlanRepository();
       await _openDailyMeals(tester, repository);
       await tester.pumpAndSettle();
@@ -1005,7 +1005,7 @@ void main() {
     });
   }
 
-  testWidgets('saves followed with a blank note and no photo', (tester) async {
+  testWidgets("Given a blank note and no photo, when the user saves Followed, then the status is saved", (tester) async {
     final repository = _MealPlanRepository();
     await _openDailyMeals(tester, repository);
     await tester.pumpAndSettle();
@@ -1020,7 +1020,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('editing a saved meal updates the status and note', (
+  testWidgets("Given a saved meal, when the user edits it, then the status and note update", (
     tester,
   ) async {
     final repository = _MealPlanRepository();
@@ -1070,7 +1070,7 @@ void main() {
   });
 
   testWidgets(
-    'changing a reported meal status recalculates adherence immediately',
+    "Given a reported meal, when its status changes, then adherence recalculates immediately",
     (tester) async {
       final repository = _MealPlanRepository(deferLoads: true);
       await _openDailyMeals(tester, repository);
@@ -1113,7 +1113,7 @@ void main() {
     },
   );
 
-  testWidgets('canceling meal tracking leaves the meal pending', (
+  testWidgets("Given a meal being tracked, when the user cancels, then the meal stays pending", (
     tester,
   ) async {
     final repository = _MealPlanRepository();
@@ -1139,7 +1139,7 @@ void main() {
     expect(find.text('Pending'), findsNWidgets(3));
   });
 
-  testWidgets('a failed save keeps the meal pending and does not double send', (
+  testWidgets("Given a meal save fails, when the failure returns, then the meal stays pending and is not sent twice", (
     tester,
   ) async {
     final gate = Completer<void>();
@@ -1190,7 +1190,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('saved meals show their status and an edit action', (
+  testWidgets("Given saved meals, when they show, then they show their status and an edit action", (
     tester,
   ) async {
     final repository = _MealPlanRepository();
@@ -1205,7 +1205,7 @@ void main() {
   });
 
   testWidgets(
-    'shows a clear notice after the edit window closes and keeps saved records',
+    "Given the edit window has closed, when the page shows, then a clear notice appears and saved records stay",
     (tester) async {
       final repository = _MealPlanRepository();
       repository.statusesByDate[_mealYesterday] = {'meal-0': 'logged'};
@@ -1236,7 +1236,7 @@ void main() {
     },
   );
 
-  testWidgets('shows the server edit-window message when a save is rejected', (
+  testWidgets("Given a save is rejected by the edit window, when the server message returns, then the server edit-window message shows", (
     tester,
   ) async {
     final repository = _MealPlanRepository()
@@ -1258,7 +1258,7 @@ void main() {
     expect(find.byKey(const Key('save_meal_status_button')), findsOneWidget);
   });
 
-  testWidgets('bottom navigation adapts to light and dark appearance', (
+  testWidgets("Given light and dark appearance, when bottom navigation renders, then it adapts to each appearance", (
     tester,
   ) async {
     tester.view.physicalSize = const Size(320, 640);

@@ -244,7 +244,7 @@ Future<void> _tap(WidgetTester tester, String label) async {
 }
 
 void main() {
-  testWidgets('old payment notifications retain their receipt details', (
+  testWidgets("Given old payment notifications, when they show, then their receipt details stay", (
     tester,
   ) async {
     await _open(
@@ -257,7 +257,7 @@ void main() {
     expect(find.text('Reference: legacy-id'), findsOneWidget);
   });
 
-  testWidgets('checkout validates proof and submits without typed fields', (
+  testWidgets("Given checkout proof, when it validates and submits, then it submits without typed fields", (
     tester,
   ) async {
     final repository = _Repository();
@@ -297,7 +297,7 @@ void main() {
     expect(find.text('Verify payment'), findsNothing);
   });
 
-  testWidgets('returning from the gallery keeps the selected checkout proof', (
+  testWidgets("Given checkout with selected proof, when the user returns from the gallery, then the selected proof stays", (
     tester,
   ) async {
     final repository = _Repository();
@@ -336,7 +336,7 @@ void main() {
     expect(find.text('Payment details'), findsOneWidget);
   });
 
-  testWidgets('a rejected session hides checkout during revalidation', (
+  testWidgets("Given a rejected session during revalidation, when checkout renders, then checkout is hidden", (
     tester,
   ) async {
     final recheck = Completer<String?>();
@@ -365,7 +365,7 @@ void main() {
     expect(find.text('Try again'), findsOneWidget);
   });
 
-  testWidgets('reviewer checks displayed proof before verifying once', (
+  testWidgets("Given a reviewer checks displayed proof, when they verify it once, then verification runs once", (
     tester,
   ) async {
     final repository = _Repository();
@@ -404,7 +404,7 @@ void main() {
     expect(find.text('No payments are awaiting verification.'), findsOneWidget);
   });
 
-  testWidgets('reject requires a reason and shows the saved decision', (
+  testWidgets("Given a reviewer rejects a payment, when they enter a reason, then the saved decision shows", (
     tester,
   ) async {
     final repository = _Repository()..decision.complete();
@@ -427,7 +427,7 @@ void main() {
   });
 
   testWidgets(
-    'administrator appends a logged adjustment to a verified payment',
+    "Given a verified payment, when an administrator appends a logged adjustment, then the adjustment is added",
     (tester) async {
       final repository = _Repository()..status = PaymentStatus.verified;
       await _open(tester, repository, initialLocation: '/payments/payment-1');

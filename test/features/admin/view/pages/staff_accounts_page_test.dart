@@ -11,7 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('admin creates, edits and changes a staff account status', (
+  testWidgets("Given the staff accounts page, when the admin creates, edits, or changes a staff account status, then the change is saved", (
     tester,
   ) async {
     final api = _StaffApi();
@@ -111,7 +111,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Inactive → Active'), findsOneWidget);
   });
-  testWidgets('retrying a later page keeps the rows already loaded', (
+  testWidgets("Given a staff accounts list with loaded rows, when retrying a later page fails, then the rows already loaded are kept", (
     tester,
   ) async {
     final calls = <String?>[];

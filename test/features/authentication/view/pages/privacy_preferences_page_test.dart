@@ -13,7 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('reloads consent when a withdrawal response is lost', (
+  testWidgets("Given a withdrawal response is lost, when consent reloads, then the current consent is loaded again", (
     tester,
   ) async {
     final repository = _LostResponseRepository();
@@ -97,7 +97,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('is off by default, listed first, with the approved wording', (
+    testWidgets("Given the Support Chat consent setting, when it loads, then it is off by default, listed first, and uses the approved wording", (
       tester,
     ) async {
       await pumpPage(tester);
@@ -147,7 +147,7 @@ void main() {
       expect(find.text(SupportChatConsentText.withdrawal), findsOneWidget);
     });
 
-    testWidgets('turning it on sends only share_support_chat, with no dialog', (
+    testWidgets("Given Support Chat consent is off, when the user turns it on, then only share_support_chat is sent and no dialog appears", (
       tester,
     ) async {
       final repository = await pumpPage(
@@ -184,7 +184,7 @@ void main() {
       );
     });
 
-    testWidgets('turning it off asks first; Keep on changes nothing', (
+    testWidgets("Given Support Chat consent is on, when the user turns it off, then a confirmation asks first and Keep on changes nothing", (
       tester,
     ) async {
       final repository = await pumpPage(
@@ -218,7 +218,7 @@ void main() {
       expect(tester.widget<SwitchListTile>(chatOption()).value, isTrue);
     });
 
-    testWidgets('Turn off sends one change and keeps the rest', (tester) async {
+    testWidgets("Given the turn-off confirmation, when the user chooses Turn off, then one change is sent and the rest are kept", (tester) async {
       final repository = await pumpPage(
         tester,
         initial: const PrivacyPreferences(
@@ -236,7 +236,7 @@ void main() {
     });
 
     testWidgets(
-      'tapping outside the dialog dismisses it without changing consent',
+      "Given the turn-off confirmation, when the user taps outside it, then the dialog closes without changing consent",
       (tester) async {
         final repository = await pumpPage(
           tester,
@@ -278,7 +278,7 @@ void main() {
     );
 
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('fits 320 px at 2x text in ${mode.name} mode', (
+      testWidgets("Given the privacy preferences page at 320 px and 2x text in ${mode.name} mode, when it opens, then it fits the screen", (
         tester,
       ) async {
         tester.view.physicalSize = const Size(320, 900);

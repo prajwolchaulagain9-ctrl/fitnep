@@ -37,7 +37,7 @@ import '../../../support/memory_session_preference_store.dart';
 
 void main() {
   testWidgets(
-    'keeps loaded Meals available to queue a photo after losing Wi-Fi',
+    "Given loaded Meals, when Wi-Fi is lost, then Meals stays available to queue a photo",
     (tester) async {
       final setup = await _prepare(tester, seedSaved: false);
       setup.api.online = true;
@@ -92,7 +92,7 @@ void main() {
     },
   );
 
-  testWidgets('opens the Meals shortcut and browses a saved plan offline', (
+  testWidgets("Given a saved plan and no network, when the client opens the Meals shortcut, then the saved plan can be browsed offline", (
     tester,
   ) async {
     final setup = await _prepare(tester, seedSaved: false);
@@ -141,7 +141,7 @@ void main() {
     fixture.container.dispose();
   });
 
-  testWidgets('retries queued meal photos after starting the app offline', (
+  testWidgets("Given queued meal photos after starting the app offline, when the app syncs, then it retries them", (
     tester,
   ) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -177,7 +177,7 @@ void main() {
   });
 
   testWidgets(
-    'loads the published plan, reopens offline, refreshes, and clears on account switch',
+    "Given a published plan, when the client loads it, reopens offline, refreshes, and switches account, then it loads, reopens, refreshes, and clears on the account switch",
     (tester) async {
       final setup = await _prepare(tester, seedSaved: false);
       setup.api
@@ -268,7 +268,7 @@ void main() {
 
   for (final brightness in Brightness.values) {
     testWidgets(
-      'My Plan fits when showing the saved copy at large text ($brightness)',
+      "Given the saved plan copy at large text ($brightness), when My Plan shows it, then it fits the screen",
       (tester) async {
         tester.view.physicalSize = const Size(320, 800);
         tester.view.devicePixelRatio = 1;
@@ -306,7 +306,7 @@ void main() {
     'expired session',
     'denied',
   ]) {
-    testWidgets('keeps the saved plan private with $variant', (tester) async {
+    testWidgets("Given $variant, when the saved plan is accessed, then it stays private", (tester) async {
       await _open(tester, variant: variant);
 
       expect(find.text('Saved copy'), findsNothing);

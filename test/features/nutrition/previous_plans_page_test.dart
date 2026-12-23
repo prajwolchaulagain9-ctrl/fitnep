@@ -15,7 +15,7 @@ void main() {
     ('dietitian', FitNepRole.admin),
     ('dietitian', FitNepRole.client),
   ]) {
-    testWidgets('${role.name} "$uid" cannot start a plan from Previous Plans', (
+    testWidgets("Given ${role.name} \\\"$uid\\\", when they open Previous Plans, then they cannot start a plan from it", (
       tester,
     ) async {
       var saves = 0;

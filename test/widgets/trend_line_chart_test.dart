@@ -72,7 +72,7 @@ final _irregular = [
 
 void main() {
   group('existing callers (no dates, no options)', () {
-    testWidgets('keep evenly spaced points, labels and read-out', (
+    testWidgets("Given points with labels and a read-out, when the trend line chart renders, then points stay evenly spaced with labels and read-out", (
       tester,
     ) async {
       final semantics = tester.ensureSemantics();
@@ -109,7 +109,7 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('points with only some dates stay evenly spaced', (
+    testWidgets("Given points with only some dates, when the trend line chart renders, then points stay evenly spaced", (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -126,7 +126,7 @@ void main() {
   });
 
   group('date spacing', () {
-    testWidgets('places points by calendar day, gaps included', (tester) async {
+    testWidgets("Given points on calendar days, when the trend line chart renders, then points sit by calendar day, gaps included", (tester) async {
       await tester.pumpWidget(
         _host(TrendLineChart(semanticLabel: 'Weight', points: _irregular)),
       );
@@ -137,7 +137,7 @@ void main() {
       expect(_data(tester).maxX, 30);
     });
 
-    testWidgets('orders points by date and ignores the time of day', (
+    testWidgets("Given points with dates and times of day, when the trend line chart renders, then points are ordered by date and the time of day is ignored", (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -160,7 +160,7 @@ void main() {
       );
     });
 
-    testWidgets('date labels are spread out, never one per day', (
+    testWidgets("Given date labels, when the trend line chart renders, then labels are spread out, never one per day", (
       tester,
     ) async {
       tester.view.physicalSize = const Size(360, 640);
@@ -177,7 +177,7 @@ void main() {
       _expectNoOverlap(tester);
     });
 
-    testWidgets('long spans across years label months with the year', (
+    testWidgets("Given a long span across years, when date labels show, then months are labeled with the year", (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -196,7 +196,7 @@ void main() {
   });
 
   group('value axis', () {
-    test('rounds to at most four steps', () {
+    test("Given values, when rounded steps are made, then they round to at most four steps", () {
       expect(TrendLineChart.valueScale([70.2, 72.8]), (
         min: 70.0,
         max: 73.0,
@@ -225,14 +225,14 @@ void main() {
       ));
     });
 
-    test('formats values without float noise', () {
+    test("Given values, when they are formatted, then they have no float noise", () {
       expect(TrendLineChart.formatValue(70), '70');
       expect(TrendLineChart.formatValue(70.5), '70.5');
       expect(TrendLineChart.formatValue(70.6000000001), '70.6');
       expect(TrendLineChart.formatValue(70.25), '70.25');
     });
 
-    testWidgets('shows the rounded steps and scales the chart to them', (
+    testWidgets("Given rounded steps, when the chart renders, then it shows the steps and scales the chart to them", (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -258,7 +258,7 @@ void main() {
   });
 
   group('touch', () {
-    testWidgets('tapping a point shows its date and value', (tester) async {
+    testWidgets("Given a chart point, when it is tapped, then its date and value show", (tester) async {
       final semantics = tester.ensureSemantics();
       await tester.pumpWidget(
         _host(
@@ -288,7 +288,7 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('a chart without interaction ignores taps', (tester) async {
+    testWidgets("Given a chart without interaction, when it is tapped, then it ignores taps", (tester) async {
       await tester.pumpWidget(
         _host(TrendLineChart(semanticLabel: 'Weight', points: _irregular)),
       );
@@ -298,7 +298,7 @@ void main() {
       expect(find.byKey(const Key('trend_line_chart_selection')), findsNothing);
     });
 
-    testWidgets('new points clear an earlier choice', (tester) async {
+    testWidgets("Given a point is selected, when new points arrive, then the earlier choice clears", (tester) async {
       Widget chart(List<TrendPoint> points) => _host(
         TrendLineChart(
           semanticLabel: 'Weight',
@@ -318,7 +318,7 @@ void main() {
   });
 
   group('empty and single point', () {
-    testWidgets('no points shows a message, even with every option on', (
+    testWidgets("Given no points and every option on, when the chart renders, then it shows a message", (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -337,7 +337,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('one dated point sits in the middle with its date', (
+    testWidgets("Given one dated point, when the chart renders, then it sits in the middle with its date", (
       tester,
     ) async {
       final semantics = tester.ensureSemantics();
@@ -371,7 +371,7 @@ void main() {
     });
   });
 
-  testWidgets('dated charts read out a summary and every point', (
+  testWidgets("Given a dated chart, when a screen reader reads it, then it reads out a summary and every point", (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
@@ -397,8 +397,7 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('fits 320 px at 2x text without overlapping labels '
-        '(${mode.name})', (tester) async {
+    testWidgets("Given the chart in ${mode.name} mode at 320 px and 2x text, when it renders, then it fits without overlapping labels", (tester) async {
       tester.view.physicalSize = const Size(320, 640);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);

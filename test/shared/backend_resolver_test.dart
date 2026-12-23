@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
-    'prefers local when healthy and selects Render when local is unavailable',
+    "Given the backend resolver, when it chooses a host, then it prefers local when healthy and selects Render when local is unavailable",
     () async {
       var healthy = true;
       var now = DateTime.utc(2026, 11, 24);
@@ -26,7 +26,7 @@ void main() {
   );
 
   test(
-    'simultaneous API and session requests share one local health probe',
+    "Given simultaneous API and session requests, when they resolve the host, then they share one local health probe",
     () async {
       final pending = Completer<bool>();
       var probes = 0;
@@ -47,7 +47,7 @@ void main() {
     },
   );
 
-  test('a remote-only configuration never probes localhost', () async {
+  test("Given a remote-only configuration, when the resolver runs, then it never probes localhost", () async {
     final resolver = BackendResolver(
       candidates: ['https://render.test/'],
       probe: (_) async {

@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('groups days, meals, notes and portions in order', (
+  testWidgets("Given plan day data, when the day view renders, then days, meals, notes, and portions are grouped in order", (
     tester,
   ) async {
     final days = [
@@ -69,7 +69,7 @@ void main() {
     expect(positions, orderedEquals([...positions]..sort()));
   });
 
-  testWidgets('renders nothing for an empty or legacy plan', (tester) async {
+  testWidgets("Given an empty or legacy plan, when the day view renders, then it renders nothing", (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(body: DietPlanDaysView(days: [])),

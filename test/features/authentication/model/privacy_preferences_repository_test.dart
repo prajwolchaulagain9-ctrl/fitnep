@@ -7,7 +7,7 @@ import 'package:fitnep/model/authentication/privacy_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('loads and saves only the active client account preferences', () async {
+  test("Given privacy preferences, when they are read or saved, then only the active client account preferences are used", () async {
     final auth = _Auth()..user = _User('first');
     final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
     addTearDown(dio.close);
@@ -74,7 +74,7 @@ void main() {
   });
 
   test(
-    'reads and saves share_support_chat on its own (Phase C step 1)',
+    "Given privacy preferences, when share_support_chat is read or saved, then it uses its own field (Phase C step 1)",
     () async {
       final auth = _Auth()..user = _User('client');
       final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
@@ -145,7 +145,7 @@ void main() {
     },
   );
 
-  test('Support Chat consent is off by default and part of equality', () {
+  test("Given default privacy preferences, when Support Chat consent is checked, then it is off by default and part of equality", () {
     expect(PrivacyPreferences.defaults.shareSupportChat, isFalse);
     expect(
       PrivacyPreferences.defaults.isShared(PrivacySharingCategory.supportChat),
@@ -166,7 +166,7 @@ void main() {
     );
   });
 
-  test('reads meal adherence sharing and excluded care-team members', () async {
+  test("Given privacy preferences, when they are read, then meal adherence sharing and excluded care-team members are returned", () async {
     final auth = _Auth()..user = _User('client');
     final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
     addTearDown(dio.close);

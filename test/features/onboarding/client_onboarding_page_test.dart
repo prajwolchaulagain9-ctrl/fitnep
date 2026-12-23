@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 void main() {
-  testWidgets('validates height and weight and saves before opening packages', (
+  testWidgets("Given client onboarding, when height and weight are entered, then they are validated and saved before packages open", (
     tester,
   ) async {
     final profile = _ProfileApi();
@@ -50,7 +50,7 @@ void main() {
   });
 
   testWidgets(
-    'skipping on the review screen saves measurements and opens Home',
+    "Given the review screen, when the user skips, then measurements are saved and Home opens",
     (tester) async {
       final profile = _ProfileApi();
       await _open(tester, profile);
@@ -72,7 +72,7 @@ void main() {
     },
   );
 
-  testWidgets('shows and saves feet-and-inches measurements during setup', (
+  testWidgets("Given client setup, when feet-and-inches measurements are entered, then they show and save", (
     tester,
   ) async {
     final profile = _ProfileApi();
@@ -112,7 +112,7 @@ void main() {
     expect(profile.saved['status'], 'completed');
   });
 
-  testWidgets('skips with partial input and resumes on a later visit', (
+  testWidgets("Given partial onboarding input, when the user skips and returns later, then setup resumes", (
     tester,
   ) async {
     final profile = _ProfileApi();

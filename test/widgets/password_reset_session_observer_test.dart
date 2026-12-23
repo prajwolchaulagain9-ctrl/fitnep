@@ -125,7 +125,7 @@ Future<void> _close(WidgetTester tester, _Auth auth) async {
 }
 
 void main() {
-  testWidgets('revocation clears notifications cached for the old account', (
+  testWidgets("Given a revoked session, when revocation runs, then notifications cached for the old account are cleared", (
     tester,
   ) async {
     final user = _User();
@@ -148,7 +148,7 @@ void main() {
     expect(notifications.loads, 2);
     await _close(tester, auth);
   });
-  testWidgets('revoked session is cleared on resume and returns to login', (
+  testWidgets("Given a revoked session, when the app resumes, then the session is cleared and login shows", (
     tester,
   ) async {
     final user = _User();
@@ -163,7 +163,7 @@ void main() {
     await _close(tester, auth);
   });
 
-  testWidgets('foreground refresh detects revocation without leaving the app', (
+  testWidgets("Given a revoked session, when a foreground refresh runs, then revocation is detected without leaving the app", (
     tester,
   ) async {
     final user = _User();
@@ -178,7 +178,7 @@ void main() {
   });
 
   testWidgets(
-    'background pauses refresh and network failure preserves the session',
+    "Given the app is in the background or the network fails, when refresh runs, then background pauses refresh and network failure preserves the session",
     (tester) async {
       final user = _User();
       final auth = _Auth(user);

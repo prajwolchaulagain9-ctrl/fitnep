@@ -248,7 +248,7 @@ Future<void> _pumpPage(
 }
 
 void main() {
-  testWidgets('staff approve and publish a submitted plan in one step', (
+  testWidgets("Given a submitted plan, when staff approve and publish it, then both actions complete in one step", (
     tester,
   ) async {
     final plans = _submittedPlans();
@@ -272,7 +272,7 @@ void main() {
     expect(find.text('Return for changes'), findsNothing);
   });
 
-  testWidgets('dietitian sees an approved plan without a publish action', (
+  testWidgets("Given an approved plan, when a dietitian opens it, then they see it without a publish action", (
     tester,
   ) async {
     await _pumpPage(tester, [
@@ -289,7 +289,7 @@ void main() {
   });
 
   testWidgets(
-    'revising a returned plan shows reviewer comments and saves a draft',
+    "Given a returned plan, when the dietitian revises it, then reviewer comments are shown and a draft is saved",
     (tester) async {
       const note = 'Add a vegetarian dinner on day 3.';
       final plans = <Map<String, dynamic>>[
@@ -416,7 +416,7 @@ void main() {
     },
   );
 
-  testWidgets('offers review and publishing only to staff', (tester) async {
+  testWidgets("Given a submitted plan, when the user is not staff, then review and publishing are not offered", (tester) async {
     for (final role in [
       FitNepRole.staff,
       FitNepRole.admin,
@@ -485,8 +485,7 @@ void main() {
     ('light', () => AppTheme.light),
     ('dark', () => AppTheme.dark),
   ]) {
-    testWidgets('staff read accepted food warnings before publishing at '
-        '320 px and 2x text in $name mode', (tester) async {
+    testWidgets("Given accepted food warnings in $name mode at 320 px and 2x text, when staff read them before publishing, then the content fits the screen", (tester) async {
       tester.view.physicalSize = const Size(320, 568);
       tester.view.devicePixelRatio = 1;
       tester.platformDispatcher.textScaleFactorTestValue = 2;
@@ -521,7 +520,7 @@ void main() {
     });
   }
 
-  testWidgets('clients never see accepted food warnings', (tester) async {
+  testWidgets("Given accepted food warnings on a plan, when a client opens the plan, then the client never sees the warnings", (tester) async {
     await _pumpPage(tester, [
       {
         ..._submittedPlans().single,
@@ -536,7 +535,7 @@ void main() {
     expect(find.textContaining('acknowledged'), findsNothing);
   });
 
-  testWidgets('staff return a plan only with a reason', (tester) async {
+  testWidgets("Given a submitted plan, when staff return it, then a reason is required", (tester) async {
     final plans = _submittedPlans();
     final api = _PlansApi(plans);
     await _pumpPage(tester, plans, role: FitNepRole.staff, api: api);
@@ -568,7 +567,7 @@ void main() {
     expect(find.text('Approve and publish'), findsNothing);
   });
 
-  testWidgets('returning a plan sends one request despite fast taps', (
+  testWidgets("Given the return form, when staff tap fast, then one request is sent", (
     tester,
   ) async {
     final plans = _submittedPlans();
@@ -612,7 +611,7 @@ void main() {
     expect(find.text('Version 2 • Returned'), findsOneWidget);
   });
 
-  testWidgets('a notification review shows only the requested plan', (
+  testWidgets("Given a notification review, when it opens, then only the requested plan is shown", (
     tester,
   ) async {
     final plans = [
@@ -634,7 +633,7 @@ void main() {
     expect(find.text('This plan is not waiting for review.'), findsNothing);
   });
 
-  testWidgets('a notification review explains missing and outdated plans', (
+  testWidgets("Given missing or outdated plan data, when a notification review opens, then it explains the problem", (
     tester,
   ) async {
     await _pumpPage(
@@ -668,7 +667,7 @@ void main() {
     }
   });
 
-  testWidgets('a notification review can retry after losing access', (
+  testWidgets("Given a notification review loses access, when the user retries, then the review can retry", (
     tester,
   ) async {
     final api = _UnavailablePlansApi(_submittedPlans());
@@ -694,7 +693,7 @@ void main() {
     ('light', () => AppTheme.light),
     ('dark', () => AppTheme.dark),
   ]) {
-    testWidgets('staff review fits 320 px at 2x text in $name mode', (
+    testWidgets("Given the staff review page in $name mode at 320 px and 2x text, when it opens, then it fits the screen", (
       tester,
     ) async {
       tester.view.physicalSize = const Size(320, 568);
@@ -739,7 +738,7 @@ void main() {
     });
   }
 
-  testWidgets('US32 publishing sends the plan revision and no start date', (
+  testWidgets("Given a plan publishing request, when it is sent, then it includes the plan revision and no start date", (
     tester,
   ) async {
     for (final (content, expected) in [
@@ -781,7 +780,7 @@ void main() {
     }
   });
 
-  testWidgets('US32 a refused publication keeps the plan under review', (
+  testWidgets("Given the server refuses a publication, when the refusal returns, then the plan stays under review", (
     tester,
   ) async {
     const message = 'This plan status changed. Refresh before continuing.';
@@ -816,7 +815,7 @@ void main() {
     expect(find.text('Diet plan published to the client.'), findsNothing);
   });
 
-  testWidgets('US32 each published plan shows its version and date', (
+  testWidgets("Given published plans, when they are shown, then each shows its version and date", (
     tester,
   ) async {
     await _pumpPage(tester, [
@@ -852,7 +851,7 @@ void main() {
     expect(find.text('Publish plan'), findsNothing);
   });
 
-  testWidgets('publish confirmation explains the plan, version and Day 1', (
+  testWidgets("Given the publish confirmation, when it opens, then it explains the plan, version, and Day 1", (
     tester,
   ) async {
     final plans = _approvedPlans();
@@ -881,7 +880,7 @@ void main() {
     expect(api.requests, isEmpty);
   });
 
-  testWidgets('cancelling publication sends nothing and keeps the plan', (
+  testWidgets("Given the publish confirmation, when the user cancels, then nothing is sent and the plan is kept", (
     tester,
   ) async {
     final plans = _approvedPlans();
@@ -908,7 +907,7 @@ void main() {
     }
   });
 
-  testWidgets('confirming publication sends one request despite fast taps', (
+  testWidgets("Given the publish confirmation, when the user taps fast, then one request is sent", (
     tester,
   ) async {
     final plans = _approvedPlans();
@@ -957,7 +956,7 @@ void main() {
     ('light', () => AppTheme.light),
     ('dark', () => AppTheme.dark),
   ]) {
-    testWidgets('publish confirmation fits 320 px at 2x text in $name mode', (
+    testWidgets("Given the publish confirmation in $name mode at 320 px and 2x text, when it opens, then it fits the screen", (
       tester,
     ) async {
       tester.view.physicalSize = const Size(320, 568);
@@ -1014,7 +1013,7 @@ void main() {
     });
   }
 
-  testWidgets('My Plan opens any day of the published 15-day schedule', (
+  testWidgets("Given a published 15-day schedule, when the client opens My Plan, then any day of the schedule opens", (
     tester,
   ) async {
     await _pumpPage(tester, [
@@ -1110,7 +1109,7 @@ void main() {
     expect(find.text('Day 15'), findsOneWidget);
   });
 
-  testWidgets('keeps the flat plan card unchanged when days are absent', (
+  testWidgets("Given a flat plan without days, when it is shown, then the flat plan card stays unchanged", (
     tester,
   ) async {
     await _pumpPage(tester, [
@@ -1148,7 +1147,7 @@ void main() {
     expect(find.text('Day 1'), findsNothing);
   });
 
-  testWidgets('My Plan orders only visible publications by their dates', (
+  testWidgets("Given several publications, when My Plan opens, then only visible publications are ordered by their dates", (
     tester,
   ) async {
     await _pumpPage(tester, [
@@ -1196,7 +1195,7 @@ void main() {
     expect(cards.last.plan.version, 1);
   });
 
-  testWidgets('shows older structured meals without a clock time', (
+  testWidgets("Given older structured meals without a clock time, when My Plan shows them, then they appear without a clock time", (
     tester,
   ) async {
     await _pumpPage(tester, [
@@ -1226,7 +1225,7 @@ void main() {
   });
 
   testWidgets(
-    'selects older schedule days and keeps general portions visible',
+    "Given older schedule days, when the client selects them, then older days open and general portions stay visible",
     (tester) async {
       await _pumpPage(tester, [
         {
@@ -1271,7 +1270,7 @@ void main() {
     },
   );
 
-  testWidgets('shows a useful message before the plan is published', (
+  testWidgets("Given a plan before publication, when My Plan opens, then a useful message is shown", (
     tester,
   ) async {
     await _pumpPage(tester, []);

@@ -20,7 +20,7 @@ void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   test(
-    'restores an offline upload after restart with the same ID and bytes',
+    "Given an offline meal photo upload, when the app restarts, then the upload is restored with the same ID and bytes",
     () async {
       final repository = _Uploads();
       final firstRun = _container(repository);
@@ -66,7 +66,7 @@ void main() {
     },
   );
 
-  test('stores before the first send and blocks automatic retries after a consent denial', () async {
+  test("Given a meal photo upload, when it is queued before the first send, then it is stored and automatic retries are blocked after a consent denial", () async {
     final repository = _Uploads();
     final container = _container(repository);
     addTearDown(container.dispose);
@@ -111,7 +111,7 @@ void main() {
   });
 
   testWidgets(
-    'an explicit offline retry unblocks the original photo for automatic sync',
+    "Given an upload blocked after a consent denial, when the user retries explicitly offline, then the original photo is unblocked for automatic sync",
     (tester) async {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final upload = _photo();
@@ -151,7 +151,7 @@ void main() {
   );
 
   testWidgets(
-    'reconnecting flushes waiting photos while the signed-in app is open',
+    "Given waiting meal photos and an open signed-in app, when connectivity returns, then the photos are flushed",
     (tester) async {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final repository = _Uploads();

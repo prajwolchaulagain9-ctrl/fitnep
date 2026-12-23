@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
-    'passes a Nepali search through and decodes the standard portion',
+    "Given a Nepali search, when the food catalogue repository runs, then the search passes through and the standard portion is decoded",
     () async {
       final api = _CatalogueApi({
         'foods': [
@@ -35,7 +35,7 @@ void main() {
     },
   );
 
-  test('keeps no matches distinct from a malformed response', () async {
+  test("Given no matches or a malformed response, when the catalogue is searched, then no matches stay distinct from a malformed response", () async {
     final empty = FoodCatalogueRepository(_CatalogueApi({'foods': []}));
     final malformed = FoodCatalogueRepository(
       _CatalogueApi({

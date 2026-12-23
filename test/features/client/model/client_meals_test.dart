@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
-    'uses the server-selected day and keeps the saved status by meal key',
+    "Given daily meals, when they load, then they use the server-selected day and keep the saved status by meal key",
     () {
       final plan = {
         'days': [
@@ -23,7 +23,7 @@ void main() {
     },
   );
 
-  test('keeps today’s meals when the older API omits the plan period', () {
+  test("Given the older API omits the plan period, when today's meals load, then today's meals are kept", () {
     const date = '2026-12-07';
     final schedule = clientMealScheduleFromJson({
       'plan': {
@@ -45,7 +45,7 @@ void main() {
     expect(clientMealScheduleFromJson({'plan': null}).day, isNull);
   });
 
-  test('rejects incomplete responses and invalid calendar dates', () {
+  test("Given an incomplete response or invalid calendar date, when meals load, then the response is rejected", () {
     for (final response in <Map<String, dynamic>>[
       {},
       {'plan': null, 'scheduled_date': '2026-02-29'},
@@ -67,7 +67,7 @@ void main() {
     expect(empty.day, isNull);
   });
 
-  test('keeps catalogue quantities without inventing a scheduled time', () {
+  test("Given catalog foods without a scheduled time, when meals load, then quantities are kept without inventing a time", () {
     final plan = {
       'status': 'published',
       'created_at': '2026-12-01T00:00:00Z',
@@ -100,7 +100,7 @@ void main() {
     ]);
   });
 
-  test('only uses legacy foods assigned to the selected day', () {
+  test("Given legacy foods, when the selected day is loaded, then only foods assigned to that day are used", () {
     final plan = {
       'status': 'published',
       'created_at': '2026-12-01T00:00:00Z',

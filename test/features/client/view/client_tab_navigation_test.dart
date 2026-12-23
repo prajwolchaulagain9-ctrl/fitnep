@@ -41,7 +41,7 @@ import '../../../support/offline_hosted_session.dart';
 import '../../../support/support_chat_server.dart';
 
 void main() {
-  testWidgets('all four client tabs open their pages and keep the bar', (
+  testWidgets("Given all four client tabs, when they open, then each page opens and the bar stays", (
     tester,
   ) async {
     final container = _container(_ClientApi());
@@ -98,7 +98,7 @@ void main() {
     }
   });
 
-  testWidgets('a client can open water intake from Progress and add entries', (
+  testWidgets("Given the Progress page, when a client opens water intake and adds entries, then the entries are added", (
     tester,
   ) async {
     final container = _container(_ClientApi());
@@ -131,7 +131,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the bell and avatar open Notifications and Profile', (
+  testWidgets("Given the client workspace, when the user taps the bell or avatar, then Notifications or Profile opens", (
     tester,
   ) async {
     final container = _container(_ClientApi());
@@ -225,7 +225,7 @@ void main() {
 
   // The carousel is on Home only (owner decision D1).
   for (final (route, page) in [(AppRoutes.clientHome, ClientHomePage)]) {
-    testWidgets('$page shows all four Quick Access cards in one row', (
+    testWidgets("Given the $page, when Quick Access shows, then all four cards appear in one row", (
       tester,
     ) async {
       tester.view.physicalSize = const Size(320, 900);
@@ -310,7 +310,7 @@ void main() {
     });
   }
 
-  testWidgets('each Quick Access card opens its page', (tester) async {
+  testWidgets("Given each Quick Access card, when it is tapped, then it opens its page", (tester) async {
     final container = _container(_ClientApi());
     addTearDown(container.dispose);
     final router = container.read(appRouterProvider);
@@ -388,7 +388,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Explore shows the stories empty state and no carousel', (
+  testWidgets("Given the Explore page, when it opens, then it shows the stories empty state and no carousel", (
     tester,
   ) async {
     final container = _container(_ClientApi());
@@ -440,7 +440,7 @@ void main() {
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     for (final route in [AppRoutes.clientHome]) {
-      testWidgets('Quick Access fits at 320px with 2x text ($route, $mode)', (
+      testWidgets("Given Quick Access in $mode at 320px and 2x text ($route), when it opens, then it fits the screen", (
         tester,
       ) async {
         tester.view.physicalSize = const Size(320, 720);
@@ -507,7 +507,7 @@ void main() {
   }
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('Explore empty state fits at 320px with 2x text ($mode)', (
+    testWidgets("Given the Explore empty state in $mode at 320px and 2x text, when it opens, then it fits the screen", (
       tester,
     ) async {
       tester.view.physicalSize = const Size(320, 720);
@@ -546,7 +546,7 @@ void main() {
   }
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('dashboard fits at 320px with 2x text ($mode)', (tester) async {
+    testWidgets("Given the client dashboard in $mode at 320px and 2x text, when it opens, then it fits the screen", (tester) async {
       tester.view.physicalSize = const Size(320, 720);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -624,7 +624,7 @@ void main() {
     });
   }
 
-  testWidgets('consultations tab lists upcoming and past without booking', (
+  testWidgets("Given the consultations tab, when it opens, then it lists upcoming and past consultations without booking", (
     tester,
   ) async {
     final api = _ClientApi(
@@ -656,7 +656,7 @@ void main() {
     expect(find.textContaining('Book'), findsNothing);
   });
 
-  testWidgets('Home shows upcoming consultations and the tab keeps history', (
+  testWidgets("Given the Home page, when it opens, then it shows upcoming consultations and the tab keeps history", (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 1600);
@@ -744,8 +744,7 @@ void main() {
       return router;
     }
 
-    testWidgets('the bar is exactly Home, My Plan, Support Chat, '
-        'Consultation', (tester) async {
+    testWidgets("Given the client navigation bar, when it is built, then it contains exactly Home, My Plan, Support Chat, Consultation", (tester) async {
       await pumpAt(tester, AppRoutes.clientHome);
       expect(ClientTab.values.map((tab) => tab.label), [
         'Home',
@@ -764,7 +763,7 @@ void main() {
       expect(ClientTab.supportChat.icon, Icons.chat_bubble_outline_rounded);
     });
 
-    testWidgets('no tab shows a back arrow, however it was reached', (
+    testWidgets("Given any client tab reached in any way, when it opens, then it shows no back arrow", (
       tester,
     ) async {
       final router = await pumpAt(tester, AppRoutes.clientHome);
@@ -790,7 +789,7 @@ void main() {
       );
     });
 
-    testWidgets('the tab opens the client’s own chat', (tester) async {
+    testWidgets("Given the Support Chat tab, when it opens, then it opens the client's own chat", (tester) async {
       final router = await pumpAt(tester, AppRoutes.clientHome);
       await tester.tap(find.byKey(const ValueKey('client_tab_supportChat')));
       await tester.pumpAndSettle();
@@ -821,7 +820,7 @@ void main() {
     });
 
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('chat and bar fit 320px at 2x text (${mode.name})', (
+      testWidgets("Given chat and the navigation bar in ${mode.name} mode at 320px and 2x text, when they open, then they fit the screen", (
         tester,
       ) async {
         tester.view.physicalSize = const Size(320, 720);
@@ -922,7 +921,7 @@ void main() {
       ]);
     }
 
-    testWidgets('four cards: real BMI and weight, honest Sleep and Steps', (
+    testWidgets("Given health overview cards, when they show, then four cards show real BMI and weight, and honest Sleep and Steps", (
       tester,
     ) async {
       await pumpHome(tester);
@@ -963,8 +962,7 @@ void main() {
       expect(find.byType(ClientWellnessPage), findsOneWidget);
     });
 
-    testWidgets('shown to an unpaid client without measurements, with no '
-        'invented values', (tester) async {
+    testWidgets("Given an unpaid client without measurements, when health overview shows, then it shows no invented values", (tester) async {
       await pumpHome(tester, api: _ClientApi(paid: false), measured: false);
       for (final key in tileKeys) {
         expect(find.byKey(key), findsOneWidget, reason: '$key');
@@ -983,7 +981,7 @@ void main() {
       expect(find.byType(ClientHomePage), findsOneWidget);
     });
 
-    testWidgets('Home and Progress use the same submitted BMI measurements', (
+    testWidgets("Given submitted BMI measurements, when Home and Progress show, then both use the same measurements", (
       tester,
     ) async {
       await pumpHome(
@@ -1007,8 +1005,7 @@ void main() {
       expect(find.text('22.9 kg/m²'), findsOneWidget);
     });
 
-    testWidgets('Home keeps its sections without repeating Nutrition and '
-        'Meals, which My Plan offers', (tester) async {
+    testWidgets("Given the Home page, when it shows, then it keeps its sections without repeating Nutrition and Meals, which My Plan offers", (tester) async {
       await pumpHome(tester);
       final list = find.byType(Scrollable).first;
       // Still on Home: onboarding, consultation, quick access, membership.
@@ -1071,8 +1068,7 @@ void main() {
     });
 
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('health overview is a two-column grid at 320px '
-          '(${mode.name})', (tester) async {
+      testWidgets("Given health overview in ${mode.name} mode at 320px, when it opens, then it is a two-column grid", (tester) async {
         tester.view.physicalSize = const Size(320, 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
@@ -1092,7 +1088,7 @@ void main() {
         );
       });
 
-      testWidgets('health overview fits 320px at 2x text (${mode.name})', (
+      testWidgets("Given health overview in ${mode.name} mode at 320px and 2x text, when it opens, then it fits the screen", (
         tester,
       ) async {
         tester.view.physicalSize = const Size(320, 900);

@@ -59,7 +59,7 @@ class _MockWeightRepository extends WeightRepository {
 }
 
 void main() {
-  test('weight updates follow the configured cadence and Nepal dates', () {
+  test("Given weight updates, when they save, then they follow the configured cadence and Nepal dates", () {
     final firstDue = DateTime.utc(2026, 12, 9, 20, 15);
     final firstPeriod = DateTime.utc(2026, 12, 9, 18, 15);
     const interval = Duration(days: 14);
@@ -92,7 +92,7 @@ void main() {
     expect(nextPeriod.nextDueAt, nextDue);
   });
 
-  test('BMI moves to the next cycle at midnight in Nepal', () {
+  test("Given a BMI cycle, when midnight arrives in Nepal, then BMI moves to the next cycle", () {
     final checkIn = ClientBmiCheckIn.fromJson({
       'schedule': {'every_days': 15, 'first_due_date': '2026-12-15'},
       'current_check_in': {
@@ -119,7 +119,7 @@ void main() {
     );
   });
 
-  test('age and first name helpers', () {
+  test("Given client profile data, when the age and first-name helpers run, then they return the expected values", () {
     expect(ageFromBirthDate('2000-06-15', DateTime(2026, 6, 14)), 25);
     expect(ageFromBirthDate('2000-06-15', DateTime(2026, 6, 15)), 26);
     expect(ageFromBirthDate('', DateTime(2026)), isNull);
@@ -134,7 +134,7 @@ void main() {
     expect(const ClientHealthSnapshot(weightKg: 60).bmi, isNull);
   });
 
-  test('a legacy weight uses the last valid submitted height or setup', () {
+  test("Given a legacy weight, when it is read, then it uses the last valid submitted height or setup", () {
     final legacy = MeasurementEntry.fromJson(
       _record('legacy', 60, '2026-03-01T04:00:00Z', height: 0),
     )!;
@@ -162,7 +162,7 @@ void main() {
   });
 
   test(
-    'history keeps partial measurements and sorts submitted records',
+    "Given submitted records with partial measurements, when history is built, then partial measurements are kept and records are sorted",
     () async {
       const clientId = 'wellness-client';
       final api = _HistoryApi([
@@ -206,7 +206,7 @@ void main() {
   );
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('wellness page shows BMI and history at 320px 2x ($mode)', (
+    testWidgets("Given the wellness page in $mode at 320px and 2x text, when it shows BMI and history, then it fits the screen", (
       tester,
     ) async {
       tester.view.physicalSize = const Size(320, 2400);
@@ -313,7 +313,7 @@ void main() {
       _daysAgo('v1', 100, 74, earlier: true),
     ];
 
-    testWidgets('defaults to 7 days and switches without reloading', (
+    testWidgets("Given the wellness page, when it opens, then it defaults to 7 days and switches periods without reloading", (
       tester,
     ) async {
       final semantics = tester.ensureSemantics();
@@ -357,7 +357,7 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('one recent weight suggests All time when it has enough', (
+    testWidgets("Given one recent weight and enough older weights, when periods are chosen, then All time is suggested", (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -384,7 +384,7 @@ void main() {
       expect(_chartDates(tester), [_dayAgo(45), _dayAgo(2)]);
     });
 
-    testWidgets('without two days of weights every period explains why', (
+    testWidgets("Given fewer than two days of weights, when any period is chosen, then every period explains why it is shown", (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -414,7 +414,7 @@ void main() {
       expect(find.text('Weight · 70 kg'), findsOneWidget);
     });
 
-    testWidgets('loading shows no empty state, and errors can be retried', (
+    testWidgets("Given weight history loads and then fails, when the error shows, then loading shows no empty state and errors can be retried", (
       tester,
     ) async {
       final api = _HistoryApi(records, failures: 1)..hold = Completer<void>();
@@ -457,7 +457,7 @@ void main() {
     });
 
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('chart fits 320px at 2x text (${mode.name})', (tester) async {
+      testWidgets("Given the weight chart in ${mode.name} mode at 320px and 2x text, when it opens, then it fits the screen", (tester) async {
         tester.view.physicalSize = const Size(320, 2400);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
@@ -478,7 +478,7 @@ void main() {
   });
 
   group('meal adherence', () {
-    testWidgets('shows today so far, upcoming meals and past days', (
+    testWidgets("Given meal adherence, when it shows, then it shows today so far, upcoming meals, and past days", (
       tester,
     ) async {
       final semantics = tester.ensureSemantics();
@@ -543,7 +543,7 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('nothing due today shows no percentage, never 0%', (
+    testWidgets("Given nothing is due today, when adherence shows, then no percentage is shown, never 0%", (
       tester,
     ) async {
       final api = _HistoryApi(
@@ -561,7 +561,7 @@ void main() {
       expect(find.textContaining('2 meals are not due yet'), findsOneWidget);
     });
 
-    testWidgets('no planned meals shows an empty state', (tester) async {
+    testWidgets("Given no planned meals, when adherence shows, then an empty state is shown", (tester) async {
       final api = _HistoryApi(const []);
       await tester.pumpWidget(_app(api));
       await tester.pumpAndSettle();
@@ -576,7 +576,7 @@ void main() {
       expect(find.textContaining('%'), findsNothing);
     });
 
-    testWidgets('a past-only plan says today has no meals', (tester) async {
+    testWidgets("Given a past-only plan, when today's meals show, then the page says today has no meals", (tester) async {
       final api = _HistoryApi(
         const [],
         adherence: (from, to) => _adherenceResponse(from, to, {
@@ -596,7 +596,7 @@ void main() {
       expect(find.text('100%'), findsOneWidget);
     });
 
-    testWidgets('loading, then an error that can be retried', (tester) async {
+    testWidgets("Given meal adherence loads and then fails, when the error shows, then it can be retried", (tester) async {
       final api = _HistoryApi(
         const [],
         adherence: _weekWithPlan,
@@ -680,7 +680,7 @@ void main() {
           ),
           ('no days list', (from, to) => {'from': from, 'to': to, 'today': to}),
         ]) {
-      testWidgets('an unexpected response ($name) shows the error', (
+      testWidgets("Given an unexpected response ($name), when adherence loads, then the error is shown", (
         tester,
       ) async {
         await tester.pumpWidget(_app(_HistoryApi(const [], adherence: broken)));
@@ -698,7 +698,7 @@ void main() {
       });
     }
 
-    testWidgets('the weight chart and its periods are unaffected', (
+    testWidgets("Given meal adherence fails, when the error shows, then the weight chart and its periods are unaffected", (
       tester,
     ) async {
       final api = _HistoryApi(
@@ -728,7 +728,7 @@ void main() {
     });
 
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('fits 320px at 2x text (${mode.name})', (tester) async {
+      testWidgets("Given the wellness page in ${mode.name} mode at 320px and 2x text, when it opens, then it fits the screen", (tester) async {
         tester.view.physicalSize = const Size(320, 2400);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
@@ -750,7 +750,7 @@ void main() {
     }
   });
 
-  testWidgets('wellness page explains missing measurements', (tester) async {
+  testWidgets("Given missing measurements, when the wellness page opens, then it explains the missing measurements", (tester) async {
     await tester.pumpWidget(
       _app(_HistoryApi(const []), heightCm: null, weightKg: null),
     );
@@ -766,7 +766,7 @@ void main() {
     expect(find.byType(FilledButton), findsNothing);
   });
 
-  testWidgets('the due BMI check-in shows the saved reading after refresh', (
+  testWidgets("Given a due BMI check-in, when the page refreshes, then it shows the saved reading", (
     tester,
   ) async {
     final now = DateTime.now();
@@ -795,7 +795,7 @@ void main() {
     expect(find.text('Record check-in'), findsNothing);
   });
 
-  testWidgets('a saved completion advances the next date with reminders off', (
+  testWidgets("Given a saved BMI completion and reminders off, when the next date is set, then the next date advances", (
     tester,
   ) async {
     final preferences = StreamController<ReminderPreferences>();

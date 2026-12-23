@@ -11,13 +11,13 @@ import '../../support/offline_hosted_session.dart';
 import '../../support/signed_out_auth.dart';
 
 void main() {
-  test('initials ignore the Dt. title', () {
+  test("Given a dietitian name with the Dt. title, when initials are made, then the title is ignored", () {
     expect(fitnepDietitians.map((d) => d.initials), ['PO', 'AG', 'KB']);
     expect(const DietitianProfile(name: 'Dt.  Single').initials, 'S');
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('lists the three dietitians with placeholders ($mode)', (
+    testWidgets("Given the dietitians page in $mode, when it opens, then it lists the three dietitians with placeholders", (
       tester,
     ) async {
       tester.view.physicalSize = const Size(320, 1600);
@@ -55,7 +55,7 @@ void main() {
     });
   }
 
-  testWidgets('signed-out visitors reach the page from the welcome screen', (
+  testWidgets("Given a signed-out visitor, when they open the welcome screen and go to the dietitians page, then they reach the page", (
     tester,
   ) async {
     await tester.pumpWidget(

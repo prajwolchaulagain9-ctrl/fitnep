@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
-    'keeps same-named catalogue meals separate and totals portions by day',
+    "Given catalogue meals with the same name, when they are grouped by day, then they stay separate and portions are totaled by day",
     () {
       final plan = _plan({
         'days': [
@@ -42,7 +42,7 @@ void main() {
   );
 
   test(
-    'groups older scheduled portions and keeps zero distinct from missing',
+    "Given older scheduled portions, when they are grouped, then zero stays distinct from missing",
     () {
       final plan = _plan({
         'food_items': [
@@ -64,7 +64,7 @@ void main() {
     },
   );
 
-  test('keeps nutrition unavailable for older text-only plans', () {
+  test("Given older text-only plans, when nutrition is read, then it stays unavailable", () {
     final structured = _plan({
       'days': [
         const DietPlanDay(1, [

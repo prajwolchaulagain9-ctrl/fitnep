@@ -14,7 +14,7 @@ const _send = Key('staff_chat_send');
 const _sendError = Key('staff_chat_send_error');
 
 void main() {
-  testWidgets('groups quick replies and returns to the latest message', (
+  testWidgets("Given staff chat replies, when the chat opens, then quick replies are grouped and the latest message shows", (
     tester,
   ) async {
     final server = FakeSupportChatServer()
@@ -35,7 +35,7 @@ void main() {
     expect(find.byTooltip('Jump to latest message'), findsNothing);
   });
 
-  testWidgets('shows the server order, each sender and older messages', (
+  testWidgets("Given staff chat messages, when the chat shows, then server order, each sender, and older messages show", (
     tester,
   ) async {
     tester.view.physicalSize = const Size(420, 1400);
@@ -80,7 +80,7 @@ void main() {
     expect(server.requests.last.queryParameters['before'], 'cursor-1');
   });
 
-  testWidgets('sends a reply once and shows it', (tester) async {
+  testWidgets("Given staff chat, when the user sends a reply, then it sends once and shows", (tester) async {
     final server = FakeSupportChatServer();
     await _open(tester, server);
     expect(find.byKey(const Key('staff_chat_empty')), findsOneWidget);
@@ -99,7 +99,7 @@ void main() {
     expect(tester.widget<IconButton>(find.byKey(_send)).onPressed, isNull);
   });
 
-  testWidgets('keeps an unconfirmed reply and retries it with the same ID', (
+  testWidgets("Given an unconfirmed reply, when it is retried, then it is kept and retried with the same ID", (
     tester,
   ) async {
     final server = FakeSupportChatServer()..sendStatus = 503;
@@ -121,7 +121,7 @@ void main() {
     expect(server.sent[2]['request_id'], isNot(server.sent[0]['request_id']));
   });
 
-  testWidgets('a sent reply stays visible when the reload fails', (
+  testWidgets("Given a sent reply, when the reload fails, then the reply stays visible", (
     tester,
   ) async {
     final server = FakeSupportChatServer();
@@ -132,7 +132,7 @@ void main() {
     expect(find.byKey(_sendError), findsNothing);
   });
 
-  testWidgets('a locked chat has no messages or reply box', (tester) async {
+  testWidgets("Given a locked chat, when it opens, then it has no messages or reply box", (tester) async {
     await _open(
       tester,
       FakeSupportChatServer()
@@ -143,7 +143,7 @@ void main() {
     expect(find.byKey(_input), findsNothing);
   });
 
-  testWidgets('losing access hides messages already on screen', (tester) async {
+  testWidgets("Given the user loses access, when the chat checks access, then messages already on screen are hidden", (tester) async {
     final server = FakeSupportChatServer()
       ..pages = {
         null: ([chatText('m1', 'Private')], null),
@@ -166,8 +166,7 @@ void main() {
   });
 
   for (final status in [403, 500]) {
-    testWidgets('returning to the app hides messages unless access is '
-        'confirmed ($status)', (tester) async {
+    testWidgets("Given the app returns to the foreground ($status), when access is checked, then messages are hidden unless access is confirmed", (tester) async {
       final server = FakeSupportChatServer()
         ..pages = {
           null: ([chatText('m1', 'Private')], null),
@@ -190,7 +189,7 @@ void main() {
     });
   }
 
-  testWidgets('losing access while sending hides the chat', (tester) async {
+  testWidgets("Given the user is sending a message, when access is lost, then the chat is hidden", (tester) async {
     final server = FakeSupportChatServer()
       ..pages = {
         null: ([chatText('m1', 'Private')], null),
@@ -203,13 +202,13 @@ void main() {
     expect(find.byKey(_input), findsNothing);
   });
 
-  testWidgets('staff see no client-only controls', (tester) async {
+  testWidgets("Given the staff role, when the chat shows, then staff see no client-only controls", (tester) async {
     await _open(tester, FakeSupportChatServer());
     expect(find.byKey(const Key('client_chat_emergency')), findsNothing);
     expect(find.byTooltip('Add a meal photo'), findsNothing);
   });
 
-  test('a message without text or photo details is refused', () {
+  test("Given a message without text or photo details, when it is sent, then it is refused", () {
     expect(
       () => SupportChatMessage.fromJson({
         ...chatText('m1', 'x'),
@@ -220,7 +219,7 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('fits 320 px at 2x text, ${mode.name}', (tester) async {
+    testWidgets("Given staff chat at 320 px and 2x text, ${mode.name}, when it opens, then it fits the screen", (tester) async {
       tester.view.physicalSize = const Size(320, 640);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);

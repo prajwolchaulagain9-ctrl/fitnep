@@ -294,7 +294,7 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 
 void main() {
   group('library meal model', () {
-    test('reads meals with numeric and text quantities and counts', () {
+    test("Given meal library data with numeric and text quantities, when it is read, then quantities and counts are read", () {
       final list = LibraryMealList.fromJson({
         'meals': [
           _mealJson('m1', note: '  '),
@@ -322,7 +322,7 @@ void main() {
       );
     });
 
-    test('rejects malformed meals', () {
+    test("Given malformed meals, when the library reads them, then they are rejected", () {
       for (final broken in [
         {..._mealJson('m1'), 'meal_type': 'brunch'},
         {..._mealJson('m1'), 'status': 'deleted'},
@@ -335,7 +335,7 @@ void main() {
       }
     });
 
-    test('a draft sends only meal content', () {
+    test("Given a meal draft, when it is sent, then only meal content is sent", () {
       final meal = LibraryMeal.fromJson(_mealJson('m1'));
       final json = LibraryMealDraft(
         title: '  Test lunch ',
@@ -364,7 +364,7 @@ void main() {
   });
 
   group('meal library repository', () {
-    test('uses the Phase 1 endpoints with revisions and request IDs', () async {
+    test("Given meal library requests, when they run, then they use the Phase 1 endpoints with revisions and request IDs", () async {
       final api = _LibraryApi(meals: [_mealJson('m1')]);
       final repository = MealLibraryRepository(api);
       await repository.list(
@@ -410,7 +410,7 @@ void main() {
     });
   });
 
-  testWidgets('lists active meals with counts and filters by type and status', (
+  testWidgets("Given the meal library, when it loads, then it lists active meals with counts and filters by type and status", (
     tester,
   ) async {
     final api = _LibraryApi(
@@ -456,7 +456,7 @@ void main() {
   });
 
   testWidgets(
-    'shows foods, quantities, units and notes, and confirms archive and restore',
+    "Given a meal library meal, when it is viewed, archived, or restored, then foods, quantities, units, and notes show and archive and restore ask for confirmation",
     (tester) async {
       final api = _LibraryApi(meals: [_mealJson('m1')]);
       await _pumpRouter(tester, api);
@@ -499,7 +499,7 @@ void main() {
     },
   );
 
-  testWidgets('creates a meal after validation and sends only meal content', (
+  testWidgets("Given a valid meal draft, when it is created, then only meal content is sent after validation", (
     tester,
   ) async {
     final api = _LibraryApi();
@@ -557,7 +557,7 @@ void main() {
     expect(find.text('Active: 1 of 200'), findsOneWidget);
   });
 
-  testWidgets('requires a meal name', (tester) async {
+  testWidgets("Given a meal without a name, when it is saved, then a meal name is required", (tester) async {
     final api = _LibraryApi(meals: [_mealJson('m1')]);
     await _pumpRouter(tester, api);
     await _tap(tester, find.byKey(const Key('library_meal_m1')));
@@ -569,7 +569,7 @@ void main() {
   });
 
   testWidgets(
-    'edits with the current revision and shows backend validation errors',
+    "Given a meal edit with the current revision, when it is saved, then backend validation errors show",
     (tester) async {
       final api = _LibraryApi(meals: [_mealJson('m1')]);
       await _pumpRouter(tester, api);
@@ -617,7 +617,7 @@ void main() {
     },
   );
 
-  testWidgets('shows permission and network errors with Try again', (
+  testWidgets("Given permission or network errors, when the library loads, then the errors show with Try again", (
     tester,
   ) async {
     final api = _LibraryApi(meals: [_mealJson('m1')])
@@ -646,7 +646,7 @@ void main() {
     expect(find.text('Test oats breakfast'), findsOneWidget);
   });
 
-  testWidgets('hides New meal when the library is full', (tester) async {
+  testWidgets("Given a full meal library, when the page shows, then New meal is hidden", (tester) async {
     await _pumpRouter(
       tester,
       _LibraryApi(meals: [_mealJson('m1')], activeMax: 1),
@@ -659,7 +659,7 @@ void main() {
     expect(find.byKey(const Key('meal_library_new')), findsNothing);
   });
 
-  testWidgets('only dietitians can open the meal library', (tester) async {
+  testWidgets("Given a non-dietitian, when they try to open the meal library, then only dietitians can open it", (tester) async {
     for (final role in [
       FitNepRole.staff,
       FitNepRole.admin,
@@ -683,7 +683,7 @@ void main() {
     }
   });
 
-  testWidgets('the dietitian Home shortcut opens the library and returns', (
+  testWidgets("Given the dietitian Home shortcut, when it is tapped, then the library opens and can be returned from", (
     tester,
   ) async {
     final api = _LibraryApi();
@@ -704,7 +704,7 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('fits 320 px at 2× text in ${mode.name} mode', (tester) async {
+    testWidgets("Given the meal library in ${mode.name} mode at 320 px and 2x text, when it opens, then it fits the screen", (tester) async {
       final api = _LibraryApi(
         meals: [
           _mealJson(

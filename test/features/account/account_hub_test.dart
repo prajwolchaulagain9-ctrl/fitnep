@@ -265,14 +265,14 @@ Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
-  test('initials use up to two words', () {
+  test("Given a full name, when initials are made, then they use up to two words", () {
     expect(accountInitials('Asha Sharma Thapa'), 'AS');
     expect(accountInitials('  mira '), 'M');
     expect(accountInitials(''), '?');
   });
 
   group('each role sees the right groups', () {
-    testWidgets('client', (tester) async {
+    testWidgets("Given the client role, when the account hub opens, then the client sees the client groups", (tester) async {
       await _open(
         tester,
         _HubApi(FitNepRole.client),
@@ -299,7 +299,7 @@ void main() {
       expect(find.byKey(const Key('account_staff_payments')), findsNothing);
     });
 
-    testWidgets('reminder settings save independently and reload', (
+    testWidgets("Given reminder settings, when the user changes them, then each saves independently and reloads", (
       tester,
     ) async {
       final store = _ReminderRepository();
@@ -380,7 +380,7 @@ void main() {
       expect(find.text('60 minutes before'), findsOneWidget);
     });
 
-    testWidgets('reminder switches stay visible if Firebase denies access', (
+    testWidgets("Given Firebase denies access, when the reminder page opens, then the reminder switches stay visible", (
       tester,
     ) async {
       final store = _ReminderRepository()
@@ -420,7 +420,9 @@ void main() {
     });
 
     for (final role in [FitNepRole.dietitian, FitNepRole.admin]) {
-      testWidgets(role.name, (tester) async {
+      testWidgets(
+        'Given the ${role.name} role, when the account hub opens, then it shows only the role fields and no client groups',
+        (tester) async {
         await _open(tester, _HubApi(role), AppRoutes.ownProfile);
         expect(find.text(role.label), findsOneWidget);
         expect(find.text('Full name'), findsOneWidget);
@@ -442,7 +444,7 @@ void main() {
       (false, true),
       (true, true),
     ]) {
-      testWidgets('staff (audit $audit, payments $payments)', (tester) async {
+      testWidgets("Given the staff role with audit $audit and payments $payments, when the account hub opens, then the staff sees the matching groups", (tester) async {
         await _open(
           tester,
           _HubApi(FitNepRole.staff, audit: audit, payments: payments),
@@ -480,7 +482,7 @@ void main() {
 
   group('profile editing', () {
     testWidgets(
-      'a client saves contact details once, unchanged disables Save',
+      "Given a client edits contact details, when the details are saved once, then Save is disabled while the details are unchanged",
       (tester) async {
         final api = _HubApi(FitNepRole.client);
         await _open(tester, api, AppRoutes.ownProfile);
@@ -516,7 +518,7 @@ void main() {
       },
     );
 
-    testWidgets('only the name is sent for non-client roles', (tester) async {
+    testWidgets("Given a non-client role edits a profile, when the profile is saved, then only the name is sent", (tester) async {
       final api = _HubApi(FitNepRole.staff);
       await _open(tester, api, AppRoutes.ownProfile);
       await tester.enterText(
@@ -531,7 +533,7 @@ void main() {
       expect(find.text('Hari Prasad Shrestha'), findsWidgets);
     });
 
-    testWidgets('invalid input is caught before any request', (tester) async {
+    testWidgets("Given invalid profile input, when the user submits the form, then the error is caught before any request", (tester) async {
       final api = _HubApi(FitNepRole.client);
       await _open(tester, api, AppRoutes.ownProfile);
       final save = find.byKey(const Key('profile_save'));
@@ -581,7 +583,7 @@ void main() {
       expect(api.saves, isEmpty);
     });
 
-    testWidgets('an under-18 date of birth asks for guardian consent', (
+    testWidgets("Given an under-18 date of birth, when the profile is saved, then guardian consent is requested", (
       tester,
     ) async {
       final api = _HubApi(FitNepRole.client);
@@ -595,7 +597,7 @@ void main() {
       expect(find.byType(AlertDialog), findsOneWidget);
     });
 
-    testWidgets('a server rejection is shown and nothing is lost', (
+    testWidgets("Given the server rejects a profile save, when the rejection arrives, then it is shown and nothing is lost", (
       tester,
     ) async {
       final api = _HubApi(FitNepRole.admin)
@@ -618,7 +620,7 @@ void main() {
       expect(find.text('Mira K.'), findsOneWidget);
     });
 
-    testWidgets('a failed load offers Try again', (tester) async {
+    testWidgets("Given the profile fails to load, when the error is shown, then Try again is offered", (tester) async {
       final api = _FailingOnce(FitNepRole.dietitian);
       await _open(tester, api, AppRoutes.ownProfile);
       expect(find.text('Profile unavailable'), findsOneWidget);
@@ -627,7 +629,7 @@ void main() {
       expect(find.byType(AccountHeader), findsOneWidget);
     });
 
-    testWidgets('a failed load still offers appearance and sign-out', (
+    testWidgets("Given the profile fails to load, when the error is shown, then appearance and sign-out are still offered", (
       tester,
     ) async {
       final api = _FailingOnce(FitNepRole.client);
@@ -679,8 +681,7 @@ void main() {
       'Hello, Sita',
     ),
   ]) {
-    testWidgets('${role.name} Home greeting updates after a name change, '
-        'without repeated profile requests', (tester) async {
+    testWidgets("Given the ${role.name} Home page, when the user changes their name, then the greeting updates without repeated profile requests", (tester) async {
       final api = _HubApi(role);
       final (:router, container: _) = await _open(tester, api, homePath);
       expect(find.byType(homeType), findsOneWidget);
@@ -713,7 +714,7 @@ void main() {
   }
 
   group('sign out', () {
-    testWidgets('asks first; cancel keeps the session, confirm opens login', (
+    testWidgets("Given the sign-out prompt, when the user cancels or confirms, then cancel keeps the session and confirm opens login", (
       tester,
     ) async {
       final auth = _Auth();
@@ -747,7 +748,7 @@ void main() {
       );
     });
 
-    testWidgets('a failed sign-out stays put and explains', (tester) async {
+    testWidgets("Given sign-out fails, when the user confirms, then the page stays put and explains the failure", (tester) async {
       final auth = _Auth(succeed: false);
       final (:router, container: _) = await _open(
         tester,
@@ -771,7 +772,7 @@ void main() {
       );
     });
 
-    testWidgets('signed-out visitors are sent to login', (tester) async {
+    testWidgets("Given a signed-out visitor, when they open the account hub, then they are sent to login", (tester) async {
       final container = ProviderContainer(
         retry: (_, _) => null,
         overrides: [
@@ -797,7 +798,7 @@ void main() {
     });
   });
 
-  testWidgets('hub links open the existing pages', (tester) async {
+  testWidgets("Given the account hub, when the user taps a hub link, then the existing page opens", (tester) async {
     final (:router, container: _) = await _open(
       tester,
       _HubApi(FitNepRole.client),
@@ -820,7 +821,7 @@ void main() {
     }
   });
 
-  testWidgets('appearance changes the theme', (tester) async {
+  testWidgets("Given the account hub, when the user changes appearance, then the theme changes", (tester) async {
     final (router: _, :container) = await _open(
       tester,
       _HubApi(FitNepRole.admin),
@@ -837,7 +838,7 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('the hub fits 320px at 2x text for every role ($mode)', (
+    testWidgets("Given the account hub at 320px and 2x text for every role ($mode), when it opens, then it fits the screen", (
       tester,
     ) async {
       tester.view.physicalSize = const Size(320, 720);

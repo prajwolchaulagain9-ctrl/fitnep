@@ -43,7 +43,7 @@ import 'admin_fakes.dart';
 
 void main() {
   group('pending payment summary', () {
-    test('counts every pending payment and lists the newest five', () {
+    test("Given pending payments, when the admin summary loads, then it counts every payment and lists the newest five", () {
       final base = DateTime.utc(2026, 12, 1);
       final payments = [
         for (var day = 0; day < 7; day++)
@@ -55,20 +55,20 @@ void main() {
       expect(summary.oldestWaitingSince, base);
     });
 
-    test('an empty queue has nothing waiting', () {
+    test("Given an empty payment queue, when the admin summary loads, then nothing is waiting", () {
       final summary = summarizePendingPayments(const []);
       expect(summary.pendingCount, 0);
       expect(summary.latest, isEmpty);
       expect(summary.oldestWaitingSince, isNull);
     });
 
-    test('greeting uses the first name', () {
+    test("Given a staff member's name, when the admin greeting shows, then it uses the first name", () {
       expect(greetingName('Sita Karki'), 'Sita');
       expect(greetingName('   '), isNull);
     });
   });
 
-  testWidgets('admin tabs open every page and home never loads client lists', (
+  testWidgets("Given the admin workspace, when the admin opens the tabs, then every page opens and Home never loads client lists", (
     tester,
   ) async {
     final api = AdminApi();
@@ -144,7 +144,7 @@ void main() {
   });
 
   testWidgets(
-    'staff who verify payments use the staff workspace, without payment links',
+    "Given staff who verify payments, when their workspace opens, then they use the staff workspace without payment links",
     (tester) async {
       final api = AdminApi(role: 'staff', paymentsVerify: true);
       final (router, _) = await _pumpRouter(
@@ -172,7 +172,7 @@ void main() {
     },
   );
 
-  testWidgets('staff without payment access cannot open payment review', (
+  testWidgets("Given staff without payment access, when they try to open payment review, then they cannot open it", (
     tester,
   ) async {
     final (router, _) = await _pumpRouter(
@@ -192,7 +192,7 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('admin screens fit 320px at 2x text ($mode)', (tester) async {
+    testWidgets("Given the admin screens at 320px and 2x text ($mode), when they open, then they fit the screen", (tester) async {
       tester.view.physicalSize = const Size(320, 720);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);

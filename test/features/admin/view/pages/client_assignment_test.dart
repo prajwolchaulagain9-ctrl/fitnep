@@ -13,7 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('loads current client counts from the assignment API', () async {
+  test("Given the assignment API, when the assignment page opens, then current client counts load", () async {
     late RequestOptions captured;
     final dio = Dio(BaseOptions(baseUrl: 'https://fitnep.test/'));
     addTearDown(dio.close);
@@ -46,7 +46,7 @@ void main() {
     ('client_001', true),
     ('client_005', false),
   ]) {
-    testWidgets('assigns $clientId on a narrow screen without a package', (
+    testWidgets("Given a narrow screen without a package, when the admin assigns $clientId, then the assignment succeeds", (
       tester,
     ) async {
       tester.view.physicalSize = const Size(320, 680);

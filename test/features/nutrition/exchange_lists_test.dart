@@ -325,7 +325,7 @@ void _expectNoNutrition() {
 
 void main() {
   group('exchange list model', () {
-    test('reads lists, alternatives, allergens, groups and counts', () {
+    test("Given exchange list data, when it is read, then lists, alternatives, allergens, groups, and counts are read", () {
       final collection = ExchangeListCollection.fromJson({
         'lists': [
           _listJson('l1'),
@@ -364,7 +364,7 @@ void main() {
       }
     });
 
-    test('a draft sends only list fields and food portions', () {
+    test("Given an exchange list draft, when it is sent, then only list fields and food portions are sent", () {
       final list = ExchangeList.fromJson(_listJson('l1'));
       final draft = ExchangeListDraft(
         name: '  Test cereals ',
@@ -391,7 +391,7 @@ void main() {
     });
 
     test(
-      'a plan portion uses the plan food details and refuses unit clashes',
+      "Given a plan portion, when it uses plan food details, then the details are used and unit clashes are refused",
       () {
         final alternative = ExchangeList.fromJson(_listJson('l1'))
             .alternatives
@@ -422,7 +422,7 @@ void main() {
     );
   });
 
-  test('the repository uses the Phase 4 endpoints', () async {
+  test("Given the exchange list repository, when it makes requests, then it uses the Phase 4 endpoints", () async {
     final api = _ListsApi(lists: [_listJson('l1')]);
     final repository = ExchangeListRepository(api);
     await repository.list(
@@ -461,7 +461,7 @@ void main() {
     expect(api.calls[5].data, {'revision': 3});
   });
 
-  testWidgets('lists, filters and counts the dietitian\'s lists', (
+  testWidgets("Given a dietitian has exchange lists, when the page opens, then it lists, filters, and counts the dietitian's lists", (
     tester,
   ) async {
     final api = _ListsApi(
@@ -506,7 +506,7 @@ void main() {
     expect(find.byKey(const Key('exchange_lists_new')), findsNothing);
   });
 
-  testWidgets('shows details without nutrition and archives and restores', (
+  testWidgets("Given an exchange list, when the user views it and archives or restores it, then details show without nutrition and archive and restore work", (
     tester,
   ) async {
     final api = _ListsApi(
@@ -551,7 +551,7 @@ void main() {
     expect(find.text('List restored.'), findsOneWidget);
   });
 
-  testWidgets('creates a list after validation with nutrition hidden', (
+  testWidgets("Given a valid exchange list draft, when it is created, then nutrition stays hidden", (
     tester,
   ) async {
     final api = _ListsApi();
@@ -615,7 +615,7 @@ void main() {
     expect(find.text('Active: 1 of 100'), findsOneWidget);
   });
 
-  testWidgets('a retried create reuses its request ID', (tester) async {
+  testWidgets("Given a create request is retried, when the retry runs, then it reuses its request ID", (tester) async {
     final api = _ListsApi()
       ..saveFailure = AuthorizationRequestFailure(
         'Connection failed',
@@ -642,7 +642,7 @@ void main() {
     expect(api.lists, hasLength(1));
   });
 
-  testWidgets('edits with the revision and shows backend validation errors', (
+  testWidgets("Given an exchange list edit, when it is sent with the revision, then backend validation errors show", (
     tester,
   ) async {
     final api = _ListsApi(lists: [_listJson('l1')]);
@@ -684,7 +684,7 @@ void main() {
     expect(find.text('Pick one, 2-3 times a week.'), findsOneWidget);
   });
 
-  testWidgets('shows load errors with Try again and a full library', (
+  testWidgets("Given exchange lists fail to load, when the error shows, then Try again and a full library are shown", (
     tester,
   ) async {
     final api = _ListsApi(lists: [_listJson('l1')], activeMax: 1)
@@ -705,7 +705,7 @@ void main() {
     expect(find.byKey(const Key('exchange_lists_new')), findsNothing);
   });
 
-  testWidgets('only dietitians can open exchange lists', (tester) async {
+  testWidgets("Given a non-dietitian, when they try to open exchange lists, then only dietitians can open them", (tester) async {
     for (final role in [
       FitNepRole.staff,
       FitNepRole.admin,
@@ -729,7 +729,7 @@ void main() {
     }
   });
 
-  testWidgets('the dietitian Home shortcut opens exchange lists', (
+  testWidgets("Given the dietitian Home shortcut, when it is tapped, then exchange lists open", (
     tester,
   ) async {
     final api = _ListsApi();
@@ -746,7 +746,7 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('fits 320 px at 2× text in ${mode.name} mode', (tester) async {
+    testWidgets("Given exchange lists in ${mode.name} mode at 320 px and 2x text, when they open, then they fit the screen", (tester) async {
       final api = _ListsApi(
         lists: [
           _listJson(

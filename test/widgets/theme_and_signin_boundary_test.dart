@@ -45,7 +45,7 @@ class _CompletingGoogleSignIn extends AuthenticationController {
 
 void main() {
   testWidgets(
-    'Google credential refresh finishes before account checks or consent UI',
+    "Given a Google credential refresh, when it runs, then it finishes before account checks or consent UI",
     (tester) async {
       var checks = 0;
       final preferences = MemorySessionPreferenceStore()
@@ -100,7 +100,7 @@ void main() {
     },
   );
 
-  test('FitNep palettes keep text and controls readable in both modes', () {
+  test("Given FitNep palettes in both modes, when text and controls render, then they stay readable", () {
     expect(AppTheme.light.scaffoldBackgroundColor, const Color(0xFFF7F7F0));
     expect(AppTheme.light.colorScheme.primary, const Color(0xFF4D5D34));
     expect(AppTheme.dark.scaffoldBackgroundColor, const Color(0xFF131E19));
@@ -181,7 +181,7 @@ void main() {
   });
 
   test(
-    'launcher appearance follows restored and selected theme modes',
+    "Given restored and selected theme modes, when launcher appearance shows, then it follows them",
     () async {
       TestWidgetsFlutterBinding.ensureInitialized();
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -222,7 +222,7 @@ void main() {
     },
   );
 
-  testWidgets('the FitNep logo follows changes to the active theme', (
+  testWidgets("Given the active theme changes, when the FitNep logo shows, then it follows the change", (
     tester,
   ) async {
     Future<void> render(ThemeData theme) async {
@@ -258,7 +258,7 @@ void main() {
     expect((image.image as AssetImage).assetName, FitNepWordmark.assetPath);
   });
 
-  testWidgets('reduced motion removes shared-axis page movement', (
+  testWidgets("Given reduced motion is on, when pages change, then shared-axis page movement is removed", (
     tester,
   ) async {
     await tester.pumpWidget(

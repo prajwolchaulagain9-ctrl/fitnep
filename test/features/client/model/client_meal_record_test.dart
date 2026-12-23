@@ -31,7 +31,7 @@ void main() {
     updatedAt: updatedAt,
   );
 
-  test('serializes and deserializes every adherence status', () {
+  test("Given every adherence status, when a meal record is serialized and deserialized, then the status is preserved", () {
     for (final adherence in MealAdherenceStatus.values) {
       final record = build(
         adherenceStatus: adherence,
@@ -56,7 +56,7 @@ void main() {
     }
   });
 
-  test('note and photo are optional and trimmed', () {
+  test("Given a meal record with a note and photo, when they are serialized, then both are optional and trimmed", () {
     final plain = build();
     expect(plain.note, isNull);
     expect(plain.photoUrl, isNull);
@@ -79,7 +79,7 @@ void main() {
     expect(fromServer.photoUrl, isNull);
   });
 
-  test('skipped is a completed logged report, not pending', () {
+  test("Given a skipped meal, when it is recorded, then it is a completed logged report, not pending", () {
     final skipped = build(adherenceStatus: MealAdherenceStatus.skipped);
     expect(skipped.trackingState, MealTrackingState.logged);
     expect(skipped.isLogged, isTrue);
@@ -88,7 +88,7 @@ void main() {
     expect(ClientMealRecord.fromJson(skipped.toJson()), skipped);
   });
 
-  test('a photo does not make a pending meal logged', () {
+  test("Given a pending meal with a photo, when adherence is checked, then the photo does not make the meal logged", () {
     final pending = build(
       trackingState: MealTrackingState.pending,
       adherenceStatus: null,
@@ -105,7 +105,7 @@ void main() {
     expect(ClientMealRecord.fromJson(json), pending);
   });
 
-  test('rejects invalid record values', () {
+  test("Given invalid record values, when a meal record is created, then the values are rejected", () {
     expect(() => build(adherenceStatus: null), throwsFormatException);
     expect(
       () => build(
@@ -179,7 +179,7 @@ void main() {
     );
   });
 
-  test('legacy status map converts to a record', () {
+  test("Given a legacy status map, when it is parsed, then it converts to a record", () {
     final logged = ClientMealRecord.fromLegacyStatus(
       clientId: 'client-1',
       planId: 'plan-1',
@@ -208,7 +208,7 @@ void main() {
   });
 
   test(
-    'daily meal response reads detailed records and falls back to statuses',
+    "Given a daily meal response, when it is parsed, then detailed records are read and missing records fall back to statuses",
     () {
       final day = (
         planId: 'plan-1',
@@ -253,7 +253,7 @@ void main() {
     },
   );
 
-  test('identity detects the same meal occurrence', () {
+  test("Given two meal records for the same meal occurrence, when identity is checked, then they match", () {
     final first = build();
     final same = build(note: 'different note');
     final otherDay = build(localDate: '2026-12-18');

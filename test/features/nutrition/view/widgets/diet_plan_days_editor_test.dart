@@ -175,13 +175,13 @@ void main() {
       {_milk: 'Own reason.'},
     ];
 
-    testWidgets('a saved plan opens with its reasons shared', (tester) async {
+    testWidgets("Given a saved plan, when the days editor opens, then reasons are shared", (tester) async {
       await editor.pump(tester, days);
       // Not to rice, not to another food ID, and not over another reason.
       expect(editor.reasons, shared);
     });
 
-    testWidgets('reasons are shared once the client checks have loaded', (
+    testWidgets("Given client checks are loading, when they finish, then reasons are shared once", (
       tester,
     ) async {
       editor.conflictsFor = null;
@@ -192,7 +192,7 @@ void main() {
       expect(editor.reasons, shared);
     });
 
-    testWidgets('reasons are shared only between confirmed foods', (
+    testWidgets("Given confirmed foods, when reasons are shared, then reasons are shared only between confirmed foods", (
       tester,
     ) async {
       final plan = [
@@ -217,7 +217,7 @@ void main() {
       expect(editor.reasons, [_milkOnly, _milkOnly]);
     });
 
-    testWidgets('rebuilding never changes the plan', (tester) async {
+    testWidgets("Given the days editor, when it rebuilds, then the plan never changes", (tester) async {
       var active = false;
       editor.conflictsFor = (food) => active ? _conflicts(food) : const {};
       editor.conflictsConfirmed = (_) => active;
@@ -243,7 +243,7 @@ void main() {
       }
     });
 
-    testWidgets('a reason is not shared from a food without the conflict', (
+    testWidgets("Given a food without the conflict, when reasons are shared, then a reason is not shared from it", (
       tester,
     ) async {
       await editor.pump(tester, [
@@ -280,7 +280,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('its reason is removed and a return needs a new one', (
+    testWidgets("Given the conflict ends, when the reason is checked, then its reason is removed and a return needs a new one", (
       tester,
     ) async {
       final days = plan([_paneer(reasons: _milkOnly)]);
@@ -300,7 +300,7 @@ void main() {
       ]);
     });
 
-    testWidgets('only that conflict loses its reason', (tester) async {
+    testWidgets("Given another conflict has its own reason, when one conflict ends, then only that conflict loses its reason", (tester) async {
       await editor.pump(
         tester,
         plan([
@@ -316,7 +316,7 @@ void main() {
       ]);
     });
 
-    testWidgets('its reason cannot reach another use', (tester) async {
+    testWidgets("Given a food use is removed, when reasons are shared, then its reason cannot reach another use", (tester) async {
       await editor.pump(
         tester,
         plan([
@@ -331,8 +331,7 @@ void main() {
     });
 
     for (final confirmed in [true, false]) {
-      testWidgets('editing the food ends its reason '
-          '(${confirmed ? 'confirmed' : 'unconfirmed'} tags)', (tester) async {
+      testWidgets("Given a food with a conflict (${confirmed ? 'confirmed' : 'unconfirmed'} tags), when the food is edited, then its reason ends", (tester) async {
         editor.conflictsConfirmed = (_) => confirmed;
         const both = {_milk: _reason, _peanut: 'Peanut-free oil.'};
         await editor.pump(
@@ -348,7 +347,7 @@ void main() {
       });
     }
 
-    testWidgets('a missing checker removes nothing', (tester) async {
+    testWidgets("Given a missing checker, when the plan updates, then nothing is removed", (tester) async {
       const old = {_milk: _reason, _peanut: 'Old reason.'};
       final days = plan([_paneer(reasons: old)]);
       editor.conflictsFor = null;
@@ -365,7 +364,7 @@ void main() {
       expect(editor.reasons, [_milkOnly]);
     });
 
-    testWidgets('unconfirmed conflicts remove nothing, even after an edit', (
+    testWidgets("Given unconfirmed conflicts, when the plan updates or a food is edited, then nothing is removed", (
       tester,
     ) async {
       final days = plan([_paneer(reasons: _milkOnly)]);
@@ -383,7 +382,7 @@ void main() {
   });
 
   group('adding and removing', () {
-    testWidgets('a written reason reaches every use and outlives its row', (
+    testWidgets("Given a written reason, when other uses appear and its row is removed, then the reason reaches every use and outlives its row", (
       tester,
     ) async {
       await editor.pump(tester, [
@@ -400,7 +399,7 @@ void main() {
       expect(editor.reasons, [_milkOnly, _milkOnly]);
     });
 
-    testWidgets('an added use is covered until the last use is removed', (
+    testWidgets("Given a food with a reason, when another use is added, then the new use is covered until the last use is removed", (
       tester,
     ) async {
       await editor.pump(tester, [
@@ -417,7 +416,7 @@ void main() {
       expect(find.text('Acknowledge'), findsOneWidget);
     });
 
-    testWidgets('an added use takes only the reasons for its own conflicts', (
+    testWidgets("Given a food with reasons for several conflicts, when a new use is added, then the new use takes only the reasons for its own conflicts", (
       tester,
     ) async {
       const both = {_milk: _reason, _peanut: 'Peanut-free oil.'};
@@ -456,7 +455,7 @@ void main() {
       ('unconfirmed', _conflicts),
       ('missing', null),
     ]) {
-      testWidgets('a picked food inherits no reason until then ($label)', (
+      testWidgets("Given a picked food ($label), when it is added, then it inherits no reason until it is confirmed", (
         tester,
       ) async {
         editor
@@ -473,7 +472,7 @@ void main() {
       });
     }
 
-    testWidgets('copied days keep their reasons, a swapped-in food gets none', (
+    testWidgets("Given a copied day, when the copy is made, then it keeps its reasons and a swapped-in food gets none", (
       tester,
     ) async {
       editor
@@ -501,7 +500,7 @@ void main() {
       expect(editor.reasons, [isEmpty, _milkOnly, isEmpty, _milkOnly]);
     });
 
-    testWidgets('the dialog says which uses a reason covers', (tester) async {
+    testWidgets("Given the reason dialog, when it opens, then it says which uses a reason covers", (tester) async {
       final plan = [
         _day([
           _meal('Lunch', [_paneer(), _paneer()]),
@@ -534,7 +533,7 @@ void main() {
       await expectCoverage(['covers all 3 places'], all: true);
     });
 
-    testWidgets('a reason written then stays on its row until confirmed', (
+    testWidgets("Given a reason written on a row, when the row is unconfirmed, then the reason stays on its row until confirmation", (
       tester,
     ) async {
       editor.conflictsConfirmed = (_) => false;
@@ -556,7 +555,7 @@ void main() {
   });
 
   group('copying', () {
-    testWidgets('duplicating a day keeps its reasons', (tester) async {
+    testWidgets("Given a day with reasons, when the day is duplicated, then the copy keeps its reasons", (tester) async {
       await editor.pump(tester, [
         _day([
           _meal('Lunch', [_paneer(reasons: _milkOnly), _rice]),
@@ -566,7 +565,7 @@ void main() {
       expect(editor.reasons, [_milkOnly, isEmpty, _milkOnly, isEmpty]);
     });
 
-    testWidgets('copying meals keeps their reasons', (tester) async {
+    testWidgets("Given meals with reasons, when they are copied, then the copies keep their reasons", (tester) async {
       await editor.pump(tester, [
         _day([
           _meal('Lunch', [_paneer(reasons: _milkOnly)]),
@@ -581,7 +580,7 @@ void main() {
       expect(editor.reasons, [_milkOnly, isEmpty, _milkOnly]);
     });
 
-    testWidgets('copying a day in the earlier layout keeps its reasons', (
+    testWidgets("Given copying a day in the earlier layout, when the copy is made, then the copy keeps its reasons", (
       tester,
     ) async {
       editor.planTools = false;
@@ -602,7 +601,7 @@ void main() {
   });
 
   group('replacing and inserting meals', () {
-    testWidgets('an obsolete reason in the new meal is not shared', (
+    testWidgets("Given an obsolete reason in the new meal, when reasons are shared, then it is not shared", (
       tester,
     ) async {
       await editor.pump(tester, [
@@ -620,8 +619,7 @@ void main() {
       expect(editor.reasons.last, _milkOnly);
     });
 
-    testWidgets('a saved meal needs a new reason when it replaces the last '
-        'use, and is covered otherwise', (tester) async {
+    testWidgets("Given a saved meal that replaces the last use or another use, when it is inserted, then it needs a new reason or is covered", (tester) async {
       editor.savedMeal = _meal('Saved', [_paneer()]);
       await editor.pump(tester, [
         _day([
@@ -642,7 +640,7 @@ void main() {
   });
 
   group('swapping', () {
-    testWidgets('undo brings the food back with its reason', (tester) async {
+    testWidgets("Given a removed food, when the user undoes the removal, then the food returns with its reason", (tester) async {
       editor.swap = (index: 0, food: _rice);
       await editor.pump(tester, [
         _day([
@@ -657,7 +655,7 @@ void main() {
       expect(editor.reasons, [_milkOnly]);
     });
 
-    testWidgets('a swapped-in food takes only current reasons', (tester) async {
+    testWidgets("Given a swapped-in food, when it is added, then it takes only current reasons", (tester) async {
       editor.swap = (
         index: 0,
         food: _paneer(reasons: {_milk: _reason, _peanut: 'Old reason.'}),
@@ -674,7 +672,7 @@ void main() {
       expect(editor.reasons, [isEmpty, _milkOnly]);
     });
 
-    testWidgets('undo picks up a reason written after the swap', (
+    testWidgets("Given a reason written after a swap, when the user undoes the swap, then the undo picks up the reason", (
       tester,
     ) async {
       editor.swap = (index: 0, food: _rice);
@@ -690,7 +688,7 @@ void main() {
       expect(editor.reasons, [_milkOnly, _milkOnly]);
     });
 
-    testWidgets('a food swapped back in after its last use needs a reason', (
+    testWidgets("Given a food swapped back in after its last use, when it returns, then it needs a reason", (
       tester,
     ) async {
       editor.swap = (index: 0, food: _rice);

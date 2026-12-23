@@ -44,7 +44,7 @@ void main() {
   });
 
   test(
-    'a retry sends the same raw bytes, meal identity, and upload ID',
+    "Given a failed meal photo upload, when it is retried, then the same raw bytes, meal identity, and upload ID are sent",
     () async {
       adapter.responses.addAll([
         _json({'error': 'Temporarily unavailable'}, 503),
@@ -84,7 +84,7 @@ void main() {
   );
 
   test(
-    'reads paginated metadata, legacy records and protected image bytes',
+    "Given meal photo data, when it loads, then paginated metadata, legacy records, and protected image bytes are read",
     () async {
       const legacyPhoto = {
         'id': 'photo-2',
@@ -155,7 +155,7 @@ void main() {
   );
 
   test(
-    'distinguishes disabled sharing, access denial and upload conflicts',
+    "Given meal photo access errors, when they occur, then disabled sharing, access denial, and upload conflicts are distinguished",
     () async {
       adapter.responses.addAll([
         _json({'code': 'meal-photo-sharing-required'}, 403),
@@ -179,7 +179,7 @@ void main() {
     },
   );
 
-  test('rejects unsupported files and malformed success responses', () async {
+  test("Given an unsupported file or malformed success response, when the photo upload runs, then it is rejected", () async {
     expect(
       () => MealPhotoUpload(meal: _meal, bytes: Uint8List.fromList([1, 2, 3])),
       throwsA(_failure(MealPhotoFailureKind.invalidPhoto)),
@@ -197,7 +197,7 @@ void main() {
   });
 
   test(
-    'keeps hosted-session connection failures retryable before upload',
+    "Given a hosted-session connection failure before upload, when the photo upload runs, then the failure stays retryable",
     () async {
       final dio = Dio(BaseOptions(baseUrl: 'https://fitnep.test/'));
       addTearDown(() => dio.close(force: true));

@@ -17,7 +17,7 @@ NotificationEntity _notification({
 );
 
 void main() {
-  test('opens a consultation notification with its own reference id', () {
+  test("Given a consultation notification with its own reference id, when it opens, then it opens the consultation", () {
     final target = NotificationNavigationTarget.fromNotification(
       _notification(type: NotificationType.consultation),
       isClient: true,
@@ -28,7 +28,7 @@ void main() {
     expect(target.hasPathId, isTrue);
   });
 
-  test('rejects a consultation notification without a reference id', () {
+  test("Given a consultation notification without a reference id, when it opens, then it is rejected", () {
     expect(
       () => NotificationNavigationTarget.fromNotification(
         _notification(type: NotificationType.consultation, referenceId: ' '),
@@ -37,7 +37,7 @@ void main() {
     );
   });
 
-  test('keeps existing destinations for unrelated notification types', () {
+  test("Given an unrelated notification type, when it opens, then it keeps its existing destination", () {
     final plan = NotificationNavigationTarget.fromNotification(
       _notification(type: NotificationType.dietPlan, referenceId: 'plan-1'),
     );
@@ -53,7 +53,7 @@ void main() {
     expect(payment.routeName, 'payment-details');
   });
 
-  test('still rejects unsupported notification types', () {
+  test("Given an unsupported notification type, when it opens, then it is still rejected", () {
     expect(
       () => NotificationNavigationTarget.fromNotification(
         _notification(type: NotificationType.other, referenceId: 'record-1'),

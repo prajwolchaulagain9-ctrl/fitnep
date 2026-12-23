@@ -16,7 +16,7 @@ final _back = find.byKey(TopBackButton.buttonKey);
 
 void main() {
   group('TopBackButton', () {
-    testWidgets('is hidden on the first page and shown on a pushed page', (
+    testWidgets("Given the first page and a pushed page, when the top back button shows, then it is hidden on the first page and shown on the pushed page", (
       tester,
     ) async {
       final navigator = GlobalKey<NavigatorState>();
@@ -42,7 +42,7 @@ void main() {
       expect(_back, findsNothing);
     });
 
-    testWidgets('a full-screen dialog gets a close button', (tester) async {
+    testWidgets("Given a full-screen dialog, when it opens, then it gets a close button", (tester) async {
       final navigator = GlobalKey<NavigatorState>();
       await tester.pumpWidget(
         MaterialApp(navigatorKey: navigator, home: _page('Root')),
@@ -61,7 +61,7 @@ void main() {
       expect(find.text('Root body'), findsOneWidget);
     });
 
-    testWidgets('respects a page that guards leaving', (tester) async {
+    testWidgets("Given a page that guards leaving, when the user taps back, then the guard is respected", (tester) async {
       final navigator = GlobalKey<NavigatorState>();
       var asked = 0;
       await tester.pumpWidget(
@@ -85,7 +85,7 @@ void main() {
       expect(find.text('Unsaved body'), findsOneWidget);
     });
 
-    testWidgets('keeps the page actions and comes last', (tester) async {
+    testWidgets("Given page actions, when the top back button shows, then the page actions stay and the back button comes last", (tester) async {
       final navigator = GlobalKey<NavigatorState>();
       await tester.pumpWidget(
         MaterialApp(navigatorKey: navigator, home: _page('Root')),
@@ -112,7 +112,7 @@ void main() {
       );
     });
 
-    testWidgets('with go_router, go replaces the page and push adds one', (
+    testWidgets("Given go_router navigation, when go and push run, then go replaces the page and push adds one", (
       tester,
     ) async {
       final router = GoRouter(

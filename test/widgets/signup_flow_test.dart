@@ -409,7 +409,7 @@ Future<void> _snapshot(WidgetTester tester, String name) async {
 
 void main() {
   testWidgets(
-    'Google password recovery remains reachable without reopening startup',
+    "Given Google password recovery, when it is reached, then it remains reachable without reopening startup",
     (tester) async {
       final auth = _Auth();
       final container = await _open(tester, auth);
@@ -427,7 +427,7 @@ void main() {
   );
 
   testWidgets(
-    'Google sign-in checks the account once and does not reopen startup',
+    "Given Google sign-in, when it checks the account, then it checks once and does not reopen startup",
     (tester) async {
       final auth = _Auth();
       var checks = 0;
@@ -452,7 +452,7 @@ void main() {
     },
   );
 
-  testWidgets('an account service error after login still allows sign-out', (
+  testWidgets("Given an account service error after login, when it shows, then sign-out is still allowed", (
     tester,
   ) async {
     final auth = _Auth();
@@ -475,7 +475,7 @@ void main() {
   });
 
   testWidgets(
-    'an existing client can read the policy and retry after the privacy service fails',
+    "Given an existing client and a privacy service failure, when they read the policy and retry, then the policy shows and retry works",
     (tester) async {
       final auth = _Auth();
       var available = false;
@@ -515,7 +515,7 @@ void main() {
   );
 
   testWidgets(
-    'a stalled privacy check times out and another account can be used while retrying',
+    "Given a stalled privacy check, when it times out and another account is used, then the timeout returns and another account can be used while retrying",
     (tester) async {
       final auth = _Auth()..emitSignOut = false;
       final pending = Completer<bool>();
@@ -556,7 +556,7 @@ void main() {
   );
 
   testWidgets(
-    'an existing client can retry saving consent without reviewing it again',
+    "Given an existing client, when they retry saving consent, then they can save without reviewing it again",
     (tester) async {
       final auth = _Auth();
       var attempts = 0;
@@ -595,7 +595,7 @@ void main() {
     },
   );
 
-  testWidgets('privacy policy is readable before signup and OTP verification', (
+  testWidgets("Given the privacy policy, when the user reads it before signup and OTP verification, then it is readable", (
     tester,
   ) async {
     final auth = _Auth();
@@ -622,7 +622,7 @@ void main() {
     await _close(tester, auth);
   });
 
-  testWidgets('login links to branded signup with consistent mobile fields', (
+  testWidgets("Given the Login page, when the user opens branded signup, then the signup page has consistent mobile fields", (
     tester,
   ) async {
     final auth = _Auth();
@@ -646,7 +646,7 @@ void main() {
     await _close(tester, auth);
   });
 
-  testWidgets('mismatched signup passwords prevent account creation', (
+  testWidgets("Given mismatched signup passwords, when the user submits, then account creation is prevented", (
     tester,
   ) async {
     final auth = _Auth();
@@ -663,7 +663,7 @@ void main() {
     await _close(tester, auth);
   });
 
-  testWidgets('signup can use a verification link after code delivery fails', (
+  testWidgets("Given code delivery fails, when signup continues, then signup can use a verification link", (
     tester,
   ) async {
     final auth = _Auth();
@@ -687,7 +687,7 @@ void main() {
   });
 
   testWidgets(
-    'terms consent is saved after verification while age is deferred',
+    "Given terms consent and age during signup, when verification completes, then terms consent is saved after verification while age is deferred",
     (tester) async {
       final auth = _Auth();
       Map<String, Object>? savedConsent;
@@ -762,7 +762,7 @@ void main() {
     },
   );
 
-  testWidgets('OTP phase blocks protected routes until the code verifies', (
+  testWidgets("Given the OTP phase, when a protected route is opened, then it is blocked until the code verifies", (
     tester,
   ) async {
     final auth = _Auth();
@@ -794,7 +794,7 @@ void main() {
   });
 
   testWidgets(
-    'Google cancellation keeps signup usable and success enters the app',
+    "Given the Google signup prompt, when the user cancels and then succeeds, then signup stays usable and success enters the app",
     (tester) async {
       final auth = _Auth();
       final google = _Google()..cancel = true;

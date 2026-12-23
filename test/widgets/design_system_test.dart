@@ -16,12 +16,14 @@ void main() {
         if (file is File && file.path.endsWith('.dart')) _Source(file),
   ];
 
-  test('the source files are found', () {
+  test("Given the design system check, when source files are searched, then the source files are found", () {
     expect(sources.length, greaterThan(100));
   });
 
   for (final rule in _rules) {
-    test(rule.name, () {
+    test(
+      'Given the rule named ${rule.name}, when the sources are checked, then the rule has no violation',
+      () {
       final found = [
         for (final source in sources)
           if (!rule.allowed.any(source.path.endsWith))
@@ -33,7 +35,7 @@ void main() {
       expect(found, isEmpty, reason: '${rule.use}\n${found.join('\n')}');
     });
 
-    test('${rule.name}: no exception is out of date', () {
+    test("Given the ${rule.name} rule, when its exception is checked, then no exception is out of date", () {
       for (final allowed in rule.allowed) {
         final source = sources
             .where((source) => source.path.endsWith(allowed))

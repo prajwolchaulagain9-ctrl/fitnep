@@ -233,7 +233,7 @@ void main() {
   group('plan copies of saved meals', () {
     final meal = LibraryMeal.fromJson(_mealJson('m1'));
 
-    test('copy keeps name, note, foods, quantities, units and nutrition', () {
+    test("Given a plan meal, when it is copied, then name, note, foods, quantities, units, and nutrition are kept", () {
       final copy = meal.toPlanMeal();
       expect(copy.title, 'Test oats breakfast');
       expect(copy.note, 'Soak overnight');
@@ -252,7 +252,7 @@ void main() {
       expect(meal.foods, hasLength(2));
     });
 
-    test('copy uses the food details the plan already holds', () {
+    test("Given a plan meal, when it is copied, then the copy uses the food details the plan already holds", () {
       final planFood = DietPlanFood(
         foodId: 'chiura-taichin',
         name: 'Chiura (plan snapshot)',
@@ -266,7 +266,7 @@ void main() {
       expect(copy.foods.first.amount, 100);
     });
 
-    test('a food measured in another unit in the plan is refused', () {
+    test("Given a food measured in another unit in the plan, when it is copied, then the copy is refused", () {
       const planFood = DietPlanFood(
         foodId: 'chiura-taichin',
         name: _chiura,
@@ -283,7 +283,7 @@ void main() {
       );
     });
 
-    test('a library draft from a plan meal holds meal content only', () {
+    test("Given a plan meal, when a library draft is made from it, then the draft holds meal content only", () {
       final planMeal = DietPlanMeal(
         title: 'Lunch',
         note: 'Warm water first',
@@ -316,7 +316,7 @@ void main() {
       expect(LibraryMealType.fromMealName('Meal 3'), LibraryMealType.other);
     });
 
-    test('same content ignores case but not foods or quantities', () {
+    test("Given the same meal content with different case, when content is compared, then case is ignored but foods and quantities are not", () {
       final draft = LibraryMealDraft(
         title: ' test OATS breakfast ',
         mealType: LibraryMealType.other,
@@ -336,7 +336,7 @@ void main() {
     });
   });
 
-  testWidgets('inserts a copy of a saved meal into the selected day', (
+  testWidgets("Given a selected day, when a saved meal copy is inserted, then the copy is inserted into the selected day", (
     tester,
   ) async {
     final api = _Api(
@@ -406,7 +406,7 @@ void main() {
     expect(api.library('PATCH'), isEmpty);
   });
 
-  testWidgets('editing the inserted copy leaves the saved meal unchanged', (
+  testWidgets("Given an inserted meal copy, when it is edited, then the saved meal stays unchanged", (
     tester,
   ) async {
     final original = _mealJson('m1');
@@ -446,7 +446,7 @@ void main() {
     expect(api.library('PATCH'), isEmpty);
   });
 
-  testWidgets('an empty new plan meal is replaced by the inserted meal', (
+  testWidgets("Given an empty new plan meal, when a saved meal is inserted, then the inserted meal replaces the empty one", (
     tester,
   ) async {
     final api = _Api(meals: [_mealJson('m1')]);
@@ -466,7 +466,7 @@ void main() {
     ]);
   });
 
-  testWidgets('saves a plan meal to the library with meal content only', (
+  testWidgets("Given a plan meal, when it is saved to the library, then it saves with meal content only", (
     tester,
   ) async {
     final api = _Api();
@@ -516,7 +516,7 @@ void main() {
     ]);
   });
 
-  testWidgets('warns before saving a meal already in the library', (
+  testWidgets("Given a meal already in the library, when the user saves it, then a warning shows before saving", (
     tester,
   ) async {
     final api = _Api(
@@ -554,7 +554,7 @@ void main() {
     );
   });
 
-  testWidgets('a full library or a failed check is reported, not saved', (
+  testWidgets("Given a full library or a failed check, when the user saves a meal, then the problem is reported and the meal is not saved", (
     tester,
   ) async {
     final api = _Api(meals: [_mealJson('m1')], activeMax: 1);
@@ -580,7 +580,7 @@ void main() {
     expect(find.byKey(const Key('saved_meal_error')), findsOneWidget);
   });
 
-  testWidgets('an empty library explains how to add meals', (tester) async {
+  testWidgets("Given an empty meal library, when it shows, then it explains how to add meals", (tester) async {
     await _openEditor(tester, _Api(), plan: _dayWisePlan());
     await _tap(tester, find.byKey(const Key('plan_insert_saved_meal')));
     expect(find.text('No saved meals yet'), findsOneWidget);
@@ -588,7 +588,7 @@ void main() {
     expect(find.byType(SavedMealPicker), findsNothing);
   });
 
-  testWidgets('legacy flat-format plans get no saved-meal actions', (
+  testWidgets("Given a legacy flat-format plan, when it opens, then no saved-meal actions show", (
     tester,
   ) async {
     final api = _Api(meals: [_mealJson('m1')]);
@@ -609,7 +609,7 @@ void main() {
     );
   });
 
-  testWidgets('a new plan switched to a flat food list hides the actions', (
+  testWidgets("Given a new plan switched to a flat food list, when it shows, then the saved-meal actions are hidden", (
     tester,
   ) async {
     await _openEditor(tester, _Api());
@@ -620,7 +620,7 @@ void main() {
   });
 
   for (final mode in ThemeMode.values.skip(1)) {
-    testWidgets('fits 320 px at 2× text in ${mode.name} mode', (tester) async {
+    testWidgets("Given the plan meal library in ${mode.name} mode at 320 px and 2x text, when it opens, then it fits the screen", (tester) async {
       final api = _Api(
         meals: [
           _mealJson(

@@ -9,7 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('dietitian marks an intake form as reviewed', (tester) async {
+  testWidgets("Given an intake form, when a dietitian marks it reviewed, then the intake is marked reviewed", (tester) async {
     final repository = _FakeClientIntakeRepository();
     await _pumpPage(tester, repository);
     expect(find.text('Waist cm'), findsOneWidget);
@@ -27,14 +27,14 @@ void main() {
     expect(find.text('Reviewed'), findsOneWidget);
   });
 
-  testWidgets('client intake hides legacy extra measurements', (tester) async {
+  testWidgets("Given a client intake, when it opens, then legacy extra measurements are hidden", (tester) async {
     final repository = _FakeClientIntakeRepository();
     await _pumpPage(tester, repository, own: true);
     expect(find.text('Height'), findsOneWidget);
     expect(find.text('Waist cm'), findsNothing);
   });
 
-  testWidgets('dietitian requests and saves missing information', (
+  testWidgets("Given missing information, when a dietitian requests and saves it, then the missing information is saved", (
     tester,
   ) async {
     final repository = _FakeClientIntakeRepository();
@@ -67,7 +67,7 @@ void main() {
     );
   });
 
-  testWidgets('dietitian requests clarification for unclear information', (
+  testWidgets("Given unclear information, when a dietitian requests clarification, then the clarification request is saved", (
     tester,
   ) async {
     final repository = _FakeClientIntakeRepository();
@@ -96,7 +96,7 @@ void main() {
     );
   });
 
-  testWidgets('a review conflict reloads the newer submission', (tester) async {
+  testWidgets("Given a review conflict, when the conflict returns, then the newer submission reloads", (tester) async {
     final repository = _FakeClientIntakeRepository()
       ..replacement = const ClientIntake(
         clientId: 'client-1',
@@ -127,7 +127,7 @@ void main() {
   });
 
   testWidgets(
-    'revalidation removes intake details after consent is withdrawn',
+    "Given consent is withdrawn, when revalidation runs, then intake details are removed",
     (tester) async {
       final repository = _FakeClientIntakeRepository();
       await _pumpPage(tester, repository);

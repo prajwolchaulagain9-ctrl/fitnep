@@ -25,7 +25,7 @@ void main() {
   ];
 
   for (final testCase in cases) {
-    test('loads the referenced ${testCase.$1.name} record', () async {
+    test("Given a notification reference, when it loads, then it loads the referenced ${testCase.$1.name} record", () async {
       late RequestOptions capturedRequest;
       final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
       dio.interceptors.add(
@@ -66,7 +66,7 @@ void main() {
     });
   }
 
-  test('maps deleted records to a mobile-friendly not-found error', () async {
+  test("Given a deleted record, when it loads, then it maps to a mobile-friendly not-found error", () async {
     final datasource = _datasourceWithFailure(statusCode: 404);
 
     await expectLater(
@@ -83,7 +83,7 @@ void main() {
     );
   });
 
-  test('maps forbidden records to an access error', () async {
+  test("Given a forbidden record, when it loads, then it maps to an access error", () async {
     final datasource = _datasourceWithFailure(statusCode: 403);
 
     await expectLater(
@@ -98,7 +98,7 @@ void main() {
     );
   });
 
-  test('maps connection failures to a retryable network error', () async {
+  test("Given a connection failure, when a record loads, then it maps to a retryable network error", () async {
     final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
     dio.interceptors.add(
       InterceptorsWrapper(

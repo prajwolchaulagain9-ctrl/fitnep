@@ -49,7 +49,7 @@ ProviderContainer _container(WeightRepository repository) => ProviderContainer(
 
 void main() {
   group('weightHistoryProvider', () {
-    test('returns empty list when no records exist', () async {
+    test("Given no weight records, when weight history loads, then it returns an empty list", () async {
       final repository = _MockWeightRepository();
       repository.getWeightHistoryImpl = (_) async => <WeightRecord>[];
       final container = _container(repository);
@@ -61,7 +61,7 @@ void main() {
       expect(result, isEmpty);
     });
 
-    test('returns Firestore records sorted newest first', () async {
+    test("Given Firestore weight records, when weight history loads, then records are sorted newest first", () async {
       final now = DateTime.utc(2026, 12, 17, 8, 30);
       final records = [
         WeightRecord(
@@ -112,7 +112,7 @@ void main() {
       expect(result[2].weightKg, 68.0);
     });
 
-    test('includes replaced weight with audit info', () async {
+    test("Given a replaced weight, when weight history loads, then the replaced weight appears with its audit info", () async {
       final now = DateTime.utc(2026, 12, 17, 8, 30);
       final replacedAt = DateTime.utc(2026, 12, 17, 10, 0);
       final record = WeightRecord(
@@ -141,7 +141,7 @@ void main() {
       expect(result[0].replacedAt, replacedAt);
     });
 
-    test('latestWeightProvider returns null when no records', () async {
+    test("Given no weight records, when latestWeightProvider runs, then it returns null", () async {
       final repository = _MockWeightRepository();
       repository.getWeightHistoryImpl = (_) async => <WeightRecord>[];
       final container = _container(repository);
@@ -153,7 +153,7 @@ void main() {
       expect(result, isNull);
     });
 
-    test('latestWeightProvider returns latest weight', () async {
+    test("Given weight records, when latestWeightProvider runs, then it returns the latest weight", () async {
       final now = DateTime.utc(2026, 12, 17, 8, 30);
       final repository = _MockWeightRepository();
       repository.getWeightHistoryImpl = (_) async => [

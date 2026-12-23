@@ -29,7 +29,7 @@ const _reasons = PlanFoodReasons(conflictsFor: _conflicts, confirmed: _known);
 bool _known(DietPlanFood food) => !food.allergenTags.contains('unknown');
 
 void main() {
-  test('sharing fills gaps, drops ended reasons and skips other foods', () {
+  test("Given reasons shared across foods, when sharing runs, then gaps are filled, ended reasons are dropped, and other foods are skipped", () {
     final shared = _reasons.share([
       _food(['milk'], reasons: {_milk: 'First.', _peanut: 'Ended.'}),
       _food(['milk', 'peanut'], reasons: {_milk: '  '}),
@@ -48,7 +48,7 @@ void main() {
     }
   });
 
-  test('unconfirmed foods neither give, receive nor lose reasons', () {
+  test("Given unconfirmed foods, when reasons are shared, then they neither give, receive, nor lose reasons", () {
     final foods = [
       _food(['milk', 'unknown'], reasons: {_milk: 'Held.', _peanut: 'Held.'}),
       _food(['milk']),
@@ -60,7 +60,7 @@ void main() {
     }
   });
 
-  test('an entered food brings no copied reason; an edit keeps its own', () {
+  test("Given an entered food and an edited food, when reasons are shared, then the entered food brings no copied reason and the edit keeps its own", () {
     final copied = _food(['milk'], reasons: {_milk: 'Copied.'});
     expect(_reasons.entered(copied).acknowledgements, isEmpty);
     expect(
@@ -82,7 +82,7 @@ void main() {
     });
   });
 
-  test('counts the uses a reason covers now and those still unconfirmed', () {
+  test("Given a reason, when its uses are counted, then uses it covers now and uses still unconfirmed are both counted", () {
     const pending = {_milk: 'Allergy conflict: milk'};
     final others = [
       _food(['milk']),

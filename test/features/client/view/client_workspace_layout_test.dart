@@ -14,7 +14,7 @@ import 'package:intl/intl.dart';
 /// dark mode.
 void main() {
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('plan card tabs fit at 320px and 2x text ($mode)', (
+    testWidgets("Given plan card tabs in $mode at 320px and 2x text, when they open, then they fit the screen", (
       tester,
     ) async {
       _narrow(tester);
@@ -78,7 +78,7 @@ void main() {
       expect(find.textContaining('Follow the portions'), findsOneWidget);
     });
 
-    testWidgets('consultations page fits at 320px and 2x text ($mode)', (
+    testWidgets("Given the consultations page in $mode at 320px and 2x text, when it opens, then it fits the screen", (
       tester,
     ) async {
       _narrow(tester);
@@ -100,7 +100,7 @@ void main() {
       expect(find.text('No consultations yet'), findsOneWidget);
     });
 
-    testWidgets('bottom navigation fits four tabs at 320px ($mode)', (
+    testWidgets("Given the bottom navigation in $mode at 320px, when it opens, then it fits four tabs", (
       tester,
     ) async {
       _narrow(tester);
@@ -141,7 +141,7 @@ void main() {
     });
   }
 
-  testWidgets('My Plan separates scheduled and unscheduled legacy portions', (
+  testWidgets("Given My Plan with scheduled and unscheduled legacy portions, when it opens, then it separates them", (
     tester,
   ) async {
     final plan = PublishedDietPlan.fromJson({
@@ -178,7 +178,7 @@ void main() {
   });
 
   testWidgets(
-    'My Plan keeps older text-only meals and marks totals unavailable',
+    "Given My Plan with older text-only meals, when it opens, then it keeps them and marks totals unavailable",
     (tester) async {
       final plan = PublishedDietPlan.fromJson({
         'id': 'text-plan',

@@ -350,7 +350,7 @@ class _StructuredDietPlanApi extends Fake implements AuthorizationRepository {
 }
 
 void main() {
-  testWidgets('payment notification opens the requested payment details', (
+  testWidgets("Given a payment notification, when staff open it, then the requested payment details open", (
     tester,
   ) async {
     String? paymentId;
@@ -389,7 +389,7 @@ void main() {
     expect(find.text('Payment details'), findsOneWidget);
   });
 
-  testWidgets('staff opens a review submission from the dashboard inbox', (
+  testWidgets("Given a review submission notification in the dashboard inbox, when staff open it, then the review submission opens", (
     tester,
   ) async {
     final submission = NotificationModel.fromJson({
@@ -485,8 +485,7 @@ void main() {
     ('day-wise', dayWisePlan, {'version': 2}),
   ]) {
     for (final dark in [false, true]) {
-      testWidgets('staff review a $layout plan from its notification at '
-          '320 px and 2x text in ${dark ? 'dark' : 'light'} mode', (
+      testWidgets("Given a $layout plan notification in ${dark ? 'dark' : 'light'} mode at 320 px and 2x text, when staff review the plan, then the review page fits the screen", (
         tester,
       ) async {
         tester.view.physicalSize = const Size(320, 568);
@@ -563,7 +562,7 @@ void main() {
     }
   }
 
-  testWidgets('only staff get a review action, and only while it applies', (
+  testWidgets("Given a plan review notification, when the user can act on it, then only staff get a review action and only while it applies", (
     tester,
   ) async {
     for (final role in [
@@ -602,7 +601,7 @@ void main() {
     }
   });
 
-  testWidgets('plan details show accepted food warnings to the reviewer', (
+  testWidgets("Given a plan with accepted food warnings, when the reviewer opens plan details, then the warnings are shown", (
     tester,
   ) async {
     for (final role in [FitNepRole.staff, FitNepRole.dietitian]) {
@@ -660,7 +659,7 @@ void main() {
     }
   });
 
-  testWidgets('staff get directions when the plan client is not known', (
+  testWidgets("Given a plan notification where the client is not known, when staff open it, then they get directions", (
     tester,
   ) async {
     await _openPlanDetails(tester, _FakeDestinationRepository());
@@ -671,7 +670,7 @@ void main() {
     );
   });
 
-  testWidgets('missing and inaccessible plans offer no review action', (
+  testWidgets("Given a missing or inaccessible plan, when staff open its notification, then no review action is offered", (
     tester,
   ) async {
     for (final (failure, title) in [
@@ -703,7 +702,7 @@ void main() {
   ];
 
   for (final testCase in cases) {
-    testWidgets('registered ${testCase.$2.name} route passes the record ID', (
+    testWidgets("Given a registered ${testCase.$2.name} route, when the route opens, then it passes the record ID", (
       tester,
     ) async {
       final repository = _FakeDestinationRepository();
@@ -795,7 +794,7 @@ void main() {
     });
   }
 
-  testWidgets('confirms a historical restore and refreshes version history', (
+  testWidgets("Given historical plan versions, when the user confirms a restore, then the restore runs and version history refreshes", (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 720);
@@ -893,7 +892,7 @@ void main() {
   });
 
   testWidgets(
-    'compares distinct saved versions and retries a missing version',
+    "Given distinct saved versions, when the user compares them, then the differences are shown and a missing version is retried",
     (tester) async {
       tester.view.physicalSize = const Size(360, 720);
       tester.view.devicePixelRatio = 1;
@@ -986,7 +985,7 @@ void main() {
   );
 
   testWidgets(
-    'shows chronological revision audit history with attribution and reviewer details',
+    "Given a plan with revision history, when the history opens, then revisions appear in time order with attribution and reviewer details",
     (tester) async {
       tester.view.physicalSize = const Size(1080, 3200);
       tester.view.devicePixelRatio = 1;
@@ -1073,7 +1072,7 @@ void main() {
     },
   );
 
-  testWidgets('compares structured day-wise versions and shows change labels', (
+  testWidgets("Given structured day-wise versions, when the user compares them, then differences are shown with change labels", (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1080, 3200);
@@ -1145,7 +1144,7 @@ void main() {
   });
 
   testWidgets(
-    'assigned dietitian opens the complete intake with priority health alerts first',
+    "Given an assigned dietitian, when the intake opens, then the complete intake is shown with priority health alerts first",
     (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1;
@@ -1226,7 +1225,7 @@ void main() {
     },
   );
 
-  testWidgets('direct links enforce role changes and sign-out', (tester) async {
+  testWidgets("Given a direct link, when the user role changes or the user signs out, then the link enforces the change", (tester) async {
     final auth = _RouteAuth();
     addTearDown(auth.users.close);
     final repository = _FakeDestinationRepository();

@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
-    'loads the assigned client intake from the protected endpoint',
+    "Given an assigned client, when intake loads, then it loads from the protected endpoint",
     () async {
       late RequestOptions captured;
       final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
@@ -86,7 +86,7 @@ void main() {
   );
 
   test(
-    'sends the displayed version with a review and parses the updated status',
+    "Given a reviewed intake, when it is sent, then it sends the displayed version and parses the updated status",
     () async {
       late RequestOptions captured;
       final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
@@ -148,7 +148,7 @@ void main() {
     },
   );
 
-  test('maps unassigned access to a forbidden intake error', () async {
+  test("Given unassigned access, when intake loads, then it maps to a forbidden intake error", () async {
     final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
     addTearDown(dio.close);
     dio.interceptors.add(

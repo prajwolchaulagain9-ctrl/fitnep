@@ -266,7 +266,7 @@ void _expectNoEquivalenceOrNutrition(WidgetTester tester) {
 }
 
 void main() {
-  testWidgets('swaps a food for a chosen alternative after review', (
+  testWidgets("Given a food to swap, when the user reviews and chooses an alternative, then the food is swapped", (
     tester,
   ) async {
     final api = _Api();
@@ -333,7 +333,7 @@ void main() {
     expect(api.listCalls().every((call) => call.method == 'GET'), isTrue);
   });
 
-  testWidgets('cancelling at any step changes nothing', (tester) async {
+  testWidgets("Given the swap flow, when the user cancels at any step, then nothing changes", (tester) async {
     final api = _Api();
     final saved = await _openEditor(tester, api, plan: _dayWisePlan());
 
@@ -363,7 +363,7 @@ void main() {
     ]);
   });
 
-  testWidgets('Undo restores the original food and portion exactly', (
+  testWidgets("Given a completed swap, when the user taps Undo, then the original food and portion are restored exactly", (
     tester,
   ) async {
     final api = _Api();
@@ -387,7 +387,7 @@ void main() {
     ]);
   });
 
-  testWidgets('Undo ends with the next change to the plan', (tester) async {
+  testWidgets("Given a completed swap, when the plan changes next, then Undo ends", (tester) async {
     final api = _Api();
     final saved = await _openEditor(tester, api, plan: _dayWisePlan());
     await _chooseAlternative(tester);
@@ -413,8 +413,7 @@ void main() {
     });
   });
 
-  testWidgets('a text portion is kept and a food already in the meal is '
-      'flagged', (tester) async {
+  testWidgets("Given a text portion or a food already in the meal, when a swap runs, then the text portion is kept and the duplicate food is flagged", (tester) async {
     final api = _Api(
       lists: [
         _listJson(
@@ -446,7 +445,7 @@ void main() {
     });
   });
 
-  testWidgets('a food measured in another unit in the plan is refused', (
+  testWidgets("Given a food measured in another unit in the plan, when a swap runs, then the swap is refused", (
     tester,
   ) async {
     final api = _Api();
@@ -482,7 +481,7 @@ void main() {
     ]);
   });
 
-  testWidgets('archived lists are not offered', (tester) async {
+  testWidgets("Given archived exchange lists, when alternatives show, then archived lists are not offered", (tester) async {
     final api = _Api(lists: [_listJson('l1', status: 'archived')]);
     await _openEditor(tester, api, plan: _dayWisePlan());
     await _tap(tester, find.byKey(const Key('plan_exchange_swap')));
@@ -491,7 +490,7 @@ void main() {
     expect(find.text('Choose an alternative'), findsNothing);
   });
 
-  testWidgets('a failed list load shows Try again', (tester) async {
+  testWidgets("Given the exchange list list fails to load, when the error shows, then Try again is offered", (tester) async {
     final api = _Api()
       ..listFailure = AuthorizationRequestFailure(
         'Connection failed',
@@ -506,7 +505,7 @@ void main() {
     expect(find.byKey(const Key('plan_exchange_food_0')), findsOneWidget);
   });
 
-  testWidgets('legacy flat plans and other roles get no swap action', (
+  testWidgets("Given a legacy flat plan or another role, when the plan opens, then no swap action is offered", (
     tester,
   ) async {
     final api = _Api();
@@ -533,7 +532,7 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('fits 320 px at 2× text in ${mode.name} mode', (tester) async {
+    testWidgets("Given the exchange swap flow in ${mode.name} mode at 320 px and 2x text, when it opens, then it fits the screen", (tester) async {
       final api = _Api();
       await _openEditor(
         tester,

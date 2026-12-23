@@ -118,7 +118,7 @@ void main() {
     await auth.changes.close();
   });
 
-  test('email-password setup restores the Google session after credential installation', () async {
+  test("Given email-password setup, when credentials are installed, then the Google session is restored afterward", () async {
     var emails = 0;
     final service = AuthenticationService(
       auth: auth,
@@ -136,7 +136,7 @@ void main() {
   });
 
   test(
-    'sign in uses Firebase and stores only the remember preference',
+    "Given sign in with email and password, when it succeeds, then it uses Firebase and stores only the remember preference",
     () async {
       await service.signIn(
         email: ' client@example.com ',
@@ -152,7 +152,7 @@ void main() {
     },
   );
 
-  test('invalid credentials use a safe public error', () async {
+  test("Given invalid credentials, when sign in fails, then a safe public error is shown", () async {
     auth.signInError = FirebaseAuthException(code: 'invalid-credential');
 
     await expectLater(
@@ -173,7 +173,7 @@ void main() {
     );
   });
 
-  test('restore signs out an explicitly unremembered session', () async {
+  test("Given an explicitly unremembered session, when restore runs, then it signs the session out", () async {
     auth.user = _User();
     preferences.rememberSession = false;
 
@@ -183,7 +183,7 @@ void main() {
     expect(auth.currentUser, isNull);
   });
 
-  test('restore preserves remembered and pre-policy sessions', () async {
+  test("Given a remembered or pre-policy session, when restore runs, then the session is preserved", () async {
     auth.user = _User();
     preferences.rememberSession = true;
     await service.restoreSession();
@@ -194,7 +194,7 @@ void main() {
     expect(auth.signOuts, 0);
   });
 
-  test('logout clears Firebase state and the remember preference', () async {
+  test("Given a signed-in user, when they log out, then Firebase state and the remember preference are cleared", () async {
     auth.user = _User();
     preferences.rememberSession = true;
 
@@ -207,7 +207,7 @@ void main() {
   });
 
   test(
-    'signup creates a Firebase account and saves its display name',
+    "Given signup data, when signup succeeds, then a Firebase account is created and its display name is saved",
     () async {
       await service.signUp(
         name: ' Test Client ',
@@ -222,7 +222,7 @@ void main() {
     },
   );
 
-  test('signup handles duplicate and weak-password errors', () async {
+  test("Given duplicate or weak-password signup errors, when signup fails, then each error is handled", () async {
     for (final code in ['email-already-in-use', 'weak-password']) {
       auth.signInError = FirebaseAuthException(code: code);
       await expectLater(
@@ -243,7 +243,7 @@ void main() {
     expect(auth.user, isNull);
   });
 
-  test('Google sign-in exchanges the credential through Firebase', () async {
+  test("Given a Google credential, when the user signs in with Google, then the credential is exchanged through Firebase", () async {
     final google = _Google();
     service = AuthenticationService(
       auth: auth,
@@ -257,7 +257,7 @@ void main() {
   });
 
   test(
-    'canceling Google does not create a session or change persistence',
+    "Given the Google sign-in prompt, when the user cancels it, then no session is created and persistence does not change",
     () async {
       service = AuthenticationService(
         auth: auth,

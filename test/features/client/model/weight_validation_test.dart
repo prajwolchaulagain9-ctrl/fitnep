@@ -3,117 +3,117 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('validateWeight', () {
-    test('accepts a valid weight', () {
+    test("Given a valid weight, when it is validated, then it is accepted", () {
       final result = validateWeight('70.5');
       expect(result.isValid, isTrue);
       expect(result.message, isEmpty);
     });
 
-    test('accepts an integer weight', () {
+    test("Given an integer weight, when it is validated, then it is accepted", () {
       final result = validateWeight('70');
       expect(result.isValid, isTrue);
     });
 
-    test('rejects empty weight', () {
+    test("Given an empty weight, when it is validated, then it is rejected", () {
       final result = validateWeight('');
       expect(result.isValid, isFalse);
       expect(result.message, 'Weight is required.');
     });
 
-    test('rejects whitespace-only weight', () {
+    test("Given a whitespace-only weight, when it is validated, then it is rejected", () {
       final result = validateWeight('   ');
       expect(result.isValid, isFalse);
       expect(result.message, 'Weight is required.');
     });
 
-    test('rejects null weight', () {
+    test("Given a null weight, when it is validated, then it is rejected", () {
       final result = validateWeight(null);
       expect(result.isValid, isFalse);
       expect(result.message, 'Weight is required.');
     });
 
-    test('rejects non-numeric input', () {
+    test("Given a non-numeric weight, when it is validated, then it is rejected", () {
       final result = validateWeight('abc');
       expect(result.isValid, isFalse);
       expect(result.message, 'Enter a valid weight in kg.');
     });
 
-    test('rejects weight with units', () {
+    test("Given a weight with units, when it is validated, then it is rejected", () {
       final result = validateWeight('70 kg');
       expect(result.isValid, isFalse);
       expect(result.message, 'Enter a valid weight in kg.');
     });
 
-    test('rejects zero weight', () {
+    test("Given a zero weight, when it is validated, then it is rejected", () {
       final result = validateWeight('0');
       expect(result.isValid, isFalse);
       expect(result.message, 'Weight must be greater than zero.');
     });
 
-    test('rejects negative weight', () {
+    test("Given a negative weight, when it is validated, then it is rejected", () {
       final result = validateWeight('-5.5');
       expect(result.isValid, isFalse);
       expect(result.message, 'Weight must be greater than zero.');
     });
 
-    test('rejects weight below minimum', () {
+    test("Given a weight below the minimum, when it is validated, then it is rejected", () {
       final result = validateWeight('0.5');
       expect(result.isValid, isFalse);
       expect(result.message, 'Weight must be at least 1 kg.');
     });
 
-    test('rejects weight above maximum', () {
+    test("Given a weight above the maximum, when it is validated, then it is rejected", () {
       final result = validateWeight('500.1');
       expect(result.isValid, isFalse);
       expect(result.message, 'Weight must be no more than 500 kg.');
     });
 
-    test('accepts boundary minimum weight', () {
+    test("Given a weight at the minimum boundary, when it is validated, then it is accepted", () {
       final result = validateWeight('1');
       expect(result.isValid, isTrue);
     });
 
-    test('accepts boundary maximum weight', () {
+    test("Given a weight at the maximum boundary, when it is validated, then it is accepted", () {
       final result = validateWeight('500');
       expect(result.isValid, isTrue);
     });
 
-    test('trims surrounding whitespace', () {
+    test("Given a weight with surrounding whitespace, when it is validated, then the whitespace is trimmed", () {
       final result = validateWeight('  70.5  ');
       expect(result.isValid, isTrue);
     });
   });
 
   group('validateMeasurementDate', () {
-    test('accepts today\'s Nepal date', () {
+    test("Given today's Nepal date, when it is validated, then it is accepted", () {
       final result = validateMeasurementDate('2026-12-17');
       expect(result.isValid, isTrue);
     });
 
-    test('accepts a past date', () {
+    test("Given a past date, when it is validated, then it is accepted", () {
       final result = validateMeasurementDate('2026-12-01');
       expect(result.isValid, isTrue);
     });
 
-    test('rejects empty date', () {
+    test("Given an empty date, when it is validated, then it is rejected", () {
       final result = validateMeasurementDate('');
       expect(result.isValid, isFalse);
       expect(result.message, 'Measurement date is required.');
     });
 
-    test('rejects null date', () {
+    test("Given a null date, when it is validated, then it is rejected", () {
       final result = validateMeasurementDate(null);
       expect(result.isValid, isFalse);
       expect(result.message, 'Measurement date is required.');
     });
 
-    test('rejects invalid date string', () {
+    test("Given an invalid date string, when it is validated, then it is rejected", () {
       final result = validateMeasurementDate('not-a-date');
       expect(result.isValid, isFalse);
       expect(result.message, 'Enter a valid date.');
     });
 
-    test('rejects future date', () {
+    test("Given a future date, when it is validated, then it is rejected", () {
       final now = DateTime.now();
       final tomorrow =
           '${now.year.toString().padLeft(4, '0')}-'

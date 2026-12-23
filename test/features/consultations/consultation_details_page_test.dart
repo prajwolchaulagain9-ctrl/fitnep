@@ -31,7 +31,7 @@ Widget _page({required Future<Consultation> Function() load}) => ProviderScope(
 );
 
 void main() {
-  testWidgets('shows the consultation opened from a notification', (
+  testWidgets("Given a consultation notification, when the details page opens, then it shows the consultation", (
     tester,
   ) async {
     await tester.pumpWidget(_page(load: () async => _consultation()));
@@ -48,7 +48,7 @@ void main() {
     expect(find.text('Reschedule'), findsNothing);
   });
 
-  testWidgets('shows an unavailable state for an inaccessible consultation', (
+  testWidgets("Given an inaccessible consultation, when the details page opens, then it shows an unavailable state", (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -69,7 +69,7 @@ void main() {
     expect(find.text('Go back'), findsOneWidget);
   });
 
-  testWidgets('shows a loading state while the consultation is fetched', (
+  testWidgets("Given a consultation being fetched, when the details page loads, then it shows a loading state", (
     tester,
   ) async {
     await tester.pumpWidget(

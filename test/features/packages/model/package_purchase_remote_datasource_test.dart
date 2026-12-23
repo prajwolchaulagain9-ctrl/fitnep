@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
-    'creates a purchase and sends only package and idempotency ids',
+    "Given a package purchase, when it is created, then only package and idempotency IDs are sent",
     () async {
       late RequestOptions capturedRequest;
       final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
@@ -48,7 +48,7 @@ void main() {
     },
   );
 
-  test('loads membership terms from the purchase snapshot endpoint', () async {
+  test("Given a purchase snapshot endpoint, when membership terms load, then they load from the endpoint", () async {
     late RequestOptions capturedRequest;
     final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
     dio.interceptors.add(

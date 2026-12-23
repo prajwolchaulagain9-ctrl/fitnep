@@ -44,7 +44,7 @@ class _Adapter implements HttpClientAdapter {
 
 void main() {
   test(
-    'read requests recover on Render after a local connection failure',
+    "Given a local connection failure, when a read request runs, then it recovers on Render",
     () async {
       final auth = _Auth()..user = _User('test-token');
       final resolver = BackendResolver(
@@ -69,7 +69,7 @@ void main() {
     },
   );
 
-  test('a failed write is not replayed, and authorization denials do not switch hosts', () async {
+  test("Given a failed write or an authorization denial, when a request runs, then a failed write is not replayed and denials do not switch hosts", () async {
     final auth = _Auth()..user = _User('test-token');
     for (final status in [null, 403]) {
       final resolver = BackendResolver(
@@ -98,7 +98,7 @@ void main() {
   });
 
   test(
-    'a pending read stops if the signed-in account changes before failover',
+    "Given a pending read, when the signed-in account changes before failover, then the read stops",
     () async {
       final auth = _Auth()..user = _User('first-token');
       var backend = 'http://local.test/';
@@ -123,7 +123,7 @@ void main() {
   );
 
   test(
-    'API reads the shared current Firebase session for every request',
+    "Given a Firebase session, when the API makes each request, then it reads the shared current session",
     () async {
       final auth = _Auth()..user = _User('first-token');
       final adapter = _Adapter();
@@ -145,7 +145,7 @@ void main() {
     },
   );
 
-  test('a private upload cannot be sent under a different account', () async {
+  test("Given a private upload, when the signed-in account changes, then it cannot be sent under a different account", () async {
     final auth = _Auth()..user = _User('another-token', uid: 'another-client');
     final adapter = _Adapter();
     final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'))
@@ -174,7 +174,7 @@ void main() {
   });
 
   test(
-    'token refresh failure rejects the API request without sending it',
+    "Given a token refresh fails, when an API request runs, then the request is rejected without sending it",
     () async {
       final auth = _Auth()
         ..user = (_User('expired')

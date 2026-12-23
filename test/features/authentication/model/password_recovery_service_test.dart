@@ -108,7 +108,7 @@ void main() {
   });
 
   test(
-    'revoked refresh preserves a fresh login for the same account',
+    "Given a revoked refresh and a fresh login for the same account, when the refresh fails, then the fresh login is preserved",
     () async {
       final user = TestRecoveryUser('client', sessionToken: 'old-session')
         ..tokenError = FirebaseAuthException(code: 'user-token-expired');
@@ -122,7 +122,7 @@ void main() {
   );
 
   test(
-    'session refresh signs out revoked sessions and preserves network errors',
+    "Given a session refresh, when it sees a revoked session or a network error, then it signs out the revoked session and preserves network errors",
     () async {
       final user = TestRecoveryUser('client');
       auth.signedInUser = user;
@@ -141,7 +141,7 @@ void main() {
   );
 
   test(
-    'revoked refresh does not sign out a different newly signed-in account',
+    "Given a revoked refresh for one account, when a different account has just signed in, then the new account is not signed out",
     () async {
       final user = TestRecoveryUser('old')
         ..tokenError = FirebaseAuthException(code: 'user-token-expired');
@@ -155,7 +155,7 @@ void main() {
   );
 
   test(
-    'cleanup failure preserves successful reset and retries only sign-out',
+    "Given a successful password reset, when cleanup fails, then the reset is preserved and only sign-out is retried",
     () async {
       auth.signOutFails = true;
       await expectLater(
@@ -176,7 +176,7 @@ void main() {
     },
   );
 
-  test('registered and missing emails return equivalent completion', () async {
+  test("Given registered and missing emails, when recovery starts, then they return equivalent completion", () async {
     await service.request('  client@example.com  ');
     expect(auth.requestedEmail, 'client@example.com');
     auth.requestError = FirebaseAuthException(code: 'user-not-found');
@@ -186,7 +186,7 @@ void main() {
   });
 
   test(
-    'malformed email never sends and offline delivery remains retryable',
+    "Given a malformed email or offline delivery, when recovery runs, then a malformed email never sends and offline delivery remains retryable",
     () async {
       await expectLater(
         service.request('invalid'),
@@ -208,7 +208,7 @@ void main() {
   );
 
   test(
-    'links accept one reset code and reject other actions and duplicates',
+    "Given a recovery link, when it receives a reset code, other action, or duplicate, then it accepts one reset code and rejects the rest",
     () {
       expect(
         PasswordRecoveryService.actionCode(
@@ -231,7 +231,7 @@ void main() {
   );
 
   test(
-    'expired code is terminal and network verification is retryable',
+    "Given an expired code or network error, when verification runs, then the expired code is terminal and the network error is retryable",
     () async {
       auth.codeError = FirebaseAuthException(code: 'expired-action-code');
       await expectLater(
@@ -255,7 +255,7 @@ void main() {
   );
 
   test(
-    'policy failures explain missing requirements before consuming code',
+    "Given a password that misses policy requirements, when it is submitted, then the missing requirements are explained before the code is consumed",
     () async {
       auth.strongPassword = false;
       await expectLater(
@@ -280,7 +280,7 @@ void main() {
   );
 
   test(
-    'server policy rejection is handled and successful code cannot replay',
+    "Given a server policy rejection or a successful code, when the reset runs, then the rejection is handled and a successful code cannot replay",
     () async {
       auth.confirmError = FirebaseAuthException(
         code: 'password-does-not-meet-requirements',

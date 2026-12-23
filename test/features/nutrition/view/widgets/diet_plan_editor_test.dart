@@ -189,7 +189,7 @@ Future<void> _selectScheduleOption(
 
 void main() {
   testWidgets(
-    'updates meal and day totals before saving and marks exclusions',
+    "Given a plan with meal and day totals, when totals update, then they update before saving and exclusions are marked",
     (tester) async {
       final submissions = <Map<String, dynamic>>[];
       tester.platformDispatcher.textScaleFactorTestValue = 1.5;
@@ -348,7 +348,7 @@ void main() {
     },
   );
 
-  testWidgets('adding a saved food keeps the plan reference unit', (
+  testWidgets("Given a saved food, when it is added, then the plan reference unit is kept", (
     tester,
   ) async {
     final plan = {
@@ -393,7 +393,7 @@ void main() {
     expect(find.text('1 serving'), findsOneWidget);
   });
 
-  testWidgets('groups portions by day and lets a legacy portion join a meal', (
+  testWidgets("Given portions grouped by day, when a legacy portion joins a meal, then the portion joins the meal", (
     tester,
   ) async {
     final submissions = <Map<String, dynamic>>[];
@@ -465,7 +465,7 @@ void main() {
   });
 
   testWidgets(
-    'the food picker scrolls on a short phone with the keyboard open',
+    "Given a short phone with the keyboard open, when the food picker opens, then it scrolls",
     (tester) async {
       final api = _CatalogueApi();
       await _openEditor(
@@ -519,7 +519,7 @@ void main() {
     },
   );
 
-  testWidgets('adds a labelled custom food from the no-results state', (
+  testWidgets("Given the no-results state, when the user adds a labelled custom food, then the custom food is added", (
     tester,
   ) async {
     final api = _CatalogueApi();
@@ -574,7 +574,7 @@ void main() {
   });
 
   testWidgets(
-    'searches, previews the reference portion and saves a chosen amount on mobile',
+    "Given the food picker on mobile, when the user searches, previews the reference portion, and saves a chosen amount, then the chosen amount is saved",
     (tester) async {
       final api = _CatalogueApi();
       final submissions = <Map<String, dynamic>>[];
@@ -665,7 +665,7 @@ void main() {
     },
   );
 
-  testWidgets('edits a day-wise plan and saves added days and meals', (
+  testWidgets("Given a day-wise plan, when the user edits it and saves added days and meals, then the added days and meals are saved", (
     tester,
   ) async {
     final submissions = <Map<String, dynamic>>[];
@@ -806,7 +806,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('enters, trims and saves an exact text quantity', (tester) async {
+  testWidgets("Given an exact text quantity, when the user enters and trims it, then it is saved", (tester) async {
     final submissions = <Map<String, dynamic>>[];
     await _openEditor(
       tester,
@@ -871,7 +871,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('reopens a text quantity and preserves it untouched', (
+  testWidgets("Given a saved text quantity, when it reopens, then it is preserved untouched", (
     tester,
   ) async {
     final submissions = <Map<String, dynamic>>[];
@@ -926,7 +926,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('switching to an amount replaces the text quantity', (
+  testWidgets("Given a text quantity, when the user switches to an amount, then the amount replaces the text quantity", (
     tester,
   ) async {
     final submissions = <Map<String, dynamic>>[];
@@ -985,7 +985,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('browses, renames and reorders plan entries independently', (
+  testWidgets("Given plan entries, when the user browses, renames, and reorders them, then each entry changes independently", (
     tester,
   ) async {
     final submissions = <Map<String, dynamic>>[];
@@ -1132,7 +1132,7 @@ void main() {
   });
 
   testWidgets(
-    'reopens saved amounts, keeps edits on failure and can clear the list in dark mode',
+    "Given saved amounts, when a save fails and the list is cleared in dark mode, then saved amounts reopen, edits are kept on failure, and the list can be cleared",
     (tester) async {
       final submissions = <Map<String, dynamic>>[];
       await _openEditor(
@@ -1183,7 +1183,7 @@ void main() {
   );
 
   testWidgets(
-    'warns about client conflicts in day-wise plans and saves acknowledged reasons',
+    "Given a day-wise plan with client conflicts, when the user acknowledges them, then warnings show and the reasons are saved",
     (tester) async {
       final submissions = <Map<String, dynamic>>[];
       const intake = ClientIntake(
@@ -1313,7 +1313,7 @@ void main() {
   );
 
   testWidgets(
-    'warns about client conflicts in flat plans without leaking metadata into food items',
+    "Given a flat plan with client conflicts, when warnings show, then client conflicts warn without leaking metadata into food items",
     (tester) async {
       final submissions = <Map<String, dynamic>>[];
       const intake = ClientIntake(
@@ -1513,7 +1513,7 @@ void main() {
       final layout = dayWise ? 'day-wise' : 'flat';
       final scope = dayWise ? 'Day 1, Lunch: ' : '';
 
-      testWidgets('current tags replace outdated saved tags ($layout)', (
+      testWidgets("Given outdated saved tags ($layout), when conflicts are checked, then current tags replace them", (
         tester,
       ) async {
         final api = _CatalogueApi()
@@ -1541,7 +1541,7 @@ void main() {
       });
     }
 
-    testWidgets('missing saved tags use the current catalogue tags', (
+    testWidgets("Given missing saved tags, when conflicts are checked, then the current catalogue tags are used", (
       tester,
     ) async {
       final api = _CatalogueApi()
@@ -1559,7 +1559,7 @@ void main() {
       expect(notice, findsNothing);
     });
 
-    testWidgets('a food no longer listed falls back to its saved tags', (
+    testWidgets("Given a food no longer listed in the catalogue, when conflicts are checked, then it falls back to its saved tags", (
       tester,
     ) async {
       await open(tester, _CatalogueApi(), [
@@ -1572,7 +1572,7 @@ void main() {
       expect(notice, findsNothing);
     });
 
-    testWidgets('an unlisted food without tags is flagged, not cleared', (
+    testWidgets("Given an unlisted food without tags, when conflicts are checked, then it is flagged, not cleared", (
       tester,
     ) async {
       await open(tester, _CatalogueApi(), [
@@ -1592,7 +1592,7 @@ void main() {
       expect(find.byKey(const Key('plan_editor_tags_retry')), findsNothing);
     });
 
-    testWidgets('custom and manual foods only use their own tags', (
+    testWidgets("Given custom and manual foods, when conflicts are checked, then they only use their own tags", (
       tester,
     ) async {
       final tagged = 'custom-${'a' * 64}';
@@ -1614,7 +1614,7 @@ void main() {
       expect(notice, findsNothing);
     });
 
-    testWidgets('custom foods keep their tags once the catalogue is loaded', (
+    testWidgets("Given the catalogue is loaded and custom foods exist, when conflicts are checked, then custom foods keep their tags", (
       tester,
     ) async {
       final custom = 'custom-${'a' * 64}';
@@ -1628,7 +1628,7 @@ void main() {
       expect(find.text('House shake - Allergy conflict: milk'), findsOneWidget);
     });
 
-    testWidgets('a failed load is shown, invents nothing and can be retried', (
+    testWidgets("Given the catalogue fails to load, when the error shows, then nothing is invented and retry is offered", (
       tester,
     ) async {
       final api = _CatalogueApi()
@@ -1664,7 +1664,7 @@ void main() {
       expect(find.text('Paneer - Allergy conflict: milk'), findsOneWidget);
     });
 
-    testWidgets('a failed load is also shown for dietary restrictions only', (
+    testWidgets("Given only dietary restrictions need a check and the load fails, when the error shows, then the failed load still shows", (
       tester,
     ) async {
       await open(
@@ -1677,7 +1677,7 @@ void main() {
       expect(notice, findsOneWidget);
     });
 
-    testWidgets('a conflict from current tags is acknowledged and saved', (
+    testWidgets("Given a conflict from current tags, when the user acknowledges it, then the reason is saved", (
       tester,
     ) async {
       final api = _CatalogueApi()
@@ -1807,7 +1807,7 @@ void main() {
         await tap(tester, find.text('Use amount'));
       }
 
-      testWidgets('one reason covers other meals, days and unscheduled uses', (
+      testWidgets("Given one reason, when another meal, day, or unscheduled use has the conflict, then the reason covers them", (
         tester,
       ) async {
         final submissions = await open(tester, catalogue(), [
@@ -1826,7 +1826,7 @@ void main() {
         ]);
       });
 
-      testWidgets('other food IDs with the same name stay separate', (
+      testWidgets("Given other food IDs with the same name, when reasons are shared, then they stay separate", (
         tester,
       ) async {
         final custom = 'custom-${'a' * 64}';
@@ -1845,7 +1845,7 @@ void main() {
         ]);
       });
 
-      testWidgets('another conflict on the same food needs its own reason', (
+      testWidgets("Given another conflict on the same food, when reasons are checked, then it needs its own reason", (
         tester,
       ) async {
         final submissions = await open(
@@ -1871,7 +1871,7 @@ void main() {
         ]);
       });
 
-      testWidgets('removing the acknowledged row keeps the other covered', (
+      testWidgets("Given the acknowledged row is removed, when reasons are shared, then the other covered use keeps its coverage", (
         tester,
       ) async {
         final submissions = await open(tester, catalogue(), [
@@ -1892,7 +1892,7 @@ void main() {
         ]);
       });
 
-      testWidgets('a food added back after its last use needs a new reason', (
+      testWidgets("Given a food added back after its last use, when it returns, then it needs a new reason", (
         tester,
       ) async {
         // Also for a reason saved with the plan, which the picker copies.
@@ -1911,7 +1911,7 @@ void main() {
         ]);
       });
 
-      testWidgets('custom and manual foods share by their own exact ID', (
+      testWidgets("Given custom and manual foods, when reasons are shared, then they share by their own exact ID", (
         tester,
       ) async {
         final custom = 'custom-${'a' * 64}';
@@ -1935,7 +1935,7 @@ void main() {
         );
       });
 
-      testWidgets('saved reasons survive an amount change and saving again', (
+      testWidgets("Given a saved reason, when the amount changes and the plan saves again, then the reason survives", (
         tester,
       ) async {
         final submissions = await open(tester, catalogue(), [
@@ -1957,7 +1957,7 @@ void main() {
         ]);
       });
 
-      testWidgets('a failed catalogue leaves the other uses to confirm', (
+      testWidgets("Given a failed catalogue read, when other uses are checked, then those uses stay to confirm", (
         tester,
       ) async {
         final api = catalogue()..fail = true;
@@ -1991,7 +1991,7 @@ void main() {
         ]);
       });
 
-      testWidgets('an ended reason in a flat plan reaches no other food', (
+      testWidgets("Given an ended reason in a flat plan, when reasons are shared, then it reaches no other food", (
         tester,
       ) async {
         final custom = 'custom-${'a' * 64}';
@@ -2021,8 +2021,7 @@ void main() {
       // The server keeps only the reasons sent with the foods (Fix 8), so a
       // plan sends those it cannot confirm have ended.
       for (final dayWise in [false, true]) {
-        testWidgets('a plan keeps its reasons while the intake loads '
-            '(${dayWise ? 'day-wise' : 'flat'})', (tester) async {
+        testWidgets("Given a plan in ${dayWise ? 'day-wise' : 'flat'} layout, when the intake loads, then the plan keeps its reasons", (tester) async {
           final submissions = await open(
             tester,
             catalogue(),
@@ -2037,8 +2036,7 @@ void main() {
           ]);
         });
 
-        testWidgets('every saved reason is sent even when no check finds its '
-            'conflict (${dayWise ? 'day-wise' : 'flat'})', (tester) async {
+        testWidgets("Given a plan in ${dayWise ? 'day-wise' : 'flat'} layout, when no check finds a saved reason's conflict, then every saved reason is still sent", (tester) async {
           final submissions = await open(
             tester,
             catalogue()..fail = true,
@@ -2068,8 +2066,7 @@ void main() {
           ]);
         });
 
-        testWidgets('a plan drops the reasons for ended conflicts '
-            '(${dayWise ? 'day-wise' : 'flat'})', (tester) async {
+        testWidgets("Given a plan in ${dayWise ? 'day-wise' : 'flat'} layout, when conflicts end, then the plan drops the reasons for ended conflicts", (tester) async {
           final submissions = await open(tester, catalogue(), [
             paneer(
               acknowledgements: [

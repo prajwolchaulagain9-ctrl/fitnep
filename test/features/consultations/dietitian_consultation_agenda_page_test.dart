@@ -72,7 +72,7 @@ Widget _page(_AgendaApi api) => ProviderScope(
 );
 
 void main() {
-  testWidgets('groups the agenda into upcoming, completed and cancelled', (
+  testWidgets("Given the consultation agenda, when it opens, then consultations are grouped into upcoming, completed, and cancelled", (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 2400);
@@ -121,7 +121,7 @@ void main() {
     expect(find.text('Mark completed'), findsNothing);
   });
 
-  testWidgets('marks a scheduled consultation completed and refreshes', (
+  testWidgets("Given a scheduled consultation, when staff mark it completed, then the agenda refreshes", (
     tester,
   ) async {
     final api = _AgendaApi([
@@ -148,7 +148,7 @@ void main() {
     expect(find.text('Upcoming (1)'), findsNothing);
   });
 
-  testWidgets('shows an unavailable state when the agenda cannot load', (
+  testWidgets("Given the agenda cannot load, when the error shows, then an unavailable state is shown", (
     tester,
   ) async {
     final api = _AgendaApi([])
@@ -166,7 +166,7 @@ void main() {
     expect(find.text('Try again'), findsOneWidget);
   });
 
-  test('only dietitians can open the consultation agenda', () {
+  test("Given a non-dietitian, when they try to open the consultation agenda, then only dietitians can open it", () {
     expect(
       const AuthorizationService(FitNepRole.dietitian)
           .hasPermission('view_consultation_agenda'),

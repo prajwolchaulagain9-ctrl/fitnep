@@ -51,7 +51,7 @@ final _png = base64Decode(
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('select and review a photo for one meal at 320 px ($mode)', (
+    testWidgets("Given the meal photo picker in $mode at 320 px, when the user selects and reviews a photo for one meal, then it fits the screen", (
       tester,
     ) async {
       final picker = _Picker()..file = XFile.fromData(_png);
@@ -90,7 +90,7 @@ void main() {
     });
   }
 
-  testWidgets('permission errors and invalid files leave the picker usable', (
+  testWidgets("Given permission errors or invalid files, when the picker handles them, then the picker stays usable", (
     tester,
   ) async {
     final picker = _Picker()
@@ -122,7 +122,7 @@ void main() {
     expect(find.text('Upload photo'), findsOneWidget);
   });
 
-  testWidgets('queues a timed-out upload and retries it with the original ID', (
+  testWidgets("Given an upload times out, when it is queued, then it retries with the original ID", (
     tester,
   ) async {
     final picker = _Picker()..file = XFile.fromData(_png);
@@ -193,8 +193,7 @@ void main() {
   });
 
   for (final alreadyEnabled in [false, true]) {
-    testWidgets('retries the same queued photo when sharing is confirmed '
-        '(already enabled: $alreadyEnabled)', (tester) async {
+    testWidgets("Given a queued photo and sharing is confirmed (already enabled: $alreadyEnabled), when it retries, then it retries the same queued photo", (tester) async {
       final picker = _Picker()..file = XFile.fromData(_png);
       final repository = _Uploads();
       final privacy = _PrivacyPreferences(alreadyEnabled);

@@ -111,7 +111,7 @@ Future<void> choose(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('each package keeps its tier icon', (tester) async {
+  testWidgets("Given each package, when it shows, then it keeps its tier icon", (tester) async {
     const tiers = {
       'Basic': Icons.spa_outlined,
       'Standard': Icons.insights_rounded,
@@ -156,7 +156,7 @@ void main() {
   });
 
   testWidgets(
-    'catalog fields, confirmation and repeated taps result in a saved Pending membership',
+    "Given package catalog fields and confirmation, when the user taps repeatedly, then one saved Pending membership results",
     (tester) async {
       final repository = _Repository()..selecting = Completer<void>();
       await _open(tester, repository);
@@ -199,7 +199,7 @@ void main() {
     },
   );
 
-  testWidgets('selection failure preserves the request ID for a safe retry', (
+  testWidgets("Given a selection fails, when it retries, then the request ID is preserved for a safe retry", (
     tester,
   ) async {
     final repository = _Repository()
@@ -219,7 +219,7 @@ void main() {
   });
 
   testWidgets(
-    'Active dates use Nepal time and server days remaining on a compact display',
+    "Given Active dates on a compact display, when they show, then they use Nepal time and server days remaining",
     (tester) async {
       tester.view.physicalSize = const Size(320, 568);
       tester.view.devicePixelRatio = 1;
@@ -249,7 +249,7 @@ void main() {
   );
 
   testWidgets(
-    'failed membership reads block selection; catalog errors and empty state remain retryable',
+    "Given failed membership reads, catalog errors, or an empty state, when the page shows, then failed reads block selection and catalog errors and empty state stay retryable",
     (tester) async {
       final repository = _Repository()
         ..membershipError = const PackageFailure(
@@ -289,7 +289,7 @@ void main() {
   );
 
   testWidgets(
-    'sign-out hides cached membership and ignores an old in-flight selection',
+    "Given a signed-in user signs out with an old selection in flight, when sign-out runs, then cached membership is hidden and the old selection is ignored",
     (tester) async {
       final accounts = StreamController<User?>();
       addTearDown(accounts.close);

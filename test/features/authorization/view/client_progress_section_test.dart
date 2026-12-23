@@ -273,7 +273,7 @@ List<String> _chartDates(WidgetTester tester) => [
 ];
 
 void main() {
-  testWidgets('assigned dietitian sees weight and adherence, read-only', (
+  testWidgets("Given an assigned dietitian, when client progress opens, then weight and adherence are shown as read-only", (
     tester,
   ) async {
     final api = _ProgressApi();
@@ -323,7 +323,7 @@ void main() {
   });
 
   for (final role in [FitNepRole.admin, FitNepRole.client, FitNepRole.staff]) {
-    testWidgets('${role.name} gets no Progress section and no progress reads', (
+    testWidgets("Given the ${role.name} role, when the client page opens, then no Progress section appears and no progress reads run", (
       tester,
     ) async {
       final api = _ProgressApi();
@@ -336,14 +336,14 @@ void main() {
     });
   }
 
-  testWidgets('the plans-only page has no Progress section', (tester) async {
+  testWidgets("Given the plans-only page, when it opens, then it has no Progress section", (tester) async {
     final api = _ProgressApi();
     await _pump(tester, api, plansOnly: true);
     expect(_section, findsNothing);
     expect(api.weightReads + api.adherenceReads, 0);
   });
 
-  testWidgets('a server refusal explains sharing and care-team access', (
+  testWidgets("Given the server refuses a progress request, when the refusal is shown, then it explains sharing and care-team access", (
     tester,
   ) async {
     // The server refuses (403) when sharing is off, privacy acceptance is
@@ -365,7 +365,7 @@ void main() {
     expect(_inSection(find.textContaining('kg')), findsNothing);
   });
 
-  testWidgets('loading, then errors that can each be retried', (tester) async {
+  testWidgets("Given the progress section loads and then fails, when each error is shown, then each can be retried", (tester) async {
     final api = _ProgressApi(weightFailures: [503], adherenceFailures: [401])
       ..hold = Completer<void>();
     await _pump(tester, api, settle: false);
@@ -405,7 +405,7 @@ void main() {
     expect(_chartDates(tester), hasLength(2));
   });
 
-  testWidgets('an unexpected adherence response shows the error', (
+  testWidgets("Given an unexpected adherence response, when progress loads, then the error is shown", (
     tester,
   ) async {
     final api = _ProgressApi(
@@ -422,7 +422,7 @@ void main() {
     expect(_chart, findsOneWidget);
   });
 
-  testWidgets('nothing due today shows no percentage, never 0%', (
+  testWidgets("Given nothing is due today, when adherence shows, then no percentage is shown, never 0%", (
     tester,
   ) async {
     final api = _ProgressApi(
@@ -449,7 +449,7 @@ void main() {
     );
   });
 
-  testWidgets('no planned meals and no weights show empty states', (
+  testWidgets("Given no planned meals and no weights, when progress loads, then empty states are shown", (
     tester,
   ) async {
     final api = _ProgressApi(weights: const [], adherence: _response);
@@ -467,7 +467,7 @@ void main() {
     expect(find.text('So far today'), findsNothing);
   });
 
-  testWidgets('weight periods change on the page without another read', (
+  testWidgets("Given the weight section, when the user changes the weight period, then the page updates without another read", (
     tester,
   ) async {
     final api = _ProgressApi(weights: [_weight(1, 70.2), _weight(20, 72.0)]);
@@ -493,7 +493,7 @@ void main() {
     expect(api.adherenceReads, 1);
   });
 
-  testWidgets('the page refresh reloads both progress reads', (tester) async {
+  testWidgets("Given the progress page, when the user refreshes it, then both progress reads reload", (tester) async {
     final api = _ProgressApi();
     await _pump(tester, api);
     await tester.tap(find.byTooltip('Refresh'));
@@ -509,7 +509,7 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('fits 320px at 2x text (${mode.name})', (tester) async {
+    testWidgets("Given client progress at 320px and 2x text (${mode.name}), when it opens, then it fits the screen", (tester) async {
       tester.view.physicalSize = const Size(320, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);

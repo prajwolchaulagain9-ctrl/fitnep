@@ -12,7 +12,7 @@ import 'package:go_router/go_router.dart';
 
 void main() {
   testWidgets(
-    'customer history opens Meals and Weight Tracking and marks each read',
+    "Given customer history, when the user opens Meals and Weight Tracking, then each opens and is marked read",
     (tester) async {
       final repository = _FakeNotificationRepository([
         _notification(
@@ -67,7 +67,7 @@ void main() {
     },
   );
 
-  testWidgets('customer history refreshes when the app resumes', (
+  testWidgets("Given customer history, when the app resumes, then history refreshes", (
     tester,
   ) async {
     final repository = _FakeNotificationRepository([]);
@@ -99,7 +99,7 @@ void main() {
   });
 
   testWidgets(
-    'shows newest notifications first with an accurate unread count',
+    "Given notifications, when the list shows, then newest notifications show first with an accurate unread count",
     (tester) async {
       await tester.pumpWidget(
         ProviderScope(
@@ -140,7 +140,7 @@ void main() {
     },
   );
 
-  testWidgets('shows the empty state when the API returns no notifications', (
+  testWidgets("Given the API returns no notifications, when the list shows, then the empty state shows", (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -160,7 +160,7 @@ void main() {
     expect(find.text('No notifications yet'), findsOneWidget);
   });
 
-  testWidgets('fits notification content on a compact mobile screen', (
+  testWidgets("Given a compact mobile screen, when notification content shows, then it fits the screen", (
     tester,
   ) async {
     tester.view.physicalSize = const Size(320, 568);
@@ -196,7 +196,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('shows loading and error states', (tester) async {
+  testWidgets("Given notifications load and then fail, when the page shows, then loading and error states show", (tester) async {
     final pendingNotifications = Completer<List<NotificationEntity>>();
 
     await tester.pumpWidget(
@@ -228,7 +228,7 @@ void main() {
   ];
 
   for (final testCase in navigationCases) {
-    testWidgets('opens the correct ${testCase.$1.name} destination', (
+    testWidgets("Given a notification for ${testCase.$1.name}, when it opens, then the correct destination opens", (
       tester,
     ) async {
       final repository = _FakeNotificationRepository([
@@ -262,7 +262,7 @@ void main() {
   }
 
   testWidgets(
-    'handles an invalid reference without navigating or marking read',
+    "Given an invalid reference, when a notification is opened, then the page does not navigate or mark it read",
     (tester) async {
       final repository = _FakeNotificationRepository([
         _notification(
@@ -297,7 +297,7 @@ void main() {
     },
   );
 
-  testWidgets('marks all unread notifications and shows success feedback', (
+  testWidgets("Given unread notifications, when mark-all runs, then all unread notifications are marked and success feedback shows", (
     tester,
   ) async {
     final markAllCompleter = Completer<void>();
@@ -347,7 +347,7 @@ void main() {
     expect(find.text('All notifications marked as read.'), findsOneWidget);
   });
 
-  testWidgets('hides mark-all when every notification is already read', (
+  testWidgets("Given every notification is already read, when the list shows, then mark-all is hidden", (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -372,7 +372,7 @@ void main() {
     expect(find.text('Mark all as read'), findsNothing);
   });
 
-  testWidgets('keeps unread UI and allows retry after mark-all fails', (
+  testWidgets("Given mark-all fails, when the failure returns, then unread UI stays and retry is allowed", (
     tester,
   ) async {
     final repository = _FakeNotificationRepository([
