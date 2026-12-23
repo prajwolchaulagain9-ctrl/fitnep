@@ -24,6 +24,7 @@ class _SummaryApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     requests.add('$method $path');
     final next = responses.length > 1 ? responses.removeAt(0) : responses.first;
@@ -43,6 +44,7 @@ class _PendingApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) {
     expect('$method $path', 'GET dietitian/dashboard-summary');
     final response = Completer<Map<String, dynamic>>();

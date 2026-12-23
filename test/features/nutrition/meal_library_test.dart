@@ -113,6 +113,7 @@ class _LibraryApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     calls.add((method: method, path: path, query: query, data: data));
     if (path == 'profile/me') {

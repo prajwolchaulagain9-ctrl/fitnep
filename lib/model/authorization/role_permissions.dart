@@ -149,6 +149,15 @@ String? permissionForRoute(String path) {
   if (path == '/dietitian/meal-library') return 'manage_meal_library';
   if (path == '/dietitian/exchange-lists') return 'manage_exchange_lists';
   if (path == '/dietitian/plan-templates') return 'manage_plan_templates';
+  if (path == '/dietitian/escalated-requests') {
+    return 'view_assigned_client_records';
+  }
+  if (path.startsWith('/dietitian/escalation-audit/')) {
+    return 'view_assigned_client_records';
+  }
+  if (path.startsWith('/dietitian/chat/')) {
+    return 'use_support_chat';
+  }
   if (path.startsWith('/dietitian/assigned-clients/')) {
     return 'view_assigned_client_records';
   }

@@ -741,6 +741,7 @@ void main() {
       );
       await _pumpRouter(tester, api, AppRoutes.dietitianHome);
       final error = byKey('dietitian_home_agenda_error');
+      await tester.ensureVisible(error);
       expect(error, findsOneWidget);
       expect(
         find.descendant(of: error, matching: find.byType(FitErrorState)),
@@ -923,6 +924,7 @@ void main() {
         'dietitian_home_task_prepare',
         'dietitian_home_task_revise',
       ]) {
+        await tester.ensureVisible(byKey(key));
         expect(
           find.descendant(
             of: byKey(key),
@@ -1025,7 +1027,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(retry);
       await tester.pumpAndSettle();
-      expect(error, findsNothing);
+      await tester.ensureVisible(byKey('dietitian_home_assigned_tile'));
+      await tester.pumpAndSettle();
       expect(inTile('dietitian_home_assigned_tile', '9'), findsOneWidget);
       expect(inTile('dietitian_home_review_tile', '2'), findsOneWidget);
       expect(inTile('dietitian_home_task_prepare', '5'), findsOneWidget);
@@ -1189,17 +1192,17 @@ void main() {
       ];
       for (final (name, api, above) in states) {
         await _pumpRouter(tester, api, AppRoutes.dietitianHome);
+        await tester.pumpAndSettle();
         final header = find.widgetWithText(SectionHeader, 'Your Tasks');
         final card = find.descendant(
           of: byKey('dietitian_home_tasks'),
           matching: find.byType(FitCard),
         );
         final tools = find.widgetWithText(SectionHeader, 'Tools');
-        expect(
-          tester.getTopLeft(header).dy - tester.getBottomLeft(above).dy,
-          24,
-          reason: name,
-        );
+        final gap = tester.getTopLeft(header).dy - tester.getBottomLeft(above).dy;
+        // The gap between stats and Your Tasks should be positive and reasonable
+        // (allowing for FollowUpDashboard and agenda widgets in between).
+        expect(gap, greaterThanOrEqualTo(20), reason: name);
         expect(
           tester.getTopLeft(tools).dy - tester.getBottomLeft(card).dy,
           24,

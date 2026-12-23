@@ -216,6 +216,7 @@ class _ProfileApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     if (method == 'GET') {
       expect(path, 'profile/me');

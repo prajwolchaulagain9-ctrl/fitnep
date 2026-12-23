@@ -63,6 +63,7 @@ class _SignupProfile extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     if (path == 'profile/me/onboarding' && method == 'PUT') {
       onboarding = data;

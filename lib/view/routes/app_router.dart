@@ -51,6 +51,9 @@ import '../client/pages/client_meals_page.dart';
 import '../client/pages/client_meal_photos_page.dart';
 import '../client/pages/client_meal_photo_preview_page.dart';
 import '../dietitian/pages/dietitian_client_page.dart';
+import '../dietitian/pages/dietitian_escalated_requests_page.dart';
+import '../dietitian/pages/dietitian_escalation_audit_page.dart';
+import '../dietitian/pages/dietitian_conversation_page.dart';
 import '../dietitian/pages/dietitian_home_page.dart';
 import '../dietitian/widgets/dietitian_bottom_navigation.dart';
 import '../nutrition/pages/exchange_lists_page.dart';
@@ -628,6 +631,37 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           // backend lets only a template's creator edit or delete it.
           requiredPermission: permissionForRoute(state.uri.path)!,
           builder: (_) => const PlanTemplatesPage(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.dietitianEscalatedRequests,
+        name: AppRoutes.dietitianEscalatedRequestsName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const DietitianTabScaffold(
+            current: DietitianTab.home,
+            child: DietitianEscalatedRequestsPage(),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.dietitianClientChat(':clientId'),
+        name: AppRoutes.dietitianClientChatName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => DietitianConversationPage(
+            clientId: state.pathParameters['clientId']!,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.dietitianEscalationAudit,
+        name: AppRoutes.dietitianEscalationAuditName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => DietitianEscalationAuditPage(
+            conversationId: state.pathParameters['conversationId']!,
+          ),
         ),
       ),
       GoRoute(

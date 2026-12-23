@@ -991,6 +991,7 @@ class _HistoryApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     expect(method, 'GET');
     if (path == 'clients/wellness-client/bmi-check-in-schedule') {

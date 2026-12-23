@@ -33,6 +33,7 @@ class _PlansApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     final plan = plans.single;
     if (method == 'GET') {
@@ -95,6 +96,7 @@ class _PublishApi extends _PlansApi {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     final plan = plans.single;
     expect(path, 'clients/client/diet-plans/${plan['id']}');
@@ -118,6 +120,7 @@ class _HeldPublishApi extends _PublishApi {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     requests.add(data!);
     await release.future;

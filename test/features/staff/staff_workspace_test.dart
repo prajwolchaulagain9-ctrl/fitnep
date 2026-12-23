@@ -1151,6 +1151,7 @@ class _StaffApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     paths.add(path);
     return switch (path) {

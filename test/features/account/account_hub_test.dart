@@ -81,6 +81,7 @@ class _HubApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     requests.add('$method $path');
     if (path == 'profile/me' && method == 'PATCH') {
@@ -879,6 +880,7 @@ class _FailingOnce extends _HubApi {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     if (path == 'profile/me' && !failed) {
       failed = true;
