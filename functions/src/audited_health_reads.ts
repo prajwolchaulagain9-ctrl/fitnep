@@ -8,6 +8,7 @@ import { recordSharingChoices } from "./private_records";
 /** Later producers use the same policy without exposing unfinished workflows. */
 export const healthSharingChoices = {
   ...recordSharingChoices,
+  "meal-photo-reviews": recordSharingChoices["meal-photos"],
   "meal-adherence": "shareMealAdherence",
   "meal-adherence-summary": "shareMealAdherence",
   "diet-plans": "shareNutritionRecords",
@@ -21,11 +22,11 @@ export const healthSharingChoices = {
 } as const;
 
 /**
- * Categories only the client and their currently assigned, active staff may
- * read. The dietitian and admins are refused even when on the care team.
+ * Categories restricted to currently assigned, active staff for care-team
+ * reads. Owners can read their own photos and chats.
  */
 export const staffOnlyHealthCategories: ReadonlySet<keyof typeof healthSharingChoices> =
-  new Set(["meal-photos", "support-chat"]);
+  new Set(["meal-photos", "meal-photo-reviews", "support-chat"]);
 
 /** These progress categories are private even for admins assigned to the team. */
 export const careTeamOnlyHealthCategories: ReadonlySet<keyof typeof healthSharingChoices> =
@@ -62,6 +63,9 @@ export class AuditedHealthReadService {
     correlationId: string,
     load: () => Promise<{ data: T; recordIds?: readonly string[] }>,
   ): Promise<T> {
+    if (target.category === "meal-photo-reviews" && actor.role !== "staff") {
+      throw new PrivateRecordAuthorizationError();
+    }
     if (target.category === "weight-history" && actor.role !== "client" && actor.role !== "dietitian") {
       throw new PrivateRecordAuthorizationError();
     }

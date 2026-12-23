@@ -1,6 +1,7 @@
 import { AuthenticatedUser } from "./domain";
 import type { Transaction } from "firebase-admin/firestore";
 import type { HealthReadTarget } from "./audited_health_reads";
+import type { ScheduledMealIdentity } from "./client_daily_meals";
 
 export const recordSharingChoices = {
   "nutrition-records": "shareNutritionRecords",
@@ -13,6 +14,13 @@ export type RecordCategory = keyof typeof recordSharingChoices;
 export type RecordDetails = Record<string, string | number>;
 export type PrivateRecord = { id: string; recorded_at: string; details: RecordDetails };
 export type PrivatePhoto = { bytes: Buffer; contentType: string };
+export type MealPhotoReview = {
+  client_id: string;
+  photo_id: string;
+  recorded_at: string;
+  meal: ScheduledMealIdentity | null;
+  status: "pending";
+};
 export type PhotoUpload = { uploadId: string; contentType: string };
 export type ScheduledMealPhotoUpload = PhotoUpload & { meal: Record<string, unknown> };
 
@@ -32,6 +40,8 @@ export interface PrivateRecordsStore {
   collectScheduledMealPhoto(actor: AuthenticatedUser, clientId: string,
     body: unknown, upload: ScheduledMealPhotoUpload): Promise<PrivateRecord>;
   readPhoto(actor: AuthenticatedUser, clientId: string, category: RecordCategory, id: string, correlationId?: string): Promise<PrivatePhoto>;
+  readMealPhotoReview(actor: AuthenticatedUser, clientId: string, photoId: string,
+    correlationId?: string): Promise<MealPhotoReview>;
 }
 
 export function parseRecordCategory(value: string | undefined): RecordCategory {

@@ -1292,6 +1292,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       media.post(path).set(bearer(uid)).set("X-FitNep-Scheduled-Meal", metadata).set("X-FitNep-Upload-Id", key);
     const records = db.collection("client_records/client/meal-photos");
     const pending = db.collection("private_photo_uploads");
+    const reviews = db.collection("client_records/client/meal-photo-reviews");
     const assets = new Map<string, Buffer>();
     let withdrawConsent = false;
     let deactivateOwner = false;
@@ -1347,6 +1348,16 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(hosted.get("photo_storage"), "cloudinary");
     assert.equal(hosted.get("photo"), undefined);
     assert.deepEqual(assets.get(storedPrivately.id), png);
+    for (const photo of [storedLocally, storedPrivately]) {
+      const review = await reviews.doc(photo.id).get();
+      assert.deepEqual(review.data(), {
+        client_id: "client", photo_id: photo.id, recorded_at: Timestamp.fromDate(new Date(photo.recorded_at)),
+        meal, status: "pending",
+      });
+    }
+
+    await upload(media).type("png").send(png).expect(201);
+    assert.equal((await reviews.get()).size, 2);
 
     withdrawConsent = true;
     denied(await upload(media, "client", JSON.stringify(meal), "scheduled-photo-revoked-1")
@@ -1357,12 +1368,14 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await staged.ref.update({ retry_at: Timestamp.fromMillis(Date.now() - 1000) });
     await deps.privateRecordsStore.recoverPhotoUploads();
     assert.equal((await records.doc(staged.id).get()).exists, false);
+    assert.equal((await reviews.doc(staged.id).get()).exists, false);
 
     withdrawConsent = false;
     deactivateOwner = true;
     await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
     denied(await upload(media, "client", JSON.stringify(meal), "scheduled-photo-inactive-1").type("png").send(png));
     assert.equal((await records.get()).size, 2);
+    assert.equal((await reviews.get()).size, 2);
   });
   it("keeps Support Chat consent off by default, independent and audited once per actual change", async () => {
     const path = "/privacy/preferences";
@@ -1589,6 +1602,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await records.doc(legacy.id).update({ "details.plan_id": meal.plan_id });
     const detail = `${path}/${uploaded.id}`;
     const preview = `${detail}/photo`;
+    const reviewPath = `${detail}/review`;
     const get = (url: string, uid: string) => media.get(url).set(bearer(uid));
 
     for (const uid of ["client", "staff"]) {
@@ -1601,13 +1615,29 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       assert.deepEqual(photo.body, png);
       assert.equal(photo.headers.location, undefined);
     }
+    const review = { client_id: "client", photo_id: uploaded.id, recorded_at: uploaded.recorded_at, meal, status: "pending" };
+    assert.deepEqual((await get(reviewPath, "staff").expect("Cache-Control", "no-store").expect(200)).body.data.review, review);
+    const reviews = db.collection("client_records/client/meal-photo-reviews");
+
+    // Support photos that predate the review records without creating a record on read.
+    await reviews.doc(uploaded.id).delete();
+    assert.deepEqual((await get(reviewPath, "staff").expect(200)).body.data.review, review);
+    assert.equal((await reviews.doc(uploaded.id).get()).exists, false);
+    const legacyReview = await get(`${path}/${legacy.id}/review`, "staff").expect(200);
+    assert.equal(legacyReview.body.data.review.meal, null);
+    assert.equal(legacyReview.body.data.review.status, "pending");
+    await get(`${path}/missing/review`, "staff").expect(404);
+    denied(await get(reviewPath, "client"));
+    const firestoreReview = `http://${dbHost}/v1/projects/${project}/databases/(default)/documents/${reviews.doc(legacy.id).path}`;
+    assert.equal((await fetch(firestoreReview, { headers: bearer("staff") })).status, 403);
+
     // Neither the assigned dietitian nor an admin on the team can list, open or preview them.
     for (const uid of ["other", "dietitian", "ceo"]) {
-      for (const url of [path, detail, preview]) denied(await get(url, uid));
+      for (const url of [path, detail, preview, reviewPath]) denied(await get(url, uid));
     }
     assert.equal(downloads, 2);
     await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
-    for (const url of [path, detail, preview]) denied(await get(url, "staff"));
+    for (const url of [path, detail, preview, reviewPath]) denied(await get(url, "staff"));
     assert.equal(downloads, 2);
     await get(preview, "client").expect(200);
     assert.equal(downloads, 3);
@@ -1616,7 +1646,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
     await media.put(assignment).set(bearer("ceo"))
       .send({ dietitian_id: "dietitian", staff_ids: [] }).expect(200);
-    for (const url of [path, detail, preview]) {
+    for (const url of [path, detail, preview, reviewPath]) {
       denied(await get(url, "dietitian"));
       denied(await get(url, "staff"));
     }
@@ -1626,7 +1656,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const replacement = await extraDietitian("replacement-photo-dietitian");
     await media.put(assignment).set(bearer("ceo"))
       .send({ dietitian_id: "replacement-photo-dietitian", staff_ids: ["staff"] }).expect(200);
-    for (const url of [path, detail, preview]) {
+    for (const url of [path, detail, preview, reviewPath]) {
       denied(await media.get(url).set("Authorization", "Bearer " + replacement));
     }
     const current = await get(detail, "staff").expect(200);

@@ -15,6 +15,7 @@ import { isPhotoMimeType, PhotoMimeType, PrivatePhotoStorage } from "./cloudinar
 import { isTransactionContention } from "./support_chat";
 import { SupportChatPhotoMessageWriter } from "./support_chat_messages";
 import {
+  MealPhotoReview,
   PhotoUpload,
   PrivatePhoto,
   PrivateRecord,
@@ -67,6 +68,28 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
     });
   }
 
+  readMealPhotoReview(actor: AuthenticatedUser, clientId: string, photoId: string,
+    correlationId?: string): Promise<MealPhotoReview> {
+    return this.auditedRead(actor, { clientId, category: "meal-photo-reviews", recordId: photoId },
+      correlationId, async transaction => {
+        const [photo] = await transaction.getAll(this.records(clientId, "meal-photos").doc(photoId),
+          { fieldMask: ["recorded_at", "details"] });
+        if (!photo?.exists) throw new PrivateRecordsError(404, "Meal photo not found.");
+        const saved = await transaction.get(this.mealPhotoReview(clientId, photoId));
+        if (saved.exists && saved.get("status") !== "pending") {
+          throw new PrivateRecordsError(503, "Meal photo review is temporarily unavailable.");
+        }
+
+        // Existing photos are pending until a review is submitted.
+        const record = this.toRecord(photo, "meal-photos");
+        return { data: {
+          client_id: clientId, photo_id: photoId, recorded_at: record.recorded_at,
+          meal: record.details.plan_id === undefined ? null : parseScheduledMealIdentity(record.details),
+          status: "pending",
+        } };
+      });
+  }
+
   collect(actor: AuthenticatedUser, clientId: string, category: RecordCategory, body: unknown,
     progressUpload?: PhotoUpload): Promise<PrivateRecord> {
     return this.collectRecord(actor, clientId, category, body, category === "progress-photos" ? progressUpload : undefined);
@@ -106,6 +129,9 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
       transaction.create(reference, {
         ...record, details, recorded_at: recordedAt, ...(fingerprint ? { request_fingerprint: fingerprint } : {}),
       });
+      if (category === "meal-photos") {
+        this.createMealPhotoReview(transaction, clientId, reference.id, recordedAt, meal);
+      }
       if (chatMessage) {
         this.photoMessages().write(transaction, chatMessage, {
           contentType: String(record.details.content_type), meal: meal ?? null, recordedAt, actor,
@@ -294,6 +320,9 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
         ...(reservation.request_fingerprint ? { request_fingerprint: reservation.request_fingerprint } : {}),
       });
       transaction.delete(pending);
+      if (reservation.category === "meal-photos") {
+        this.createMealPhotoReview(transaction, reservation.client_id, record.id, reservation.recorded_at, reservation.meal);
+      }
       if (chatMessage) {
         this.photoMessages().write(transaction, chatMessage, {
           contentType: reservation.content_type, meal: reservation.meal ?? null, recordedAt: reservation.recorded_at,
@@ -310,6 +339,17 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
 
   private records(clientId: string, category: RecordCategory) {
     return this.firestore.collection("client_records").doc(clientId).collection(category);
+  }
+
+  private mealPhotoReview(clientId: string, photoId: string) {
+    return this.firestore.collection("client_records").doc(clientId).collection("meal-photo-reviews").doc(photoId);
+  }
+
+  private createMealPhotoReview(transaction: Transaction, clientId: string, photoId: string,
+    recordedAt: Timestamp, meal?: ScheduledMealIdentity): void {
+    transaction.create(this.mealPhotoReview(clientId, photoId), {
+      client_id: clientId, photo_id: photoId, recorded_at: recordedAt, meal: meal ?? null, status: "pending",
+    });
   }
 
   readResource<T>(actor: AuthenticatedUser, target: HealthReadTarget,
