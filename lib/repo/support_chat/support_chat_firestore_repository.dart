@@ -184,18 +184,28 @@ class SupportChatFirestoreRepository {
     });
   }
 
-  /// Stream of a single conversation document by client ID.
+  /// Stream of a single conversation for [clientId].
   ///
+  /// Queries by the client_id field (not document ID) so existing
+  /// conversations created before the clientId-keyed migration are still found.
   /// Used by the client's support chat page to show real-time escalation
   /// status updates without manual refresh.
+  ///
+  /// Emits null when the conversation doesn't exist yet, or when the read
+  /// fails (offline, permission error). Never throws.
   Stream<SupportConversation?> conversationStream(String clientId) {
     return firestore
         .collection('conversations')
-        .doc(clientId)
+        .where('client_id', isEqualTo: clientId)
+        .limit(1)
         .snapshots()
+        .handleError((error) => null)
         .map((snapshot) {
-          if (!snapshot.exists) return null;
-          return SupportConversation.fromMap(snapshot.id, snapshot.data()!);
+          if (snapshot.docs.isEmpty) return null;
+          return SupportConversation.fromMap(
+            snapshot.docs.first.id,
+            snapshot.docs.first.data(),
+          );
         });
   }
 

@@ -37,6 +37,7 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
   final _text = TextEditingController();
 
   String? _sendError;
+  Object? _initError;
   @override
   void initState() {
     super.initState();
@@ -44,9 +45,14 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
     // keeps it in sync with the server, including escalation status changes.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      await ref
-          .read(supportChatControllerProvider.notifier)
-          .getOrCreateConversation(widget.clientId);
+      try {
+        await ref
+            .read(supportChatControllerProvider.notifier)
+            .getOrCreateConversation(widget.clientId);
+      } catch (error) {
+        if (!mounted) return;
+        setState(() => _initError = error);
+      }
     });
   }
 
@@ -115,13 +121,24 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
         ),
       ),
       data: (conversation) {
+        // Show loading while the conversation is being created (e.g., first
+        // time opening support chat). The stream may emit null briefly before
+        // getOrCreateConversation creates the document.
         if (conversation == null) {
-          return Scaffold(
-            body: FitErrorState(
-              title: 'Could not open support chat',
-              message: 'No support conversation found for this account.',
-              onRetry: () => ref.invalidate(supportConversationProvider(widget.clientId)),
-            ),
+          if (_initError != null) {
+            return Scaffold(
+              body: FitErrorState(
+                title: 'Could not open support chat',
+                message: friendlyErrorMessage(
+                  _initError,
+                  action: 'open this chat',
+                ),
+                onRetry: () => setState(() => _initError = null),
+              ),
+            );
+          }
+          return const Scaffold(
+            body: Center(child: FitLoadingState(label: 'Opening support chat…')),
           );
         }
         return Scaffold(
