@@ -1,6 +1,5 @@
 import '../support/empty_package_catalog.dart';
 
-import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/repo/packages/package_repository.dart';
 import 'package:fitnep/viewmodel/admin/package_management_controller.dart';
 
@@ -1920,10 +1919,7 @@ void main() {
       final container = await _open(tester, repository, AppRoutes.clientHome);
       // Profile opens from the avatar beside the bell; it is not a tab.
       expect(find.byKey(const ValueKey('client_tab_profile')), findsNothing);
-      // It opens the account menu; Profile is its first item.
       await tester.tap(find.byTooltip('Profile'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       expect(find.text('My profile'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('client_tab_home')));

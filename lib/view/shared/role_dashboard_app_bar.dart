@@ -8,8 +8,7 @@ import '../account/widgets/profile_avatar_button.dart';
 import '../authentication/widgets/dashboard_sign_out_button.dart';
 
 /// The top bar of every role's Home: the FitNep mark and the dashboard name,
-/// then notifications (with the unread count), the account menu and sign
-/// out, always in this order.
+/// then notifications (with the unread count), Profile and Sign out.
 class RoleDashboardAppBar extends ConsumerWidget
     implements PreferredSizeWidget {
   const RoleDashboardAppBar({

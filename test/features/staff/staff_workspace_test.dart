@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/view/shared/top_back_button.dart';
-import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/model/authorization/account.dart';
 import 'package:fitnep/model/authorization/assigned_client.dart';
 import 'package:fitnep/model/authorization/plan_review.dart';
@@ -300,11 +299,6 @@ void main() {
       ]) {
         await tester.tap(find.byKey(key));
         await tester.pumpAndSettle();
-        // The avatar opens the account menu; Profile is its first item.
-        if (key == _avatar) {
-          await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
-          await tester.pumpAndSettle();
-        }
         expect(find.byType(page), findsOneWidget);
         expect(find.byType(StaffBottomNavigation), findsOneWidget);
         expect(_selectedTab(tester), isNull);
@@ -824,20 +818,13 @@ void main() {
       tester,
     ) async {
       await _StaffHarness.open(tester);
-      // The dashboard bar keeps a Sign out icon beside the avatar.
-      expect(find.byTooltip('Sign out').hitTestable(), findsOneWidget);
-      await tester.tap(find.byKey(_avatar));
-      await tester.pumpAndSettle();
-      // The account menu offers Sign out beside the bell; it asks first.
-      await tester.tap(find.byKey(ProfileAvatarButton.signOutItemKey));
+      await tester.tap(find.byTooltip('Sign out').hitTestable());
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('sign_out_dialog')), findsOneWidget);
       await tester.tap(find.byKey(const Key('sign_out_cancel')));
       await tester.pumpAndSettle();
       expect(find.byType(StaffHomePage), findsOneWidget);
       await tester.tap(find.byKey(_avatar));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       // Profile keeps Sign out in its top bar and at the end of the page.
       expect(find.byTooltip('Sign out'), findsOneWidget);

@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:fitnep/view/shared/top_back_button.dart';
-import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/model/consultations/consultation.dart';
 import 'package:fitnep/model/notifications/notification_destination_record.dart';
 import 'package:fitnep/model/shared/nepal_time.dart';
@@ -236,20 +235,14 @@ void main() {
         DietitianApi(),
         AppRoutes.dietitianHome,
       );
-      // The avatar opens the account menu. Its Sign out asks first, like
-      // the one in Profile.
-      await tester.tap(avatar);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ProfileAvatarButton.signOutItemKey));
+      await tester.tap(signOut);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('sign_out_dialog')), findsOneWidget);
       await tester.tap(find.byKey(const Key('sign_out_cancel')));
       await tester.pumpAndSettle();
-      expect(find.byKey(ProfileAvatarButton.signOutItemKey), findsNothing);
+      expect(find.byKey(const Key('sign_out_dialog')), findsNothing);
       expect(router.routeInformationProvider.value.uri.path, '/dietitian/home');
       await tester.tap(avatar);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       expect(
         router.routeInformationProvider.value.uri.path,
