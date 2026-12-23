@@ -24,6 +24,7 @@ import { BackendUnavailableError, createRbacRouter } from "./rbac_http";
 import { ConsultationError } from "./consultation_scheduling";
 import { MealLibraryError } from "./meal_library";
 import { PlanTemplateError } from "./plan_templates";
+import { QuickReplyError } from "./support_chat_quick_replies";
 import { ExchangeListError } from "./exchange_lists";
 import { PlanAlreadySubmittedError } from "./diet_plan_workflow";
 import {
@@ -54,7 +55,11 @@ import {
   PrivacyPreferencesService,
 } from "./privacy_preferences_service";
 import { PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
-import { isSupportChatSharingRequired, SupportChatError, supportChatSharingRequired } from "./support_chat";
+import {
+  isSupportChatSharingRequired, SupportChatError, supportChatAttachmentSharingRequired, supportChatSharingRequired,
+} from "./support_chat";
+import { supportChatAttachmentFilePath } from "./support_chat_attachment_download";
+import { SupportChatAttachmentError, type SupportChatAttachmentStorage } from "./support_chat_attachment_storage";
 import {
   PrivateRecordsError,
   PrivateRecordsStore,
@@ -115,6 +120,7 @@ export interface NotificationAppDependencies {
   notificationRepository: NotificationRepository;
   privacyPreferencesRepository?: PrivacyPreferencesRepository;
   privateRecordsStore?: PrivateRecordsStore;
+  chatAttachmentStorage?: SupportChatAttachmentStorage;
   packageService?: FirestorePackageService;
   checkoutPayments?: CheckoutPayments;
   packageRepository?: PackageRepository;
@@ -149,7 +155,10 @@ export function createNotificationApp(
   const json = express.json({ limit: "32kb" });
   const dietPlanJson = express.json({ limit: "256kb" });
   app.use((request, response, next) => {
-    if (request.method === "POST" && /^\/payments\/[^/]+\/proof\/?$/i.test(request.path)) next();
+    if (request.method === "POST" && (
+      /^\/payments\/[^/]+\/proof\/?$/i.test(request.path) ||
+      /^\/support-chat\/[^/]+\/attachments\/?$/i.test(request.path)
+    )) next();
     else if (
       (request.method === "POST" && /^\/clients\/[^/]+\/diet-plans\/?$/i.test(request.path)) ||
       (request.method === "PATCH" && /^\/clients\/[^/]+\/diet-plans\/[^/]+\/?$/i.test(request.path))
@@ -251,7 +260,7 @@ export function createNotificationApp(
     response.json({ data: { membership } });
   }));
   app.use(createRbacRouter(dependencies.accounts, dependencies.audit, dependencies.privateRecordsStore,
-    dependencies.checkoutPayments, dependencies.notificationRepository));
+    dependencies.checkoutPayments, dependencies.notificationRepository, dependencies.chatAttachmentStorage));
   app.use(rejectRecipientOverrides);
 
   app.get(
@@ -862,6 +871,8 @@ export function createNotificationApp(
         const mealPhotoSharingRequired = request.route?.path === scheduledMealPhotoPath &&
           error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareMealPhotos";
         const chatSharingRequired = isSupportChatSharingRequired(user?.role, access?.permission, error);
+        const chatSharingError = request.route?.path === supportChatAttachmentFilePath
+          ? supportChatAttachmentSharingRequired : supportChatSharingRequired;
         void Promise.all([
           dependencies.audit?.denied(attempt, !dependencies.auditWriter),
           user && dependencies.auditWriter?.append({ actor: user,
@@ -877,7 +888,7 @@ export function createNotificationApp(
           } : mealPhotoSharingRequired ? {
             code: "meal-photo-sharing-required",
             error: "Enable Share meal photos in Privacy preferences to upload a meal photo.",
-          } : chatSharingRequired ? supportChatSharingRequired
+          } : chatSharingRequired ? chatSharingError
             : { code: "permission-denied", error: "You do not have permission to access this feature." });
         }).catch(() => {
           response.status(503).json({ code: "unavailable", error: "Authorization is temporarily unavailable. Try again." });
@@ -887,6 +898,11 @@ export function createNotificationApp(
       if (error instanceof SupportChatError) {
         if (error.retryAfterSeconds !== undefined) response.set("Retry-After", String(error.retryAfterSeconds));
         response.status(error.statusCode).json({ code: error.code, error: error.message });
+        return;
+      }
+      if (error instanceof SupportChatAttachmentError) {
+        const codes = { 400: "invalid-argument", 404: "not-found", 413: "payload-too-large", 503: "unavailable" };
+        response.status(error.status).json({ code: codes[error.status], error: error.message });
         return;
       }
       if (error instanceof AuditUnavailableError) {
@@ -902,6 +918,10 @@ export function createNotificationApp(
       }
       if (error instanceof AccountInputError) {
         response.status(400).json({ code: "invalid-argument", error: error.message });
+        return;
+      }
+      if (error instanceof QuickReplyError) {
+        response.status(error.statusCode).json({ code: error.code, error: error.message });
         return;
       }
       if (error instanceof ConsultationError) {
@@ -967,6 +987,16 @@ export function createNotificationApp(
       if (error instanceof ClientIntakeError) {
         response.status(error.statusCode).json({ error: error.message });
         return;
+      }
+      if (isObject(error) && request.route?.path === "/support-chat/:clientId/attachments") {
+        if (error.type === "entity.too.large") {
+          response.status(413).json({ code: "payload-too-large", error: "Chat attachments must be 5 MiB or smaller." });
+          return;
+        }
+        if (error.type === "encoding.unsupported") {
+          response.status(415).json({ code: "unsupported-encoding", error: "Send the attachment without compression." });
+          return;
+        }
       }
       if (isObject(error) && error.type === "entity.too.large") {
         response.status(413).json({

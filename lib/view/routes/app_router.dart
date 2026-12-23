@@ -43,6 +43,7 @@ import '../consultations/pages/consultation_details_page.dart';
 import '../consultations/pages/dietitian_consultation_agenda_page.dart';
 import '../client/pages/client_explore_page.dart';
 import '../client/pages/client_support_chat_page.dart';
+import '../client/pages/client_staff_support_page.dart';
 import '../client/pages/client_wellness_essentials_page.dart';
 import '../client/pages/client_workout_routine_page.dart';
 import '../client/pages/client_home_page.dart';
@@ -779,6 +780,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           builder: (_) => ClientTabScaffold(
             current: ClientTab.supportChat,
             child: ClientSupportChatPage(
+              clientId: ref.read(routeSessionProvider).requireValue!.uid,
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
+        name: AppRoutes.clientStaffSupportName,
+        path: AppRoutes.clientStaffSupport,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => ClientTabScaffold(
+            current: ClientTab.supportChat,
+            child: ClientStaffSupportPage(
               clientId: ref.read(routeSessionProvider).requireValue!.uid,
             ),
           ),

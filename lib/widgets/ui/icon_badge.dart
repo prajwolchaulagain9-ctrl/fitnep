@@ -18,7 +18,6 @@ class IconBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     // Keep explicit status tones intact. Colour recurring shortcuts by topic.
     final colors = tone != FitTone.brand
         ? fitToneColors(context, tone)
@@ -38,10 +37,7 @@ class IconBadge extends StatelessWidget {
             Icons.fact_check_outlined ||
             Icons.library_books_outlined ||
             Icons.inventory_2_outlined ||
-            Icons.menu_book_outlined => (
-              foreground: scheme.secondary,
-              background: scheme.secondaryContainer,
-            ),
+            Icons.menu_book_outlined => fitToneColors(context, FitTone.review),
             _ => fitToneColors(context, tone),
           };
     return ExcludeSemantics(
@@ -50,7 +46,7 @@ class IconBadge extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(
           color: colors.background,
-          borderRadius: BorderRadius.circular(size * .34),
+          borderRadius: AppRadius.badgeTile(size),
         ),
         child: Icon(icon, size: size * 0.55, color: colors.foreground),
       ),

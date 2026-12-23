@@ -5,7 +5,9 @@ import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/model/consultations/consultation.dart';
 import 'package:fitnep/model/notifications/notification_destination_record.dart';
 import 'package:fitnep/model/shared/nepal_time.dart';
+import 'package:fitnep/model/support_chat/support_chat_quick_reply.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/repo/follow_ups.dart';
 import 'package:fitnep/view/authorization/pages/assigned_clients_page.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/pages/profile_page.dart';
@@ -13,6 +15,7 @@ import 'package:fitnep/view/consultations/pages/dietitian_consultation_agenda_pa
 import 'package:fitnep/view/dietitian/pages/dietitian_client_page.dart';
 import 'package:fitnep/view/dietitian/pages/dietitian_home_page.dart';
 import 'package:fitnep/view/dietitian/widgets/dietitian_bottom_navigation.dart';
+import 'package:fitnep/view/follow_up_dashboard.dart';
 import 'package:fitnep/view/notifications/pages/notifications_page.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
@@ -26,6 +29,7 @@ import 'package:fitnep/viewmodel/authorization/account_session.dart';
 import 'package:fitnep/viewmodel/dietitian/dietitian_dashboard_summary.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
+import 'package:fitnep/viewmodel/support_chat/support_chat_quick_replies.dart';
 import 'package:fitnep/widgets/ui/fitnep_ui.dart';
 import 'package:fitnep/viewmodel/consultations/consultation_controller.dart';
 import 'package:flutter/material.dart';
@@ -41,7 +45,7 @@ void main() {
     Consultation item(String id, DateTime at, [String status = 'scheduled']) =>
         Consultation.fromJson(consultationJson(id, at, status: status));
 
-    test("Given dietitian work dates, when counts are made, then they count today and the Sunday-to-Saturday Nepal week", () {
+    test('counts today and the Sunday-to-Saturday Nepal week', () {
       // Wednesday 9 Dec 2026, 10:00 in Nepal.
       final now = nepalWallClockToUtc(DateTime(2026, 12, 9, 10));
       DateTime nepal(int day, int hour) =>
@@ -62,7 +66,7 @@ void main() {
       expect(summary.nextUpcoming?.id, 'later-today');
     });
 
-    test("Given a late-evening UTC time, when it is counted, then it counts on the next Nepal day", () {
+    test('a late-evening UTC time counts on the next Nepal day', () {
       // 19:00 UTC on 8 Dec is 00:45 on 9 Dec in Nepal.
       final now = nepalWallClockToUtc(DateTime(2026, 12, 9, 9));
       final summary = summarizeDietitianAgenda([
@@ -71,7 +75,7 @@ void main() {
       expect(summary.today.single.id, 'just-after-midnight');
     });
 
-    test("Given a dietitian display name with the Dt. title, when the greeting name is made, then it skips the title", () {
+    test('greeting name skips the Dt. title', () {
       expect(greetingName('Dt. Pratik Ojha'), 'Pratik');
       expect(greetingName('Anjana Gautam'), 'Anjana');
       expect(greetingName('  '), isNull);
@@ -79,7 +83,7 @@ void main() {
   });
 
   testWidgets(
-    "Given the dietitian workspace, when tabs open, then every page opens and Home never loads client lists",
+    'dietitian tabs open every page and home never loads client lists',
     (tester) async {
       final api = DietitianApi(
         consultations: [
@@ -148,7 +152,7 @@ void main() {
     final avatar = find.byKey(RoleDashboardAppBar.profileKey(prefix));
     final signOut = find.byKey(RoleDashboardAppBar.signOutKey(prefix));
 
-    testWidgets("Given the dietitian Home page, when it opens, then it has four tabs and sign-out in the top bar", (
+    testWidgets('Home has four tabs and sign-out in the top bar', (
       tester,
     ) async {
       await _pumpRouter(tester, DietitianApi(), AppRoutes.dietitianHome);
@@ -182,7 +186,7 @@ void main() {
       expect(find.byType(DietitianHomePage), findsOneWidget);
     });
 
-    testWidgets("Given unread notifications, when the bell shows, then it shows the unread count and opens Notifications", (
+    testWidgets('the bell shows the unread count and opens Notifications', (
       tester,
     ) async {
       final router = await _pumpRouter(
@@ -217,7 +221,7 @@ void main() {
       expect(find.byType(DietitianConsultationAgendaPage), findsOneWidget);
     });
 
-    testWidgets("Given no unread notifications, when the bell shows, then there is no badge and the tooltip is plain", (
+    testWidgets('no unread notifications: no badge, plain tooltip', (
       tester,
     ) async {
       await _pumpRouter(tester, DietitianApi(), AppRoutes.dietitianHome);
@@ -225,7 +229,8 @@ void main() {
       expect(find.byTooltip('Notifications'), findsOneWidget);
     });
 
-    testWidgets("Given the dietitian workspace, when the avatar is tapped, then Profile opens with Appearance and confirmed sign-out", (tester) async {
+    testWidgets('the avatar opens Profile with Appearance and confirmed '
+        'sign-out', (tester) async {
       final router = await _pumpRouter(
         tester,
         DietitianApi(),
@@ -282,7 +287,7 @@ void main() {
       expect(find.byType(ProfilePage), findsOneWidget);
     });
 
-    testWidgets("Given the dietitian workspace, when the user looks for former side-menu destinations, then every one is still reachable", (
+    testWidgets('every former side-menu destination is still reachable', (
       tester,
     ) async {
       // What the removed side menu offered a dietitian.
@@ -323,7 +328,50 @@ void main() {
     });
   });
 
-  testWidgets("Given staff or admin roles, when their workspace opens, then they keep their pages without dietitian tabs", (
+  testWidgets('dietitian Tools opens a private quick reply library', (
+    tester,
+  ) async {
+    final loadedFor = <String>[];
+    final api = DietitianApi();
+    await _pumpRouter(
+      tester,
+      api,
+      AppRoutes.dietitianHome,
+      loadQuickReplies: (uid) {
+        loadedFor.add(uid);
+        return const [
+          SupportChatQuickReply(
+            id: 'personal',
+            title: 'Consultation reminder',
+            text: 'Please confirm whether you can attend.',
+            revision: 1,
+          ),
+        ];
+      },
+    );
+    expect(loadedFor, isEmpty);
+    final tool = find.byKey(const Key('dietitian_home_quick_replies_shortcut'));
+    await tester.scrollUntilVisible(
+      tool,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: tool, matching: find.text('Quick replies')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Close quick replies'), findsOneWidget);
+    expect(loadedFor, ['dietitian-1']);
+    expect(find.text('Consultation reminder'), findsOneWidget);
+    expect(find.text('New reply'), findsOneWidget);
+    expect(
+      api.paths.where((path) => path.startsWith('support-chat/')),
+      isEmpty,
+    );
+  });
+
+  testWidgets('staff and admin keep their pages without dietitian tabs', (
     tester,
   ) async {
     await _pumpRouter(
@@ -345,7 +393,7 @@ void main() {
     expect(find.byType(DietitianBottomNavigation), findsNothing);
   });
 
-  testWidgets("Given a client overview, when it opens, then it shows the client and opens existing pages", (
+  testWidgets('client overview shows the client and opens existing pages', (
     tester,
   ) async {
     final api = DietitianApi();
@@ -394,7 +442,7 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets("Given dietitian screens in $mode at 320px and 2x text, when they open, then they fit the screen", (
+    testWidgets('dietitian screens fit 320px at 2x text ($mode)', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(320, 720);
@@ -464,7 +512,7 @@ void main() {
     String location(GoRouter router) =>
         router.routerDelegate.currentConfiguration.last.matchedLocation;
 
-    testWidgets("Given the dietitian dashboard, when it shows, then real figures, Your Tasks, and tools show in order", (tester) async {
+    testWidgets('real figures, Your Tasks and tools, in order', (tester) async {
       final api = DietitianApi(
         consultations: [
           consultationJson(
@@ -619,7 +667,7 @@ void main() {
       );
     });
 
-    testWidgets("Given each dietitian dashboard action, when it is used, then it opens its existing destination", (tester) async {
+    testWidgets('every action opens its existing destination', (tester) async {
       final cases = <(String, String)>[
         ('dietitian_home_assigned_tile', AppRoutes.assignedClients),
         ('dietitian_home_review_tile', AppRoutes.assignedClients),
@@ -674,9 +722,14 @@ void main() {
       );
     });
 
-    testWidgets("Given the agenda fails, when the error shows, then the shared error state shows and retries", (
+    testWidgets('a failed agenda shows the shared error state and retries', (
       tester,
     ) async {
+      // Keep both the follow-up card and the sections below it in view.
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final api = DietitianApi(
         failedAgendaLoads: 1,
         consultations: [
@@ -712,15 +765,15 @@ void main() {
       expect(find.text("Today's agenda"), findsNothing);
       await reveal(tester, byKey('dietitian_home_meal_library_shortcut'));
 
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('fit_error_retry')),
-        -200,
-        scrollable: scrollable(),
+      final retry = find.descendant(
+        of: error,
+        matching: find.byKey(const Key('fit_error_retry')),
       );
-      await tester.tap(find.byKey(const Key('fit_error_retry')));
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
       await tester.pumpAndSettle();
       expect(error, findsNothing);
-      await tester.fling(scrollable(), const Offset(0, 2000), 3000);
+      await tester.ensureVisible(byKey('dietitian_home_today_tile'));
       await tester.pumpAndSettle();
       expect(inToday('1'), findsOneWidget);
       expect(
@@ -734,7 +787,7 @@ void main() {
       );
     });
 
-    testWidgets("Given the agenda is loading, when Today opens, then Today waits for the agenda and Home shows no agenda list", (
+    testWidgets('Today waits for the agenda; Home shows no agenda list', (
       tester,
     ) async {
       final api = DietitianApi();
@@ -770,7 +823,7 @@ void main() {
       expect(api.paths, isEmpty);
     });
 
-    testWidgets("Given no consultations today, when Today opens, then it shows 0 and no agenda list", (
+    testWidgets('no consultations today shows 0 and no agenda list', (
       tester,
     ) async {
       await _pumpRouter(
@@ -799,7 +852,7 @@ void main() {
       expect(find.textContaining('Maya Gurung'), findsNothing);
     });
 
-    testWidgets("Given no open tasks, when Your Tasks opens, then it shows real zero counts", (tester) async {
+    testWidgets('Your Tasks shows real zero counts', (tester) async {
       await _pumpRouter(
         tester,
         DietitianApi(
@@ -830,9 +883,14 @@ void main() {
       }
     });
 
-    testWidgets("Given the agenda is shown, when the summary loads, then the summary loads on its own", (
+    testWidgets('the summary loads on its own while the agenda shows', (
       tester,
     ) async {
+      // Keep both the follow-up card and the sections below it in view.
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final api = DietitianApi(
         summaryGate: Completer<void>(),
         consultations: [
@@ -897,7 +955,7 @@ void main() {
       expect(byKey('dietitian_home_summary_error'), findsNothing);
     });
 
-    testWidgets("Given the summary fails, when the error shows, then Try again is offered and the agenda stays", (
+    testWidgets('a failed summary shows Try again and keeps the agenda', (
       tester,
     ) async {
       // A tall screen keeps Try again clear of the bottom tab bar.
@@ -983,7 +1041,7 @@ void main() {
       );
     });
 
-    testWidgets("Given the summary has loaded, when the user returns to Home, then the summary is not fetched again", (
+    testWidgets('the summary is not fetched again on return to Home', (
       tester,
     ) async {
       final api = DietitianApi();
@@ -1005,7 +1063,7 @@ void main() {
       );
     });
 
-    testWidgets("Given the dietitian Home page, when the user pulls to refresh, then the agenda and summary reload once", (
+    testWidgets('pull to refresh reloads the agenda and the summary once', (
       tester,
     ) async {
       final api = DietitianApi();
@@ -1046,7 +1104,7 @@ void main() {
       }
     });
 
-    testWidgets("Given loaded counts, when pull to refresh fails, then the earlier counts stay", (
+    testWidgets('a failed pull to refresh keeps the earlier counts', (
       tester,
     ) async {
       final api = DietitianApi();
@@ -1065,7 +1123,7 @@ void main() {
       expect(find.byType(SnackBar), findsOneWidget);
     });
 
-    testWidgets("Given the New messages card, when it shows, then it is a coming-soon card with no count", (
+    testWidgets('New messages is a coming-soon card with no count', (
       tester,
     ) async {
       final api = DietitianApi();
@@ -1102,13 +1160,14 @@ void main() {
       );
     });
 
-    testWidgets("Given Your Tasks in every state, when it lays out, then it keeps 24px gaps", (tester) async {
+    testWidgets('Your Tasks keeps 24px gaps in every state', (tester) async {
       tester.view.physicalSize = const Size(800, 2000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final now = DateTime.now();
       // What ends the content above Your Tasks in each state.
+      final followUps = find.byType(FollowUpDashboard);
       final states = <(String, DietitianApi, Finder)>[
         (
           'consultations today',
@@ -1118,23 +1177,15 @@ void main() {
               consultationJson('b', now.add(const Duration(minutes: 50))),
             ],
           ),
-          byKey('dietitian_home_stats'),
+          followUps,
         ),
-        (
-          'no consultations today',
-          DietitianApi(),
-          byKey('dietitian_home_stats'),
-        ),
+        ('no consultations today', DietitianApi(), followUps),
         (
           'agenda failed',
           DietitianApi(failedAgendaLoads: 1),
           byKey('dietitian_home_agenda_error'),
         ),
-        (
-          'summary failed',
-          DietitianApi(failedSummaryLoads: 1),
-          byKey('dietitian_home_summary_error'),
-        ),
+        ('summary failed', DietitianApi(failedSummaryLoads: 1), followUps),
       ];
       for (final (name, api, above) in states) {
         await _pumpRouter(tester, api, AppRoutes.dietitianHome);
@@ -1159,7 +1210,7 @@ void main() {
 
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
       for (final scale in [1.0, 2.0]) {
-        testWidgets("Given the dietitian page at ${scale}x text (${mode.name}), when it opens, then it fits 320px", (
+        testWidgets('fits 320px at ${scale}x text (${mode.name})', (
           tester,
         ) async {
           tester.view.physicalSize = const Size(320, 720);
@@ -1235,6 +1286,7 @@ Future<GoRouter> _pumpRouter(
   double textScale = 1,
   int? unread,
   bool settle = true,
+  List<SupportChatQuickReply> Function(String uid)? loadQuickReplies,
 }) async {
   final container = ProviderContainer(
     retry: (_, _) => null,
@@ -1255,6 +1307,11 @@ Future<GoRouter> _pumpRouter(
         (ref) => Stream.value(dietitianAccount(role)),
       ),
       authorizationRepositoryProvider.overrideWithValue(api),
+      if (loadQuickReplies != null)
+        supportChatQuickRepliesProvider.overrideWith(
+          (ref, uid) async => loadQuickReplies(uid),
+        ),
+      followUpsProvider.overrideWith((ref, uid) async => const []),
       notificationRepositoryProvider.overrideWithValue(NoNotifications()),
       notificationDestinationProvider.overrideWith(
         (ref, request) async => const NotificationDestinationRecord(

@@ -1,8 +1,12 @@
 import 'package:fitnep/model/shared/support_chat_text.dart';
 import 'package:fitnep/model/support_chat/support_chat_message.dart';
+import 'package:fitnep/model/support_chat/support_chat_quick_reply.dart';
 import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
+import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/staff/pages/staff_chat_page.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/viewmodel/support_chat/support_chat_quick_replies.dart';
+import 'package:fitnep/widgets/ui/fitnep_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,8 +17,140 @@ const _input = Key('staff_chat_input');
 const _send = Key('staff_chat_send');
 const _sendError = Key('staff_chat_send_error');
 
+Finder _inMessages(Finder finder) =>
+    find.descendant(of: find.byType(ListView), matching: finder);
+
 void main() {
-  testWidgets("Given staff chat replies, when the chat opens, then quick replies are grouped and the latest message shows", (
+  testWidgets('staff can use a starter reply before saving templates', (
+    tester,
+  ) async {
+    final server = FakeSupportChatServer();
+    await _open(tester, server);
+    await tester.tap(find.text('Quick replies'));
+    await tester.pumpAndSettle();
+    expect(find.text('Starter replies'), findsOneWidget);
+    expect(find.text('Manage replies'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ActionChip, 'Ask for an update'));
+    await tester.pumpAndSettle();
+    final input = tester.widget<TextField>(find.byKey(_input));
+    expect(input.controller!.text, 'How have things been going this week?');
+    expect(server.sent, isEmpty);
+    await tester.tap(find.byKey(_send));
+    await tester.pumpAndSettle();
+    expect(server.sent.single['text'], 'How have things been going this week?');
+  });
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets(
+      'inserts a quick reply into the existing draft in ${mode.name}',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 700);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final server = FakeSupportChatServer()
+          ..pages = {
+            null: ([chatText('question', 'How should I check in?')], null),
+          };
+        const firstReply = SupportChatQuickReply(
+          id: 'first',
+          title: 'Weekly check-in',
+          text: 'How was your week?',
+          revision: 1,
+        );
+        const fourthReply = SupportChatQuickReply(
+          id: 'fourth',
+          title: 'Meal update',
+          text: 'How have meals been going?',
+          revision: 1,
+        );
+        await _open(
+          tester,
+          server,
+          mode: mode,
+          textScale: 2,
+          quickReplies: [
+            firstReply,
+            const SupportChatQuickReply(
+              id: 'second',
+              title: 'Consultation',
+              text: 'Please confirm.',
+              revision: 1,
+            ),
+            const SupportChatQuickReply(
+              id: 'third',
+              title: 'Follow-up',
+              text: 'I will follow up.',
+              revision: 1,
+            ),
+            fourthReply,
+          ],
+        );
+        await tester.longPress(find.text('How should I check in?'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Reply'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Cancel reply'), findsOneWidget);
+
+        final input = find.byKey(_input);
+        final controller = tester.widget<TextField>(input).controller!;
+        await tester.enterText(input, 'Hi there');
+        controller.selection = const TextSelection(
+          baseOffset: 0,
+          extentOffset: 3,
+        );
+        await tester.pumpAndSettle();
+
+        Future<void> tap(Finder finder) async {
+          await tester.ensureVisible(finder);
+          await tester.tap(finder);
+          await tester.pumpAndSettle();
+        }
+
+        await tap(find.text('Quick replies'));
+        expect(find.byType(ActionChip), findsNWidgets(3));
+        expect(find.text('Meal update'), findsNothing);
+        if (mode == ThemeMode.light) {
+          await tap(find.widgetWithText(ActionChip, 'Weekly check-in'));
+        } else {
+          await tap(find.text('Browse all'));
+          final search = find.widgetWithText(TextField, 'Search by title');
+          await tester.enterText(search, ' MEAL ');
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(
+              of: find.byType(FitSheetBody),
+              matching: find.text('Weekly check-in'),
+            ),
+            findsNothing,
+          );
+          await tap(find.text('Meal update'));
+        }
+        final inserted = mode == ThemeMode.light
+            ? firstReply.text
+            : fourthReply.text;
+        expect(controller.text, 'Hi $inserted there');
+        final caret = controller.selection.extentOffset;
+        expect(caret, 'Hi $inserted'.length);
+        expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
+        expect(find.byTooltip('Cancel reply'), findsOneWidget);
+        expect(server.sent, isEmpty);
+        const detail = ' Please add a meal photo.';
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: controller.text.replaceRange(caret, caret, detail),
+            selection: TextSelection.collapsed(offset: caret + detail.length),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tap(find.byKey(_send));
+        expect(server.sent.single['text'], 'Hi $inserted$detail there');
+        expect(server.sent.single['reply_to_message_id'], 'question');
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('groups quick replies and returns to the latest message', (
     tester,
   ) async {
     final server = FakeSupportChatServer()
@@ -26,7 +162,7 @@ void main() {
       };
     await _open(tester, server);
     expect(find.text('Reply 29'), findsOneWidget);
-    expect(find.textContaining('Asha Sharma ·'), findsNothing);
+    expect(_inMessages(find.text('Asha Sharma')), findsNothing);
     await tester.drag(find.byType(ListView), const Offset(0, 480));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Jump to latest message'));
@@ -35,7 +171,7 @@ void main() {
     expect(find.byTooltip('Jump to latest message'), findsNothing);
   });
 
-  testWidgets("Given staff chat messages, when the chat shows, then server order, each sender, and older messages show", (
+  testWidgets('shows the server order, each sender and older messages', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(420, 1400);
@@ -66,9 +202,10 @@ void main() {
     expect(y('Is tea allowed?'), lessThan(y('Yes, without sugar.')));
     expect(y('Yes, without sugar.'), lessThan(y('Keep it up.')));
     expect(y('Keep it up.'), lessThan(y('View meal photo')));
-    expect(find.textContaining('Asha Sharma ·'), findsNWidgets(2));
-    expect(find.textContaining('Mina · Staff ·'), findsOneWidget);
-    expect(find.textContaining('You ·'), findsOneWidget);
+    expect(_inMessages(find.text('Asha Sharma')), findsOneWidget);
+    expect(find.textContaining('Asha Sharma ·'), findsOneWidget);
+    expect(find.text('Mina · Staff'), findsOneWidget);
+    expect(find.byTooltip('Sent'), findsOneWidget);
 
     await tester.tap(find.text('Load older messages'));
     await tester.pumpAndSettle();
@@ -76,17 +213,21 @@ void main() {
     expect(find.text('Load older messages'), findsNothing);
     expect(server.requests.map((request) => request.path).toSet(), {
       'support-chat/asha/messages',
+      'support-chat/asha/receipts',
     });
-    expect(server.requests.last.queryParameters['before'], 'cursor-1');
+    final lastHistory = server.requests.lastWhere(
+      (r) => r.path.endsWith('/messages'),
+    );
+    expect(lastHistory.queryParameters['before'], 'cursor-1');
   });
 
-  testWidgets("Given staff chat, when the user sends a reply, then it sends once and shows", (tester) async {
+  testWidgets('sends a reply once and shows it', (tester) async {
     final server = FakeSupportChatServer();
     await _open(tester, server);
     expect(find.byKey(const Key('staff_chat_empty')), findsOneWidget);
     // The client can now read replies, so nothing says otherwise.
     expect(find.textContaining('cannot open Support Chat'), findsNothing);
-    expect(tester.widget<IconButton>(find.byKey(_send)).onPressed, isNull);
+    expect(find.byTooltip('Record voice message'), findsOneWidget);
 
     await _reply(tester, '  Good morning  ');
     expect(server.sent, hasLength(1));
@@ -96,10 +237,10 @@ void main() {
       matches(RegExp(r'^[A-Za-z0-9_-]{16,128}$')),
     );
     expect(find.text('Good morning'), findsOneWidget);
-    expect(tester.widget<IconButton>(find.byKey(_send)).onPressed, isNull);
+    expect(find.byTooltip('Record voice message'), findsOneWidget);
   });
 
-  testWidgets("Given an unconfirmed reply, when it is retried, then it is kept and retried with the same ID", (
+  testWidgets('keeps an unconfirmed reply and retries it with the same ID', (
     tester,
   ) async {
     final server = FakeSupportChatServer()..sendStatus = 503;
@@ -121,7 +262,7 @@ void main() {
     expect(server.sent[2]['request_id'], isNot(server.sent[0]['request_id']));
   });
 
-  testWidgets("Given a sent reply, when the reload fails, then the reply stays visible", (
+  testWidgets('a sent reply stays visible when the reload fails', (
     tester,
   ) async {
     final server = FakeSupportChatServer();
@@ -132,7 +273,7 @@ void main() {
     expect(find.byKey(_sendError), findsNothing);
   });
 
-  testWidgets("Given a locked chat, when it opens, then it has no messages or reply box", (tester) async {
+  testWidgets('a locked chat has no messages or reply box', (tester) async {
     await _open(
       tester,
       FakeSupportChatServer()
@@ -143,7 +284,7 @@ void main() {
     expect(find.byKey(_input), findsNothing);
   });
 
-  testWidgets("Given the user loses access, when the chat checks access, then messages already on screen are hidden", (tester) async {
+  testWidgets('losing access hides messages already on screen', (tester) async {
     final server = FakeSupportChatServer()
       ..pages = {
         null: ([chatText('m1', 'Private')], null),
@@ -165,8 +306,37 @@ void main() {
     );
   });
 
+  testWidgets(
+    'a refresh removes a hidden meal-photo quote and keeps the draft',
+    (tester) async {
+      final server = FakeSupportChatServer()
+        ..pages = {
+          null: ([chatPhoto('photo-1'), chatText('m1', 'Client update')], null),
+        };
+      await _open(tester, server);
+      await tester.drag(find.text('View meal photo'), const Offset(180, 0));
+      await tester.pumpAndSettle();
+      final quote = find.byKey(const Key('staff_chat_reply_draft'));
+      expect(quote, findsOneWidget);
+
+      await tester.enterText(find.byKey(_input), 'I can help with that');
+      server.pages[null] = ([chatText('m1', 'Client update')], null);
+      await tester.tap(find.byTooltip('Refresh chat'));
+      await tester.pumpAndSettle();
+      expect(quote, findsNothing);
+      expect(find.text('View meal photo'), findsNothing);
+      expect(find.text('I can help with that'), findsOneWidget);
+
+      await tester.tap(find.byKey(_send));
+      await tester.pumpAndSettle();
+      expect(server.sent.single['text'], 'I can help with that');
+      expect(server.sent.single['reply_to_message_id'], isNull);
+    },
+  );
+
   for (final status in [403, 500]) {
-    testWidgets("Given the app returns to the foreground ($status), when access is checked, then messages are hidden unless access is confirmed", (tester) async {
+    testWidgets('returning to the app hides messages unless access is '
+        'confirmed ($status)', (tester) async {
       final server = FakeSupportChatServer()
         ..pages = {
           null: ([chatText('m1', 'Private')], null),
@@ -189,7 +359,7 @@ void main() {
     });
   }
 
-  testWidgets("Given the user is sending a message, when access is lost, then the chat is hidden", (tester) async {
+  testWidgets('losing access while sending hides the chat', (tester) async {
     final server = FakeSupportChatServer()
       ..pages = {
         null: ([chatText('m1', 'Private')], null),
@@ -202,13 +372,13 @@ void main() {
     expect(find.byKey(_input), findsNothing);
   });
 
-  testWidgets("Given the staff role, when the chat shows, then staff see no client-only controls", (tester) async {
+  testWidgets('staff see no client-only controls', (tester) async {
     await _open(tester, FakeSupportChatServer());
     expect(find.byKey(const Key('client_chat_emergency')), findsNothing);
     expect(find.byTooltip('Add a meal photo'), findsNothing);
   });
 
-  test("Given a message without text or photo details, when it is sent, then it is refused", () {
+  test('a message without text or photo details is refused', () {
     expect(
       () => SupportChatMessage.fromJson({
         ...chatText('m1', 'x'),
@@ -219,7 +389,7 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets("Given staff chat at 320 px and 2x text, ${mode.name}, when it opens, then it fits the screen", (tester) async {
+    testWidgets('fits 320 px at 2x text, ${mode.name}', (tester) async {
       tester.view.physicalSize = const Size(320, 640);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -237,7 +407,10 @@ void main() {
         textScale: 2,
       );
       expect(tester.takeException(), isNull);
-      expect(find.byKey(_send).hitTestable(), findsOneWidget);
+      expect(
+        find.byTooltip('Record voice message').hitTestable(),
+        findsOneWidget,
+      );
     });
   }
 }
@@ -254,11 +427,25 @@ Future<void> _open(
   FakeSupportChatServer server, {
   ThemeMode mode = ThemeMode.light,
   double textScale = 1,
+  List<SupportChatQuickReply> quickReplies = const [],
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         supportChatRepositoryProvider.overrideWithValue(server.repository),
+        routeSessionProvider.overrideWith(
+          (ref) async => (
+            uid: 'staff-1',
+            role: FitNepRole.staff,
+            auditRead: false,
+            paymentsVerify: false,
+            plansReview: false,
+          ),
+        ),
+        supportChatQuickRepliesProvider.overrideWith((ref, uid) async {
+          expect(uid, 'staff-1');
+          return quickReplies;
+        }),
       ],
       child: MaterialApp(
         theme: AppTheme.light,

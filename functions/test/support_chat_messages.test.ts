@@ -9,7 +9,7 @@ import {
   supportChatRateLimit,
   parseMessageRequestId, parseMessageText, parseSendMessageInput, supportChatMessageId, supportChatMessageKind,
   toSupportChatMessage, mealPhotoMessageRecord, mealPhotoMessageType, supportChatPhotoMessageId,
-  toSupportChatPhotoMessage, toSupportChatTimelineMessage,
+  toSupportChatPhotoMessage, toSupportChatTimelineMessage, publicSupportChatMessage,
 } from "../src/support_chat_messages";
 
 const refused = (value: unknown, message: string) =>
@@ -299,6 +299,53 @@ describe("Support Chat history query (B4 step 5)", () => {
     for (const query of [{ after: "3" }, { cursor: "3" }, { before: "3", order: "asc" }, ["before"]]) {
       refused(query, historyQueryErrors.keys);
     }
+  });
+
+  it("includes attachments only when explicitly requested", () => {
+    assert.deepEqual(parseHistoryQuery({ include_attachments: "true" }), { limit: 50, includeAttachments: true });
+    for (const value of ["false", "1", ["true"]]) {
+      refused({ include_attachments: value }, historyQueryErrors.attachments);
+    }
+  });
+});
+
+describe("Support Chat attachment messages", () => {
+  const attachment = { file_name: "Care notes.pdf", content_type: "application/pdf", size_bytes: 510 };
+  const stored = {
+    kind: supportChatMessageKind, client_id: "client-1", type: "attachment", sequence: 3,
+    sender_id: "staff-1", sender_role: "staff", sender_name: "Hari",
+    created_at: Timestamp.fromMillis(Date.parse("2026-12-15T06:00:00Z")),
+    attachment: { ...attachment, storage_key: "internal-reference" },
+  };
+
+  it("projects only file metadata and the message envelope", () => {
+    const message = toSupportChatTimelineMessage("message-3", "client-1", stored);
+    assert(message);
+    assert.deepEqual(publicSupportChatMessage(message), {
+      id: "message-3", type: "attachment", sender_id: "staff-1", sender_role: "staff",
+      sender_name: "Hari", created_at: "2026-12-15T06:00:00.000Z", attachment,
+    });
+    assert.equal(toSupportChatTimelineMessage("message-3", "client-1", {
+      ...stored, sender_id: "client-1", sender_role: "client",
+      attachment: { file_name: "Photo.png", content_type: "image/png", size_bytes: 45 },
+    })?.type, "attachment");
+  });
+
+  it("rejects invalid metadata and mismatched clients or senders", () => {
+    for (const change of [
+      { file_name: "../notes.pdf" }, { file_name: "dir\\notes.pdf" }, { file_name: " " },
+      { content_type: "text/html" }, { size_bytes: 0 }, { size_bytes: 1.5 },
+    ]) {
+      assert.equal(toSupportChatTimelineMessage("message-3", "client-1", {
+        ...stored, attachment: { ...attachment, ...change },
+      }), null, JSON.stringify(change));
+    }
+    assert.equal(toSupportChatTimelineMessage("message-3", "other", stored), null);
+    assert.equal(toSupportChatTimelineMessage("message-3", "client-1", { ...stored, sender_role: "client" }), null);
+    const { type: _type, ...untyped } = stored;
+    assert.equal(toSupportChatTimelineMessage("message-3", "client-1", {
+      ...untyped, text: "Looks like legacy text", request_fingerprint: messageFingerprint("Looks like legacy text"),
+    }), null);
   });
 });
 

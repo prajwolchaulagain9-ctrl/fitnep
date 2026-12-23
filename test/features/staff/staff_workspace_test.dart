@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/view/shared/top_back_button.dart';
 import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
@@ -11,6 +12,9 @@ import 'package:fitnep/model/packages/payment_models.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/notifications/notification_repository.dart';
 import 'package:fitnep/repo/packages/package_repository.dart';
+import 'package:fitnep/repo/shared/api_client.dart';
+import 'package:fitnep/repo/support_chat/support_chat_quick_reply_repository.dart';
+import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
 import 'package:fitnep/view/admin/pages/audit_log_page.dart';
 import 'package:fitnep/view/authentication/pages/change_staff_password_page.dart';
 import 'package:fitnep/view/authorization/pages/assigned_clients_page.dart';
@@ -42,6 +46,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../support/offline_hosted_session.dart';
+import '../../support/support_chat_server.dart';
 import '../admin/admin_fakes.dart' show pendingPayment;
 
 const _denied = 'You do not have permission to access this feature.';
@@ -64,7 +69,7 @@ const _adminOnlyRoutes = [
 
 void main() {
   group('staff tabs and permissions', () {
-    test("Given the staff workspace, when the bar shows, then it has exactly Home, Clients, Plans, Chat, and Shifts", () {
+    test('the bar has exactly Home, Clients, Plans, Chat and Shifts', () {
       expect(StaffTab.values.map((tab) => tab.label), [
         'Home',
         'Clients',
@@ -74,7 +79,7 @@ void main() {
       ]);
     });
 
-    test("Given staff permissions, when the workspace opens, then the workspace does not widen them", () {
+    test('staff permissions are not widened by the workspace', () {
       final adminOnly = FitNepPermissions.byRole[FitNepRole.admin]!.difference(
         FitNepPermissions.byRole[FitNepRole.staff]!,
       );
@@ -94,7 +99,7 @@ void main() {
       }
     });
 
-    test("Given a non-staff user, when they open staff workspace pages, then the pages are for staff only", () {
+    test('staff workspace pages are for staff only', () {
       for (final path in [
         AppRoutes.staffHome,
         AppRoutes.staffPlans,
@@ -116,7 +121,7 @@ void main() {
       }
     });
 
-    test("Given the staff workspace, when the user looks for staff menu destinations, then every one is reachable without the side menu", () {
+    test('every staff menu destination is reachable without the side menu', () {
       final reachable = {
         for (final tab in StaffTab.values) tab.path,
         AppRoutes.notifications, // Bell.
@@ -142,7 +147,7 @@ void main() {
 
     for (final payments in [false, true]) {
       for (final audit in [false, true]) {
-        testWidgets("Given payments $payments and audit $audit, when the staff workspace opens, then tabs, tools, and routes match them", (
+        testWidgets('payments $payments, audit $audit: tabs, tools, routes', (
           tester,
         ) async {
           final harness = await _StaffHarness.open(
@@ -203,7 +208,7 @@ void main() {
       }
     }
 
-    testWidgets("Given a reviewer, when they open Home or Plans, then they reach plan reviews", (
+    testWidgets('reviewers reach plan reviews from Home and Plans', (
       tester,
     ) async {
       final harness = await _StaffHarness.open(tester, reviews: true);
@@ -228,7 +233,7 @@ void main() {
     });
   });
 
-  testWidgets("Given an open audit log, when audit access is revoked, then the audit log closes", (tester) async {
+  testWidgets('revoking audit access closes an open audit log', (tester) async {
     final harness = await _StaffHarness.open(tester, audit: true);
     final shortcut = find.byKey(
       const ValueKey('staff_home_shortcut_${AppRoutes.auditLog}'),
@@ -257,7 +262,7 @@ void main() {
 
   group('top bar', () {
     for (final (count, shown) in [(0, null), (3, '3'), (120, '99+')]) {
-      testWidgets("Given the bell with $count unread, when the staff workspace opens, then the bell shows the count", (tester) async {
+      testWidgets('bell with $count unread', (tester) async {
         final harness = await _StaffHarness.open(tester, unread: count);
         if (shown == null) {
           expect(find.byKey(_badge), findsNothing);
@@ -285,7 +290,7 @@ void main() {
       });
     }
 
-    testWidgets("Given the staff workspace, when the bell and avatar are tapped, then they open their pages with no tab selected", (
+    testWidgets('the bell and avatar open their pages with no tab selected', (
       tester,
     ) async {
       await _StaffHarness.open(tester);
@@ -313,7 +318,7 @@ void main() {
   });
 
   group('Home summary', () {
-    testWidgets("Given no source for figures, when the staff page opens, then it shows no figures and loads no client data", (
+    testWidgets('shows no figures without a source and loads no client data', (
       tester,
     ) async {
       final harness = await _StaffHarness.open(
@@ -355,7 +360,7 @@ void main() {
       ('staff_home_plans_tile', StaffPlansPage),
       ('staff_home_shift_tile', StaffShiftsPage),
     ]) {
-      testWidgets("Given the $key tab, when it is tapped, then it opens", (tester) async {
+      testWidgets('$key opens its tab', (tester) async {
         await _StaffHarness.open(tester);
         await tester.ensureVisible(find.byKey(Key(key)));
         await tester.pumpAndSettle();
@@ -367,7 +372,7 @@ void main() {
   });
 
   group('navigation', () {
-    testWidgets("Given each staff tab, when it is opened, then it opens its page inside the staff workspace", (
+    testWidgets('every tab opens its page inside the staff workspace', (
       tester,
     ) async {
       await _StaffHarness.open(tester);
@@ -393,7 +398,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets("Given the Plans tab, when it loads, then it lists clients by page and opens one client's plans", (
+    testWidgets('Plans lists clients by page and opens one client’s plans', (
       tester,
     ) async {
       final harness = await _StaffHarness.open(tester);
@@ -426,7 +431,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets("Given the chat directory, when the user filters or clears the search, then it filters locally and clears the search", (
+    testWidgets('chat directory filters locally and clears the search', (
       tester,
     ) async {
       final harness = await _StaffHarness.open(tester);
@@ -448,7 +453,303 @@ void main() {
       );
     });
 
-    testWidgets("Given the client list fails, when the error shows, then it can be tried again", (tester) async {
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets(
+        'chat inbox shows recent previews and swipe actions in ${mode.name}',
+        (tester) async {
+          tester.view.physicalSize = const Size(320, 640);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+
+          final now = DateTime.now();
+          final server = FakeSupportChatServer()
+            ..inboxSummaries = [
+              {
+                'client_id': 'asha',
+                'unread_count': 0,
+                'latest': {
+                  'preview': 'Thanks for checking in',
+                  'sender_role': 'staff',
+                  'created_at': DateTime(
+                    now.year,
+                    now.month,
+                    now.day - 1,
+                    12,
+                  ).toIso8601String(),
+                },
+              },
+              {
+                'client_id': 'bina',
+                'unread_count': 3,
+                'latest': {
+                  'preview': 'I have a meal question',
+                  'sender_role': 'client',
+                  'created_at': now.toIso8601String(),
+                },
+              },
+            ];
+          final harness = await _StaffHarness.open(
+            tester,
+            mode: mode,
+            textScale: 2,
+            inbox: server,
+          );
+          harness.api.clientPages = const [
+            ['Asha', 'Bina'],
+          ];
+          harness.router.go(AppRoutes.staffChat);
+          await tester.pumpAndSettle();
+
+          final bina = find.byKey(StaffClientDirectoryPage.clientKey('bina'));
+          final asha = find.byKey(StaffClientDirectoryPage.clientKey('asha'));
+          expect(
+            tester.getTopLeft(bina).dy,
+            lessThan(tester.getTopLeft(asha).dy),
+          );
+          expect(find.text('I have a meal question'), findsOneWidget);
+          expect(find.text('Staff: Thanks for checking in'), findsOneWidget);
+          expect(find.text('Yesterday'), findsOneWidget);
+          expect(find.text('3'), findsOneWidget);
+          expect(find.text('bina@example.test'), findsNothing);
+          expect(server.historyReads, 0);
+          expect(server.requests.single.path, 'support-chat/unread');
+
+          await tester.drag(bina, const Offset(-200, 0));
+          await tester.pumpAndSettle();
+          expect(find.text('Follow-up').hitTestable(), findsOneWidget);
+          await tester.drag(bina, const Offset(200, 0));
+          await tester.pumpAndSettle();
+          await tester.longPress(find.text('Bina'));
+          await tester.pumpAndSettle();
+          expect(find.text('Open conversation').hitTestable(), findsOneWidget);
+          expect(find.text('Latest from client').hitTestable(), findsOneWidget);
+          expect(server.historyReads, 0);
+          final records = find.widgetWithText(
+            FitSettingsTile,
+            'Client records',
+          );
+          await tester.ensureVisible(records);
+          await tester.pumpAndSettle();
+          expect(records.hitTestable(), findsOneWidget);
+          final followUp = find.text('Create follow-up');
+          await tester.ensureVisible(followUp);
+          await tester.pumpAndSettle();
+          expect(followUp.hitTestable(), findsOneWidget);
+
+          final openConversation = find.text('Open conversation');
+          await tester.ensureVisible(openConversation);
+          await tester.pumpAndSettle();
+          await tester.tap(openConversation);
+          await tester.pumpAndSettle();
+          expect(find.byType(StaffChatThreadPage), findsOneWidget);
+          expect(server.historyReads, 1);
+
+          server.inboxSummaries!.last['unread_count'] = 0;
+          harness.router.pop();
+          await tester.pumpAndSettle();
+          expect(find.byType(StaffChatPage), findsOneWidget);
+          expect(find.text('I have a meal question'), findsOneWidget);
+          expect(find.text('3'), findsNothing);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets(
+        'manages quick replies from the Chat toolbar in ${mode.name}',
+        (tester) async {
+          tester.view.physicalSize = const Size(320, 640);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final api = _QuickRepliesApi();
+          final harness = await _StaffHarness.open(
+            tester,
+            mode: mode,
+            textScale: 2,
+            quickReplies: api.repository,
+          );
+          harness.router.go(AppRoutes.staffChat);
+          await tester.pumpAndSettle();
+
+          Future<void> tap(Finder target) async {
+            await tester.ensureVisible(target);
+            await tester.tap(target);
+            await tester.pumpAndSettle();
+          }
+
+          await tap(find.byTooltip('Quick replies'));
+          expect(find.text('No quick replies yet'), findsOneWidget);
+          await tap(find.text('New reply'));
+          final title = find.byType(TextFormField).first;
+          final text = find.byType(TextFormField).last;
+          await tester.enterText(title, 'Weekly check-in');
+          await tester.enterText(text, 'How did meals go this week? 👋');
+          tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+          await tester.pumpAndSettle();
+          await tap(find.text('Save reply'));
+          expect(
+            find.textContaining('temporarily unavailable'),
+            findsOneWidget,
+          );
+          expect(
+            tester.widget<TextFormField>(text).controller!.text,
+            contains('👋'),
+          );
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+          await tap(find.text('Save reply'));
+          expect(api.createIds, hasLength(2));
+          expect(api.createIds.first, api.createIds.last);
+          expect(find.text('Weekly check-in'), findsOneWidget);
+
+          final search = find.widgetWithText(TextField, 'Search by title');
+          await tester.enterText(search, 'meals');
+          await tester.pumpAndSettle();
+          expect(find.text('No matching replies'), findsOneWidget);
+          await tester.enterText(search, '  WEEKLY ');
+          await tester.pumpAndSettle();
+          await tester.longPress(find.text('Weekly check-in'));
+          await tester.pumpAndSettle();
+          expect(find.text('Reply actions'), findsOneWidget);
+          expect(
+            find.widgetWithText(FitSettingsTile, 'Edit reply'),
+            findsOneWidget,
+          );
+          expect(
+            find.widgetWithText(FitSettingsTile, 'Delete reply'),
+            findsOneWidget,
+          );
+          await tap(find.text('Edit reply'));
+          await tester.enterText(title, 'Weekly update');
+          await tap(find.text('Save reply'));
+          expect(find.text('Weekly update'), findsOneWidget);
+          expect(api.writes.last, {
+            'title': 'Weekly update',
+            'text': 'How did meals go this week? 👋',
+            'revision': 1,
+          });
+
+          await tap(find.byTooltip('Reply actions'));
+          await tap(find.text('Delete reply'));
+          await tap(find.text('Cancel'));
+          expect(api.writes, hasLength(3));
+          await tester.drag(find.text('Weekly update'), const Offset(-150, 0));
+          await tester.pumpAndSettle();
+          final swipeDelete = find
+              .byTooltip('Delete saved reply')
+              .hitTestable();
+          expect(
+            find.byTooltip('Edit saved reply').hitTestable(),
+            findsOneWidget,
+          );
+          await tap(swipeDelete);
+          await tap(find.widgetWithText(FilledButton, 'Delete'));
+          expect(api.writes.last, {'revision': 2});
+          expect(find.text('No quick replies yet'), findsOneWidget);
+          await tap(find.byTooltip('Close quick replies'));
+          expect(find.byType(StaffChatPage), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets('refresh keeps loaded inbox pages and waits for previews', (
+      tester,
+    ) async {
+      final server = FakeSupportChatServer();
+      Map<String, dynamic> summary(String preview, int unread) => {
+        'client_id': 'bina',
+        'unread_count': unread,
+        'latest': {
+          'preview': preview,
+          'sender_role': 'client',
+          'created_at': DateTime.now().toIso8601String(),
+        },
+      };
+      server.inboxSummaries = [summary('Previous message', 1)];
+      final harness = await _StaffHarness.open(tester, inbox: server);
+      harness.api.clientPages = const [
+        ['Asha'],
+        ['Bina'],
+      ];
+      harness.router.go(AppRoutes.staffChat);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Load more clients'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Bina');
+      await tester.pumpAndSettle();
+      final before = tester.getTopLeft(
+        find.byKey(StaffClientDirectoryPage.clientKey('bina')),
+      );
+
+      final directory = harness.api.holdNextClientPage = Completer<void>();
+      final inbox = server.holdNextInbox = Completer<void>();
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pump();
+      final refreshIndicator = tester.widget<RefreshIndicator>(
+        find.byType(RefreshIndicator),
+      );
+      final joinedRefresh = refreshIndicator.onRefresh();
+      final requestCount = server.requests.length;
+      expect(find.text('Previous message'), findsOneWidget);
+      expect(find.text('Loading your clients'), findsNothing);
+      expect(
+        tester.getTopLeft(
+          find.byKey(StaffClientDirectoryPage.clientKey('bina')),
+        ),
+        before,
+      );
+      expect(find.bySemanticsLabel('Refreshing'), findsOneWidget);
+
+      directory.complete();
+      for (
+        var frame = 0;
+        frame < 10 && server.requests.length == requestCount;
+        frame++
+      ) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(server.requests.length, requestCount + 1);
+      expect(find.bySemanticsLabel('Refreshing'), findsOneWidget);
+      expect(find.text('Previous message'), findsOneWidget);
+      expect(find.text('Asha'), findsNothing);
+
+      server.inboxSummaries = [summary('New message', 2)];
+      inbox.complete();
+      await tester.pumpAndSettle();
+      await joinedRefresh;
+      expect(find.bySemanticsLabel('Refreshing'), findsNothing);
+      expect(find.text('New message'), findsOneWidget);
+      expect(find.text('Asha'), findsNothing);
+      expect(
+        tester.getTopLeft(
+          find.byKey(StaffClientDirectoryPage.clientKey('bina')),
+        ),
+        before,
+      );
+
+      server.inboxStatus = 503;
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bina'), findsWidgets);
+      expect(find.text('New message'), findsNothing);
+      expect(
+        find.textContaining('Chat previews are unavailable'),
+        findsOneWidget,
+      );
+
+      server.inboxStatus = 200;
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.text('New message'), findsOneWidget);
+      expect(
+        find.textContaining('Chat previews are unavailable'),
+        findsNothing,
+      );
+    });
+
+    testWidgets('a failed client list can be tried again', (tester) async {
       final harness = await _StaffHarness.open(tester);
       harness.api.clientsError = StateError('');
       harness.router.go(AppRoutes.staffChat);
@@ -464,7 +765,7 @@ void main() {
       expect(find.text('Asha'), findsOneWidget);
     });
 
-    testWidgets("Given the Shifts tab, when it opens, then it says shift data is not available and invents none", (
+    testWidgets('Shifts says shift data is not available and invents none', (
       tester,
     ) async {
       final harness = await _StaffHarness.open(tester);
@@ -489,7 +790,7 @@ void main() {
       expect(harness.api.paths, hasLength(before));
     });
 
-    testWidgets("Given the staff dashboard is scrolled down, when the user taps Home again, then the dashboard scrolls to the top", (
+    testWidgets('tapping Home again scrolls the dashboard to the top', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(360, 560);
@@ -519,7 +820,7 @@ void main() {
       );
     });
 
-    testWidgets("Given the staff workspace, when the user signs out, then sign-out is in Profile and asks for confirmation", (
+    testWidgets('signing out is in Profile and asks for confirmation', (
       tester,
     ) async {
       await _StaffHarness.open(tester);
@@ -557,7 +858,7 @@ void main() {
       expect(find.byType(ProfilePage), findsOneWidget);
     });
 
-    testWidgets("Given a required password change, when the staff workspace opens, then no staff tabs show", (
+    testWidgets('a required password change shows no staff tabs', (
       tester,
     ) async {
       final harness = await _StaffHarness.open(tester, passwordChange: true);
@@ -575,7 +876,7 @@ void main() {
 
   group('responsive layout', () {
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets("Given the staff workspace at 320 px and 2x text, ${mode.name}, when it opens, then it fits the screen", (tester) async {
+      testWidgets('320 px at 2x text, ${mode.name}', (tester) async {
         tester.view.physicalSize = const Size(320, 640);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
@@ -663,6 +964,8 @@ class _StaffHarness {
     bool passwordChange = false,
     ThemeMode mode = ThemeMode.light,
     double textScale = 1,
+    FakeSupportChatServer? inbox,
+    SupportChatQuickReplyRepository? quickReplies,
   }) async {
     final api = _StaffApi(payments: payments, audit: audit, reviews: reviews);
     final accounts = StreamController<FitNepAccount?>();
@@ -686,6 +989,12 @@ class _StaffHarness {
         }),
         accountSessionProvider.overrideWith((ref) => accounts.stream),
         authorizationRepositoryProvider.overrideWithValue(api),
+        if (inbox != null)
+          supportChatRepositoryProvider.overrideWithValue(inbox.repository),
+        if (quickReplies != null)
+          supportChatQuickReplyRepositoryProvider.overrideWithValue(
+            quickReplies,
+          ),
         notificationRepositoryProvider.overrideWithValue(notifications),
         paymentReviewQueueProvider.overrideWith((ref, status) async {
           harness.paymentLoads++;
@@ -731,6 +1040,73 @@ class _StaffHarness {
   }
 }
 
+class _QuickRepliesApi extends Interceptor {
+  Map<String, Object?>? _reply;
+  final writes = <Map>[];
+  final createIds = <Object?>[];
+
+  SupportChatQuickReplyRepository get repository =>
+      SupportChatQuickReplyRepository(
+        Dio(BaseOptions(baseUrl: 'https://api.example.test/'))
+          ..interceptors.add(this),
+      );
+
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    const path = 'support-chat-quick-replies';
+    final id = 'a' * 64;
+    expect(options.extra[ApiClient.expectedAccountUid], 'staff-1');
+    void answer(Map<String, Object?> data) => handler.resolve(
+      Response(requestOptions: options, data: {'data': data}),
+    );
+
+    if (options.method == 'GET') {
+      expect(options.path, path);
+      answer({
+        'quick_replies': [?_reply],
+      });
+      return;
+    }
+    final body = options.data as Map;
+    writes.add(body);
+    switch ((options.method, options.path)) {
+      case ('POST', path):
+        createIds.add(body['request_id']);
+        if (createIds.length == 1) {
+          handler.reject(
+            DioException.badResponse(
+              statusCode: 503,
+              requestOptions: options,
+              response: Response(requestOptions: options, statusCode: 503),
+            ),
+          );
+          return;
+        }
+        _reply = {
+          'id': id,
+          'title': body['title'],
+          'text': body['text'],
+          'revision': 1,
+        };
+        answer({'quick_reply': _reply});
+      case ('PATCH', final endpoint) when endpoint == '$path/$id':
+        _reply = {
+          ..._reply!,
+          ...Map<String, Object?>.from(body),
+          'revision': 2,
+        };
+        answer({'quick_reply': _reply});
+      case ('POST', final endpoint) when endpoint == '$path/$id/delete':
+        _reply = null;
+        answer({'deleted': true});
+      default:
+        fail(
+          'Unexpected quick reply request: ${options.method} ${options.path}',
+        );
+    }
+  }
+}
+
 class _Identity extends Fake implements User {
   @override
   String get uid => 'staff-1';
@@ -753,6 +1129,7 @@ class _StaffApi extends Fake implements AuthorizationRepository {
   /// Names of the assigned clients, page by page.
   List<List<String>> clientPages = const [[]];
   Object? clientsError;
+  Completer<void>? holdNextClientPage;
   final paths = <String>[];
 
   Map<String, dynamic> get account => {
@@ -791,6 +1168,9 @@ class _StaffApi extends Fake implements AuthorizationRepository {
     String? after,
   }) async {
     paths.add('clients/assigned');
+    final hold = holdNextClientPage;
+    holdNextClientPage = null;
+    if (hold != null) await hold.future;
     if (clientsError case final error?) throw error;
     final index = after == null ? 0 : int.parse(after);
     return (

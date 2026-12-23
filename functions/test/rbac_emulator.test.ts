@@ -23,6 +23,9 @@ import { requireClientScheduledMeal, readMealEditHistory } from "../src/client_d
 import { PermissionDeniedError } from "../src/authorization_policy";
 import { PrivateRecordAuthorizationError } from "../src/nutrition_record_access_service";
 import { SupportChatService } from "../src/support_chat";
+import { maxSupportChatAttachmentBytes, prepareSupportChatAttachment, SupportChatAttachmentError,
+  type SupportChatAttachmentStorage }
+  from "../src/support_chat_attachment_storage";
 import { mealPhotoMessageRecord, messageFingerprint, supportChatMessageId, supportChatPhotoMessageId }
   from "../src/support_chat_messages";
 import { firstValidPublication } from "../src/support_chat_unlock";
@@ -3577,6 +3580,160 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal((await storedMessages()).length, 3);
   });
 
+  it("returns Support Chat receipts only for the sender after the other side reads the message", async () => {
+    await openChat();
+    const receipts = (viewer: string, read_ids: string[], outgoing_ids: string[]) =>
+      request(api).post("/support-chat/client/receipts").set(bearer(viewer)).send({ read_ids, outgoing_ids });
+    const first = (await sendChat("client", "First").expect(201)).body.data.message.id;
+    const second = (await sendChat("client", "Second").expect(201)).body.data.message.id;
+    const reply = (await sendChat("staff", "Reply").expect(201)).body.data.message.id;
+    assert.deepEqual((await receipts("client", [first], [first]).expect(200)).body.data, { read_ids: [], seen_ids: [] });
+    denied(await receipts("other", [first], [reply]));
+    assert.deepEqual((await receipts("staff", [first, reply], [first, reply]).expect(200)).body.data,
+      { read_ids: [first], seen_ids: [] });
+    const firstCheck = await receipts("client", [reply], [first, second]).expect("Cache-Control", "no-store").expect(200);
+    assert.deepEqual(firstCheck.body.data, { read_ids: [reply], seen_ids: [first] });
+    assert.deepEqual((await receipts("staff", [], [first, reply]).expect(200)).body.data,
+      { read_ids: [], seen_ids: [reply] });
+    assert.deepEqual((await receipts("staff", [first], []).expect(200)).body.data, { read_ids: [first], seen_ids: [] });
+    await receipts("client", Array<string>(31).fill(first), []).expect(400);
+    await request(api).patch("/privacy/preferences").set(bearer("client")).send({ share_support_chat: false }).expect(200);
+    denied(await receipts("staff", [second], []));
+    assert.deepEqual((await receipts("client", [], [first]).expect(200)).body.data, { read_ids: [], seen_ids: [] });
+  });
+
+  it("deletes own Support Chat messages for everyone only while unseen and otherwise hides them privately", async () => {
+    await openChat();
+    const chat = "/support-chat/client";
+    const history = (uid: string, before?: string) => request(api).get(chat + "/messages").set(bearer(uid))
+      .query(before ? { before } : {}).expect(200);
+    const remove = (uid: string, id: string, scope: string) => request(api)
+      .post(`${chat}/messages/${id}/delete`).set(bearer(uid)).send({ scope });
+    const receipts = (uid: string, read_ids: string[] = []) => request(api).post(chat + "/receipts")
+      .set(bearer(uid)).send({ read_ids, outgoing_ids: [], visibility_revision: 0 }).expect(200);
+    const messageIds = (response: { body: { data: { messages: { id: string }[] } } }) =>
+      response.body.data.messages.map(message => message.id);
+
+    const older = (await sendChat("client", "Keep this message").expect(201)).body.data.message.id;
+    const requestId = newChatRequestId();
+    const unseen = (await sendChat("client", "Withdraw this message", requestId).expect(201)).body.data.message.id;
+    const seen = (await sendChat("client", "Staff already saw this").expect(201)).body.data.message.id;
+    assert.deepEqual((await receipts("staff", [seen])).body.data.read_ids, [seen]);
+    await remove("staff", unseen, "everyone").expect(404);
+    denied(await remove("other", unseen, "everyone"));
+
+    const conflict = await remove("client", seen, "everyone").expect(409);
+    assert.equal(conflict.body.code, "message-already-seen");
+    await remove("client", seen, "me").expect(200);
+    assert.deepEqual(messageIds(await history("client")), [older, unseen]);
+    assert.deepEqual(messageIds(await history("staff")), [older, unseen, seen]);
+    assert.equal((await receipts("staff")).body.data.history_changed, false);
+    assert.equal((await receipts("client")).body.data.history_changed, true);
+
+    await remove("client", unseen, "everyone").expect(200);
+    await remove("client", unseen, "everyone").expect(200);
+    assert.deepEqual(messageIds(await history("client")), [older]);
+    assert.deepEqual(messageIds(await history("staff")), [older, seen]);
+    assert.deepEqual(messageIds(await history("staff", unseen)), [older]);
+    assert.equal((await receipts("staff")).body.data.history_changed, true);
+    assert.equal((await sendChat("client", "Withdraw this message", requestId).expect(409)).body.code, "message-removed");
+    assert.equal((await db.doc(`conversations/client/messages/${unseen}`).get()).get("text"), undefined);
+    const clientState = await request(api).get(chat).set(bearer("client")).expect(200);
+    assert.equal(clientState.body.data.support_chat.conversation.message_count, 1);
+    const inbox = await request(api).post("/support-chat/unread").set(bearer("staff"))
+      .send({ client_ids: ["client"], include_summaries: true }).expect(200);
+    assert.equal(inbox.body.data.summaries[0].unread_count, 1);
+    assert.equal(inbox.body.data.summaries[0].latest.preview, "Staff already saw this");
+
+    const racing = (await sendChat("staff", "Read and delete can race").expect(201)).body.data.message.id;
+    const [read, removed] = await Promise.all([receipts("client", [racing]), remove("staff", racing, "everyone")]);
+    assert.equal(removed.status, read.body.data.read_ids.includes(racing) ? 409 : 200);
+  });
+
+  it("checks for new Support Chat messages and reports staff unread status without loading history", async () => {
+    await openChat();
+    const unread = (viewer: string) =>
+      request(api).post("/support-chat/unread").set(bearer(viewer)).send({ client_ids: ["client", "other"] });
+    const sync = (uid: string, after: string | null, read_ids: string[] = []) =>
+      request(api).post("/support-chat/client/receipts").set(bearer(uid))
+        .send({ read_ids, outgoing_ids: [], after_message_id: after }).expect(200);
+
+    assert.deepEqual((await unread("staff").expect(200)).body.data.unread_client_ids, []);
+    const first = (await sendChat("client", "First from the client").expect(201)).body.data.message.id;
+    const raw = `http://${dbHost}/v1/projects/${project}/databases/(default)/documents/conversations/client`;
+    for (const uid of ["client", "staff"]) {
+      assert.equal((await fetch(raw, { headers: bearer(uid) })).status, 403);
+    }
+    assert.equal((await sync("staff", null)).body.data.has_new_messages, true);
+    assert.deepEqual((await unread("staff").expect(200)).body.data.unread_client_ids, ["client"]);
+    denied(await unread("client"));
+    const checked = await sync("staff", first, [first]);
+    assert.deepEqual(checked.body.data, { seen_ids: [], read_ids: [first], has_new_messages: false });
+    assert.deepEqual((await unread("staff").expect(200)).body.data.unread_client_ids, []);
+    await sendChat("staff", "Reply from staff").expect(201);
+    assert.equal((await sync("client", first)).body.data.has_new_messages, true);
+    assert.equal((await readAudits()).length, 0);
+    await sendChat("client", "Unread before consent is withdrawn").expect(201);
+    assert.deepEqual((await unread("staff").expect(200)).body.data.unread_client_ids, ["client"]);
+
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_support_chat: false }).expect(200);
+    assert.deepEqual((await unread("staff").expect(200)).body.data.unread_client_ids, []);
+  });
+
+  it("shows authorized staff inbox previews and counts only visible unread client messages", async () => {
+    await openChat();
+    await extraStaff("other-staff");
+    const inbox = (viewer = "staff") => request(api).post("/support-chat/unread").set(bearer(viewer))
+      .send({ client_ids: ["client", "other"], include_summaries: true });
+    const read = (id: string) => request(api).post("/support-chat/client/receipts").set(bearer("staff"))
+      .send({ read_ids: [id], outgoing_ids: [] }).expect(200);
+
+    const first = (await sendChat("client", "First").expect(201)).body.data.message;
+    const second = (await sendChat("client", "Unread").expect(201)).body.data.message;
+    const reply = (await sendChat("staff", "Private reply\nwith a line break").expect(201)).body.data.message;
+    const latestReply = { preview: "Private reply with a line break", sender_role: "staff", created_at: reply.created_at };
+    const initial = await inbox().expect("Cache-Control", "no-store").expect(200);
+    assert.deepEqual(initial.body.data, {
+      unread_client_ids: ["client"],
+      summaries: [{ client_id: "client", unread_count: 2, latest: latestReply }],
+    });
+    assert.deepEqual((await inbox("other-staff").expect(200)).body.data, { unread_client_ids: [], summaries: [] });
+    denied(await inbox("client"));
+    const audit = (await chatAudits()).find(event => event.get("action") === "chat.inbox_viewed");
+    assert.equal(audit?.get("actor_id"), "staff");
+    assert.deepEqual(audit?.get("record_ids"), [reply.id]);
+    assert(!JSON.stringify(audit?.data()).includes("Private reply"));
+
+    // Reading the newest incoming message must not clear an older unread one.
+    await read(second.id);
+    assert.equal((await inbox().expect(200)).body.data.summaries[0].unread_count, 1);
+    await read(first.id);
+    assert.equal((await inbox().expect(200)).body.data.summaries[0].unread_count, 0);
+
+    await shareMealPhotos();
+    const meal = await seedMealPhotoPlan();
+    const photo = (await scheduledPhoto("chat-inbox-photo-0001", meal).expect(201)).body.data.record;
+    const photoId = supportChatPhotoMessageId("client", photo.id);
+    const visible = (await inbox().expect(200)).body.data.summaries[0];
+    assert.equal(visible.latest.preview, "Meal photo");
+    assert.equal(visible.unread_count, 1);
+
+    await request(api).patch("/privacy/preferences").set(bearer("client")).send({ share_meal_photos: false }).expect(200);
+    const hidden = (await inbox().expect(200)).body.data.summaries[0];
+    assert.deepEqual(hidden.latest, latestReply);
+    assert.equal(hidden.unread_count, 0);
+
+    await shareMealPhotos();
+    assert.deepEqual((await read(photoId)).body.data.read_ids, [photoId]);
+    const readPhoto = (await inbox().expect(200)).body.data.summaries[0];
+    assert.equal(readPhoto.latest.preview, "Meal photo");
+    assert.equal(readPhoto.unread_count, 0);
+
+    await request(api).patch("/privacy/preferences").set(bearer("client")).send({ share_support_chat: false }).expect(200);
+    assert.deepEqual((await inbox().expect(200)).body.data, { unread_client_ids: [], summaries: [] });
+  });
+
   it("refuses Support Chat messages from anyone but the client and current, assigned, active staff", async () => {
     await openChat(["staff", "ceo"]);
     await extraStaff("other-staff");
@@ -4002,6 +4159,76 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(newest.next_before, newest.messages[0].id);
   });
 
+  it("quotes only visible messages in Support Chat replies and safely replays the same reply", async () => {
+    await openChat();
+    const original = (await sendChat("staff", "Please bring your notes.").expect(201)).body.data.message;
+    const key = newChatRequestId();
+    const reply = (target: string, uid = "client") => request(api).post("/support-chat/client/messages")
+      .set(bearer(uid)).send({ text: "Got it.", request_id: key, reply_to_message_id: target });
+    const first = (await reply(original.id).expect(201)).body.data.message;
+    assert.deepEqual(first.reply_to, {
+      message_id: original.id, sender_id: "staff", sender_name: "FitNep staff", excerpt: "Please bring your notes.",
+    });
+    assert.equal(first.reply_to_message_id, undefined);
+    assert.deepEqual((await reply(original.id).expect(200)).body.data.message, first);
+    await reply("a".repeat(64)).expect(409);
+    await reply("a".repeat(64), "staff").expect(400);
+    assert.equal((await storedMessages()).length, 2);
+    const page = (await chatHistory("staff", { limit: "1" }).expect(200)).body.data;
+    assert.deepEqual(page.messages, [first]);
+    const stored = (await storedMessages())[1]!;
+    assert.equal(stored.get("reply_to_message_id"), original.id);
+    assert.equal(stored.get("reply_to"), undefined);
+
+    await shareMealPhotos();
+    await plainPhoto().expect(201);
+    const photo = (await storedMessages()).at(-1)!;
+    const photoReply = (uid: string) => request(api).post("/support-chat/client/messages").set(bearer(uid))
+      .send({ text: "Thanks.", request_id: newChatRequestId(), reply_to_message_id: photo.id });
+    const quotedPhoto = (await photoReply("staff").expect(201)).body.data.message;
+    assert.equal(quotedPhoto.reply_to.excerpt, "Meal photo");
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_meal_photos: false }).expect(200);
+    await photoReply("staff").expect(400);
+    const hidden = (await chatHistory("staff", { limit: "1" }).expect(200)).body.data.messages[0];
+    assert.equal(hidden.id, quotedPhoto.id);
+    assert.equal(hidden.reply_to, undefined);
+  });
+
+  it("pages attachment metadata only for opted-in Support Chat participants", async () => {
+    await openChat();
+    const older = (await sendChat("client", "Before the file").expect(201)).body.data.message;
+    const conversation = db.doc("conversations/client");
+    const attachmentId = "a".repeat(64);
+    const attachment = { file_name: "Care notes.pdf", content_type: "application/pdf", size_bytes: 510 };
+    const createdAt = Timestamp.now();
+    const batch = db.batch();
+    batch.create(conversation.collection("messages").doc(attachmentId), {
+      kind: "support_chat_message", client_id: "client", type: "attachment", sequence: 2,
+      sender_id: "staff", sender_role: "staff", sender_name: "FitNep staff", created_at: createdAt,
+      attachment: { ...attachment, storage_key: "private-key" },
+    });
+    batch.update(conversation, { message_count: 2, last_message_at: createdAt, last_staff_message_at: createdAt });
+    await batch.commit();
+    const newer = (await sendChat("staff", "After the file").expect(201)).body.data.message;
+
+    const legacyPage = (await chatHistory("client").expect(200)).body.data;
+    assert.deepEqual(legacyPage, { messages: [older, newer], next_before: null });
+    const response = await chatHistory("staff", { include_attachments: "true", limit: "2" })
+      .expect("Cache-Control", "no-store").expect(200);
+    assert.deepEqual(response.body.data, {
+      messages: [{
+        id: attachmentId, type: "attachment", sender_id: "staff", sender_role: "staff",
+        sender_name: "FitNep staff", created_at: createdAt.toDate().toISOString(), attachment,
+      }, newer],
+      next_before: attachmentId,
+    });
+    const previousPage = (await chatHistory("staff", { include_attachments: "true", before: attachmentId })
+      .expect(200)).body.data;
+    assert.deepEqual(previousPage, { messages: [older], next_before: null });
+    denied(await chatHistory("other", { include_attachments: "true" }));
+  });
+
   it("refuses invalid cursors and page sizes without reading or auditing", async () => {
     await openChat();
     await sendChat("client", "Hello").expect(201);
@@ -4046,8 +4273,269 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert(!JSON.stringify(failed.body).includes("Leaked"));
   });
 
-  // Meal photos in Support Chat (B5 step 2): every new meal-photo record gets one message in the same commit.
   const chatPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=", "base64");
+  function chatAttachmentApi(write: SupportChatAttachmentStorage["write"],
+    read: SupportChatAttachmentStorage["read"] = async () => { throw new Error("Unexpected download."); }) {
+    return request(createNotificationApp({ ...createFitnepDependencies(auth, db), chatAttachmentStorage: { read, write } }));
+  }
+
+  const sendAttachment = (target: ReturnType<typeof chatAttachmentApi>, uid: string, key: string,
+    name = "Care notes.png", bytes = chatPng) =>
+    target.post("/support-chat/client/attachments").set(bearer(uid)).set("X-FitNep-Upload-Id", key)
+      .set("X-FitNep-File-Name", encodeURIComponent(name)).type("image/png").send(bytes);
+
+  it("blocks a deleted Support Chat attachment download and prevents an upload retry from restoring it", async () => {
+    await openChat();
+    let downloads = 0;
+    const media = chatAttachmentApi(
+      async (_id, fileName, _contentType, bytes) => ({
+        file_name: fileName, content_type: "image/png", size_bytes: bytes.length,
+      }),
+      async () => {
+        downloads++;
+        return chatPng;
+      },
+    );
+    const key = newChatRequestId();
+    const message = (await sendAttachment(media, "staff", key).expect(201)).body.data.message;
+    await media.post(`/support-chat/client/messages/${message.id}/delete`)
+      .set(bearer("staff")).send({ scope: "everyone" }).expect(200);
+    await media.get(`/support-chat/client/attachments/${message.id}`).set(bearer("client")).expect(404);
+    assert.equal(downloads, 0);
+    const retry = await sendAttachment(media, "staff", key).expect(409);
+    assert.equal(retry.body.code, "message-removed");
+  });
+
+  it("sends a Support Chat attachment exactly once and leaves older clients' history compatible", async () => {
+    await openChat();
+    const writes: string[] = [];
+    const media = chatAttachmentApi(async (id, fileName, contentType, bytes) => {
+      writes.push(id);
+      assert.equal(contentType, "image/png");
+      return { file_name: fileName, content_type: "image/png", size_bytes: bytes.length };
+    });
+    const key = newChatRequestId();
+    const text = (await sendChat("staff", "Care notes", key).expect(201)).body.data.message;
+    const first = (await sendAttachment(media, "staff", key, "आहार.png").expect("Cache-Control", "no-store").expect(201))
+      .body.data.message;
+    const replay = (await sendAttachment(media, "staff", key, "आहार.png").expect(200)).body.data.message;
+    assert.deepEqual(first, {
+      id: first.id, type: "attachment", sender_id: "staff", sender_role: "staff", sender_name: "FitNep staff",
+      created_at: first.created_at, attachment: { file_name: "आहार.png", content_type: "image/png", size_bytes: chatPng.length },
+    });
+    assert.deepEqual(replay, first);
+    for (const [name, bytes] of [["Changed.png", chatPng], ["आहार.png", Buffer.from("different")]] as const) {
+      assert.deepEqual((await sendAttachment(media, "staff", key, name, bytes).expect(409)).body, {
+        code: "request-conflict", error: "This upload ID is already in use for a different attachment.",
+      });
+    }
+    assert.equal(writes.length, 1);
+    const stored = await storedMessages();
+    assert.deepEqual(stored.map(doc => doc.id), [text.id, first.id]);
+    assert.equal(stored[1]!.get("attachment_asset_id"), writes[0]);
+    assert.equal((await db.doc("conversations/client").get()).get("message_count"), 2);
+    assert.equal((await db.doc("support_chat_rate_limits/staff").get()).get("sent_at").length, 2);
+    const audits = await sentAudits();
+    assert.deepEqual(audits.map(doc => doc.get("record_ids")[0]).sort(), [text.id, first.id].sort());
+    assert(!JSON.stringify(audits.map(doc => doc.data())).includes("आहार.png"));
+    assert.deepEqual((await chatHistory("client").expect(200)).body.data.messages, [text]);
+    assert.deepEqual((await chatHistory("client", { include_attachments: "true" }).expect(200)).body.data.messages,
+      [text, first]);
+  });
+
+  it("sends, downloads and reopens private Support Chat voice messages and UTF-8 files", async () => {
+    await openChat();
+    const text = (await sendChat("client", "Previous message").expect(201)).body.data.message;
+    const store = new Map<string, Buffer>();
+    const media = chatAttachmentApi(async (id, name, type, input) => {
+      const { details, bytes } = await prepareSupportChatAttachment(name, type, input);
+      store.set(id, bytes);
+      return details;
+    }, async id => store.get(id)!);
+    // A canonical 100 ms mono PCM recording at 16 kHz.
+    const header = Buffer.from("52494646a40c000057415645666d74201000000001000100803e0000007d00000200100064617461800c0000", "hex");
+    const voice = Buffer.concat([header, Buffer.alloc(3200)]);
+    const sentIds: string[] = [];
+    for (const [name, type, bytes] of [
+      ["Voice message.wav", "audio/wav", voice],
+      ["Care.txt", "text/plain", Buffer.from("नमस्ते 👋")],
+    ] as const) {
+      const sent = await media.post("/support-chat/client/attachments").set(bearer("staff"))
+        .set("X-FitNep-Upload-Id", newChatRequestId()).set("X-FitNep-File-Name", encodeURIComponent(name))
+        .type(type).send(type === "text/plain" ? bytes.toString("utf8") : bytes).expect(201);
+      const message = sent.body.data.message;
+      sentIds.push(message.id);
+      assert.deepEqual(message.attachment, { file_name: name, content_type: type, size_bytes: bytes.length });
+      const download = await media.get(`/support-chat/client/attachments/${message.id}`).set(bearer("client"))
+        .expect("Cache-Control", "no-store").expect(200);
+      assert(download.headers["content-type"]?.startsWith(type));
+      assert.deepEqual(type === "text/plain" ? Buffer.from(download.text) : download.body, bytes);
+    }
+    // A fresh reader still sees the whole conversation after upload and download.
+    const reopened = await chatHistory("client", { include_attachments: "true" }).expect(200);
+    assert.deepEqual(reopened.body.data.messages.map((message: { id: string }) => message.id),
+      [text.id, ...sentIds]);
+  });
+
+  it("recovers a Support Chat attachment after lost storage confirmation without duplicating the file", async () => {
+    await openChat();
+    const assets = new Set<string>();
+    const writes: string[] = [];
+    const media = chatAttachmentApi(async (id, fileName, _contentType, bytes) => {
+      writes.push(id);
+      if (!assets.has(id)) {
+        assets.add(id);
+        throw new SupportChatAttachmentError(503, "Attachment storage is temporarily unavailable.");
+      }
+      return { file_name: fileName, content_type: "image/png", size_bytes: bytes.length };
+    });
+    const key = newChatRequestId();
+    await sendAttachment(media, "client", key).expect(503);
+    await assertNoChatWrites(false);
+    await sendAttachment(media, "client", key, "Changed.png").expect(409);
+    await sendAttachment(media, "client", key).expect(201);
+    await sendAttachment(media, "client", key).expect(200);
+    assert.equal(writes.length, 2);
+    assert.equal(assets.size, 1);
+    assert.equal((await storedMessages()).length, 1);
+    assert.equal((await sentAudits()).length, 1);
+    assert.equal((await db.doc("support_chat_rate_limits/client").get()).get("sent_at").length, 1);
+    assert((await db.collection("conversations/client/attachment_uploads").get()).empty);
+  });
+
+  it("guards a concurrent Support Chat attachment send and checks sharing again before publishing", async () => {
+    await openChat();
+    let markStarted!: () => void;
+    let finishUpload!: () => void;
+    const started = new Promise<void>(resolve => { markStarted = resolve; });
+    const uploading = new Promise<void>(resolve => { finishUpload = resolve; });
+    let writes = 0;
+    const media = chatAttachmentApi(async (_id, fileName, _contentType, bytes) => {
+      writes++;
+      markStarted();
+      await uploading;
+      return { file_name: fileName, content_type: "image/png", size_bytes: bytes.length };
+    });
+    const key = newChatRequestId();
+    const first = sendAttachment(media, "client", key).then(result => result);
+    await Promise.race([started, first.then(result => assert.fail(`Upload did not start: ${result.status}.`))]);
+    try {
+      const duplicate = await sendAttachment(media, "client", key).expect("Retry-After", "1").expect(503);
+      assert.equal(duplicate.body.code, "support-chat-busy");
+      await request(api).patch("/privacy/preferences").set(bearer("client"))
+        .send({ share_support_chat: false }).expect(200);
+    } finally {
+      finishUpload();
+      await first;
+    }
+    assert.equal((await first).body.code, "support-chat-sharing-required");
+    assert.equal(writes, 1);
+    await assertNoChatWrites(false);
+    await sendAttachment(media, "client", key).expect(403);
+    assert.equal(writes, 1);
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_support_chat: true }).expect(200);
+    await sendAttachment(media, "client", key).expect(201);
+    await sendAttachment(media, "client", key).expect(200);
+    assert.equal((await storedMessages()).length, 1);
+  });
+
+  it("rejects unauthorized, locked and oversized Support Chat attachment requests before storage", async () => {
+    let writes = 0;
+    const media = chatAttachmentApi(async () => {
+      writes++;
+      throw new Error("Storage must not be called.");
+    });
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_support_chat: true }).expect(200);
+    const key = newChatRequestId();
+    assert.equal((await sendAttachment(media, "client", key).expect(409)).body.code, "support-chat-locked");
+    await openChat([]);
+    for (const uid of ["other", "dietitian", "staff", "ceo"]) {
+      denied(await sendAttachment(media, uid, key));
+    }
+    await sendAttachment(media, "client", key, "Large.png", Buffer.alloc(maxSupportChatAttachmentBytes + 1))
+      .expect(413);
+    assert.equal(writes, 0);
+    await assertNoChatWrites(false);
+  });
+
+  it("downloads a Support Chat attachment with private headers only for the client and assigned staff", async () => {
+    await openChat();
+    const name = "आहार.png";
+    let assetId: string | undefined;
+    let storageReads = 0;
+    const media = chatAttachmentApi(async (id, fileName, _contentType, bytes) => {
+      assetId = id;
+      return { file_name: fileName, content_type: "image/png", size_bytes: bytes.length };
+    }, async (id, details) => {
+      assert.equal(id, assetId);
+      assert.deepEqual(details, { file_name: name, content_type: "image/png", size_bytes: chatPng.length });
+      storageReads++;
+      return chatPng;
+    });
+    const message = (await sendAttachment(media, "client", newChatRequestId(), name).expect(201)).body.data.message;
+    const path = `/support-chat/client/attachments/${message.id}`;
+    const download = (uid: string) => media.get(path).set(bearer(uid));
+    await media.get(path).expect(401);
+    await media.head(path).expect(401);
+    for (const uid of ["other", "dietitian", "ceo"]) denied(await download(uid));
+    denied(await media.get(`/support-chat/other/attachments/${message.id}`).set(bearer("client")));
+    await media.get("/support-chat/client/attachments/invalid").set(bearer("client")).expect(400);
+    const unknown = `/support-chat/client/attachments/${"a".repeat(64)}`;
+    await media.get(unknown).set(bearer("client")).expect(404);
+    const text = (await sendChat("client", "Care notes").expect(201)).body.data.message;
+    await media.get(`/support-chat/client/attachments/${text.id}`).set(bearer("client")).expect(404);
+    assert.equal(storageReads, 0);
+
+    for (const uid of ["client", "staff"]) {
+      const response = await download(uid).expect("Cache-Control", "no-store")
+        .expect("X-Content-Type-Options", "nosniff").expect("Content-Type", "image/png").expect(200);
+      assert.deepEqual(response.body, chatPng);
+      const disposition = response.headers["content-disposition"];
+      assert(typeof disposition === "string");
+      assert.match(disposition, /^attachment;/);
+      assert(disposition.includes(`filename*=UTF-8''${encodeURIComponent(name)}`));
+      assert.equal(response.headers.location, undefined);
+      assert(!JSON.stringify(response.headers).includes(assetId!));
+    }
+    assert.equal(storageReads, 2);
+    const reads = await readAudits();
+    assert.deepEqual(reads.map(event => event.get("actor_id")).sort(), ["client", "staff"]);
+    for (const event of reads) {
+      assert.deepEqual(event.get("record_ids"), [message.id]);
+      assert(!JSON.stringify(event.data()).includes(name));
+      assert(!JSON.stringify(event.data()).includes(assetId!));
+    }
+
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_support_chat: false }).expect(200);
+    const blocked = await download("client").expect(403);
+    assert.deepEqual(blocked.body, {
+      code: "support-chat-sharing-required", error: "Turn on Support Chat in Privacy preferences to download attachments.",
+    });
+    denied(await download("staff"));
+    assert.equal(storageReads, 2);
+    assert.equal((await readAudits()).length, 2);
+  });
+
+  it("stops a Support Chat attachment download when staff assignment changes during storage I/O", async () => {
+    await openChat();
+    const media = chatAttachmentApi(async (_id, fileName, _contentType, bytes) => {
+      return { file_name: fileName, content_type: "image/png", size_bytes: bytes.length };
+    }, async () => {
+      await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+        .send({ dietitian_id: "dietitian", staff_ids: [] }).expect(200);
+      return chatPng;
+    });
+    const message = (await sendAttachment(media, "client", newChatRequestId()).expect(201)).body.data.message;
+    const response = await media.get(`/support-chat/client/attachments/${message.id}`).set(bearer("staff"));
+    denied(response);
+    assert.equal(response.headers["content-disposition"], undefined);
+    assert.equal((await readAudits()).length, 0);
+  });
+
+  // Meal photos in Support Chat (B5 step 2): every new meal-photo record gets one message in the same commit.
   const otherPng = (index: number) => Buffer.concat([chatPng, Buffer.from([index])]);
   const scheduledPhoto = (key: string, meal: object, bytes = chatPng, target = request(api)) =>
     target.post("/clients/client/records/meal-photos/scheduled").set(bearer("client"))

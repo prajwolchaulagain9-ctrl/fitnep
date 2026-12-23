@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
@@ -59,11 +60,26 @@ class FakeSupportChatServer extends Interceptor {
   String? historyCode;
   int sendStatus = 201;
   String? sendCode;
+  Completer<void>? holdNextSend;
+  bool loseNextSendResponse = false;
+  final unreadClients = <String>{};
+  List<Map<String, dynamic>>? inboxSummaries;
+  int inboxStatus = 200;
+  Completer<void>? holdNextInbox;
+  int attachmentStatus = 201;
+  String? attachmentCode;
+  bool saveAttachmentBeforeError = false;
+  Completer<void>? holdNextAttachment;
+  int downloadStatus = 200;
+  String? downloadCode;
+  final attachments = <String, ({Uint8List bytes, String contentType})>{};
 
   /// When set, the next history answer waits for it.
   Completer<void>? holdNextHistory;
   final requests = <RequestOptions>[];
   final sent = <Map<String, dynamic>>[];
+  final seenByRecipient = <String>{};
+  int visibilityRevision = 0;
 
   SupportChatRepository get repository => SupportChatRepository(
     Dio(BaseOptions(baseUrl: 'https://api.example.test/'))
@@ -81,12 +97,129 @@ class FakeSupportChatServer extends Interceptor {
     RequestInterceptorHandler handler,
   ) async {
     requests.add(options);
+    if (options.method == 'GET' && options.path.contains('/attachments/')) {
+      final file = attachments[options.path.split('/').last];
+      final status = downloadStatus != 200
+          ? downloadStatus
+          : file == null
+          ? 404
+          : 200;
+      final response = Response<Object?>(
+        requestOptions: options,
+        statusCode: status,
+        headers: Headers.fromMap({
+          Headers.contentTypeHeader: [
+            status == 200 ? file!.contentType : 'application/json',
+          ],
+        }),
+        data: status == 200
+            ? file!.bytes
+            : Uint8List.fromList(
+                utf8.encode(jsonEncode({'code': downloadCode})),
+              ),
+      );
+      if (status == 200) {
+        handler.resolve(response);
+      } else {
+        handler.reject(
+          DioException.badResponse(
+            statusCode: status,
+            requestOptions: options,
+            response: response,
+          ),
+        );
+      }
+      return;
+    }
     Map<String, dynamic> data = const {};
     var status = 200;
     String? code;
-    if (options.method == 'POST') {
+    if (options.path == 'support-chat/unread') {
+      final hold = holdNextInbox;
+      holdNextInbox = null;
+      if (hold != null) await hold.future;
+      status = inboxStatus;
+      final ids = (options.data as Map)['client_ids'] as List<String>;
+      data = {
+        'unread_client_ids': ids.where(unreadClients.contains).toList(),
+        if (inboxSummaries case final summaries?)
+          'summaries': summaries
+              .where((summary) => ids.contains(summary['client_id']))
+              .toList(),
+      };
+    } else if (options.method == 'POST' && options.path.endsWith('/receipts')) {
+      final body = options.data as Map<String, Object?>;
+      final outgoing = body['outgoing_ids'] as List<String>;
+      data = {
+        'seen_ids': outgoing.where(seenByRecipient.contains).toList(),
+        'read_ids': body['read_ids'],
+        if (body.containsKey('after_message_id'))
+          'has_new_messages':
+              pages[null]?.$1.lastOrNull?['id'] != body['after_message_id'],
+        if (body.containsKey('visibility_revision'))
+          'history_changed': body['visibility_revision'] != visibilityRevision,
+      };
+    } else if (options.method == 'POST' && options.path.endsWith('/delete')) {
+      final id = options.path.split('/').reversed.elementAt(1);
+      final body = options.data as Map;
+      if (body['scope'] == 'everyone' && seenByRecipient.contains(id)) {
+        status = 409;
+        code = 'message-already-seen';
+      } else {
+        visibilityRevision++;
+        pages = {
+          for (final page in pages.entries)
+            page.key: (
+              page.value.$1.where((message) => message['id'] != id).toList(),
+              page.value.$2,
+            ),
+        };
+        data = {'deleted': true};
+      }
+    } else if (options.method == 'POST' &&
+        options.path.endsWith('/attachments')) {
+      final bytes = options.data as Uint8List;
+      final id = 'file-${options.headers['X-FitNep-Upload-Id']}';
+      final name = Uri.decodeComponent(
+        options.headers['X-FitNep-File-Name'] as String,
+      );
+      final type = options.contentType!;
+      // Snapshot the outcome before dropping or completing the reply.
+      status = attachmentStatus;
+      code = attachmentCode;
+      final message = {
+        ...chatText(
+          id,
+          '',
+          sender: senderId,
+          role: senderRole,
+          name: senderName,
+        ),
+        'type': 'attachment',
+        'attachment': {
+          'file_name': name,
+          'content_type': type,
+          'size_bytes': bytes.length,
+        },
+      }..remove('text');
+      if (status < 300 || saveAttachmentBeforeError) {
+        final (shown, next) = pages[null]!;
+        if (!attachments.containsKey(id)) {
+          attachments[id] = (bytes: bytes, contentType: type);
+          pages[null] = ([...shown, message], next);
+        }
+      }
+      options.onSendProgress?.call(bytes.length ~/ 2, bytes.length);
+      final hold = holdNextAttachment;
+      holdNextAttachment = null;
+      await hold?.future;
+      data = {'message': message};
+    } else if (options.method == 'POST') {
       final body = Map<String, dynamic>.from(options.data as Map);
       sent.add(body);
+      final hold = holdNextSend;
+      holdNextSend = null;
+      if (hold != null) await hold.future;
       status = sendStatus;
       code = sendCode;
       final message = chatText(
@@ -96,11 +229,32 @@ class FakeSupportChatServer extends Interceptor {
         role: senderRole,
         name: senderName,
       );
+      if (body['reply_to_message_id'] case final String id) {
+        final original = pages.values
+            .expand((page) => page.$1)
+            .firstWhere((item) => item['id'] == id);
+        message['reply_to'] = {
+          'message_id': id,
+          'sender_id': original['sender_id'],
+          'sender_name': original['sender_name'],
+          'excerpt': original['text'],
+        };
+      }
       if (status < 300) {
         final (shown, next) = pages[null]!;
         if (shown.every((stored) => stored['id'] != message['id'])) {
           pages[null] = ([...shown, message], next);
         }
+      }
+      if (loseNextSendResponse) {
+        loseNextSendResponse = false;
+        handler.reject(
+          DioException(
+            requestOptions: options,
+            type: DioExceptionType.connectionError,
+          ),
+        );
+        return;
       }
       data = {'message': message};
     } else if (options.path.endsWith('/messages')) {
@@ -108,7 +262,11 @@ class FakeSupportChatServer extends Interceptor {
       final page = pages[options.queryParameters['before']]!;
       status = locked ? 409 : historyStatus;
       code = locked ? 'support-chat-locked' : historyCode;
-      data = {'messages': page.$1, 'next_before': page.$2};
+      data = {
+        'messages': page.$1,
+        'next_before': page.$2,
+        'visibility_revision': visibilityRevision,
+      };
       final hold = holdNextHistory;
       holdNextHistory = null;
       await hold?.future;

@@ -1,22 +1,31 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../model/shared/support_chat_text.dart';
+import '../../../model/support_chat/queued_support_message.dart';
+import '../../../model/support_chat/support_chat_attachment_draft.dart';
 import '../../../model/support_chat/support_chat_message.dart';
 import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/support_chat/support_chat_controller.dart';
+import '../../../viewmodel/shared/connection_status.dart';
+import '../../../viewmodel/support_chat/support_message_queue_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../follow_ups.dart';
+import '../pages/support_chat_attachment_page.dart';
+import 'support_chat_composer.dart';
+import 'support_chat_file_card.dart';
+import 'support_chat_reply.dart';
 
 /// One client's Support Chat, shared by the client's own tab and the staff
 /// chat: history, message box and meal photos. The server decides access,
-/// order and visibility; nothing is polled.
+/// order and visibility. Only visible messages are checked for receipts.
 class SupportChatThreadView extends ConsumerStatefulWidget {
   const SupportChatThreadView({
     required this.clientId,
@@ -50,6 +59,15 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   final _text = TextEditingController();
   final _scroll = ScrollController();
   final _awayFromLatest = ValueNotifier(false);
+  final _messagesViewport = GlobalKey();
+  final _messageKeys = <String, GlobalKey>{};
+  final _read = <String>{};
+  final _seen = <String>{};
+  final _checked = <String>{};
+  final _deletingMessages = <String>{};
+  late final Timer _receiptsTimer;
+  bool _receiptsScheduled = false;
+  bool _updatingReceipts = false;
 
   void _latest() {
     if (!mounted || !_scroll.hasClients) return;
@@ -68,10 +86,12 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
 
   /// The text that could not be confirmed and its request ID. Sending the
   /// same text again reuses the ID, so the server never stores it twice.
-  ({String text, String requestId})? _unconfirmed;
+  ({String text, String requestId, String? replyToMessageId})? _unconfirmed;
+  SupportChatReplyQuote? _replyTo;
   String? _sendError;
   bool _sending = false;
   int _refreshes = 0;
+  bool _refreshFromToolbar = false;
 
   SupportChatTarget get _target =>
       (clientId: widget.clientId, viewerId: widget.viewerId);
@@ -81,6 +101,9 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
 
   bool get _ownChat => widget.clientId == widget.viewerId;
 
+  SupportMessageQueueController get _outbox =>
+      ref.read(supportMessageQueueControllerProvider(widget.viewerId).notifier);
+
   Key _key(String name) => Key('${_ownChat ? 'client' : 'staff'}_chat_$name');
 
   @override
@@ -88,7 +111,12 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     super.initState();
     _scroll.addListener(() {
       _awayFromLatest.value = _scroll.offset > 240;
+      _scheduleReceipts();
     });
+    _receiptsTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => unawaited(_syncReceipts(checkAgain: true)),
+    );
     _lifecycle = AppLifecycleListener(
       onResume: () {
         // A page opened from here checks its own access; this one is checked
@@ -100,11 +128,102 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
 
   @override
   void dispose() {
+    _receiptsTimer.cancel();
     _lifecycle.dispose();
     _scroll.dispose();
     _awayFromLatest.dispose();
     _text.dispose();
     super.dispose();
+  }
+
+  void _scheduleReceipts() {
+    if (_receiptsScheduled) return;
+    _receiptsScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _receiptsScheduled = false;
+      unawaited(_syncReceipts());
+    });
+  }
+
+  Future<void> _syncReceipts({bool checkAgain = false}) async {
+    if (!mounted ||
+        _updatingReceipts ||
+        !(ModalRoute.isCurrentOf(context) ?? true) ||
+        !TickerMode.valuesOf(context).enabled) {
+      return;
+    }
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
+    final thread = ref
+        .read(supportChatControllerProvider(_target))
+        .asData
+        ?.value;
+    if (thread == null || (!thread.canSend && !checkAgain)) return;
+
+    final viewport = _messageBounds(_messagesViewport);
+    if (viewport == null) return;
+    final checkForNewMessages =
+        thread.canSend && checkAgain && !_awayFromLatest.value && !_sending;
+    final read = <String>[];
+    final outgoing = <String>[];
+    for (final message
+        in thread.canSend
+            ? thread.messages.reversed
+            : const <SupportChatMessage>[]) {
+      final bounds = _messageBounds(_messageKeys[message.id]);
+      if (bounds == null || !bounds.overlaps(viewport)) continue;
+      final height = bounds.intersect(viewport).height;
+      if (height < (bounds.height < 24 ? bounds.height : 24)) continue;
+      if (message.senderId == widget.viewerId) {
+        if (outgoing.length < 30 &&
+            !message.seenByRecipient &&
+            !_seen.contains(message.id) &&
+            (checkAgain || !_checked.contains(message.id))) {
+          outgoing.add(message.id);
+        }
+      } else if (message.fromClient != _ownChat &&
+          read.length < 30 &&
+          !_read.contains(message.id)) {
+        read.add(message.id);
+      }
+    }
+    if (read.isEmpty && outgoing.isEmpty && !checkAgain) return;
+
+    final target = _target;
+    _updatingReceipts = true;
+    try {
+      final receipts = await _controller.syncReceipts(
+        read: read,
+        outgoing: outgoing,
+        checkForNewMessages: checkForNewMessages,
+        latestMessageId: thread.messages.lastOrNull?.id,
+        visibilityRevision: checkAgain ? thread.visibilityRevision : null,
+      );
+      if (!mounted || target != _target) return;
+      _read.addAll(receipts.read);
+      _checked.addAll(outgoing);
+      if (receipts.seen.any((id) => !_seen.contains(id))) {
+        setState(() => _seen.addAll(receipts.seen));
+      }
+      if (receipts.historyChanged && _refreshes == 0) {
+        await _refresh(quiet: true, hideOnFailure: true);
+      } else if (receipts.hasNewMessages &&
+          !_awayFromLatest.value &&
+          _refreshes == 0) {
+        await _refresh(quiet: true);
+      }
+    } catch (_) {
+      // A receipt is optional. Keep the sent tick and try again with the next check.
+    } finally {
+      _updatingReceipts = false;
+    }
+  }
+
+  Rect? _messageBounds(GlobalKey? key) {
+    final render = key?.currentContext?.findRenderObject();
+    return render is RenderBox && render.attached && render.hasSize
+        ? render.localToGlobal(Offset.zero) & render.size
+        : null;
   }
 
   /// After being away, staff keep the messages only if the server confirms
@@ -119,10 +238,15 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   Future<void> _refresh({
     bool quiet = false,
     bool hideOnFailure = false,
+    bool fromToolbar = false,
   }) async {
-    // Sending checks access and refreshes by itself.
-    if (_sending) return;
-    setState(() => _refreshes++);
+    // Sending checks access and refreshes by itself. A staff access recheck
+    // can supersede a foreground refresh when the app resumes.
+    if (_sending || (_refreshes > 0 && !hideOnFailure)) return;
+    setState(() {
+      _refreshes++;
+      if (fromToolbar) _refreshFromToolbar = true;
+    });
     try {
       await _controller.refresh(hideOnFailure: hideOnFailure);
     } catch (error) {
@@ -132,7 +256,12 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         tone: FitTone.danger,
       );
     } finally {
-      if (mounted) setState(() => _refreshes--);
+      if (mounted) {
+        setState(() {
+          _refreshes--;
+          if (_refreshes == 0) _refreshFromToolbar = false;
+        });
+      }
     }
   }
 
@@ -144,17 +273,43 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       return;
     }
     final previous = _unconfirmed;
-    final attempt = previous?.text == text
+    final replyTo = _replyTo;
+    final attempt =
+        previous?.text == text &&
+            previous?.replyToMessageId == replyTo?.messageId
         ? previous!
-        : (text: text, requestId: newPackageRequestId());
+        : (
+            text: text,
+            requestId: newPackageRequestId(),
+            replyToMessageId: replyTo?.messageId,
+          );
     setState(() {
       _sending = true;
       _sendError = null;
     });
     try {
-      await _controller.send(text, requestId: attempt.requestId);
+      if (_ownChat) {
+        final outbox = _outbox;
+        await outbox.queue(
+          requestId: attempt.requestId,
+          text: attempt.text,
+          replyToMessageId: attempt.replyToMessageId,
+        );
+        if (mounted &&
+            ref.read(connectionStatusProvider) !=
+                ConnectionStatus.unreachable) {
+          await _sendQueued(attempt.requestId);
+        }
+      } else {
+        await _controller.send(
+          text,
+          requestId: attempt.requestId,
+          replyToMessageId: attempt.replyToMessageId,
+        );
+      }
       if (!mounted) return;
       _unconfirmed = null;
+      _replyTo = null;
       _text.clear();
       WidgetsBinding.instance.addPostFrameCallback((_) => _latest());
     } catch (error) {
@@ -172,9 +327,184 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     }
   }
 
+  Future<void> _sendQueued(String requestId) async {
+    final failure = await _outbox.send(requestId);
+    if (mounted && failure != null) _controller.reportSendFailure(failure);
+  }
+
+  Future<void> _outboxAction(
+    Future<void> Function() action,
+    String label,
+  ) async {
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showMessage(
+          friendlyErrorMessage(error, action: label),
+          tone: FitTone.danger,
+        );
+      }
+    }
+  }
+
+  void _beginReply(SupportChatMessage message) {
+    final thread = ref
+        .read(supportChatControllerProvider(_target))
+        .asData
+        ?.value;
+    if (_sending ||
+        thread == null ||
+        !thread.canSend ||
+        !thread.messages.any((entry) => entry.id == message.id)) {
+      return;
+    }
+    setState(() {
+      _replyTo = SupportChatReplyQuote.fromMessage(message);
+      _sendError = null;
+    });
+  }
+
+  Future<void> _deleteMessage(
+    SupportChatMessage message,
+    bool forEveryone,
+  ) async {
+    final target = _target;
+    final label = forEveryone ? 'Delete for everyone' : 'Delete for me';
+    final confirmed = await confirmAction(
+      context,
+      title: '$label?',
+      message: forEveryone
+          ? 'This removes the message from the conversation.'
+          : 'This removes the message from your chat history.',
+      confirmLabel: label,
+      destructive: true,
+    );
+    if (!mounted ||
+        target != _target ||
+        !confirmed ||
+        !_deletingMessages.add(message.id)) {
+      return;
+    }
+    try {
+      await _controller.deleteMessage(message.id, forEveryone: forEveryone);
+    } catch (error) {
+      if (!mounted || target != _target) return;
+      if (error is SupportChatFailure &&
+          error.kind == SupportChatFailureKind.messageAlreadySeen) {
+        setState(() => _seen.add(message.id));
+      }
+      ScaffoldMessenger.of(context).showMessage(
+        friendlyErrorMessage(error, action: 'delete this message'),
+        tone: FitTone.danger,
+      );
+    } finally {
+      _deletingMessages.remove(message.id);
+    }
+  }
+
+  Future<bool> _previewUpload(SupportChatAttachmentDraft draft) async {
+    final controller = _controller;
+    final target = _target;
+    final sent = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => SupportChatAttachmentPage(
+          attachment: draft.details,
+          load: () async => draft.bytes,
+          onSend: (onProgress) async {
+            if (!mounted || _target != target) {
+              throw const SupportChatFailure(
+                SupportChatFailureKind.sessionExpired,
+                'This chat is no longer open.',
+              );
+            }
+            setState(() => _sending = true);
+            try {
+              await controller.sendAttachment(draft, onProgress: onProgress);
+            } finally {
+              if (mounted) setState(() => _sending = false);
+            }
+          },
+        ),
+      ),
+    );
+    if (sent == true && mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _latest());
+    }
+    return sent == true;
+  }
+
+  Future<void> _openAttachment(String id, SupportChatAttachment attachment) {
+    final controller = _controller;
+    return _openThenRecheck(
+      () => Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => SupportChatAttachmentPage(
+            attachment: attachment,
+            load: () => controller.downloadAttachment(id, attachment),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final thread = ref.watch(supportChatControllerProvider(_target));
+    final threadProvider = supportChatControllerProvider(_target);
+    final thread = ref.watch(threadProvider);
+    ref.listen(threadProvider, (_, next) {
+      final reply = _replyTo;
+      if (reply == null) return;
+      final data = next.asData?.value;
+      if (next.hasError ||
+          (data != null &&
+              !data.messages.any((message) => message.id == reply.messageId))) {
+        _replyTo = null;
+      }
+    });
+    final outboxProvider = supportMessageQueueControllerProvider(
+      widget.viewerId,
+    );
+    final outbox = _ownChat ? ref.watch(outboxProvider).value : null;
+    if (_ownChat) {
+      if (thread.asData?.value.canSend == true) {
+        ref.watch(supportMessageQueueSyncProvider(widget.viewerId));
+      }
+      ref.listen(outboxProvider, (previous, next) {
+        final confirmed = next.value?.confirmed;
+        if (confirmed != null &&
+            confirmed.id != previous?.value?.confirmed?.id) {
+          _controller.showConfirmed(confirmed);
+        }
+      });
+    }
+    final pending = outbox?.entries ?? const <QueuedSupportMessage>[];
+    Widget queuedRow(
+      QueuedSupportMessage entry, {
+      required bool canSend,
+    }) => _QueuedMessage(
+      key: ValueKey(entry.id),
+      entry: entry,
+      sending: outbox?.sending.contains(entry.id) ?? false,
+      onRetry: canSend
+          ? () =>
+                _outboxAction(() => _sendQueued(entry.id), 'retry this message')
+          : null,
+      onRemove: () =>
+          _outboxAction(() => _outbox.remove(entry.id), 'remove this message'),
+    );
+    final messageIds = {
+      for (final message
+          in thread.value?.messages ?? const <SupportChatMessage>[])
+        message.id,
+    };
+    if (thread.asData != null) {
+      _messageKeys.removeWhere((id, _) => !messageIds.contains(id));
+      _checked.removeWhere((id) => !messageIds.contains(id));
+      _scheduleReceipts();
+    }
     return Scaffold(
       appBar: FitAppBar(
         title: widget.title,
@@ -186,10 +516,24 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         actions: [
           if (!_ownChat && thread.hasValue && !thread.hasError)
             AddFollowUp(widget.clientId, chat: true, compact: true),
+          if (thread.asData?.value.canSend == true && widget.onAddPhoto != null)
+            IconButton(
+              key: _key('photo'),
+              tooltip: 'Add a meal photo',
+              onPressed: _sending
+                  ? null
+                  : () => _openThenRecheck(widget.onAddPhoto!),
+              color: Theme.of(context).colorScheme.tertiary,
+              icon: const Icon(LucideIcons.camera),
+            ),
           IconButton(
             tooltip: 'Refresh chat',
-            onPressed: _refreshes > 0 || _sending ? null : _refresh,
-            icon: const Icon(LucideIcons.refreshCw, size: 20),
+            onPressed: _refreshes > 0 || _sending
+                ? null
+                : () => _refresh(fromToolbar: true),
+            icon: _refreshFromToolbar
+                ? const FitSpinner(semanticsLabel: 'Refreshing chat')
+                : const Icon(LucideIcons.refreshCw, size: 20),
           ),
         ],
       ),
@@ -197,7 +541,16 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         child: thread.when(
           skipLoadingOnRefresh: false,
           loading: () => const FitLoadingState(label: 'Loading messages'),
-          error: (error, _) => _unavailable(error),
+          error: (error, _) => pending.isEmpty
+              ? _unavailable(error)
+              : FitPageList(
+                  children: [
+                    _unavailable(error),
+                    const SectionHeader(title: 'Outbox'),
+                    for (final entry in pending.reversed)
+                      queuedRow(entry, canSend: false),
+                  ],
+                ),
           data: (data) => LayoutBuilder(
             builder: (context, constraints) => Column(
               children: [
@@ -205,17 +558,36 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      RefreshIndicator(
-                        onRefresh: _refresh,
-                        child: _Messages(
-                          scroll: _scroll,
-                          thread: data,
-                          viewerId: widget.viewerId,
-                          ownChat: _ownChat,
-                          emptyKey: _key('empty'),
-                          onLoadOlder: _controller.loadOlder,
-                          onOpenPhoto: (recordId) => _openThenRecheck(
-                            () => widget.onOpenPhoto(recordId),
+                      SizedBox.expand(
+                        key: _messagesViewport,
+                        child: RefreshIndicator(
+                          onRefresh: _refresh,
+                          child: _Messages(
+                            scroll: _scroll,
+                            thread: data,
+                            viewerId: widget.viewerId,
+                            ownChat: _ownChat,
+                            emptyKey: _key('empty'),
+                            pending: [
+                              for (final entry in pending)
+                                if (!messageIds.contains(entry.serverMessageId))
+                                  queuedRow(entry, canSend: data.canSend),
+                            ],
+                            messageKey: (id) =>
+                                _messageKeys.putIfAbsent(id, GlobalKey.new),
+                            seen: _seen,
+                            onLoadOlder: _controller.loadOlder,
+                            onOpenAttachment: _openAttachment,
+                            loadAttachment: _refreshes == 0 && data.canSend
+                                ? _controller.downloadAttachment
+                                : null,
+                            onReply: data.canSend && !_sending
+                                ? _beginReply
+                                : null,
+                            onDelete: _deleteMessage,
+                            onOpenPhoto: (recordId) => _openThenRecheck(
+                              () => widget.onOpenPhoto(recordId),
+                            ),
                           ),
                         ),
                       ),
@@ -296,8 +668,21 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
           children: [
             if (_ownChat) _EmergencyNotice(key: _key('emergency')),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-              child: canSend ? _composer(context) : _sharingOff(context),
+              padding: const EdgeInsets.all(AppSpacing.compactInset),
+              child: canSend
+                  ? SupportChatComposer(
+                      key: ValueKey(_target),
+                      text: _text,
+                      ownChat: _ownChat,
+                      viewerId: widget.viewerId,
+                      sending: _sending,
+                      sendError: _sendError,
+                      onSend: _send,
+                      onPreviewAttachment: _previewUpload,
+                      replyTo: _replyTo,
+                      onClearReply: () => setState(() => _replyTo = null),
+                    )
+                  : _sharingOff(context),
             ),
           ],
         ),
@@ -320,99 +705,6 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         ),
     ],
   );
-
-  Widget _composer(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_sendError case final error?) ...[
-          FitErrorText(error, key: _key('send_error')),
-          const SizedBox(height: AppSpacing.sm),
-        ],
-        ValueListenableBuilder(
-          valueListenable: _text,
-          builder: (context, value, _) {
-            final length = supportChatMessageLength(value.text);
-            final tooLong = length > maxSupportChatMessageLength;
-            final number = NumberFormat.decimalPattern();
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                if (widget.onAddPhoto case final addPhoto?)
-                  IconButton(
-                    key: _key('photo'),
-                    tooltip: 'Add a meal photo',
-                    onPressed: _sending
-                        ? null
-                        : () => _openThenRecheck(addPhoto),
-                    color: colors.tertiary,
-                    icon: const Icon(LucideIcons.camera),
-                  ),
-                Expanded(
-                  child: TextField(
-                    key: _key('input'),
-                    controller: _text,
-                    enabled: !_sending,
-                    minLines: 1,
-                    maxLines: 4,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      fillColor: colors.surfaceContainerLow,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 13,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide(color: colors.outlineVariant),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide(
-                          color: colors.secondary,
-                          width: 2,
-                        ),
-                      ),
-                      hintText: _ownChat ? 'Write a message' : 'Write a reply',
-                      errorMaxLines: 4,
-                      errorText: tooLong
-                          ? 'Too long: ${number.format(length)} of '
-                                '${number.format(maxSupportChatMessageLength)} '
-                                'characters.'
-                          : null,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                if (_sending)
-                  const SizedBox.square(
-                    dimension: AppSizes.tapTarget,
-                    child: Center(
-                      child: FitSpinner(semanticsLabel: 'Sending message'),
-                    ),
-                  )
-                else
-                  IconButton.filled(
-                    key: _key('send'),
-                    style: IconButton.styleFrom(
-                      minimumSize: const Size.square(48),
-                      backgroundColor: colors.tertiary,
-                      foregroundColor: colors.onTertiary,
-                      disabledBackgroundColor: colors.surfaceContainerHighest,
-                      disabledForegroundColor: colors.onSurfaceVariant,
-                    ),
-                    tooltip: 'Send message',
-                    onPressed: length == 0 || tooLong ? null : _send,
-                    icon: const Icon(LucideIcons.arrowUp, size: 24),
-                  ),
-              ],
-            );
-          },
-        ),
-      ],
-    );
-  }
 }
 
 /// The owner-approved notice above the client's message box. Tapping it shows
@@ -477,22 +769,37 @@ class _Messages extends StatelessWidget {
     required this.viewerId,
     required this.ownChat,
     required this.emptyKey,
+    required this.pending,
+    required this.messageKey,
+    required this.seen,
     required this.onLoadOlder,
     required this.onOpenPhoto,
+    required this.onOpenAttachment,
+    required this.loadAttachment,
+    required this.onReply,
+    required this.onDelete,
   });
 
   final SupportChatThread thread;
   final String viewerId;
   final bool ownChat;
   final Key emptyKey;
+  final List<Widget> pending;
+  final GlobalKey Function(String) messageKey;
+  final Set<String> seen;
   final VoidCallback onLoadOlder;
   final ValueChanged<String> onOpenPhoto;
+  final void Function(String, SupportChatAttachment) onOpenAttachment;
+  final Future<Uint8List> Function(String, SupportChatAttachment)?
+  loadAttachment;
+  final ValueChanged<SupportChatMessage>? onReply;
+  final void Function(SupportChatMessage, bool forEveryone) onDelete;
 
   @override
   Widget build(BuildContext context) {
     final messages = thread.messages;
     final hasOlder = thread.nextBefore != null;
-    if (messages.isEmpty && !hasOlder) {
+    if (messages.isEmpty && pending.isEmpty && !hasOlder) {
       return LayoutBuilder(
         builder: (context, constraints) => SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -519,8 +826,12 @@ class _Messages extends StatelessWidget {
       reverse: true,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-      itemCount: messages.length + (hasOlder ? 1 : 0),
-      itemBuilder: (context, index) {
+      itemCount: pending.length + messages.length + (hasOlder ? 1 : 0),
+      itemBuilder: (context, position) {
+        if (position < pending.length) {
+          return pending[pending.length - position - 1];
+        }
+        final index = position - pending.length;
         if (index == messages.length) return _older();
         final message = messages[messages.length - 1 - index];
         final previous = index + 1 < messages.length
@@ -541,10 +852,16 @@ class _Messages extends StatelessWidget {
           children: [
             if (startsDay) _DayMarker(day),
             _Bubble(
+              key: messageKey(message.id),
+              seen: message.seenByRecipient || seen.contains(message.id),
               grouped: grouped,
               message: message,
               own: message.senderId == viewerId,
               onOpenPhoto: onOpenPhoto,
+              onOpenAttachment: onOpenAttachment,
+              loadAttachment: loadAttachment,
+              onReply: onReply == null ? null : () => onReply!(message),
+              onDelete: (everyone) => onDelete(message, everyone),
             ),
           ],
         );
@@ -570,6 +887,88 @@ class _Messages extends StatelessWidget {
   );
 }
 
+class _QueuedMessage extends StatelessWidget {
+  const _QueuedMessage({
+    required this.entry,
+    required this.sending,
+    required this.onRetry,
+    required this.onRemove,
+    super.key,
+  });
+
+  final QueuedSupportMessage entry;
+  final bool sending;
+  final VoidCallback? onRetry;
+  final VoidCallback onRemove;
+
+  Future<void> _confirmRemoval(BuildContext context) async {
+    final confirmed = await confirmAction(
+      context,
+      title: 'Remove unsent message?',
+      message: 'This removes the message from your outbox.',
+      confirmLabel: 'Remove message',
+      destructive: true,
+    );
+    if (context.mounted && confirmed) onRemove();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final failed = entry.state == SupportMessageDeliveryState.failed;
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onTertiaryContainer;
+    return _MessageBubble(
+      own: true,
+      compact: true,
+      topGap: AppSpacing.sm,
+      onActions: () => _showMessageActions(context, {
+        _MessageAction.copy: () => _copyMessage(context, entry.text),
+        _MessageAction.select: () => _selectMessageText(context, entry.text),
+        if (!sending) ...{
+          _MessageAction.retry: ?onRetry,
+          _MessageAction.remove: () => _confirmRemoval(context),
+        },
+      }),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.xxs,
+        children: [
+          _MessageText(
+            text: entry.text,
+            color: foreground,
+            trailing: sending
+                ? Tooltip(
+                    message: 'Sending message',
+                    child: Icon(
+                      LucideIcons.clock,
+                      size: AppSizes.iconSmall,
+                      color: foreground,
+                    ),
+                  )
+                : null,
+          ),
+          if (!sending) ...[
+            Text(
+              failed ? 'Could not send' : 'Waiting for connection',
+              style: theme.textTheme.labelMedium?.copyWith(color: foreground),
+            ),
+            if (entry.error case final error?) FitErrorText(error),
+            Wrap(
+              spacing: AppSpacing.xxs,
+              children: [
+                if (onRetry != null)
+                  TextButton(onPressed: onRetry, child: const Text('Retry')),
+                TextButton(onPressed: onRemove, child: const Text('Remove')),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _DayMarker extends StatelessWidget {
   const _DayMarker(this.date);
   final DateTime date;
@@ -587,10 +986,13 @@ class _DayMarker extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: AppRadius.field,
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.compactVertical,
+            ),
             child: Text(
               label,
               textAlign: TextAlign.center,
@@ -608,16 +1010,28 @@ class _DayMarker extends StatelessWidget {
 
 class _Bubble extends StatelessWidget {
   const _Bubble({
+    super.key,
+    required this.seen,
     required this.grouped,
     required this.message,
     required this.own,
     required this.onOpenPhoto,
+    required this.onOpenAttachment,
+    required this.loadAttachment,
+    required this.onReply,
+    required this.onDelete,
   });
 
+  final bool seen;
   final bool grouped;
   final SupportChatMessage message;
   final bool own;
   final ValueChanged<String> onOpenPhoto;
+  final void Function(String, SupportChatAttachment) onOpenAttachment;
+  final Future<Uint8List> Function(String, SupportChatAttachment)?
+  loadAttachment;
+  final VoidCallback? onReply;
+  final ValueChanged<bool> onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -630,14 +1044,160 @@ class _Bubble extends StatelessWidget {
         ? message.senderName
         : '${message.senderName} · Staff';
     final time = DateFormat.jm().format(message.createdAt.toLocal());
+    final text = message.text;
+    final receipt = own
+        ? Tooltip(
+            message: seen ? 'Seen' : 'Sent',
+            child: Icon(
+              seen ? Icons.done_all_rounded : Icons.done_rounded,
+              size: AppSizes.iconSmall,
+              color: seen ? colors.tertiary : foreground,
+            ),
+          )
+        : null;
+    return _MessageBubble(
+      own: own,
+      compact: text != null,
+      topGap: grouped ? AppSpacing.grouped : AppSpacing.md,
+      onReply: onReply,
+      onActions: () => _showMessageActions(context, {
+        _MessageAction.reply: ?onReply,
+        if (text != null) ...{
+          _MessageAction.copy: () => _copyMessage(context, text),
+          _MessageAction.select: () => _selectMessageText(context, text),
+        },
+        if (message.attachment case final attachment?)
+          _MessageAction.attachment: () =>
+              onOpenAttachment(message.id, attachment),
+        if (message.photoRecordId case final recordId?)
+          _MessageAction.mealPhoto: () => onOpenPhoto(recordId),
+        if (own) ...{
+          _MessageAction.deleteForMe: () => onDelete(false),
+          if (!seen) _MessageAction.deleteForEveryone: () => onDelete(true),
+        },
+      }),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.xxs,
+        children: [
+          if (!grouped && (text == null || !own))
+            Text(
+              text == null ? '$sender · $time' : sender,
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: own ? colors.tertiary : colors.secondary,
+              ),
+            ),
+          if (message.replyTo case final quote?) SupportChatQuote(quote: quote),
+          if (text != null)
+            _MessageText(
+              text: text,
+              color: foreground,
+              semanticsLabel: own || grouped ? '$sender. $text' : null,
+              trailing: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.xxs,
+                children: [
+                  Text(
+                    time,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: own ? colors.tertiary : colors.secondary,
+                    ),
+                  ),
+                  ?receipt,
+                ],
+              ),
+            ),
+          if (message.attachment case final attachment?)
+            if (attachment.isImage && loadAttachment != null)
+              SupportChatInlinePhoto(
+                fileName: attachment.fileName,
+                load: () => loadAttachment!(message.id, attachment),
+                onOpen: () => onOpenAttachment(message.id, attachment),
+              )
+            else
+              SupportChatFileCard(
+                attachment: attachment,
+                onOpen: () => onOpenAttachment(message.id, attachment),
+              ),
+          if (message.photoRecordId case final recordId?)
+            FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(
+                backgroundColor: own
+                    ? colors.surface
+                    : colors.tertiaryContainer,
+                foregroundColor: colors.onTertiaryContainer,
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              ),
+              onPressed: () => onOpenPhoto(recordId),
+              icon: const Icon(LucideIcons.image),
+              label: const Text('View meal photo'),
+            ),
+          if (text == null && receipt != null)
+            Align(alignment: AlignmentDirectional.centerEnd, child: receipt),
+        ],
+      ),
+    );
+  }
+}
+
+class _MessageText extends StatelessWidget {
+  const _MessageText({
+    required this.text,
+    required this.color,
+    this.semanticsLabel,
+    this.trailing,
+  });
+
+  final String text;
+  final Color color;
+  final String? semanticsLabel;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    alignment: WrapAlignment.end,
+    crossAxisAlignment: WrapCrossAlignment.end,
+    spacing: AppSpacing.sm,
+    runSpacing: AppSpacing.grouped,
+    children: [
+      Text(
+        text,
+        semanticsLabel: semanticsLabel,
+        style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: color),
+      ),
+      ?trailing,
+    ],
+  );
+}
+
+class _MessageBubble extends StatelessWidget {
+  const _MessageBubble({
+    required this.own,
+    required this.compact,
+    required this.topGap,
+    required this.child,
+    required this.onActions,
+    this.onReply,
+  });
+
+  final bool own;
+  final bool compact;
+  final double topGap;
+  final Widget child;
+  final VoidCallback? onReply;
+  final VoidCallback onActions;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Padding(
-      padding: EdgeInsets.only(top: grouped ? 3 : 12, bottom: 2),
+      padding: EdgeInsets.only(top: topGap, bottom: AppSpacing.hairline),
       child: LayoutBuilder(
-        builder: (context, constraints) => Align(
-          alignment: own
-              ? AlignmentDirectional.centerEnd
-              : AlignmentDirectional.centerStart,
-          child: Container(
+        builder: (context, constraints) {
+          final surface = Container(
             constraints: BoxConstraints(
               maxWidth: (constraints.maxWidth * .88).clamp(0.0, 480.0),
             ),
@@ -647,51 +1207,106 @@ class _Bubble extends StatelessWidget {
                   : theme.cardTheme.color ?? colors.surface,
               border: own ? null : Border.all(color: colors.outlineVariant),
               borderRadius: BorderRadiusDirectional.only(
-                topStart: const Radius.circular(18),
-                topEnd: const Radius.circular(18),
-                bottomStart: Radius.circular(own ? 18 : 5),
-                bottomEnd: Radius.circular(own ? 5 : 18),
+                topStart: AppRadius.chatBubbleCorner,
+                topEnd: AppRadius.chatBubbleCorner,
+                bottomStart: own
+                    ? AppRadius.chatBubbleCorner
+                    : AppRadius.chatBubbleTail,
+                bottomEnd: own
+                    ? AppRadius.chatBubbleTail
+                    : AppRadius.chatBubbleCorner,
               ),
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 4,
-              children: [
-                if (!grouped)
-                  Text(
-                    '$sender · $time',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: own ? colors.tertiary : colors.secondary,
-                    ),
-                  ),
-                if (message.text case final text?)
-                  SelectableText(
-                    text,
-                    semanticsLabel: grouped ? '$sender · $time. $text' : null,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      color: foreground,
-                    ),
-                  ),
-                if (message.photoRecordId case final recordId?)
-                  FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: own
-                          ? colors.surface
-                          : colors.tertiaryContainer,
-                      foregroundColor: colors.onTertiaryContainer,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                    ),
-                    onPressed: () => onOpenPhoto(recordId),
-                    icon: const Icon(LucideIcons.image),
-                    label: const Text('View meal photo'),
-                  ),
-              ],
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? AppSpacing.md : AppSpacing.detailInset,
+              vertical: compact ? AppSpacing.sm : AppSpacing.compactInset,
             ),
-          ),
-        ),
+            child: child,
+          );
+          final bubble = GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPress: onActions,
+            onSecondaryTap: onActions,
+            child: surface,
+          );
+          return Align(
+            alignment: own
+                ? AlignmentDirectional.centerEnd
+                : AlignmentDirectional.centerStart,
+            child: onReply == null
+                ? bubble
+                : SupportChatSwipeReply(onReply: onReply!, child: bubble),
+          );
+        },
       ),
     );
   }
 }
+
+enum _MessageAction {
+  reply('Reply', Icons.reply_rounded),
+  copy('Copy message', Icons.copy_rounded),
+  select('Select text', Icons.text_fields_rounded),
+  attachment('Open attachment', Icons.attach_file_rounded),
+  mealPhoto('Open meal photo', Icons.photo_outlined),
+  retry('Retry send', Icons.refresh_rounded),
+  remove('Remove unsent message', Icons.delete_outline_rounded, FitTone.danger),
+  deleteForMe('Delete for me', Icons.delete_outline_rounded, FitTone.danger),
+  deleteForEveryone(
+    'Delete for everyone',
+    Icons.delete_forever_outlined,
+    FitTone.danger,
+  );
+
+  const _MessageAction(this.label, this.icon, [this.tone = FitTone.brand]);
+  final String label;
+  final IconData icon;
+  final FitTone tone;
+}
+
+Future<void> _showMessageActions(
+  BuildContext context,
+  Map<_MessageAction, VoidCallback> actions,
+) async {
+  if (actions.isEmpty) return;
+  FocusScope.of(context).unfocus();
+  final action = await showFitSheet<_MessageAction>(
+    context,
+    builder: (context) => FitSheetBody(
+      title: 'Message actions',
+      children: [
+        for (final action in actions.keys)
+          FitSettingsTile(
+            icon: action.icon,
+            title: action.label,
+            tone: action.tone,
+            onTap: () => Navigator.pop(context, action),
+          ),
+      ],
+    ),
+  );
+  if (context.mounted) actions[action]?.call();
+}
+
+Future<void> _copyMessage(BuildContext context, String text) async {
+  try {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showMessage('Message copied.');
+    }
+  } catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showMessage(
+        friendlyErrorMessage(error, action: 'copy this message'),
+        tone: FitTone.danger,
+      );
+    }
+  }
+}
+
+Future<void> _selectMessageText(BuildContext context, String text) =>
+    showFitSheet<void>(
+      context,
+      builder: (_) =>
+          FitSheetBody(title: 'Select text', children: [SelectableText(text)]),
+    );

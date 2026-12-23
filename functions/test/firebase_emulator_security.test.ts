@@ -104,6 +104,64 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
     await deleteApp(firebaseApp);
   });
 
+  it("keeps personal quick replies in the active owner's API library", async () => {
+    await createAccount(auth, "staff-1", "staff@fitnep.test", "staff");
+    const accounts = new FirestoreAccountService(firestore, auth);
+    await Promise.all(["staff-1", "dietitian-1", "admin-1", "client-a"].map(async uid => {
+      await accounts.provision(await auth.getUser(uid));
+    }));
+    const app = createNotificationApp({
+      accounts, authVerifier: new FirebaseAuthVerifier(accounts), notificationRepository: repository,
+    });
+    const [staff, dietitian, admin, client] = await Promise.all([
+      "staff@fitnep.test", "dietitian@fitnep.test", "admin@fitnep.test", "client-a@fitnep.test",
+    ].map(email => signIn(email).then(bearer)));
+    const path = "/support-chat-quick-replies";
+    const payload = { title: "Check in", text: "How did meals go this week? 👋", request_id: "quick-reply-create-1" };
+    const created = await request(app).post(path).set(staff!).send(payload).expect(201);
+    const reply = created.body.data.quick_reply;
+    const replyPath = `${path}/${reply.id}`;
+    assert.equal(reply.revision, 1);
+    assert.equal(reply.text, payload.text);
+    assert.equal(created.headers["cache-control"], "no-store");
+    assert.deepEqual((await request(app).post(path).set(staff!).send(payload).expect(200)).body.data.quick_reply, reply);
+    await request(app).post(path).set(staff!).send({ ...payload, text: "A different reply" }).expect(409);
+
+    const dietitianReply = (await request(app).post(path).set(dietitian!).send(payload).expect(201)).body.data.quick_reply;
+    assert.notEqual(dietitianReply.id, reply.id);
+    assert.deepEqual((await request(app).get(path).set(dietitian!).expect(200)).body.data.quick_replies, [dietitianReply]);
+    assert.deepEqual((await request(app).get(path).set(staff!).expect(200)).body.data.quick_replies, [reply]);
+    const edited = { title: "Weekly check-in", text: "How was this week?", revision: 1 };
+    await request(app).patch(replyPath).set(dietitian!).send(edited).expect(404);
+    await request(app).post(`${replyPath}/delete`).set(dietitian!).send({ revision: 1 }).expect(404);
+    for (const headers of [admin!, client!]) {
+      await request(app).get(path).set(headers).expect(403);
+      await request(app).post(path).set(headers).send(payload).expect(403);
+    }
+
+    const firestoreUrl = `http://${firestoreEmulatorHost}/v1/projects/${projectId}/databases/(default)` +
+      `/documents/users/staff-1/support_chat_quick_replies/${reply.id}`;
+    for (const headers of [staff!, dietitian!]) {
+      assert.equal((await fetch(firestoreUrl, { headers })).status, 403);
+      assert.equal((await fetch(firestoreUrl, { method: "DELETE", headers })).status, 403);
+    }
+    for (const invalid of [{ client_id: "client-a" }, { text: "Email someone@example.test" }, { text: " " }]) {
+      await request(app).post(path).set(staff!).send({ ...payload, ...invalid }).expect(400);
+    }
+
+    const saved = (await request(app).patch(replyPath).set(staff!).send(edited).expect(200)).body.data.quick_reply;
+    assert.equal(saved.revision, 2);
+    assert.equal(saved.title, edited.title);
+    await request(app).post(`${replyPath}/delete`).set(staff!).send({ revision: 1 }).expect(409);
+    await request(app).post(`${replyPath}/delete`).set(staff!).send({ revision: 2 }).expect(200);
+    assert.deepEqual((await request(app).get(path).set(staff!).expect(200)).body.data.quick_replies, []);
+    assert.deepEqual((await firestore.doc(`users/staff-1/support_chat_quick_replies/${reply.id}`).get()).data(),
+      { deleted: true });
+    await request(app).post(path).set(staff!).send(payload).expect(409);
+    await firestore.doc("users/staff-1").update({ account_status: "inactive" });
+    await request(app).get(path).set(staff!).expect(403);
+  });
+
   it("allows only active owners to read and merge valid reminder preferences", async () => {
     await Promise.all([
       firestore.doc("users/client-a").set({ role: "client", account_status: "active" }),

@@ -17,7 +17,7 @@ const resources: Partial<Record<Permission, string>> = {
   view_consultation_agenda: "dietitian_consultations", review_plans: "plan_review_queue",
   discuss_diet_plans: "plan_comments", manage_meal_library: "own_meal_library",
   manage_exchange_lists: "own_exchange_lists", manage_plan_templates: "shared_plan_templates",
-  use_support_chat: "support_chat",
+  use_support_chat: "support_chat", manage_own_quick_replies: "own_quick_replies",
   log_own_water_intake: "own_water_intake", view_own_water_intake: "own_water_intake",
 };
 const endpoints: [string, RegExp, Permission][] = [
@@ -124,9 +124,18 @@ const endpoints: [string, RegExp, Permission][] = [
   ["POST", /^\/follow-ups\/([^/]+)\/complete$/, "view_assigned_clients"],
   ["GET", /^\/follow-ups\/([^/]+)\/options$/, "view_assigned_clients"],
   ["POST", /^\/follow-ups\/([^/]+)$/, "view_assigned_clients"],
+  ["POST", /^\/support-chat\/unread$/, "use_support_chat"],
   ["GET", /^\/support-chat\/([^/]+)$/, "use_support_chat"],
   ["GET", /^\/support-chat\/([^/]+)\/messages$/, "use_support_chat"],
   ["POST", /^\/support-chat\/([^/]+)\/messages$/, "use_support_chat"],
+  ["POST", /^\/support-chat\/([^/]+)\/messages\/([^/]+)\/delete$/, "use_support_chat"],
+  ["POST", /^\/support-chat\/([^/]+)\/receipts$/, "use_support_chat"],
+  ["POST", /^\/support-chat\/([^/]+)\/attachments$/, "use_support_chat"],
+  ["GET", /^\/support-chat\/([^/]+)\/attachments\/[^/]+$/, "use_support_chat"],
+  ["GET", /^\/support-chat-quick-replies$/, "manage_own_quick_replies"],
+  ["POST", /^\/support-chat-quick-replies$/, "manage_own_quick_replies"],
+  ["PATCH", /^\/support-chat-quick-replies\/([^/]+)$/, "manage_own_quick_replies"],
+  ["POST", /^\/support-chat-quick-replies\/([^/]+)\/delete$/, "manage_own_quick_replies"],
 ];
 // Express routes are case-insensitive, accept one trailing slash, and use GET
 // handlers for HEAD. Match those semantics without changing record-ID casing.

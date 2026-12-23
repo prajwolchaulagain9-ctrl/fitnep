@@ -32,7 +32,7 @@ export function isSupportChatRecord(data: Record<string, unknown> | undefined): 
   return data?.kind === supportChatKind;
 }
 
-export type SupportChatAccess = "read" | "send";
+export type SupportChatAccess = "read" | "send" | "download";
 
 export interface SupportChatConversation {
   client_id: string;
@@ -53,7 +53,7 @@ export type SupportChatState =
  */
 export class SupportChatError extends Error {
   constructor(
-    readonly statusCode: 409 | 429 | 503, readonly code: string, message: string, readonly retryAfterSeconds?: number,
+    readonly statusCode: 404 | 409 | 429 | 503, readonly code: string, message: string, readonly retryAfterSeconds?: number,
   ) {
     super(message);
   }
@@ -69,8 +69,13 @@ export class SupportChatUnavailableError extends SupportChatError {
 export const supportChatErrors = {
   locked: () => new SupportChatError(409, "support-chat-locked",
     "Support Chat opens after your first diet plan is published."),
-  requestConflict: () => new SupportChatError(409, "request-conflict",
-    "This message was already sent with different text."),
+  messageNotFound: () => new SupportChatError(404, "message-not-found", "This message is unavailable."),
+  messageAlreadySeen: () => new SupportChatError(409, "message-already-seen",
+    "This message was seen. You can still delete it for yourself."),
+  messageRemoved: () => new SupportChatError(409, "message-removed", "This message was already deleted."),
+  requestConflict: (type: "text" | "attachment" = "text") => new SupportChatError(409, "request-conflict",
+    type === "attachment" ? "This upload ID is already in use for a different attachment."
+      : "This message was already sent with different text."),
   /** Only from the sender's committed rate log, never from transaction contention. */
   rateLimited: (retryAfterSeconds: number) => new SupportChatError(429, "rate-limited",
     "You are sending messages too quickly. Wait a moment and try again.",
@@ -83,6 +88,11 @@ export const supportChatErrors = {
 export const supportChatSharingRequired = {
   code: "support-chat-sharing-required",
   error: "Turn on Support Chat in Privacy preferences to send messages.",
+} as const;
+
+export const supportChatAttachmentSharingRequired = {
+  code: supportChatSharingRequired.code,
+  error: "Turn on Support Chat in Privacy preferences to download attachments.",
 } as const;
 
 export function isSupportChatSharingRequired(
@@ -139,8 +149,8 @@ export class SupportChatService {
   /**
    * Checks the actor on every request, inside the caller's transaction:
    * active account with the current role revision; the client only for their
-   * own conversation (reading needs no consent, sending needs Support Chat
-   * consent); staff only when currently on the care team, the client has
+   * own conversation (sending and downloading need Support Chat consent);
+   * staff only when currently on the care team, the client has
    * accepted the privacy policy and Support Chat consent is on. Dietitians
    * and admins are always refused, even when listed on the team.
    */
@@ -156,9 +166,9 @@ export class SupportChatService {
     if (actor.role === "client") {
       if (actor.uid !== clientId) throw new PrivateRecordAuthorizationError();
       const consent = (await preferences.getForClient(clientId, transaction)).shareSupportChat;
-      if (access === "send" && !consent) {
-        throw new PrivateRecordAuthorizationError(
-          "Turn on Support Chat in Privacy preferences to send messages.", "shareSupportChat");
+      if (access !== "read" && !consent) {
+        const reason = access === "download" ? supportChatAttachmentSharingRequired : supportChatSharingRequired;
+        throw new PrivateRecordAuthorizationError(reason.error, "shareSupportChat");
       }
       return { canSend: consent, fullName };
     }

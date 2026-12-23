@@ -9,9 +9,9 @@ The source asset is `lib/view/assets/images/fitnep_logo.png` (641×615).
 headers.
 
 Linen & Olive pairs a linen background with olive actions and pale sage cards.
-Pine & Mint uses dark pine surfaces, ivory text, and soft mint actions.
-The FitNep mark uses deep olive on sage in light mode and mint on pine in dark
-mode.
+Charcoal & Soft Sage pairs graphite cards with off-white text and muted sage actions.
+The FitNep mark uses deep olive on sage in light mode and pale sage on graphite
+in dark mode.
 Inter is bundled with its OFL license, so startup does not download a font.
 `AppTheme.light` and the legacy `lightTheme` name resolve to one shared theme.
 
@@ -25,7 +25,7 @@ colors change, update the Android `launch_background` colors and the iOS
 `LaunchBackground` color asset.
 
 The text-free home-screen icon follows **Appearance** on Android and iOS.
-Light uses olive on pale linen and Dark uses mint on pine. System uses the
+Light uses olive on pale linen and Dark uses pale sage on graphite. System uses the
 platform’s automatic icon appearance where supported. iOS displays its system
 alert when FitNep switches to an alternate icon. Android launchers control
 when the refreshed icon appears.

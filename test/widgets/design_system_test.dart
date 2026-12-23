@@ -66,8 +66,6 @@ final _rules = [
     allowed: [
       'theme/app_theme.dart',
       ..._artwork,
-      // Shifts a status colour towards white or black until it is readable.
-      'ui/fit_tone.dart',
       // A QR code needs a white background to scan, also in dark mode.
       'packages/widgets/payment_widgets.dart',
     ],

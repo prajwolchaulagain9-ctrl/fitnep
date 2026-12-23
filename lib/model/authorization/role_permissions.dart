@@ -51,6 +51,7 @@ abstract final class FitNepPermissions {
       'view_own_diet_plans',
       'discuss_diet_plans',
       'use_support_chat',
+      'manage_own_quick_replies',
     },
     FitNepRole.dietitian: {
       ...own,
@@ -68,6 +69,7 @@ abstract final class FitNepPermissions {
       'manage_exchange_lists',
       'manage_plan_templates',
       'discuss_diet_plans',
+      'manage_own_quick_replies',
     },
     FitNepRole.admin: {
       ...own,
@@ -124,6 +126,7 @@ String? permissionForRoute(String path) {
       // The client's own chat page. Staff hold use_support_chat too, so this
       // stays client only; the server checks use_support_chat on each call.
       path == '/client/support-chat' ||
+      path == '/client/staff-support' ||
       path.startsWith('/client/explore/')) {
     return 'view_client_dashboard';
   }

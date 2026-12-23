@@ -18,7 +18,7 @@ the component to use.
 
 ## Theme and tokens
 
-**Colours.** "Linen & Olive" in light mode, "Pine & Mint" in dark mode. A
+**Colours.** "Linen & Olive" in light mode, "Charcoal & Soft Sage" in dark mode. A
 screen reads `Theme.of(context).colorScheme`. It never uses `AppColors`,
 `Colors.x` or `Color(0x…)`. A status uses a `FitTone`:
 
@@ -28,7 +28,8 @@ screen reads `Theme.of(context).colorScheme`. It never uses `AppColors`,
 | `success` | Active, approved, published, completed |
 | `warning` | Waiting, pending, needs attention |
 | `danger` | Rejected, inactive, errors, allergies |
-| `info` | Explanations |
+| `info` | Explanations, photos, schedules |
+| `review` | Plan reviews and follow-ups |
 | `neutral` | Drafts, switched off, not started |
 
 Which status has which tone is decided in one place,
