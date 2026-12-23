@@ -655,8 +655,9 @@ class SupportChatFirestoreRepository {
   ///
   /// Records who resolved the escalation, when, and an optional summary.
   /// Only the assigned dietitian may resolve an escalation. The conversation
-  /// status is also updated to resolved.
-  Future<void> resolveEscalation({
+  /// status is also updated to resolved. All authorization and record-keeping
+  /// are performed server-side by the Cloud Function.
+  Future<SupportChatEscalationResult> resolveEscalation({
     required String conversationId,
     required String dietitianUid,
     required String resolutionSummary,
@@ -669,6 +670,7 @@ class SupportChatFirestoreRepository {
       );
     }
 
+    // Only a participant can resolve.
     final conversationDoc = firestore
         .collection('conversations')
         .doc(conversationId);
@@ -685,39 +687,31 @@ class SupportChatFirestoreRepository {
       conversationSnapshot.data()!,
     );
 
-    // Only the assigned dietitian may resolve.
-    if (conversation.dietitianId != user.uid) {
+    if (conversation.clientId != user.uid &&
+        conversation.staffId != user.uid &&
+        conversation.dietitianId != user.uid) {
       throw FirebaseAuthException(
         code: 'permission-denied',
-        message: 'Only the assigned dietitian may resolve an escalation.',
+        message: 'You are not authorized to resolve this escalation.',
       );
     }
 
-    // Record the resolution audit event.
-    final auditRef = firestore
-        .collection('conversations')
-        .doc(conversationId)
-        .collection('escalation_audit')
-        .doc();
-
-    await auditRef.set({
-      'conversation_id': conversationId,
-      'client_id': conversation.clientId,
-      'escalating_staff_uid': '',
-      'dietitian_uid': dietitianUid,
-      'reason': '',
-      'escalated_at': FieldValue.serverTimestamp(),
-      'escalation_status': 'resolved',
-      'resolved_by_uid': dietitianUid,
-      'resolved_at': FieldValue.serverTimestamp(),
-      'resolution_summary': resolutionSummary.trim(),
+    // Call the backend Cloud Function which performs all server-side
+    // authorization, record-keeping, and notification. The resolver UID is
+    // never accepted from the Flutter application.
+    final functions = FirebaseFunctions.instance;
+    final callable = functions.httpsCallable('resolveEscalation');
+    final result = await callable.call<Map<String, dynamic>>({
+      'conversationId': conversationId,
+      'resolutionSummary': resolutionSummary.trim(),
     });
 
-    // Also update the conversation status to resolved.
-    await conversationDoc.update({
-      'escalation_status': 'resolved',
-      'updated_at': FieldValue.serverTimestamp(),
-    });
+    final data = result.data;
+    return SupportChatEscalationResult(
+      escalationId: data['resolutionId'] as String,
+      dietitianId: conversation.dietitianId ?? '',
+      conversationId: data['conversationId'] as String,
+    );
   }
 
   /// Stream of escalation audit records for [conversationId], ordered by

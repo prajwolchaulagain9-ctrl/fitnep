@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -18,6 +19,7 @@ import '../../../repo/support_chat/support_chat_firestore_repository.dart';
 import '../../../viewmodel/support_chat/support_chat_firestore_controller.dart';
 import '../../../viewmodel/support_chat/support_message_queue_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../routes/app_routes.dart';
 
 /// One client's Support Chat, shared by the client's own tab and the staff
 /// chat: history, message box and meal photos. Both client and staff read and
@@ -369,6 +371,19 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                   ? null
                   : _escalate,
               icon: const Icon(LucideIcons.alertTriangle, size: 20),
+            ),
+          if (!_ownChat)
+            IconButton(
+              key: const Key('staff_chat_audit'),
+              tooltip: 'Escalation audit history',
+              onPressed: _conversationId == null
+                  ? null
+                  : () => GoRouter.of(context).push(
+                        AppRoutes.dietitianEscalationAuditPath(
+                          _conversationId!,
+                        ),
+                      ),
+              icon: const Icon(LucideIcons.history, size: 20),
             ),
           IconButton(
             tooltip: 'Refresh chat',

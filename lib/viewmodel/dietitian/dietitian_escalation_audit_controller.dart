@@ -30,13 +30,14 @@ class DietitianEscalationAuditController
 
   /// Resolves the escalation for [conversationId] with [summary].
   ///
-  /// Only the assigned dietitian may resolve an escalation.
-  Future<void> resolveEscalation({
+  /// Only the assigned dietitian may resolve an escalation. All authorization
+  /// and record-keeping are performed server-side by the Cloud Function.
+  Future<SupportChatEscalationResult> resolveEscalation({
     required String conversationId,
     required String dietitianUid,
     required String resolutionSummary,
   }) async {
-    await _repo.resolveEscalation(
+    final result = await _repo.resolveEscalation(
       conversationId: conversationId,
       dietitianUid: dietitianUid,
       resolutionSummary: resolutionSummary,
@@ -47,6 +48,7 @@ class DietitianEscalationAuditController
         _conversationId!,
       ).first);
     }
+    return result;
   }
 }
 
