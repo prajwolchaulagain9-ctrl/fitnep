@@ -156,9 +156,9 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
     final trailing = after.isNotEmpty && !after.startsWith(RegExp(r'\s'))
         ? ' '
         : '';
-    final inserted = '$leading$text$trailing';
+    final inserted = '$leading$text';
     widget.text.value = TextEditingValue(
-      text: '$before$inserted$after',
+      text: '$before$inserted$trailing$after',
       selection: TextSelection.collapsed(offset: cursor + inserted.length),
     );
     setState(() => _quickRepliesOpen = false);

@@ -129,12 +129,21 @@ void main() {
             ? firstReply.text
             : fourthReply.text;
         expect(controller.text, 'Hi $inserted there');
-        expect(controller.selection.extentOffset, 'Hi $inserted '.length);
+        final caret = controller.selection.extentOffset;
+        expect(caret, 'Hi $inserted'.length);
         expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
         expect(find.byTooltip('Cancel reply'), findsOneWidget);
         expect(server.sent, isEmpty);
+        const detail = ' Please add a meal photo.';
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: controller.text.replaceRange(caret, caret, detail),
+            selection: TextSelection.collapsed(offset: caret + detail.length),
+          ),
+        );
+        await tester.pumpAndSettle();
         await tap(find.byKey(_send));
-        expect(server.sent.single['text'], 'Hi $inserted there');
+        expect(server.sent.single['text'], 'Hi $inserted$detail there');
         expect(server.sent.single['reply_to_message_id'], 'question');
         expect(tester.takeException(), isNull);
       },

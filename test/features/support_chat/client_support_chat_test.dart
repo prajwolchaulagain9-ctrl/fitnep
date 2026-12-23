@@ -750,8 +750,18 @@ void main() {
       expect(field.focusNode!.hasFocus, isTrue);
       expect(find.byTooltip('Cancel reply'), findsOneWidget);
       expect(server.sent, isEmpty);
+      final caret = controller.selection.extentOffset;
+      expect(caret, 'Hi $text'.length);
+      const detail = ' I’ll send a photo.';
+      tester.testTextInput.updateEditingValue(
+        TextEditingValue(
+          text: controller.text.replaceRange(caret, caret, detail),
+          selection: TextSelection.collapsed(offset: caret + detail.length),
+        ),
+      );
+      await tester.pumpAndSettle();
       await tap(find.byKey(_send));
-      expect(server.sent.single['text'], 'Hi $text there');
+      expect(server.sent.single['text'], 'Hi $text$detail there');
       expect(server.sent.single['reply_to_message_id'], 'staff-message');
       expect(tester.takeException(), isNull);
     });
