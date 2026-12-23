@@ -7,7 +7,7 @@ import { runSupportChatTransaction, supportChatCollection, supportChatErrors, Su
 import {
   attachmentNotFound, maxSupportChatAttachmentBytes, SupportChatAttachmentError, type SupportChatAttachmentStorage,
 } from "./support_chat_attachment_storage";
-import { attachmentMessageType, toSupportChatTimelineMessage } from "./support_chat_messages";
+import { attachmentMessageType, visibleSupportChatMessage } from "./support_chat_messages";
 
 export const supportChatAttachmentFilePath = "/support-chat/:clientId/attachments/:messageId";
 
@@ -32,7 +32,7 @@ export class SupportChatAttachmentDownloadService {
 
       const snapshot = await transaction.get(reference);
       const data = snapshot.data();
-      const message = toSupportChatTimelineMessage(messageId, clientId, data);
+      const message = visibleSupportChatMessage(messageId, clientId, data, actor.uid);
       const assetId: unknown = data?.attachment_asset_id;
       if (message?.type !== attachmentMessageType || !snapshot.updateTime ||
           typeof assetId !== "string" || !/^[a-f0-9]{64}$/.test(assetId) ||

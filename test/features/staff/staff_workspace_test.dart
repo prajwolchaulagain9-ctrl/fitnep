@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/view/shared/top_back_button.dart';
 import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
@@ -11,6 +12,8 @@ import 'package:fitnep/model/packages/payment_models.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/notifications/notification_repository.dart';
 import 'package:fitnep/repo/packages/package_repository.dart';
+import 'package:fitnep/repo/shared/api_client.dart';
+import 'package:fitnep/repo/support_chat/support_chat_quick_reply_repository.dart';
 import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
 import 'package:fitnep/view/admin/pages/audit_log_page.dart';
 import 'package:fitnep/view/authentication/pages/change_staff_password_page.dart';
@@ -514,10 +517,20 @@ void main() {
           await tester.drag(bina, const Offset(-200, 0));
           await tester.pumpAndSettle();
           expect(find.text('Follow-up').hitTestable(), findsOneWidget);
-          await tester.tap(find.text('More'));
+          await tester.drag(bina, const Offset(200, 0));
+          await tester.pumpAndSettle();
+          await tester.longPress(find.text('Bina'));
           await tester.pumpAndSettle();
           expect(find.text('Open conversation').hitTestable(), findsOneWidget);
-          expect(find.text('Client records').hitTestable(), findsOneWidget);
+          expect(find.text('Latest from client').hitTestable(), findsOneWidget);
+          expect(server.historyReads, 0);
+          final records = find.widgetWithText(
+            FitSettingsTile,
+            'Client records',
+          );
+          await tester.ensureVisible(records);
+          await tester.pumpAndSettle();
+          expect(records.hitTestable(), findsOneWidget);
           final followUp = find.text('Create follow-up');
           await tester.ensureVisible(followUp);
           await tester.pumpAndSettle();
@@ -537,6 +550,105 @@ void main() {
           expect(find.byType(StaffChatPage), findsOneWidget);
           expect(find.text('I have a meal question'), findsOneWidget);
           expect(find.text('3'), findsNothing);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets(
+        'manages quick replies from the Chat toolbar in ${mode.name}',
+        (tester) async {
+          tester.view.physicalSize = const Size(320, 640);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final api = _QuickRepliesApi();
+          final harness = await _StaffHarness.open(
+            tester,
+            mode: mode,
+            textScale: 2,
+            quickReplies: api.repository,
+          );
+          harness.router.go(AppRoutes.staffChat);
+          await tester.pumpAndSettle();
+
+          Future<void> tap(Finder target) async {
+            await tester.ensureVisible(target);
+            await tester.tap(target);
+            await tester.pumpAndSettle();
+          }
+
+          await tap(find.byTooltip('Quick replies'));
+          expect(find.text('No quick replies yet'), findsOneWidget);
+          await tap(find.text('New reply'));
+          final title = find.byType(TextFormField).first;
+          final text = find.byType(TextFormField).last;
+          await tester.enterText(title, 'Weekly check-in');
+          await tester.enterText(text, 'How did meals go this week? 👋');
+          tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+          await tester.pumpAndSettle();
+          await tap(find.text('Save reply'));
+          expect(
+            find.textContaining('temporarily unavailable'),
+            findsOneWidget,
+          );
+          expect(
+            tester.widget<TextFormField>(text).controller!.text,
+            contains('👋'),
+          );
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+          await tap(find.text('Save reply'));
+          expect(api.createIds, hasLength(2));
+          expect(api.createIds.first, api.createIds.last);
+          expect(find.text('Weekly check-in'), findsOneWidget);
+
+          final search = find.widgetWithText(TextField, 'Search by title');
+          await tester.enterText(search, 'meals');
+          await tester.pumpAndSettle();
+          expect(find.text('No matching replies'), findsOneWidget);
+          await tester.enterText(search, '  WEEKLY ');
+          await tester.pumpAndSettle();
+          await tester.longPress(find.text('Weekly check-in'));
+          await tester.pumpAndSettle();
+          expect(find.text('Reply actions'), findsOneWidget);
+          expect(
+            find.widgetWithText(FitSettingsTile, 'Edit reply'),
+            findsOneWidget,
+          );
+          expect(
+            find.widgetWithText(FitSettingsTile, 'Delete reply'),
+            findsOneWidget,
+          );
+          await tap(find.text('Edit reply'));
+          await tester.enterText(title, 'Weekly update');
+          await tap(find.text('Save reply'));
+          expect(find.text('Weekly update'), findsOneWidget);
+          expect(api.writes.last, {
+            'title': 'Weekly update',
+            'text': 'How did meals go this week? 👋',
+            'revision': 1,
+          });
+
+          await tap(find.byTooltip('Reply actions'));
+          await tap(find.text('Delete reply'));
+          await tap(find.text('Cancel'));
+          expect(api.writes, hasLength(3));
+          await tester.drag(find.text('Weekly update'), const Offset(-150, 0));
+          await tester.pumpAndSettle();
+          final swipeDelete = find
+              .byTooltip('Delete saved reply')
+              .hitTestable();
+          expect(
+            find.byTooltip('Edit saved reply').hitTestable(),
+            findsOneWidget,
+          );
+          await tap(swipeDelete);
+          await tap(find.widgetWithText(FilledButton, 'Delete'));
+          expect(api.writes.last, {'revision': 2});
+          expect(find.text('No quick replies yet'), findsOneWidget);
+          await tap(find.byTooltip('Close quick replies'));
+          expect(find.byType(StaffChatPage), findsOneWidget);
           expect(tester.takeException(), isNull);
         },
       );
@@ -853,6 +965,7 @@ class _StaffHarness {
     ThemeMode mode = ThemeMode.light,
     double textScale = 1,
     FakeSupportChatServer? inbox,
+    SupportChatQuickReplyRepository? quickReplies,
   }) async {
     final api = _StaffApi(payments: payments, audit: audit, reviews: reviews);
     final accounts = StreamController<FitNepAccount?>();
@@ -878,6 +991,10 @@ class _StaffHarness {
         authorizationRepositoryProvider.overrideWithValue(api),
         if (inbox != null)
           supportChatRepositoryProvider.overrideWithValue(inbox.repository),
+        if (quickReplies != null)
+          supportChatQuickReplyRepositoryProvider.overrideWithValue(
+            quickReplies,
+          ),
         notificationRepositoryProvider.overrideWithValue(notifications),
         paymentReviewQueueProvider.overrideWith((ref, status) async {
           harness.paymentLoads++;
@@ -920,6 +1037,73 @@ class _StaffHarness {
     );
     await tester.pumpAndSettle();
     return harness;
+  }
+}
+
+class _QuickRepliesApi extends Interceptor {
+  Map<String, Object?>? _reply;
+  final writes = <Map>[];
+  final createIds = <Object?>[];
+
+  SupportChatQuickReplyRepository get repository =>
+      SupportChatQuickReplyRepository(
+        Dio(BaseOptions(baseUrl: 'https://api.example.test/'))
+          ..interceptors.add(this),
+      );
+
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    const path = 'support-chat-quick-replies';
+    final id = 'a' * 64;
+    expect(options.extra[ApiClient.expectedAccountUid], 'staff-1');
+    void answer(Map<String, Object?> data) => handler.resolve(
+      Response(requestOptions: options, data: {'data': data}),
+    );
+
+    if (options.method == 'GET') {
+      expect(options.path, path);
+      answer({
+        'quick_replies': [?_reply],
+      });
+      return;
+    }
+    final body = options.data as Map;
+    writes.add(body);
+    switch ((options.method, options.path)) {
+      case ('POST', path):
+        createIds.add(body['request_id']);
+        if (createIds.length == 1) {
+          handler.reject(
+            DioException.badResponse(
+              statusCode: 503,
+              requestOptions: options,
+              response: Response(requestOptions: options, statusCode: 503),
+            ),
+          );
+          return;
+        }
+        _reply = {
+          'id': id,
+          'title': body['title'],
+          'text': body['text'],
+          'revision': 1,
+        };
+        answer({'quick_reply': _reply});
+      case ('PATCH', final endpoint) when endpoint == '$path/$id':
+        _reply = {
+          ..._reply!,
+          ...Map<String, Object?>.from(body),
+          'revision': 2,
+        };
+        answer({'quick_reply': _reply});
+      case ('POST', final endpoint) when endpoint == '$path/$id/delete':
+        _reply = null;
+        answer({'deleted': true});
+      default:
+        fail(
+          'Unexpected quick reply request: ${options.method} ${options.path}',
+        );
+    }
   }
 }
 

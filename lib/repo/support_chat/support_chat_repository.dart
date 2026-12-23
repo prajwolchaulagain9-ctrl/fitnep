@@ -61,7 +61,10 @@ class SupportChatRepository {
     final data = _data(response.data);
     final messages = data['messages'];
     final next = data['next_before'];
+    final revision = data['visibility_revision'] ?? 0;
     if (messages is! List ||
+        revision is! int ||
+        revision < 0 ||
         (next != null && (next is! String || next == before))) {
       throw const FormatException('Invalid Support Chat page.');
     }
@@ -70,6 +73,7 @@ class SupportChatRepository {
         messages.map(SupportChatMessage.fromJson),
       ),
       nextBefore: next as String?,
+      visibilityRevision: revision,
     );
   }, action: 'load this chat');
 
@@ -175,6 +179,7 @@ class SupportChatRepository {
     required List<String> outgoing,
     bool checkForNewMessages = false,
     String? latestMessageId,
+    int? visibilityRevision,
   }) => _request(clientId, viewerId, () async {
     final response = await _dio.post<Object?>(
       '${_path(clientId)}/receipts',
@@ -182,6 +187,7 @@ class SupportChatRepository {
         'read_ids': read,
         'outgoing_ids': outgoing,
         if (checkForNewMessages) 'after_message_id': latestMessageId,
+        'visibility_revision': ?visibilityRevision,
       },
       options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
     );
@@ -199,8 +205,25 @@ class SupportChatRepository {
       seen: ids('seen_ids', outgoing),
       read: ids('read_ids', read),
       hasNewMessages: data['has_new_messages'] == true,
+      historyChanged: data['history_changed'] == true,
     );
   }, action: 'update message status');
+
+  Future<void> deleteMessage(
+    String clientId, {
+    required String viewerId,
+    required String messageId,
+    required bool forEveryone,
+  }) => _request(clientId, viewerId, () async {
+    final response = await _dio.post<Object?>(
+      '${_path(clientId)}/messages/${Uri.encodeComponent(messageId)}/delete',
+      data: {'scope': forEveryone ? 'everyone' : 'me'},
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+    if (_data(response.data)['deleted'] != true) {
+      throw const FormatException('Chat deletion was not confirmed.');
+    }
+  }, action: 'delete this message');
 
   Future<Uint8List> downloadAttachment(
     String clientId, {
@@ -313,6 +336,14 @@ SupportChatFailure _failure(
     ),
     409 when code == 'support-chat-locked' => supportChatLocked(
       ownChat: ownChat,
+    ),
+    409 when code == 'message-already-seen' => const SupportChatFailure(
+      SupportChatFailureKind.messageAlreadySeen,
+      'This message was seen. You can still delete it for yourself.',
+    ),
+    409 when code == 'message-removed' => const SupportChatFailure(
+      SupportChatFailureKind.messageRemoved,
+      'This message was already deleted.',
     ),
     400 || 404 || 409 || 413 || 429 => SupportChatFailure(
       SupportChatFailureKind.other,

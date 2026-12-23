@@ -316,6 +316,11 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       .send(actor(response), identifier(request.params.clientId), request.body, response.locals.correlationId);
     response.status(created ? 201 : 200).json({ data: { message: publicSupportChatMessage(message) } });
   }));
+  router.post("/support-chat/:clientId/messages/:messageId/delete", wrap(async (request, response) => {
+    await supportChat().remove(actor(response), identifier(request.params.clientId), request.params.messageId!,
+      body(request), response.locals.correlationId);
+    response.json({ data: { deleted: true } });
+  }));
   router.post("/support-chat/:clientId/receipts", wrap(async (request, response) => {
     const data = await supportChat().receipts(actor(response), identifier(request.params.clientId), request.body);
     response.set("Cache-Control", "no-store").json({ data });

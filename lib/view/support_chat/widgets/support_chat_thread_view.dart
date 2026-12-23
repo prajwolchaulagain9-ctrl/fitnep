@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -64,6 +64,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   final _read = <String>{};
   final _seen = <String>{};
   final _checked = <String>{};
+  final _deletingMessages = <String>{};
   late final Timer _receiptsTimer;
   bool _receiptsScheduled = false;
   bool _updatingReceipts = false;
@@ -157,21 +158,25 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         .read(supportChatControllerProvider(_target))
         .asData
         ?.value;
-    if (thread == null || !thread.canSend) return;
+    if (thread == null || (!thread.canSend && !checkAgain)) return;
 
     final viewport = _messageBounds(_messagesViewport);
     if (viewport == null) return;
     final checkForNewMessages =
-        checkAgain && !_awayFromLatest.value && !_sending;
+        thread.canSend && checkAgain && !_awayFromLatest.value && !_sending;
     final read = <String>[];
     final outgoing = <String>[];
-    for (final message in thread.messages.reversed) {
+    for (final message
+        in thread.canSend
+            ? thread.messages.reversed
+            : const <SupportChatMessage>[]) {
       final bounds = _messageBounds(_messageKeys[message.id]);
       if (bounds == null || !bounds.overlaps(viewport)) continue;
       final height = bounds.intersect(viewport).height;
       if (height < (bounds.height < 24 ? bounds.height : 24)) continue;
       if (message.senderId == widget.viewerId) {
         if (outgoing.length < 30 &&
+            !message.seenByRecipient &&
             !_seen.contains(message.id) &&
             (checkAgain || !_checked.contains(message.id))) {
           outgoing.add(message.id);
@@ -182,7 +187,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         read.add(message.id);
       }
     }
-    if (read.isEmpty && outgoing.isEmpty && !checkForNewMessages) return;
+    if (read.isEmpty && outgoing.isEmpty && !checkAgain) return;
 
     final target = _target;
     _updatingReceipts = true;
@@ -192,6 +197,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         outgoing: outgoing,
         checkForNewMessages: checkForNewMessages,
         latestMessageId: thread.messages.lastOrNull?.id,
+        visibilityRevision: checkAgain ? thread.visibilityRevision : null,
       );
       if (!mounted || target != _target) return;
       _read.addAll(receipts.read);
@@ -199,7 +205,9 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       if (receipts.seen.any((id) => !_seen.contains(id))) {
         setState(() => _seen.addAll(receipts.seen));
       }
-      if (receipts.hasNewMessages &&
+      if (receipts.historyChanged && _refreshes == 0) {
+        await _refresh(quiet: true, hideOnFailure: true);
+      } else if (receipts.hasNewMessages &&
           !_awayFromLatest.value &&
           _refreshes == 0) {
         await _refresh(quiet: true);
@@ -337,6 +345,61 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
           tone: FitTone.danger,
         );
       }
+    }
+  }
+
+  void _beginReply(SupportChatMessage message) {
+    final thread = ref
+        .read(supportChatControllerProvider(_target))
+        .asData
+        ?.value;
+    if (_sending ||
+        thread == null ||
+        !thread.canSend ||
+        !thread.messages.any((entry) => entry.id == message.id)) {
+      return;
+    }
+    setState(() {
+      _replyTo = SupportChatReplyQuote.fromMessage(message);
+      _sendError = null;
+    });
+  }
+
+  Future<void> _deleteMessage(
+    SupportChatMessage message,
+    bool forEveryone,
+  ) async {
+    final target = _target;
+    final label = forEveryone ? 'Delete for everyone' : 'Delete for me';
+    final confirmed = await confirmAction(
+      context,
+      title: '$label?',
+      message: forEveryone
+          ? 'This removes the message from the conversation.'
+          : 'This removes the message from your chat history.',
+      confirmLabel: label,
+      destructive: true,
+    );
+    if (!mounted ||
+        target != _target ||
+        !confirmed ||
+        !_deletingMessages.add(message.id)) {
+      return;
+    }
+    try {
+      await _controller.deleteMessage(message.id, forEveryone: forEveryone);
+    } catch (error) {
+      if (!mounted || target != _target) return;
+      if (error is SupportChatFailure &&
+          error.kind == SupportChatFailureKind.messageAlreadySeen) {
+        setState(() => _seen.add(message.id));
+      }
+      ScaffoldMessenger.of(context).showMessage(
+        friendlyErrorMessage(error, action: 'delete this message'),
+        tone: FitTone.danger,
+      );
+    } finally {
+      _deletingMessages.remove(message.id);
     }
   }
 
@@ -519,14 +582,9 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                                 ? _controller.downloadAttachment
                                 : null,
                             onReply: data.canSend && !_sending
-                                ? (message) => setState(() {
-                                    _replyTo =
-                                        SupportChatReplyQuote.fromMessage(
-                                          message,
-                                        );
-                                    _sendError = null;
-                                  })
+                                ? _beginReply
                                 : null,
+                            onDelete: _deleteMessage,
                             onOpenPhoto: (recordId) => _openThenRecheck(
                               () => widget.onOpenPhoto(recordId),
                             ),
@@ -718,6 +776,7 @@ class _Messages extends StatelessWidget {
     required this.onOpenAttachment,
     required this.loadAttachment,
     required this.onReply,
+    required this.onDelete,
   });
 
   final SupportChatThread thread;
@@ -733,6 +792,7 @@ class _Messages extends StatelessWidget {
   final Future<Uint8List> Function(String, SupportChatAttachment)?
   loadAttachment;
   final ValueChanged<SupportChatMessage>? onReply;
+  final void Function(SupportChatMessage, bool forEveryone) onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -792,7 +852,7 @@ class _Messages extends StatelessWidget {
             if (startsDay) _DayMarker(day),
             _Bubble(
               key: messageKey(message.id),
-              seen: seen.contains(message.id),
+              seen: message.seenByRecipient || seen.contains(message.id),
               grouped: grouped,
               message: message,
               own: message.senderId == viewerId,
@@ -800,6 +860,7 @@ class _Messages extends StatelessWidget {
               onOpenAttachment: onOpenAttachment,
               loadAttachment: loadAttachment,
               onReply: onReply == null ? null : () => onReply!(message),
+              onDelete: (everyone) => onDelete(message, everyone),
             ),
           ],
         );
@@ -839,6 +900,17 @@ class _QueuedMessage extends StatelessWidget {
   final VoidCallback? onRetry;
   final VoidCallback onRemove;
 
+  Future<void> _confirmRemoval(BuildContext context) async {
+    final confirmed = await confirmAction(
+      context,
+      title: 'Remove unsent message?',
+      message: 'This removes the message from your outbox.',
+      confirmLabel: 'Remove message',
+      destructive: true,
+    );
+    if (context.mounted && confirmed) onRemove();
+  }
+
   @override
   Widget build(BuildContext context) {
     final failed = entry.state == SupportMessageDeliveryState.failed;
@@ -848,6 +920,14 @@ class _QueuedMessage extends StatelessWidget {
       own: true,
       compact: true,
       topGap: AppSpacing.sm,
+      onActions: () => _showMessageActions(context, {
+        _MessageAction.copy: () => _copyMessage(context, entry.text),
+        _MessageAction.select: () => _selectMessageText(context, entry.text),
+        if (!sending) ...{
+          _MessageAction.retry: ?onRetry,
+          _MessageAction.remove: () => _confirmRemoval(context),
+        },
+      }),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -938,6 +1018,7 @@ class _Bubble extends StatelessWidget {
     required this.onOpenAttachment,
     required this.loadAttachment,
     required this.onReply,
+    required this.onDelete,
   });
 
   final bool seen;
@@ -949,6 +1030,7 @@ class _Bubble extends StatelessWidget {
   final Future<Uint8List> Function(String, SupportChatAttachment)?
   loadAttachment;
   final VoidCallback? onReply;
+  final ValueChanged<bool> onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -977,6 +1059,22 @@ class _Bubble extends StatelessWidget {
       compact: text != null,
       topGap: grouped ? AppSpacing.grouped : AppSpacing.md,
       onReply: onReply,
+      onActions: () => _showMessageActions(context, {
+        _MessageAction.reply: ?onReply,
+        if (text != null) ...{
+          _MessageAction.copy: () => _copyMessage(context, text),
+          _MessageAction.select: () => _selectMessageText(context, text),
+        },
+        if (message.attachment case final attachment?)
+          _MessageAction.attachment: () =>
+              onOpenAttachment(message.id, attachment),
+        if (message.photoRecordId case final recordId?)
+          _MessageAction.mealPhoto: () => onOpenPhoto(recordId),
+        if (own) ...{
+          _MessageAction.deleteForMe: () => onDelete(false),
+          if (!seen) _MessageAction.deleteForEveryone: () => onDelete(true),
+        },
+      }),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1063,7 +1161,7 @@ class _MessageText extends StatelessWidget {
     spacing: AppSpacing.sm,
     runSpacing: AppSpacing.grouped,
     children: [
-      SelectableText(
+      Text(
         text,
         semanticsLabel: semanticsLabel,
         style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: color),
@@ -1079,6 +1177,7 @@ class _MessageBubble extends StatelessWidget {
     required this.compact,
     required this.topGap,
     required this.child,
+    required this.onActions,
     this.onReply,
   });
 
@@ -1087,6 +1186,7 @@ class _MessageBubble extends StatelessWidget {
   final double topGap;
   final Widget child;
   final VoidCallback? onReply;
+  final VoidCallback onActions;
 
   @override
   Widget build(BuildContext context) {
@@ -1096,7 +1196,7 @@ class _MessageBubble extends StatelessWidget {
       padding: EdgeInsets.only(top: topGap, bottom: AppSpacing.hairline),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final bubble = Container(
+          final surface = Container(
             constraints: BoxConstraints(
               maxWidth: (constraints.maxWidth * .88).clamp(0.0, 480.0),
             ),
@@ -1122,6 +1222,12 @@ class _MessageBubble extends StatelessWidget {
             ),
             child: child,
           );
+          final bubble = GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPress: onActions,
+            onSecondaryTap: onActions,
+            child: surface,
+          );
           return Align(
             alignment: own
                 ? AlignmentDirectional.centerEnd
@@ -1135,3 +1241,71 @@ class _MessageBubble extends StatelessWidget {
     );
   }
 }
+
+enum _MessageAction {
+  reply('Reply', Icons.reply_rounded),
+  copy('Copy message', Icons.copy_rounded),
+  select('Select text', Icons.text_fields_rounded),
+  attachment('Open attachment', Icons.attach_file_rounded),
+  mealPhoto('Open meal photo', Icons.photo_outlined),
+  retry('Retry send', Icons.refresh_rounded),
+  remove('Remove unsent message', Icons.delete_outline_rounded, FitTone.danger),
+  deleteForMe('Delete for me', Icons.delete_outline_rounded, FitTone.danger),
+  deleteForEveryone(
+    'Delete for everyone',
+    Icons.delete_forever_outlined,
+    FitTone.danger,
+  );
+
+  const _MessageAction(this.label, this.icon, [this.tone = FitTone.brand]);
+  final String label;
+  final IconData icon;
+  final FitTone tone;
+}
+
+Future<void> _showMessageActions(
+  BuildContext context,
+  Map<_MessageAction, VoidCallback> actions,
+) async {
+  if (actions.isEmpty) return;
+  FocusScope.of(context).unfocus();
+  final action = await showFitSheet<_MessageAction>(
+    context,
+    builder: (context) => FitSheetBody(
+      title: 'Message actions',
+      children: [
+        for (final action in actions.keys)
+          FitSettingsTile(
+            icon: action.icon,
+            title: action.label,
+            tone: action.tone,
+            onTap: () => Navigator.pop(context, action),
+          ),
+      ],
+    ),
+  );
+  if (context.mounted) actions[action]?.call();
+}
+
+Future<void> _copyMessage(BuildContext context, String text) async {
+  try {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showMessage('Message copied.');
+    }
+  } catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showMessage(
+        friendlyErrorMessage(error, action: 'copy this message'),
+        tone: FitTone.danger,
+      );
+    }
+  }
+}
+
+Future<void> _selectMessageText(BuildContext context, String text) =>
+    showFitSheet<void>(
+      context,
+      builder: (_) =>
+          FitSheetBody(title: 'Select text', children: [SelectableText(text)]),
+    );

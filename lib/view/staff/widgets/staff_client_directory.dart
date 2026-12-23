@@ -12,6 +12,7 @@ import '../../../viewmodel/support_chat/support_chat_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../follow_ups.dart';
 import '../../routes/route_access_gate.dart';
+import '../../support_chat/widgets/support_chat_quick_replies_sheet.dart';
 import 'staff_chat_inbox_row.dart';
 
 /// A staff page that starts with the assigned clients: the staff member picks
@@ -142,9 +143,10 @@ class _DirectoryState extends ConsumerState<StaffClientDirectoryPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final directory = ref.watch(staffClientDirectoryProvider);
-    final viewerId = widget.chat
-        ? ref.watch(routeSessionProvider).asData?.value?.uid
+    final session = widget.chat
+        ? ref.watch(routeSessionProvider).asData?.value
         : null;
+    final viewerId = session?.uid;
     final target = _inboxTarget(directory.asData?.value, viewerId);
     final inbox = target == null
         ? null
@@ -254,6 +256,13 @@ class _DirectoryState extends ConsumerState<StaffClientDirectoryPage> {
       appBar: FitAppBar(
         title: widget.title,
         actions: [
+          if (viewerId != null &&
+              session!.authorization.hasPermission('manage_own_quick_replies'))
+            IconButton(
+              tooltip: 'Quick replies',
+              onPressed: () => showSupportChatQuickReplies(context, viewerId),
+              icon: const Icon(Icons.quickreply_outlined),
+            ),
           IconButton(
             tooltip: 'Refresh',
             onPressed: _refreshTask == null

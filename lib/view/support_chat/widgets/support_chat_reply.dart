@@ -104,7 +104,7 @@ class _SupportChatSwipeReplyState extends State<SupportChatSwipeReply> {
     final displacement = event.position - _start;
     final horizontal = displacement.dx * direction;
     if (_distance == 0) {
-      // Let vertical scrolling and long-press text selection keep their gestures.
+      // Let vertical scrolling and the long-press menu keep their gestures.
       if (displacement.dy.abs() >= 12 ||
           event.timeStamp - _startedAt >= kLongPressTimeout ||
           horizontal <= -12) {

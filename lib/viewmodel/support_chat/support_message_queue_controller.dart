@@ -113,6 +113,13 @@ class SupportMessageQueueController extends AsyncNotifier<SupportQueueState> {
         replyToMessageId: entry.replyToMessageId,
       );
     } catch (error) {
+      if (error is SupportChatFailure &&
+          error.kind == SupportChatFailureKind.messageRemoved) {
+        await _change(
+          (entries) => entries.where((item) => item.id != id).toList(),
+        );
+        return null;
+      }
       final waiting = error is SupportChatFailure && error.canQueueOffline;
       await _change(
         (entries) => [

@@ -79,6 +79,7 @@ class FakeSupportChatServer extends Interceptor {
   final requests = <RequestOptions>[];
   final sent = <Map<String, dynamic>>[];
   final seenByRecipient = <String>{};
+  int visibilityRevision = 0;
 
   SupportChatRepository get repository => SupportChatRepository(
     Dio(BaseOptions(baseUrl: 'https://api.example.test/'))
@@ -155,7 +156,26 @@ class FakeSupportChatServer extends Interceptor {
         if (body.containsKey('after_message_id'))
           'has_new_messages':
               pages[null]?.$1.lastOrNull?['id'] != body['after_message_id'],
+        if (body.containsKey('visibility_revision'))
+          'history_changed': body['visibility_revision'] != visibilityRevision,
       };
+    } else if (options.method == 'POST' && options.path.endsWith('/delete')) {
+      final id = options.path.split('/').reversed.elementAt(1);
+      final body = options.data as Map;
+      if (body['scope'] == 'everyone' && seenByRecipient.contains(id)) {
+        status = 409;
+        code = 'message-already-seen';
+      } else {
+        visibilityRevision++;
+        pages = {
+          for (final page in pages.entries)
+            page.key: (
+              page.value.$1.where((message) => message['id'] != id).toList(),
+              page.value.$2,
+            ),
+        };
+        data = {'deleted': true};
+      }
     } else if (options.method == 'POST' &&
         options.path.endsWith('/attachments')) {
       final bytes = options.data as Uint8List;
@@ -242,7 +262,11 @@ class FakeSupportChatServer extends Interceptor {
       final page = pages[options.queryParameters['before']]!;
       status = locked ? 409 : historyStatus;
       code = locked ? 'support-chat-locked' : historyCode;
-      data = {'messages': page.$1, 'next_before': page.$2};
+      data = {
+        'messages': page.$1,
+        'next_before': page.$2,
+        'visibility_revision': visibilityRevision,
+      };
       final hold = holdNextHistory;
       holdNextHistory = null;
       await hold?.future;

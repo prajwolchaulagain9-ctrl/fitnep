@@ -3602,6 +3602,54 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual((await receipts("client", [], [first]).expect(200)).body.data, { read_ids: [], seen_ids: [] });
   });
 
+  it("deletes own Support Chat messages for everyone only while unseen and otherwise hides them privately", async () => {
+    await openChat();
+    const chat = "/support-chat/client";
+    const history = (uid: string, before?: string) => request(api).get(chat + "/messages").set(bearer(uid))
+      .query(before ? { before } : {}).expect(200);
+    const remove = (uid: string, id: string, scope: string) => request(api)
+      .post(`${chat}/messages/${id}/delete`).set(bearer(uid)).send({ scope });
+    const receipts = (uid: string, read_ids: string[] = []) => request(api).post(chat + "/receipts")
+      .set(bearer(uid)).send({ read_ids, outgoing_ids: [], visibility_revision: 0 }).expect(200);
+    const messageIds = (response: { body: { data: { messages: { id: string }[] } } }) =>
+      response.body.data.messages.map(message => message.id);
+
+    const older = (await sendChat("client", "Keep this message").expect(201)).body.data.message.id;
+    const requestId = newChatRequestId();
+    const unseen = (await sendChat("client", "Withdraw this message", requestId).expect(201)).body.data.message.id;
+    const seen = (await sendChat("client", "Staff already saw this").expect(201)).body.data.message.id;
+    assert.deepEqual((await receipts("staff", [seen])).body.data.read_ids, [seen]);
+    await remove("staff", unseen, "everyone").expect(404);
+    denied(await remove("other", unseen, "everyone"));
+
+    const conflict = await remove("client", seen, "everyone").expect(409);
+    assert.equal(conflict.body.code, "message-already-seen");
+    await remove("client", seen, "me").expect(200);
+    assert.deepEqual(messageIds(await history("client")), [older, unseen]);
+    assert.deepEqual(messageIds(await history("staff")), [older, unseen, seen]);
+    assert.equal((await receipts("staff")).body.data.history_changed, false);
+    assert.equal((await receipts("client")).body.data.history_changed, true);
+
+    await remove("client", unseen, "everyone").expect(200);
+    await remove("client", unseen, "everyone").expect(200);
+    assert.deepEqual(messageIds(await history("client")), [older]);
+    assert.deepEqual(messageIds(await history("staff")), [older, seen]);
+    assert.deepEqual(messageIds(await history("staff", unseen)), [older]);
+    assert.equal((await receipts("staff")).body.data.history_changed, true);
+    assert.equal((await sendChat("client", "Withdraw this message", requestId).expect(409)).body.code, "message-removed");
+    assert.equal((await db.doc(`conversations/client/messages/${unseen}`).get()).get("text"), undefined);
+    const clientState = await request(api).get(chat).set(bearer("client")).expect(200);
+    assert.equal(clientState.body.data.support_chat.conversation.message_count, 1);
+    const inbox = await request(api).post("/support-chat/unread").set(bearer("staff"))
+      .send({ client_ids: ["client"], include_summaries: true }).expect(200);
+    assert.equal(inbox.body.data.summaries[0].unread_count, 1);
+    assert.equal(inbox.body.data.summaries[0].latest.preview, "Staff already saw this");
+
+    const racing = (await sendChat("staff", "Read and delete can race").expect(201)).body.data.message.id;
+    const [read, removed] = await Promise.all([receipts("client", [racing]), remove("staff", racing, "everyone")]);
+    assert.equal(removed.status, read.body.data.read_ids.includes(racing) ? 409 : 200);
+  });
+
   it("checks for new Support Chat messages and reports staff unread status without loading history", async () => {
     await openChat();
     const unread = (viewer: string) =>
@@ -4235,6 +4283,28 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     name = "Care notes.png", bytes = chatPng) =>
     target.post("/support-chat/client/attachments").set(bearer(uid)).set("X-FitNep-Upload-Id", key)
       .set("X-FitNep-File-Name", encodeURIComponent(name)).type("image/png").send(bytes);
+
+  it("blocks a deleted Support Chat attachment download and prevents an upload retry from restoring it", async () => {
+    await openChat();
+    let downloads = 0;
+    const media = chatAttachmentApi(
+      async (_id, fileName, _contentType, bytes) => ({
+        file_name: fileName, content_type: "image/png", size_bytes: bytes.length,
+      }),
+      async () => {
+        downloads++;
+        return chatPng;
+      },
+    );
+    const key = newChatRequestId();
+    const message = (await sendAttachment(media, "staff", key).expect(201)).body.data.message;
+    await media.post(`/support-chat/client/messages/${message.id}/delete`)
+      .set(bearer("staff")).send({ scope: "everyone" }).expect(200);
+    await media.get(`/support-chat/client/attachments/${message.id}`).set(bearer("client")).expect(404);
+    assert.equal(downloads, 0);
+    const retry = await sendAttachment(media, "staff", key).expect(409);
+    assert.equal(retry.body.code, "message-removed");
+  });
 
   it("sends a Support Chat attachment exactly once and leaves older clients' history compatible", async () => {
     await openChat();

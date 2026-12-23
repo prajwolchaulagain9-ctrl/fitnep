@@ -105,6 +105,7 @@ class SupportChatMessage {
     this.photoRecordId,
     this.attachment,
     this.replyTo,
+    this.seenByRecipient = false,
   });
 
   /// Throws a [FormatException] when a required field is missing.
@@ -135,6 +136,7 @@ class SupportChatMessage {
           photoRecordId: recordId is String ? recordId : null,
           attachment: attachment,
           replyTo: SupportChatReplyQuote.tryParse(json['reply_to']),
+          seenByRecipient: json['seen_by_recipient'] == true,
         );
       }
     }
@@ -156,18 +158,33 @@ class SupportChatMessage {
   /// A general chat attachment. Tracked meal photos use [photoRecordId].
   final SupportChatAttachment? attachment;
   final SupportChatReplyQuote? replyTo;
+  final bool seenByRecipient;
+
+  SupportChatMessage withoutQuote() => SupportChatMessage(
+    id: id,
+    senderId: senderId,
+    fromClient: fromClient,
+    senderName: senderName,
+    createdAt: createdAt,
+    text: text,
+    photoRecordId: photoRecordId,
+    attachment: attachment,
+    seenByRecipient: seenByRecipient,
+  );
 }
 
 /// Messages oldest first; [nextBefore] is the opaque cursor for older ones.
 typedef SupportChatPage = ({
   List<SupportChatMessage> messages,
   String? nextBefore,
+  int visibilityRevision,
 });
 
 typedef SupportChatReceipts = ({
   Set<String> seen,
   Set<String> read,
   bool hasNewMessages,
+  bool historyChanged,
 });
 
 /// Whether the chat is open and whether this reader may send messages now.
@@ -183,6 +200,8 @@ enum SupportChatFailureKind {
   /// The client's own Share Support Chat is off: they can read, not send.
   sharingOff,
   sessionExpired,
+  messageAlreadySeen,
+  messageRemoved,
   other,
 }
 

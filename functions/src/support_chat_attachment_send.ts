@@ -56,6 +56,7 @@ export class SupportChatAttachmentSendService {
     const { storage } = this;
 
     const readMessage = (data: Record<string, unknown> | undefined) => {
+      if (data?.deleted_for_everyone === true || data?.hidden_by_sender === true) throw supportChatErrors.messageRemoved();
       const message = toSupportChatTimelineMessage(messageId, clientId, data);
       if (message?.type !== attachmentMessageType || message.sender_id !== actor.uid) {
         throw new SupportChatUnavailableError();

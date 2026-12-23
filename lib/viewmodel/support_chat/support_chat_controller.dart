@@ -11,6 +11,7 @@ typedef SupportChatTarget = ({String clientId, String viewerId});
 typedef SupportChatThread = ({
   List<SupportChatMessage> messages,
   String? nextBefore,
+  int visibilityRevision,
 
   /// False only for a client whose Share Support Chat is off: they can still
   /// read. Staff who may not send cannot read either.
@@ -93,6 +94,9 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
         viewerId: _target.viewerId,
         before: before,
       );
+      if (older.visibilityRevision != first.visibilityRevision) {
+        return _newest();
+      }
       messages = [
         ...older.messages.where((message) => seen.add(message.id)),
         ...messages,
@@ -102,6 +106,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
     return (
       messages: messages,
       nextBefore: before,
+      visibilityRevision: first.visibilityRevision,
       canSend: canSend,
       loadingOlder: false,
       olderError: null,
@@ -159,6 +164,11 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
       state = AsyncError(failure, trace!);
       return;
     }
+    if (page != null && page.visibilityRevision != latest.visibilityRevision) {
+      state = AsyncData(_with(latest, loadingOlder: false));
+      await refresh(hideOnFailure: true);
+      return;
+    }
     final seen = {for (final message in latest.messages) message.id};
     if (page != null) _loadedPages++;
     state = AsyncData((
@@ -167,6 +177,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
         ...latest.messages,
       ],
       nextBefore: page == null ? cursor : page.nextBefore,
+      visibilityRevision: latest.visibilityRevision,
       canSend: latest.canSend,
       loadingOlder: false,
       olderError: failure,
@@ -206,6 +217,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
     required List<String> outgoing,
     bool checkForNewMessages = false,
     String? latestMessageId,
+    int? visibilityRevision,
   }) async {
     try {
       return await _repository.syncReceipts(
@@ -215,6 +227,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
         outgoing: outgoing,
         checkForNewMessages: checkForNewMessages,
         latestMessageId: latestMessageId,
+        visibilityRevision: visibilityRevision,
       );
     } catch (error, stack) {
       if (ref.mounted && _endsAccess(error)) {
@@ -223,6 +236,45 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
         state = AsyncError(error, stack);
       }
       rethrow;
+    }
+  }
+
+  Future<void> deleteMessage(
+    String messageId, {
+    required bool forEveryone,
+  }) async {
+    try {
+      await _repository.deleteMessage(
+        _target.clientId,
+        viewerId: _target.viewerId,
+        messageId: messageId,
+        forEveryone: forEveryone,
+      );
+    } catch (error, stack) {
+      reportSendFailure(error, stack);
+      rethrow;
+    }
+    if (!ref.mounted) return;
+    final current = state.asData?.value;
+    if (current == null) return;
+    _shownThread++;
+    state = AsyncData(
+      _with(
+        current,
+        messages: [
+          for (final message in current.messages)
+            if (message.id != messageId)
+              message.replyTo?.messageId == messageId
+                  ? message.withoutQuote()
+                  : message,
+        ],
+        loadingOlder: false,
+      ),
+    );
+    try {
+      await refresh();
+    } catch (_) {
+      // The deletion was confirmed and the local thread already reflects it.
     }
   }
 
@@ -285,6 +337,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
   }) => (
     messages: messages ?? thread.messages,
     nextBefore: thread.nextBefore,
+    visibilityRevision: thread.visibilityRevision,
     canSend: canSend ?? thread.canSend,
     loadingOlder: loadingOlder ?? thread.loadingOlder,
     olderError: loadingOlder == true ? null : thread.olderError,
@@ -297,6 +350,8 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
         SupportChatFailureKind.accessDenied ||
         SupportChatFailureKind.sessionExpired => true,
         SupportChatFailureKind.sharingOff ||
+        SupportChatFailureKind.messageAlreadySeen ||
+        SupportChatFailureKind.messageRemoved ||
         SupportChatFailureKind.other => false,
       };
 }

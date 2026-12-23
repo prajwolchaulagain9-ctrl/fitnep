@@ -43,6 +43,30 @@ class StaffChatInboxRow extends ConsumerWidget {
           icon: const Icon(Icons.close_rounded),
         ),
         children: [
+          if (summary?.latest case final preview?) ...[
+            FitCard(
+              color: Theme.of(sheetContext).colorScheme.surfaceContainerHigh,
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: AppSpacing.xs,
+                children: [
+                  Text(
+                    preview.fromStaff
+                        ? 'Latest from staff'
+                        : 'Latest from client',
+                    style: Theme.of(sheetContext).textTheme.labelMedium,
+                  ),
+                  Text(
+                    preview.text,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
           FitCard(
             padding: EdgeInsets.zero,
             child: Column(

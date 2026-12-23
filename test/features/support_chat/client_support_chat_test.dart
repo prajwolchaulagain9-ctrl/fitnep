@@ -581,6 +581,97 @@ void main() {
     },
   );
 
+  testWidgets('a long press opens message actions and keeps the reply draft', (
+    tester,
+  ) async {
+    final server = _clientServer()
+      ..pages = {
+        null: (
+          [
+            chatText(
+              'incoming',
+              'Please bring your notes',
+              sender: 'staff',
+              role: 'staff',
+            ),
+          ],
+          null,
+        ),
+      };
+    await _open(tester, server);
+    await tester.enterText(find.byKey(_input), 'I will');
+    await tester.longPress(find.text('Please bring your notes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Message actions'), findsOneWidget);
+    expect(find.text('Copy message'), findsOneWidget);
+    expect(find.text('Delete for me'), findsNothing);
+    await tester.tap(find.text('Reply'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Cancel reply'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byKey(_input)).controller!.text,
+      'I will',
+    );
+  });
+
+  testWidgets('only offers deletion for me once the recipient has seen it', (
+    tester,
+  ) async {
+    final server = _clientServer()
+      ..pages = {
+        null: ([chatText('own', 'A message I sent')], null),
+      };
+    await _open(tester, server);
+    Future<void> openActions() async {
+      await tester.longPress(find.text('A message I sent'));
+      await tester.pumpAndSettle();
+    }
+
+    await openActions();
+    expect(find.text('Delete for everyone'), findsOneWidget);
+    server.seenByRecipient.add('own');
+    await tester.tap(find.text('Delete for everyone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete for everyone'));
+    await tester.pumpAndSettle();
+    expect(find.text('A message I sent'), findsOneWidget);
+
+    await openActions();
+    expect(find.text('Delete for everyone'), findsNothing);
+    await tester.tap(find.text('Delete for me'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete for me'));
+    await tester.pumpAndSettle();
+    expect(find.text('A message I sent'), findsNothing);
+    expect(
+      server.requests
+          .where((request) => request.path.endsWith('/delete'))
+          .last
+          .data,
+      {'scope': 'me'},
+    );
+  });
+
+  testWidgets(
+    'an open chat refreshes when a sent message is removed elsewhere',
+    (tester) async {
+      final server = _clientServer()
+        ..pages = {
+          null: (
+            [chatText('removed', 'Original'), chatText('newer', 'Still here')],
+            null,
+          ),
+        };
+      await _open(tester, server);
+      server.pages[null] = ([chatText('newer', 'Still here')], null);
+      server.visibilityRevision++;
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Original'), findsNothing);
+      expect(find.text('Still here'), findsOneWidget);
+    },
+  );
+
   testWidgets('PDF messages show a document card with file details', (
     tester,
   ) async {
