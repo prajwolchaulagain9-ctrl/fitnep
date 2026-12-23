@@ -5,6 +5,7 @@ import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/model/consultations/consultation.dart';
 import 'package:fitnep/model/notifications/notification_destination_record.dart';
 import 'package:fitnep/model/shared/nepal_time.dart';
+import 'package:fitnep/model/support_chat/support_chat_quick_reply.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/follow_ups.dart';
 import 'package:fitnep/view/authorization/pages/assigned_clients_page.dart';
@@ -28,6 +29,7 @@ import 'package:fitnep/viewmodel/authorization/account_session.dart';
 import 'package:fitnep/viewmodel/dietitian/dietitian_dashboard_summary.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
+import 'package:fitnep/viewmodel/support_chat/support_chat_quick_replies.dart';
 import 'package:fitnep/widgets/ui/fitnep_ui.dart';
 import 'package:fitnep/viewmodel/consultations/consultation_controller.dart';
 import 'package:flutter/material.dart';
@@ -324,6 +326,49 @@ void main() {
         expect(find.byKey(Key(key)), findsOneWidget, reason: key);
       }
     });
+  });
+
+  testWidgets('dietitian Tools opens a private quick reply library', (
+    tester,
+  ) async {
+    final loadedFor = <String>[];
+    final api = DietitianApi();
+    await _pumpRouter(
+      tester,
+      api,
+      AppRoutes.dietitianHome,
+      loadQuickReplies: (uid) {
+        loadedFor.add(uid);
+        return const [
+          SupportChatQuickReply(
+            id: 'personal',
+            title: 'Consultation reminder',
+            text: 'Please confirm whether you can attend.',
+            revision: 1,
+          ),
+        ];
+      },
+    );
+    expect(loadedFor, isEmpty);
+    final tool = find.byKey(const Key('dietitian_home_quick_replies_shortcut'));
+    await tester.scrollUntilVisible(
+      tool,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: tool, matching: find.text('Quick replies')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Close quick replies'), findsOneWidget);
+    expect(loadedFor, ['dietitian-1']);
+    expect(find.text('Consultation reminder'), findsOneWidget);
+    expect(find.text('New reply'), findsOneWidget);
+    expect(
+      api.paths.where((path) => path.startsWith('support-chat/')),
+      isEmpty,
+    );
   });
 
   testWidgets('staff and admin keep their pages without dietitian tabs', (
@@ -1241,6 +1286,7 @@ Future<GoRouter> _pumpRouter(
   double textScale = 1,
   int? unread,
   bool settle = true,
+  List<SupportChatQuickReply> Function(String uid)? loadQuickReplies,
 }) async {
   final container = ProviderContainer(
     retry: (_, _) => null,
@@ -1261,6 +1307,10 @@ Future<GoRouter> _pumpRouter(
         (ref) => Stream.value(dietitianAccount(role)),
       ),
       authorizationRepositoryProvider.overrideWithValue(api),
+      if (loadQuickReplies != null)
+        supportChatQuickRepliesProvider.overrideWith(
+          (ref, uid) async => loadQuickReplies(uid),
+        ),
       followUpsProvider.overrideWith((ref, uid) async => const []),
       notificationRepositoryProvider.overrideWithValue(NoNotifications()),
       notificationDestinationProvider.overrideWith(

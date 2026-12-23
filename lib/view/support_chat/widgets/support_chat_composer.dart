@@ -7,17 +7,22 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../model/support_chat/support_chat_attachment_draft.dart';
 import '../../../model/support_chat/support_chat_message.dart';
+import '../../../model/support_chat/support_chat_quick_reply.dart';
 import '../../../repo/support_chat/support_chat_attachment_picker.dart';
 import '../../../repo/support_chat/support_chat_voice_recorder.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../routes/route_access_gate.dart';
 import '../../theme/app_theme.dart';
 import 'support_chat_file_card.dart';
+import 'support_chat_quick_replies_sheet.dart';
+import 'support_chat_quick_reply_chips.dart';
 import 'support_chat_reply.dart';
 
 class SupportChatComposer extends ConsumerStatefulWidget {
   const SupportChatComposer({
     required this.text,
     required this.ownChat,
+    required this.viewerId,
     required this.sending,
     required this.sendError,
     required this.onSend,
@@ -29,6 +34,7 @@ class SupportChatComposer extends ConsumerStatefulWidget {
 
   final TextEditingController text;
   final bool ownChat;
+  final String viewerId;
   final bool sending;
   final String? sendError;
   final VoidCallback onSend;
@@ -44,6 +50,8 @@ class SupportChatComposer extends ConsumerStatefulWidget {
 class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
   final _textFocus = FocusNode();
   bool _trayOpen = false;
+  bool _quickRepliesOpen = false;
+  int? _quickReplyCursor;
   bool _picking = false;
   SupportChatVoiceRecorder? _recorder;
   late final AppLifecycleListener _lifecycle;
@@ -87,18 +95,72 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
   }
 
   void _onTextFocus() {
-    if (_trayOpen && _textFocus.hasFocus) {
-      setState(() => _trayOpen = false);
+    if (_textFocus.hasFocus && (_trayOpen || _quickRepliesOpen)) {
+      setState(() {
+        _trayOpen = false;
+        _quickRepliesOpen = false;
+      });
     }
   }
 
   void _toggleTray() {
-    setState(() => _trayOpen = !_trayOpen);
+    setState(() {
+      _trayOpen = !_trayOpen;
+      _quickRepliesOpen = false;
+    });
     if (_trayOpen) {
       _textFocus.unfocus();
     } else {
       _textFocus.requestFocus();
     }
+  }
+
+  bool _allowsQuickReplies(RouteSession? session) =>
+      !widget.ownChat &&
+      session?.uid == widget.viewerId &&
+      session?.authorization.hasPermission('manage_own_quick_replies') == true;
+
+  void _toggleQuickReplies() {
+    final open = !_quickRepliesOpen;
+    if (open) {
+      final selection = widget.text.selection;
+      _quickReplyCursor = selection.isValid ? selection.extentOffset : null;
+      _textFocus.unfocus();
+    }
+    setState(() {
+      _quickRepliesOpen = open;
+      _trayOpen = false;
+    });
+  }
+
+  Future<void> _browseQuickReplies() async {
+    final reply = await pickSupportChatQuickReply(context, widget.viewerId);
+    if (mounted && reply != null) _insertQuickReply(reply);
+  }
+
+  void _insertQuickReply(SupportChatQuickReply reply) {
+    if (widget.sending ||
+        _picking ||
+        !_allowsQuickReplies(ref.read(routeSessionProvider).asData?.value)) {
+      return;
+    }
+    final draft = widget.text.text;
+    final cursor = (_quickReplyCursor ?? draft.length).clamp(0, draft.length);
+    final before = draft.substring(0, cursor);
+    final after = draft.substring(cursor);
+    final leading = before.isNotEmpty && !RegExp(r'\s$').hasMatch(before)
+        ? ' '
+        : '';
+    final trailing = after.isNotEmpty && !after.startsWith(RegExp(r'\s'))
+        ? ' '
+        : '';
+    final inserted = '$leading${reply.text}$trailing';
+    widget.text.value = TextEditingValue(
+      text: '$before$inserted$after',
+      selection: TextSelection.collapsed(offset: cursor + inserted.length),
+    );
+    setState(() => _quickRepliesOpen = false);
+    _textFocus.requestFocus();
   }
 
   Future<void> _pick(SupportChatAttachmentSource source) async {
@@ -214,6 +276,9 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
   @override
   Widget build(BuildContext context) {
     final canPick = !_picking && !widget.sending;
+    final canUseQuickReplies =
+        !widget.ownChat &&
+        _allowsQuickReplies(ref.watch(routeSessionProvider).asData?.value);
     final colors = Theme.of(context).colorScheme;
     final cameraAvailable = ref
         .watch(supportChatAttachmentPickerProvider)
@@ -230,13 +295,19 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
       disabledForegroundColor: colors.onSurface.withValues(alpha: .38),
     );
     return PopScope(
-      canPop: !_trayOpen && _recordingTimer == null,
+      canPop:
+          !_trayOpen &&
+          !(_quickRepliesOpen && canUseQuickReplies) &&
+          _recordingTimer == null,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_recordingTimer != null) {
           unawaited(_stopRecording(keep: false));
-        } else if (_trayOpen) {
-          setState(() => _trayOpen = false);
+        } else if (_trayOpen || _quickRepliesOpen) {
+          setState(() {
+            _trayOpen = false;
+            _quickRepliesOpen = false;
+          });
         }
       },
       child: Column(
@@ -263,7 +334,36 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
             ),
           if (_recordingTimer != null)
             _recordingControls()
-          else
+          else ...[
+            if (canUseQuickReplies) ...[
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Semantics(
+                  expanded: _quickRepliesOpen,
+                  child: TextButton.icon(
+                    onPressed: canPick ? _toggleQuickReplies : null,
+                    icon: const Icon(Icons.quickreply_outlined),
+                    label: const Text('Quick replies'),
+                  ),
+                ),
+              ),
+              AnimatedSize(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : AppMotion.fast,
+                alignment: Alignment.topCenter,
+                child: _quickRepliesOpen
+                    ? Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                        child: SupportChatQuickReplyChips(
+                          viewerId: widget.viewerId,
+                          onInsert: canPick ? _insertQuickReply : null,
+                          onBrowse: canPick ? _browseQuickReplies : null,
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ],
             ValueListenableBuilder(
               valueListenable: widget.text,
               builder: (context, value, _) {
@@ -339,6 +439,7 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
                 );
               },
             ),
+          ],
           AnimatedSize(
             duration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero

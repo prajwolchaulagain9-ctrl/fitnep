@@ -213,6 +213,7 @@ void main() {
       };
     await _open(tester, server);
     expect(find.text('Hari · Staff'), findsOneWidget);
+    expect(find.text('Quick replies'), findsNothing);
     expect(find.byTooltip('Sent'), findsOneWidget);
     expect(find.textContaining('coming soon'), findsNothing);
 

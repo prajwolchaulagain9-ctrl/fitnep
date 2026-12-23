@@ -674,6 +674,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                       key: ValueKey(_target),
                       text: _text,
                       ownChat: _ownChat,
+                      viewerId: widget.viewerId,
                       sending: _sending,
                       sendError: _sendError,
                       onSend: _send,

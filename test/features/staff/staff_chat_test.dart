@@ -1,8 +1,12 @@
 import 'package:fitnep/model/shared/support_chat_text.dart';
 import 'package:fitnep/model/support_chat/support_chat_message.dart';
+import 'package:fitnep/model/support_chat/support_chat_quick_reply.dart';
 import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
+import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/staff/pages/staff_chat_page.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/viewmodel/support_chat/support_chat_quick_replies.dart';
+import 'package:fitnep/widgets/ui/fitnep_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +21,107 @@ Finder _inMessages(Finder finder) =>
     find.descendant(of: find.byType(ListView), matching: finder);
 
 void main() {
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets(
+      'inserts a quick reply into the existing draft in ${mode.name}',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 700);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final server = FakeSupportChatServer()
+          ..pages = {
+            null: ([chatText('question', 'How should I check in?')], null),
+          };
+        const firstReply = SupportChatQuickReply(
+          id: 'first',
+          title: 'Weekly check-in',
+          text: 'How was your week?',
+          revision: 1,
+        );
+        const fourthReply = SupportChatQuickReply(
+          id: 'fourth',
+          title: 'Meal update',
+          text: 'How have meals been going?',
+          revision: 1,
+        );
+        await _open(
+          tester,
+          server,
+          mode: mode,
+          textScale: 2,
+          quickReplies: [
+            firstReply,
+            const SupportChatQuickReply(
+              id: 'second',
+              title: 'Consultation',
+              text: 'Please confirm.',
+              revision: 1,
+            ),
+            const SupportChatQuickReply(
+              id: 'third',
+              title: 'Follow-up',
+              text: 'I will follow up.',
+              revision: 1,
+            ),
+            fourthReply,
+          ],
+        );
+        await tester.longPress(find.text('How should I check in?'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Reply'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Cancel reply'), findsOneWidget);
+
+        final input = find.byKey(_input);
+        final controller = tester.widget<TextField>(input).controller!;
+        await tester.enterText(input, 'Hi there');
+        controller.selection = const TextSelection(
+          baseOffset: 0,
+          extentOffset: 3,
+        );
+        await tester.pumpAndSettle();
+
+        Future<void> tap(Finder finder) async {
+          await tester.ensureVisible(finder);
+          await tester.tap(finder);
+          await tester.pumpAndSettle();
+        }
+
+        await tap(find.text('Quick replies'));
+        expect(find.byType(ActionChip), findsNWidgets(3));
+        expect(find.text('Meal update'), findsNothing);
+        if (mode == ThemeMode.light) {
+          await tap(find.widgetWithText(ActionChip, 'Weekly check-in'));
+        } else {
+          await tap(find.text('Browse all'));
+          final search = find.widgetWithText(TextField, 'Search by title');
+          await tester.enterText(search, ' MEAL ');
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(
+              of: find.byType(FitSheetBody),
+              matching: find.text('Weekly check-in'),
+            ),
+            findsNothing,
+          );
+          await tap(find.text('Meal update'));
+        }
+        final inserted = mode == ThemeMode.light
+            ? firstReply.text
+            : fourthReply.text;
+        expect(controller.text, 'Hi $inserted there');
+        expect(controller.selection.extentOffset, 'Hi $inserted '.length);
+        expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
+        expect(find.byTooltip('Cancel reply'), findsOneWidget);
+        expect(server.sent, isEmpty);
+        await tap(find.byKey(_send));
+        expect(server.sent.single['text'], 'Hi $inserted there');
+        expect(server.sent.single['reply_to_message_id'], 'question');
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('groups quick replies and returns to the latest message', (
     tester,
   ) async {
@@ -294,11 +399,25 @@ Future<void> _open(
   FakeSupportChatServer server, {
   ThemeMode mode = ThemeMode.light,
   double textScale = 1,
+  List<SupportChatQuickReply> quickReplies = const [],
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         supportChatRepositoryProvider.overrideWithValue(server.repository),
+        routeSessionProvider.overrideWith(
+          (ref) async => (
+            uid: 'staff-1',
+            role: FitNepRole.staff,
+            auditRead: false,
+            paymentsVerify: false,
+            plansReview: false,
+          ),
+        ),
+        supportChatQuickRepliesProvider.overrideWith((ref, uid) async {
+          expect(uid, 'staff-1');
+          return quickReplies;
+        }),
       ],
       child: MaterialApp(
         theme: AppTheme.light,

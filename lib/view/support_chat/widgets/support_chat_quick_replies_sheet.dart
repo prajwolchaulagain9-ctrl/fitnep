@@ -21,10 +21,20 @@ Future<void> showSupportChatQuickReplies(
   builder: (_) => _QuickRepliesSheet(viewerId: viewerId),
 );
 
+Future<SupportChatQuickReply?> pickSupportChatQuickReply(
+  BuildContext context,
+  String viewerId,
+) => showFitSheet<SupportChatQuickReply>(
+  context,
+  dismissible: false,
+  builder: (_) => _QuickRepliesSheet(viewerId: viewerId, picker: true),
+);
+
 class _QuickRepliesSheet extends ConsumerStatefulWidget {
-  const _QuickRepliesSheet({required this.viewerId});
+  const _QuickRepliesSheet({required this.viewerId, this.picker = false});
 
   final String viewerId;
+  final bool picker;
 
   @override
   ConsumerState<_QuickRepliesSheet> createState() => _QuickRepliesSheetState();
@@ -118,6 +128,7 @@ class _QuickRepliesSheetState extends ConsumerState<_QuickRepliesSheet> {
   Widget build(BuildContext context) {
     final session = ref.watch(routeSessionProvider);
     final account = session.asData?.value;
+    final title = widget.picker ? 'Insert quick reply' : 'Quick replies';
     final close = IconButton(
       tooltip: 'Close quick replies',
       onPressed: _deleting ? null : () => Navigator.of(context).pop(),
@@ -128,7 +139,7 @@ class _QuickRepliesSheetState extends ConsumerState<_QuickRepliesSheet> {
         account?.authorization.hasPermission('manage_own_quick_replies') !=
             true) {
       return FitSheetBody(
-        title: 'Quick replies',
+        title: title,
         trailing: close,
         children: [
           if (session.isLoading)
@@ -161,7 +172,7 @@ class _QuickRepliesSheetState extends ConsumerState<_QuickRepliesSheet> {
       canPop: !_deleting,
       child: SlidableAutoCloseBehavior(
         child: FitSheetBody(
-          title: 'Quick replies',
+          title: title,
           trailing: close,
           footer: library.asData != null && !library.isLoading
               ? FilledButton.icon(
@@ -282,7 +293,15 @@ class _QuickRepliesSheetState extends ConsumerState<_QuickRepliesSheet> {
               onPressed: _deleting ? null : () => _showActions(reply),
               icon: const Icon(Icons.more_horiz_rounded),
             ),
-            onTap: _deleting ? null : () => _edit(reply),
+            onTap: _deleting
+                ? null
+                : () {
+                    if (widget.picker) {
+                      Navigator.of(context).pop(reply);
+                    } else {
+                      _edit(reply);
+                    }
+                  },
             onLongPress: _deleting ? null : () => _showActions(reply),
           ),
         ),
