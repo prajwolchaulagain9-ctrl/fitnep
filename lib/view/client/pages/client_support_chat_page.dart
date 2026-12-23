@@ -37,23 +37,12 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
   final _text = TextEditingController();
 
   String? _sendError;
+  SupportConversation? _conversation;
   Object? _initError;
   @override
   void initState() {
     super.initState();
-    // Ensure the conversation exists on first visit; after that the stream
-    // keeps it in sync with the server, including escalation status changes.
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      try {
-        await ref
-            .read(supportChatControllerProvider.notifier)
-            .getOrCreateConversation(widget.clientId);
-      } catch (error) {
-        if (!mounted) return;
-        setState(() => _initError = error);
-      }
-    });
+    _initialize();
   }
 
   @override
@@ -62,12 +51,37 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
     super.dispose();
   }
 
+  Future<void> _initialize() async {
+    try {
+      final conv = await ref
+          .read(supportChatControllerProvider.notifier)
+          .getOrCreateConversation(widget.clientId);
+      if (!mounted) return;
+      setState(() {
+        _conversation = conv;
+        _initError = null;
+      });
+      // Mark the conversation as read when the client opens it.
+      unawaited(ref
+          .read(supportChatControllerProvider.notifier)
+          .markConversationRead(
+            conversationId: conv.id,
+            participantUid: widget.clientId,
+          ));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _conversation = null;
+        _initError = error;
+      });
+    }
+  }
+
   SupportMessageQueueController get _queue =>
       ref.read(supportMessageQueueControllerProvider(widget.clientId).notifier);
 
   Future<void> _send() async {
-    final conversation = ref.read(supportConversationProvider(widget.clientId));
-    final conv = conversation.value;
+    final conv = _conversation;
     final text = _text.text.trim();
     if (conv == null || text.isEmpty) return;
 
@@ -108,11 +122,19 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
 
   @override
   Widget build(BuildContext context) {
+    // Watch the stream for real-time escalation status updates.
     final conversationAsync = ref.watch(supportConversationProvider(widget.clientId));
     return conversationAsync.when(
-      loading: () => const Scaffold(
-        body: Center(child: FitLoadingState(label: 'Opening support chat…')),
-      ),
+      loading: () {
+        // While the stream is loading, show our locally stored conversation
+        // if we have one (from getOrCreateConversation), otherwise show loading.
+        if (_conversation != null) {
+          return _buildScaffold(_conversation!);
+        }
+        return const Scaffold(
+          body: Center(child: FitLoadingState(label: 'Opening support chat…')),
+        );
+      },
       error: (error, _) => Scaffold(
         body: FitErrorState(
           title: 'Could not open support chat',
@@ -120,11 +142,11 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
           onRetry: () => ref.invalidate(supportConversationProvider(widget.clientId)),
         ),
       ),
-      data: (conversation) {
-        // Show loading while the conversation is being created (e.g., first
-        // time opening support chat). The stream may emit null briefly before
-        // getOrCreateConversation creates the document.
-        if (conversation == null) {
+      data: (streamConversation) {
+        // Use the stream conversation if available, otherwise fall back to
+        // our locally stored conversation.
+        final conv = streamConversation ?? _conversation;
+        if (conv == null) {
           if (_initError != null) {
             return Scaffold(
               body: FitErrorState(
@@ -141,74 +163,79 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
             body: Center(child: FitLoadingState(label: 'Opening support chat…')),
           );
         }
-        return Scaffold(
-          appBar: const FitAppBar(title: 'Staff Support'),
-          body: Column(
-            children: [
-              // Urgent-care notice: always visible, never scrolls away.
-              const _EmergencyNotice(),
-              // Escalation progress card: shown when the concern has been
-              // escalated to a dietitian; hidden otherwise.
-              if (conversation.status != SupportChatEscalationStatus.notEscalated)
-                _EscalationProgressCard(
-                  conversation: conversation,
-                ),
-              Expanded(
-                child: Consumer(
-                  builder: (context, ref, child) {
-                    final items = ref.watch(
-                      supportThreadProvider(conversation.id),
-                    );
-                    if (items.isEmpty) {
-                      return const FitEmptyState(
-                        icon: Icons.chat_bubble_outline_rounded,
-                        title: 'No messages yet',
-                        message:
-                            'Messages with your FitNep support staff will appear here.',
-                      );
-                    }
-                    // Newest first (stream returns newest first).
-                    final display = items.reversed.toList();
-                    return ListView.builder(
-                      reverse: true,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                      itemCount: display.length,
-                      itemBuilder: (context, index) {
-                        final item = display[index];
-                        final isOwn =
-                            item.message.senderId == widget.clientId;
-                        return _MessageBubble(
-                          message: item.message,
-                          own: isOwn,
-                          deliveryState: item.deliveryState,
-                          onRetry: isOwn &&
-                                  item.deliveryState ==
-                                      SupportMessageDeliveryState.failed
-                              ? () => unawaited(_retry(item.message.id))
-                              : null,
-                        );
-                      },
+        return _buildScaffold(conv);
+      },
+    );
+  }
+
+  Widget _buildScaffold(SupportConversation conversation) {
+    return Scaffold(
+      appBar: const FitAppBar(title: 'Staff Support'),
+      body: Column(
+        children: [
+          // Urgent-care notice: always visible, never scrolls away.
+          const _EmergencyNotice(),
+          // Escalation progress card: shown when the concern has been
+          // escalated to a dietitian; hidden otherwise.
+          if (conversation.status != SupportChatEscalationStatus.notEscalated)
+            _EscalationProgressCard(
+              conversation: conversation,
+            ),
+          Expanded(
+            child: Consumer(
+              builder: (context, ref, child) {
+                final items = ref.watch(
+                  supportThreadProvider(conversation.id),
+                );
+                if (items.isEmpty) {
+                  return const FitEmptyState(
+                    icon: Icons.chat_bubble_outline_rounded,
+                    title: 'No messages yet',
+                    message:
+                        'Messages with your FitNep support staff will appear here.',
+                  );
+                }
+                // Newest first (stream returns newest first).
+                final display = items.reversed.toList();
+                return ListView.builder(
+                  reverse: true,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                  itemCount: display.length,
+                  itemBuilder: (context, index) {
+                    final item = display[index];
+                    final isOwn =
+                        item.message.senderId == widget.clientId;
+                    return _MessageBubble(
+                      message: item.message,
+                      own: isOwn,
+                      viewerId: widget.clientId,
+                      deliveryState: item.deliveryState,
+                      onRetry: isOwn &&
+                              item.deliveryState ==
+                                  SupportMessageDeliveryState.failed
+                          ? () => unawaited(_retry(item.message.id))
+                          : null,
                     );
                   },
-                ),
-              ),
-              // Message composer: scrolls with keyboard, never takes all room.
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.of(context).size.height * 0.35,
-                ),
-                child: _Composer(
-                  onSend: _send,
-                  sending: _isSending,
-                  error: _sendError,
-                  textController: _text,
-                ),
-              ),
-            ],
+                );
+              },
+            ),
           ),
-        );
-      },
+          // Message composer: scrolls with keyboard, never takes all room.
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(context).size.height * 0.35,
+            ),
+            child: _Composer(
+              onSend: _send,
+              sending: _isSending,
+              error: _sendError,
+              textController: _text,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -400,12 +427,14 @@ class _MessageBubble extends StatelessWidget {
   const _MessageBubble({
     required this.message,
     required this.own,
+    required this.viewerId,
     this.deliveryState,
     this.onRetry,
   });
 
   final SupportMessage message;
   final bool own;
+  final String viewerId;
   final SupportMessageDeliveryState? deliveryState;
   final VoidCallback? onRetry;
 
@@ -454,7 +483,7 @@ class _MessageBubble extends StatelessWidget {
           statusColor = colors.error;
       }
     } else if (!own) {
-      final isRead = message.isReadBy('staff');
+      final isRead = message.isReadBy(viewerId);
       trailing = Icon(
         isRead ? Icons.done_all : Icons.done,
         size: 14,

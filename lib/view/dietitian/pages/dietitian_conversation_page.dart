@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -75,6 +77,13 @@ class _ConversationBodyState extends ConsumerState<_ConversationBody> {
           .read(dietitianEscalatedConversationsProvider(widget.viewerId).future);
       if (mounted && conversations.isNotEmpty) {
         setState(() => _conversation = conversations.first);
+        // Mark the conversation as read when the dietitian opens it.
+        unawaited(ref
+            .read(supportChatControllerProvider.notifier)
+            .markConversationRead(
+              conversationId: _conversation!.id,
+              participantUid: widget.viewerId,
+            ));
       }
     } catch (_) {
       // Conversation may not exist yet or dietitian may not be assigned.

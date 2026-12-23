@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
 import '../../support_chat/widgets/support_chat_thread_view.dart';
+import '../../../viewmodel/support_chat/support_chat_firestore_controller.dart';
 import '../widgets/staff_client_directory.dart';
 
 /// The staff Chat tab: pick an assigned client to open their Support Chat.
@@ -24,7 +28,7 @@ class StaffChatPage extends StatelessWidget {
 }
 
 /// One client's Support Chat, for a staff member on their care team.
-class StaffChatThreadPage extends StatelessWidget {
+class StaffChatThreadPage extends ConsumerStatefulWidget {
   const StaffChatThreadPage({
     required this.clientId,
     required this.viewerId,
@@ -37,15 +41,33 @@ class StaffChatThreadPage extends StatelessWidget {
   final String? clientName;
 
   @override
+  ConsumerState<StaffChatThreadPage> createState() =>
+      _StaffChatThreadPageState();
+}
+
+class _StaffChatThreadPageState extends ConsumerState<StaffChatThreadPage> {
+  @override
+  void initState() {
+    super.initState();
+    // Mark the conversation as read when staff opens it.
+    unawaited(ref
+        .read(supportChatControllerProvider.notifier)
+        .markConversationRead(
+          conversationId: widget.clientId,
+          participantUid: widget.viewerId,
+        ));
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final name = clientName?.trim() ?? '';
+    final name = widget.clientName?.trim() ?? '';
     return SupportChatThreadView(
-      clientId: clientId,
-      viewerId: viewerId,
+      clientId: widget.clientId,
+      viewerId: widget.viewerId,
       title: name.isEmpty ? 'Support Chat' : name,
       onOpenPhoto: (recordId) => context.pushNamed<void>(
         AppRoutes.assignedClientMealPhotoPreviewName,
-        pathParameters: {'id': clientId, 'photoId': recordId},
+        pathParameters: {'id': widget.clientId, 'photoId': recordId},
       ),
     );
   }
