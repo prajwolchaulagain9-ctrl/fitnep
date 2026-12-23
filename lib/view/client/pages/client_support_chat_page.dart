@@ -614,20 +614,22 @@ class _Composer extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                if (sending)
-                  const SizedBox.square(
-                    dimension: 40,
-                    child: Center(child: FitSpinner()),
-                  )
-                else
-                  IconButton(
-                    tooltip: 'Send message',
-                    onPressed:
-                        textController.text.trim().isEmpty || sending
-                            ? null
-                            : onSend,
-                    icon: const Icon(Icons.send_rounded),
-                  ),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: textController,
+                  builder: (context, value, _) {
+                    if (sending) {
+                      return const SizedBox.square(
+                        dimension: 40,
+                        child: Center(child: FitSpinner()),
+                      );
+                    }
+                    return IconButton(
+                      tooltip: 'Send message',
+                      onPressed: value.text.trim().isEmpty ? null : onSend,
+                      icon: const Icon(Icons.send_rounded),
+                    );
+                  },
+                ),
               ],
             ),
           ],

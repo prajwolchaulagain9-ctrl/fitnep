@@ -6,6 +6,7 @@ import 'package:fitnep/model/support_chat/support_chat_escalation_status.dart';
 import 'package:fitnep/model/support_chat/support_conversation.dart';
 import 'package:fitnep/model/support_chat/support_message.dart';
 import 'package:fitnep/repo/support_chat/support_chat_firestore_repository.dart';
+import 'package:fitnep/repo/support_chat/support_message_queue_store.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/view/client/pages/client_support_chat_page.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
@@ -13,6 +14,7 @@ import 'package:fitnep/viewmodel/support_chat/support_chat_firestore_controller.
 import 'package:fitnep/viewmodel/support_chat/support_message_queue_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A fake [FirebaseAuth] with no signed-in user.
@@ -26,6 +28,7 @@ class _FakeFirestoreRepo extends Fake implements SupportChatFirestoreRepository 
   _FakeFirestoreRepo({this.messages = const <SupportMessage>[]});
 
   final List<SupportMessage> messages;
+  final List<String> sentTexts = [];
 
   @override
   Future<SupportConversation> getOrCreateConversation(String clientId) async {
@@ -53,6 +56,7 @@ class _FakeFirestoreRepo extends Fake implements SupportChatFirestoreRepository 
     String? senderRole,
     String? senderName,
   }) async {
+    sentTexts.add(text);
     return SupportMessage(
       id: messageId ?? 'server-${DateTime.now().millisecondsSinceEpoch}',
       conversationId: conversationId,
@@ -185,6 +189,32 @@ void main() {
     );
     await tester.pump();
     expect(find.byTooltip('Send message').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('tapping send transmits the typed message', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+    final repo = _FakeFirestoreRepo();
+    await _open(tester, repo);
+
+    await tester.enterText(find.byType(TextField).first, 'Hello support');
+    await tester.pump();
+    final sendButton = tester.widget<IconButton>(
+      find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Send message',
+      ),
+    );
+    expect(sendButton.onPressed, isNotNull);
+
+    await tester.tap(find.byTooltip('Send message'));
+    await tester.pumpAndSettle();
+
+    expect(repo.sentTexts, contains('Hello support'));
+    expect(await SupportMessageQueueStore().read('asha'), isEmpty);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).controller?.text,
+      isEmpty,
+    );
   });
 
   testWidgets('send button disabled when empty', (tester) async {
