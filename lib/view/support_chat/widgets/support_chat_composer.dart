@@ -7,7 +7,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../model/support_chat/support_chat_attachment_draft.dart';
 import '../../../model/support_chat/support_chat_message.dart';
-import '../../../model/support_chat/support_chat_quick_reply.dart';
 import '../../../repo/support_chat/support_chat_attachment_picker.dart';
 import '../../../repo/support_chat/support_chat_voice_recorder.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -115,7 +114,7 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
     }
   }
 
-  bool _allowsQuickReplies(RouteSession? session) =>
+  bool _allowsPrivateQuickReplies(RouteSession? session) =>
       !widget.ownChat &&
       session?.uid == widget.viewerId &&
       session?.authorization.hasPermission('manage_own_quick_replies') == true;
@@ -135,13 +134,16 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
 
   Future<void> _browseQuickReplies() async {
     final reply = await pickSupportChatQuickReply(context, widget.viewerId);
-    if (mounted && reply != null) _insertQuickReply(reply);
+    if (mounted && reply != null) _insertQuickReply(reply.text);
   }
 
-  void _insertQuickReply(SupportChatQuickReply reply) {
+  void _insertQuickReply(String text) {
     if (widget.sending ||
         _picking ||
-        !_allowsQuickReplies(ref.read(routeSessionProvider).asData?.value)) {
+        (!widget.ownChat &&
+            !_allowsPrivateQuickReplies(
+              ref.read(routeSessionProvider).asData?.value,
+            ))) {
       return;
     }
     final draft = widget.text.text;
@@ -154,7 +156,7 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
     final trailing = after.isNotEmpty && !after.startsWith(RegExp(r'\s'))
         ? ' '
         : '';
-    final inserted = '$leading${reply.text}$trailing';
+    final inserted = '$leading$text$trailing';
     widget.text.value = TextEditingValue(
       text: '$before$inserted$after',
       selection: TextSelection.collapsed(offset: cursor + inserted.length),
@@ -277,8 +279,10 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
   Widget build(BuildContext context) {
     final canPick = !_picking && !widget.sending;
     final canUseQuickReplies =
-        !widget.ownChat &&
-        _allowsQuickReplies(ref.watch(routeSessionProvider).asData?.value);
+        widget.ownChat ||
+        _allowsPrivateQuickReplies(
+          ref.watch(routeSessionProvider).asData?.value,
+        );
     final colors = Theme.of(context).colorScheme;
     final cameraAvailable = ref
         .watch(supportChatAttachmentPickerProvider)
@@ -355,11 +359,15 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
                 child: _quickRepliesOpen
                     ? Padding(
                         padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                        child: SupportChatQuickReplyChips(
-                          viewerId: widget.viewerId,
-                          onInsert: canPick ? _insertQuickReply : null,
-                          onBrowse: canPick ? _browseQuickReplies : null,
-                        ),
+                        child: widget.ownChat
+                            ? SupportChatClientPrompts(
+                                onInsert: canPick ? _insertQuickReply : null,
+                              )
+                            : SupportChatQuickReplyChips(
+                                viewerId: widget.viewerId,
+                                onInsert: canPick ? _insertQuickReply : null,
+                                onBrowse: canPick ? _browseQuickReplies : null,
+                              ),
                       )
                     : const SizedBox.shrink(),
               ),

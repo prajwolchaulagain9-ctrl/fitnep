@@ -213,7 +213,8 @@ void main() {
       };
     await _open(tester, server);
     expect(find.text('Hari · Staff'), findsOneWidget);
-    expect(find.text('Quick replies'), findsNothing);
+    expect(find.text('Quick replies'), findsOneWidget);
+    expect(find.text('Suggested replies'), findsNothing);
     expect(find.byTooltip('Sent'), findsOneWidget);
     expect(find.textContaining('coming soon'), findsNothing);
 
@@ -698,6 +699,64 @@ void main() {
     );
   });
 
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('a client can insert a question or reply in ${mode.name}', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = _clientServer()
+        ..pages = {
+          null: (
+            [
+              chatText(
+                'staff-message',
+                'How can we help?',
+                sender: 'staff',
+                role: 'staff',
+              ),
+            ],
+            null,
+          ),
+        };
+      await _open(tester, server, mode: mode, textScale: 2);
+
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.longPress(find.text('How can we help?'));
+      await tester.pumpAndSettle();
+      await tap(find.text('Reply'));
+      final input = find.byKey(_input);
+      final field = tester.widget<TextField>(input);
+      final controller = field.controller!;
+      await tester.enterText(input, 'Hi there');
+      controller.selection = const TextSelection.collapsed(offset: 3);
+      await tester.pumpAndSettle();
+      await tap(find.text('Quick replies'));
+      expect(find.text('Questions'), findsOneWidget);
+      expect(find.text('Suggested replies'), findsOneWidget);
+      expect(find.text('Browse all'), findsNothing);
+
+      final (title, text) = mode == ThemeMode.light
+          ? ('Swap a meal', 'Can I swap a meal in my plan?')
+          : ('Thanks', 'Thanks for the update!');
+      await tap(find.widgetWithText(ActionChip, title));
+      expect(controller.text, 'Hi $text there');
+      expect(field.focusNode!.hasFocus, isTrue);
+      expect(find.byTooltip('Cancel reply'), findsOneWidget);
+      expect(server.sent, isEmpty);
+      await tap(find.byKey(_send));
+      expect(server.sent.single['text'], 'Hi $text there');
+      expect(server.sent.single['reply_to_message_id'], 'staff-message');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('before the first published plan the chat is locked', (
     tester,
   ) async {
@@ -707,6 +766,7 @@ void main() {
     expect(find.text(SupportChatScreenText.lockedTitle), findsOneWidget);
     expect(find.text(SupportChatScreenText.lockedMessage), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
+    expect(find.text('Quick replies'), findsNothing);
     expect(server.historyReads, 0);
   });
 
@@ -724,6 +784,7 @@ void main() {
     expect(find.byKey(_attachments), findsNothing);
     expect(find.text(SupportChatScreenText.sharingOff), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
+    expect(find.text('Quick replies'), findsNothing);
     // The emergency notice stays.
     expect(find.byKey(_emergency), findsOneWidget);
 

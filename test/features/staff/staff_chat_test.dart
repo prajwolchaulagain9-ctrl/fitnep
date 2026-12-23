@@ -21,6 +21,25 @@ Finder _inMessages(Finder finder) =>
     find.descendant(of: find.byType(ListView), matching: finder);
 
 void main() {
+  testWidgets('staff can use a starter reply before saving templates', (
+    tester,
+  ) async {
+    final server = FakeSupportChatServer();
+    await _open(tester, server);
+    await tester.tap(find.text('Quick replies'));
+    await tester.pumpAndSettle();
+    expect(find.text('Starter replies'), findsOneWidget);
+    expect(find.text('Manage replies'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ActionChip, 'Ask for an update'));
+    await tester.pumpAndSettle();
+    final input = tester.widget<TextField>(find.byKey(_input));
+    expect(input.controller!.text, 'How have things been going this week?');
+    expect(server.sent, isEmpty);
+    await tester.tap(find.byKey(_send));
+    await tester.pumpAndSettle();
+    expect(server.sent.single['text'], 'How have things been going this week?');
+  });
+
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     testWidgets(
       'inserts a quick reply into the existing draft in ${mode.name}',

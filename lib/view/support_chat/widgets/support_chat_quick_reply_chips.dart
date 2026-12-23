@@ -1,10 +1,48 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../model/support_chat/support_chat_quick_reply.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/support_chat/support_chat_quick_replies.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+
+typedef _Prompt = ({String title, String text});
+
+const _clientQuestions = <_Prompt>[
+  (title: 'Swap a meal', text: 'Can I swap a meal in my plan?'),
+  (title: 'Log a meal', text: 'How do I log a meal in FitNep?'),
+  (title: 'Next consultation', text: 'When is my next consultation?'),
+];
+
+const _clientReplies = <_Prompt>[
+  (title: 'Thanks', text: 'Thanks for the update!'),
+  (title: 'Send an update', text: 'I’ll send an update soon.'),
+];
+
+const _staffStarters = <_Prompt>[
+  (title: 'Ask for an update', text: 'How have things been going this week?'),
+  (title: 'Acknowledge', text: 'Thanks for the update. I’ll take a look.'),
+];
+
+class SupportChatClientPrompts extends StatelessWidget {
+  const SupportChatClientPrompts({required this.onInsert, super.key});
+
+  final ValueChanged<String>? onInsert;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Theme.of(context).textTheme.labelMedium;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: AppSpacing.xxs,
+      children: [
+        Text('Questions', style: label),
+        _PromptChips(prompts: _clientQuestions, onInsert: onInsert),
+        Text('Suggested replies', style: label),
+        _PromptChips(prompts: _clientReplies, onInsert: onInsert),
+      ],
+    );
+  }
+}
 
 class SupportChatQuickReplyChips extends ConsumerWidget {
   const SupportChatQuickReplyChips({
@@ -15,7 +53,7 @@ class SupportChatQuickReplyChips extends ConsumerWidget {
   });
 
   final String viewerId;
-  final ValueChanged<SupportChatQuickReply>? onInsert;
+  final ValueChanged<String>? onInsert;
   final VoidCallback? onBrowse;
 
   @override
@@ -37,28 +75,60 @@ class SupportChatQuickReplyChips extends ConsumerWidget {
             ),
             onRetry: () => ref.invalidate(provider),
           ),
-          data: (replies) => Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: AppSpacing.sm,
-            children: [
-              for (final reply in replies.take(3))
-                ActionChip(
-                  tooltip: 'Insert ${reply.title}',
-                  label: Text(
-                    reply.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onPressed: onInsert == null ? null : () => onInsert!(reply),
-                ),
-              if (replies.isEmpty)
-                Text('No saved replies yet', style: theme.textTheme.bodySmall),
-              TextButton(
+          data: (replies) {
+            final chips = _PromptChips(
+              prompts: replies.isEmpty
+                  ? _staffStarters
+                  : replies
+                        .take(3)
+                        .map((reply) => (title: reply.title, text: reply.text)),
+              onInsert: onInsert,
+              trailing: TextButton(
                 onPressed: onBrowse,
                 child: Text(replies.isEmpty ? 'Manage replies' : 'Browse all'),
               ),
-            ],
-          ),
+            );
+            if (replies.isNotEmpty) return chips;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: AppSpacing.xxs,
+              children: [
+                Text('Starter replies', style: theme.textTheme.labelMedium),
+                chips,
+              ],
+            );
+          },
         );
   }
+}
+
+class _PromptChips extends StatelessWidget {
+  const _PromptChips({
+    required this.prompts,
+    required this.onInsert,
+    this.trailing,
+  });
+
+  final Iterable<_Prompt> prompts;
+  final ValueChanged<String>? onInsert;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    crossAxisAlignment: WrapCrossAlignment.center,
+    spacing: AppSpacing.sm,
+    children: [
+      for (final prompt in prompts)
+        ActionChip(
+          tooltip: 'Insert ${prompt.title}',
+          label: Text(
+            prompt.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          onPressed: onInsert == null ? null : () => onInsert!(prompt.text),
+        ),
+      ?trailing,
+    ],
+  );
 }
