@@ -86,7 +86,8 @@ service cloud.firestore {
       function isParticipant() {
         return request.auth != null &&
           (resource.data.client_id == request.auth.uid ||
-           resource.data.staff_id == request.auth.uid);
+           resource.data.staff_id == request.auth.uid ||
+           resource.data.dietitian_id == request.auth.uid);
       }
       function isClientOwner() {
         return request.auth != null &&
@@ -95,6 +96,10 @@ service cloud.firestore {
       function isStaffAssignee() {
         return request.auth != null &&
           resource.data.staff_id == request.auth.uid;
+      }
+      function isDietitianAssignee() {
+        return request.auth != null &&
+          resource.data.dietitian_id == request.auth.uid;
       }
       function validConversationData(data) {
         return data.keys().hasOnly([
@@ -145,6 +150,89 @@ service cloud.firestore {
              request.auth.uid == resource.data.staff_id)
           : true);
       allow delete: if false;
+
+      match /messages/{messageId} {
+        function conversationData() {
+          return get(/databases/$(database)/documents/conversations/$(resource.data.conversation_id)).data;
+        }
+        function isParticipant() {
+          return request.auth != null &&
+            (conversationData().client_id == request.auth.uid ||
+             conversationData().staff_id == request.auth.uid ||
+             conversationData().dietitian_id == request.auth.uid);
+        }
+        function isMessageSender() {
+          return request.auth != null &&
+            resource.data.sender_id == request.auth.uid;
+        }
+        function validMessageData(data) {
+          return data.keys().hasOnly([
+            'conversation_id', 'sender_id', 'sender_role', 'sender_name',
+            'created_at', 'text', 'read_by',
+          ]) &&
+            data.conversation_id is string &&
+            data.conversation_id.size() > 0 &&
+            data.sender_id is string &&
+            data.sender_id.size() > 0 &&
+            data.sender_role is string &&
+            data.sender_name is string &&
+            data.created_at is timestamp &&
+            (data.text == null || data.text is string) &&
+            (data.text == null || data.text.size() <= 2000) &&
+            (data.read_by == null || data.read_by is map);
+        }
+        function validReadByUpdate(data) {
+          return data.keys().hasOnly(['read_by']) &&
+            data.read_by is map;
+        }
+        allow read: if isParticipant();
+        allow create: if request.auth != null &&
+          validMessageData(request.resource.data) &&
+          request.resource.data.sender_id == request.auth.uid &&
+          (conversationData().client_id == request.auth.uid ||
+           conversationData().staff_id == request.auth.uid ||
+           conversationData().dietitian_id == request.auth.uid);
+        // Only the sender can update their own message, and only the read_by map.
+        allow update: if isMessageSender() &&
+          validReadByUpdate(request.resource.data);
+        allow delete: if false;
+      }
+
+      match /escalation_audit/{auditId} {
+        function conversationData() {
+          return get(/databases/$(database)/documents/conversations/$(resource.data.conversation_id)).data;
+        }
+        function isParticipant() {
+          return request.auth != null &&
+            (conversationData().client_id == request.auth.uid ||
+             conversationData().staff_id == request.auth.uid ||
+             conversationData().dietitian_id == request.auth.uid);
+        }
+        function validAuditData(data) {
+          return data.keys().hasOnly([
+            'conversation_id', 'client_id', 'escalating_staff_uid',
+            'dietitian_uid', 'reason', 'escalated_at', 'escalation_status',
+            'resolved_by_uid', 'resolved_at', 'resolution_summary',
+          ]) &&
+            data.conversation_id is string &&
+            data.conversation_id.size() > 0 &&
+            data.client_id is string &&
+            data.client_id.size() > 0 &&
+            (data.escalating_staff_uid == null || data.escalating_staff_uid is string) &&
+            (data.dietitian_uid == null || data.dietitian_uid is string) &&
+            (data.reason == null || data.reason is string) &&
+            data.escalated_at is timestamp &&
+            (data.escalation_status == 'escalated' ||
+             data.escalation_status == 'resolved') &&
+            (data.resolved_by_uid == null || data.resolved_by_uid is string) &&
+            (data.resolved_at == null || data.resolved_at is timestamp) &&
+            (data.resolution_summary == null || data.resolution_summary is string);
+        }
+        allow read: if isParticipant();
+        allow create: if false;  // Audit records created only by Cloud Functions
+        allow update: if false;  // Audit records are immutable
+        allow delete: if false;  // Audit records are immutable
+      }
     }
     // Package selection and verified activation use the revocation-aware API.
     match /package_catalog/{id} {
