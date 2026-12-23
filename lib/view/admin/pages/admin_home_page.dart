@@ -230,6 +230,8 @@ class _Shortcuts extends ConsumerWidget {
     AppRoutes.adminClients: 'Profiles, care teams and diet plans',
     AppRoutes.adminUsers: 'Roles, account status and care teams',
     AppRoutes.adminStaffAccounts: 'Create and manage staff accounts',
+    AppRoutes.adminStaffShifts: 'Plan who works each shift',
+    AppRoutes.adminStaffAttendance: 'Missing checkouts, extra time, exceptions',
     AppRoutes.planReviews: 'Submitted plans of clients on your care team',
     AppRoutes.adminPackages: 'Prices, durations and history',
     AppRoutes.adminPackageApprovals: 'Verify or reject payment proof',

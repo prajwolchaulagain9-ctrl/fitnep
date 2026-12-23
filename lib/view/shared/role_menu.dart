@@ -26,6 +26,18 @@ const roleMenuItems = <RoleMenuItem>[
     icon: Icons.history_rounded,
   ),
   (
+    label: 'Staff shifts',
+    permission: 'manage_staff_shifts',
+    path: AppRoutes.adminStaffShifts,
+    icon: Icons.calendar_month_outlined,
+  ),
+  (
+    label: 'Staff attendance',
+    permission: 'review_staff_attendance',
+    path: AppRoutes.adminStaffAttendance,
+    icon: Icons.how_to_reg_outlined,
+  ),
+  (
     label: 'My profile',
     permission: 'view_own_profile',
     path: AppRoutes.ownProfile,
