@@ -81,9 +81,22 @@ class _ClientSupportChatPageState extends ConsumerState<ClientSupportChatPage> {
       ref.read(supportMessageQueueControllerProvider(widget.clientId).notifier);
 
   Future<void> _send() async {
-    final conv = _conversation;
+    // Get conversation from local state or stream provider.
+    // Use try/catch because ref.read(...).value throws if provider is in
+    // loading/error state.
+    SupportConversation? conv = _conversation;
+    if (conv == null) {
+      try {
+        conv = ref.read(supportConversationProvider(widget.clientId)).value;
+      } catch (_) {
+        conv = null;
+      }
+    }
     final text = _text.text.trim();
-    if (conv == null || text.isEmpty) return;
+    if (conv == null || text.isEmpty) {
+      setState(() => _sendError = 'Unable to open conversation. Please try again.');
+      return;
+    }
 
     setState(() => _sendError = null);
     try {
