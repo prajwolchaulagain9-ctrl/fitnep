@@ -13,6 +13,9 @@ const _input = Key('staff_chat_input');
 const _send = Key('staff_chat_send');
 const _sendError = Key('staff_chat_send_error');
 
+Finder _inMessages(Finder finder) =>
+    find.descendant(of: find.byType(ListView), matching: finder);
+
 void main() {
   testWidgets('groups quick replies and returns to the latest message', (
     tester,
@@ -26,7 +29,7 @@ void main() {
       };
     await _open(tester, server);
     expect(find.text('Reply 29'), findsOneWidget);
-    expect(find.textContaining('Asha Sharma ·'), findsNothing);
+    expect(_inMessages(find.text('Asha Sharma')), findsNothing);
     await tester.drag(find.byType(ListView), const Offset(0, 480));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Jump to latest message'));
@@ -66,9 +69,10 @@ void main() {
     expect(y('Is tea allowed?'), lessThan(y('Yes, without sugar.')));
     expect(y('Yes, without sugar.'), lessThan(y('Keep it up.')));
     expect(y('Keep it up.'), lessThan(y('View meal photo')));
-    expect(find.textContaining('Asha Sharma ·'), findsNWidgets(2));
-    expect(find.textContaining('Mina · Staff ·'), findsOneWidget);
-    expect(find.textContaining('You ·'), findsOneWidget);
+    expect(_inMessages(find.text('Asha Sharma')), findsOneWidget);
+    expect(find.textContaining('Asha Sharma ·'), findsOneWidget);
+    expect(find.text('Mina · Staff'), findsOneWidget);
+    expect(find.byTooltip('Sent'), findsOneWidget);
 
     await tester.tap(find.text('Load older messages'));
     await tester.pumpAndSettle();

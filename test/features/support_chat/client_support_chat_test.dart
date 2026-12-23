@@ -212,8 +212,8 @@ void main() {
         ),
       };
     await _open(tester, server);
-    expect(find.textContaining('Hari · Staff ·'), findsOneWidget);
-    expect(find.textContaining('You ·'), findsOneWidget);
+    expect(find.text('Hari · Staff'), findsOneWidget);
+    expect(find.byTooltip('Sent'), findsOneWidget);
     expect(find.textContaining('coming soon'), findsNothing);
 
     await tester.enterText(find.byKey(_input), ' Thank you ');
@@ -732,6 +732,32 @@ void main() {
     expect(find.text('Queued from this screen 👋'), findsOneWidget);
   });
 
+  testWidgets('a message shows a clock until the server confirms it', (
+    tester,
+  ) async {
+    final server = _clientServer();
+    await _open(tester, server);
+    final hold = server.holdNextSend = Completer<void>();
+    addTearDown(() {
+      if (!hold.isCompleted) hold.complete();
+    });
+
+    await tester.enterText(find.byKey(_input), 'Hi');
+    await tester.pump();
+    await tester.tap(find.byKey(_send));
+    await tester.pump();
+
+    final clock = find.byTooltip('Sending message');
+    expect(clock, findsOneWidget);
+    expect(find.text('Sending…'), findsNothing);
+    expect(find.byTooltip('Sent'), findsNothing);
+
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(clock, findsNothing);
+    expect(find.byTooltip('Sent'), findsOneWidget);
+  });
+
   testWidgets('receives a new message without reopening the thread', (
     tester,
   ) async {
@@ -781,6 +807,47 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('message bubbles fit their text in ${mode.name} mode', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const short = 'Hi';
+      final long = 'This message wraps to several lines. ' * 4;
+      await _open(
+        tester,
+        _clientServer()
+          ..pages = {
+            null: ([chatText('short', short), chatText('long', long)], null),
+          },
+        mode: mode,
+      );
+
+      Rect bubbleFor(String text) => tester.getRect(
+        find.ancestor(
+          of: find.text(text),
+          matching: find.byType(SupportChatSwipeReply),
+        ),
+      );
+      final shortBubble = bubbleFor(short);
+      final longBubble = bubbleFor(long);
+      final shortTick = tester.getRect(
+        find.descendant(
+          of: find.byKey(const ValueKey('short')),
+          matching: find.byTooltip('Sent'),
+        ),
+      );
+      final shortText = tester.getRect(find.text(short));
+      expect(shortText.right, lessThan(shortTick.left));
+      expect(shortTick.top, lessThan(shortText.bottom));
+      expect(shortBubble.width, lessThan(longBubble.width));
+      expect(longBubble.width, lessThan(320));
+      expect(shortBubble.right, longBubble.right);
+      expect(shortBubble.height, lessThan(longBubble.height));
+      expect(tester.takeException(), isNull);
+    });
+
     for (final canSend in [true, false]) {
       testWidgets('fits 320 px at 2x text with a keyboard '
           '(${mode.name}, canSend $canSend)', (tester) async {

@@ -843,49 +843,46 @@ class _QueuedMessage extends StatelessWidget {
   Widget build(BuildContext context) {
     final failed = entry.state == SupportMessageDeliveryState.failed;
     final theme = Theme.of(context);
-    return Align(
-      alignment: AlignmentDirectional.centerEnd,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: AppLayout.formWidth),
-        child: Padding(
-          padding: const EdgeInsets.only(top: AppSpacing.sm),
-          child: FitCard(
-            color: theme.colorScheme.tertiaryContainer,
-            padding: AppLayout.panelPadding,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final foreground = theme.colorScheme.onTertiaryContainer;
+    return _MessageBubble(
+      own: true,
+      compact: true,
+      topGap: AppSpacing.sm,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.xxs,
+        children: [
+          _MessageText(
+            text: entry.text,
+            color: foreground,
+            trailing: sending
+                ? Tooltip(
+                    message: 'Sending message',
+                    child: Icon(
+                      LucideIcons.clock,
+                      size: AppSizes.iconSmall,
+                      color: foreground,
+                    ),
+                  )
+                : null,
+          ),
+          if (!sending) ...[
+            Text(
+              failed ? 'Could not send' : 'Waiting for connection',
+              style: theme.textTheme.labelMedium?.copyWith(color: foreground),
+            ),
+            if (entry.error case final error?) FitErrorText(error),
+            Wrap(
               spacing: AppSpacing.xxs,
               children: [
-                SelectableText(entry.text),
-                Text(
-                  sending
-                      ? 'Sending…'
-                      : failed
-                      ? 'Could not send'
-                      : 'Waiting for connection',
-                  style: theme.textTheme.labelMedium,
-                ),
-                if (entry.error case final error?) FitErrorText(error),
-                if (!sending)
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    children: [
-                      if (onRetry != null)
-                        TextButton(
-                          onPressed: onRetry,
-                          child: const Text('Retry'),
-                        ),
-                      TextButton(
-                        onPressed: onRemove,
-                        child: const Text('Remove'),
-                      ),
-                    ],
-                  ),
+                if (onRetry != null)
+                  TextButton(onPressed: onRetry, child: const Text('Retry')),
+                TextButton(onPressed: onRemove, child: const Text('Remove')),
               ],
             ),
-          ),
-        ),
+          ],
+        ],
       ),
     );
   }
@@ -964,11 +961,139 @@ class _Bubble extends StatelessWidget {
         ? message.senderName
         : '${message.senderName} · Staff';
     final time = DateFormat.jm().format(message.createdAt.toLocal());
-    return Padding(
-      padding: EdgeInsets.only(
-        top: grouped ? AppSpacing.grouped : AppSpacing.md,
-        bottom: AppSpacing.hairline,
+    final text = message.text;
+    final receipt = own
+        ? Tooltip(
+            message: seen ? 'Seen' : 'Sent',
+            child: Icon(
+              seen ? Icons.done_all_rounded : Icons.done_rounded,
+              size: AppSizes.iconSmall,
+              color: seen ? colors.tertiary : foreground,
+            ),
+          )
+        : null;
+    return _MessageBubble(
+      own: own,
+      compact: text != null,
+      topGap: grouped ? AppSpacing.grouped : AppSpacing.md,
+      onReply: onReply,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.xxs,
+        children: [
+          if (!grouped && (text == null || !own))
+            Text(
+              text == null ? '$sender · $time' : sender,
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: own ? colors.tertiary : colors.secondary,
+              ),
+            ),
+          if (message.replyTo case final quote?) SupportChatQuote(quote: quote),
+          if (text != null)
+            _MessageText(
+              text: text,
+              color: foreground,
+              semanticsLabel: own || grouped ? '$sender. $text' : null,
+              trailing: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.xxs,
+                children: [
+                  Text(
+                    time,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: own ? colors.tertiary : colors.secondary,
+                    ),
+                  ),
+                  ?receipt,
+                ],
+              ),
+            ),
+          if (message.attachment case final attachment?)
+            if (attachment.isImage && loadAttachment != null)
+              SupportChatInlinePhoto(
+                fileName: attachment.fileName,
+                load: () => loadAttachment!(message.id, attachment),
+                onOpen: () => onOpenAttachment(message.id, attachment),
+              )
+            else
+              SupportChatFileCard(
+                attachment: attachment,
+                onOpen: () => onOpenAttachment(message.id, attachment),
+              ),
+          if (message.photoRecordId case final recordId?)
+            FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(
+                backgroundColor: own
+                    ? colors.surface
+                    : colors.tertiaryContainer,
+                foregroundColor: colors.onTertiaryContainer,
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              ),
+              onPressed: () => onOpenPhoto(recordId),
+              icon: const Icon(LucideIcons.image),
+              label: const Text('View meal photo'),
+            ),
+          if (text == null && receipt != null)
+            Align(alignment: AlignmentDirectional.centerEnd, child: receipt),
+        ],
       ),
+    );
+  }
+}
+
+class _MessageText extends StatelessWidget {
+  const _MessageText({
+    required this.text,
+    required this.color,
+    this.semanticsLabel,
+    this.trailing,
+  });
+
+  final String text;
+  final Color color;
+  final String? semanticsLabel;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    alignment: WrapAlignment.end,
+    crossAxisAlignment: WrapCrossAlignment.end,
+    spacing: AppSpacing.sm,
+    runSpacing: AppSpacing.grouped,
+    children: [
+      SelectableText(
+        text,
+        semanticsLabel: semanticsLabel,
+        style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: color),
+      ),
+      ?trailing,
+    ],
+  );
+}
+
+class _MessageBubble extends StatelessWidget {
+  const _MessageBubble({
+    required this.own,
+    required this.compact,
+    required this.topGap,
+    required this.child,
+    this.onReply,
+  });
+
+  final bool own;
+  final bool compact;
+  final double topGap;
+  final Widget child;
+  final VoidCallback? onReply;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: EdgeInsets.only(top: topGap, bottom: AppSpacing.hairline),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final bubble = Container(
@@ -991,73 +1116,11 @@ class _Bubble extends StatelessWidget {
                     : AppRadius.chatBubbleCorner,
               ),
             ),
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.detailInset,
-              vertical: AppSpacing.compactInset,
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? AppSpacing.md : AppSpacing.detailInset,
+              vertical: compact ? AppSpacing.sm : AppSpacing.compactInset,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 4,
-              children: [
-                if (!grouped)
-                  Text(
-                    '$sender · $time',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: own ? colors.tertiary : colors.secondary,
-                    ),
-                  ),
-                if (message.replyTo case final quote?)
-                  SupportChatQuote(quote: quote),
-                if (message.text case final text?)
-                  SelectableText(
-                    text,
-                    semanticsLabel: grouped ? '$sender · $time. $text' : null,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      color: foreground,
-                    ),
-                  ),
-                if (message.attachment case final attachment?)
-                  if (attachment.isImage && loadAttachment != null)
-                    SupportChatInlinePhoto(
-                      fileName: attachment.fileName,
-                      load: () => loadAttachment!(message.id, attachment),
-                      onOpen: () => onOpenAttachment(message.id, attachment),
-                    )
-                  else
-                    SupportChatFileCard(
-                      attachment: attachment,
-                      onOpen: () => onOpenAttachment(message.id, attachment),
-                    ),
-                if (message.photoRecordId case final recordId?)
-                  FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: own
-                          ? colors.surface
-                          : colors.tertiaryContainer,
-                      foregroundColor: colors.onTertiaryContainer,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                    ),
-                    onPressed: () => onOpenPhoto(recordId),
-                    icon: const Icon(LucideIcons.image),
-                    label: const Text('View meal photo'),
-                  ),
-                if (own)
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: Tooltip(
-                      message: seen ? 'Seen' : 'Sent',
-                      child: Icon(
-                        seen ? Icons.done_all_rounded : Icons.done_rounded,
-                        size: AppSizes.iconSmall,
-                        color: seen
-                            ? colors.tertiary
-                            : colors.onTertiaryContainer,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+            child: child,
           );
           return Align(
             alignment: own

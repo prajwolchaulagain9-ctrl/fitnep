@@ -60,6 +60,7 @@ class FakeSupportChatServer extends Interceptor {
   String? historyCode;
   int sendStatus = 201;
   String? sendCode;
+  Completer<void>? holdNextSend;
   bool loseNextSendResponse = false;
   final unreadClients = <String>{};
   List<Map<String, dynamic>>? inboxSummaries;
@@ -196,6 +197,9 @@ class FakeSupportChatServer extends Interceptor {
     } else if (options.method == 'POST') {
       final body = Map<String, dynamic>.from(options.data as Map);
       sent.add(body);
+      final hold = holdNextSend;
+      holdNextSend = null;
+      if (hold != null) await hold.future;
       status = sendStatus;
       code = sendCode;
       final message = chatText(

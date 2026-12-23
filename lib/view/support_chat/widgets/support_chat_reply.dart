@@ -30,9 +30,10 @@ class SupportChatQuote extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.sm),
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             spacing: AppSpacing.xs,
             children: [
-              Expanded(
+              Flexible(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

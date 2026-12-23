@@ -29,6 +29,7 @@ it("each of the four roles has a distinct dashboard and least-privilege permissi
     assert(hasPermission(role, "view_own_profile"));
     assert.equal(hasPermission(role, "manage_user_roles"), role === "admin");
     assert.equal(hasPermission(role, "manage_diet_plans"), role === "dietitian");
+    assert.equal(hasPermission(role, "manage_own_quick_replies"), role === "staff" || role === "dietitian");
     assert.equal(hasPermission(role, "view_own_water_intake"), role === "client");
     assert.equal(hasPermission(role, "log_own_water_intake"), role === "client");
     assert.equal(hasPermission(role, "unknown_permission"), false);

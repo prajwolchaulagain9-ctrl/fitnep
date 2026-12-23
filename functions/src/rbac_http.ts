@@ -42,6 +42,7 @@ import { createPlanTemplate, deletePlanTemplate, duplicatePlanTemplate, getPlanT
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import { isSupportChatRecord } from "./support_chat";
 import { publicSupportChatMessage, supportChatAttachmentExtensions, SupportChatMessageService } from "./support_chat_messages";
+import { createQuickReply, deleteQuickReply, listQuickReplies, parseQuickReplyId, updateQuickReply } from "./support_chat_quick_replies";
 import {
   SupportChatAttachmentDownloadService, supportChatAttachmentFilePath,
 } from "./support_chat_attachment_download";
@@ -283,6 +284,22 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   router.post("/support-chat/unread", wrap(async (request, response) => {
     const data = await supportChat().inboxForStaff(actor(response), request.body, response.locals.correlationId);
     response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.get("/support-chat-quick-replies", wrap(async (_request, response) => {
+    const quickReplies = await listQuickReplies(store().firestore, actor(response));
+    response.json({ data: { quick_replies: quickReplies } });
+  }));
+  router.post("/support-chat-quick-replies", wrap(async (request, response) => {
+    const { reply, created } = await createQuickReply(store().firestore, actor(response), body(request));
+    response.status(created ? 201 : 200).json({ data: { quick_reply: reply } });
+  }));
+  router.patch("/support-chat-quick-replies/:id", wrap(async (request, response) => {
+    const reply = await updateQuickReply(store().firestore, actor(response), parseQuickReplyId(request.params.id), body(request));
+    response.json({ data: { quick_reply: reply } });
+  }));
+  router.post("/support-chat-quick-replies/:id/delete", wrap(async (request, response) => {
+    await deleteQuickReply(store().firestore, actor(response), parseQuickReplyId(request.params.id), body(request));
+    response.json({ data: { deleted: true } });
   }));
   router.get("/support-chat/:clientId", wrap(async (request, response) => {
     const state = await supportChat().state(actor(response), identifier(request.params.clientId),
