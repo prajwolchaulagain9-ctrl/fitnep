@@ -150,7 +150,9 @@ Error text comes from `friendlyErrorMessage(error, action: '…')`, never from
 
 ### Money, dates and icons
 
-- `formatMoney`, `formatDate`, `formatDateTime` and `formatMeasurement` in
+- `formatMoney`, `formatDate`, `formatTime`, `formatDateRange`,
+  `formatDateTime`, `formatSeconds` ("12 min 5 s", exact) and
+  `formatMeasurement` in
   `lib/view/shared/formats.dart`.
 - Icons are the `_rounded` version for actions and arrows and the `_outlined`
   version for objects. Refresh is always `Icons.refresh_rounded`.
@@ -164,6 +166,9 @@ Error text comes from `friendlyErrorMessage(error, action: '…')`, never from
 - The router adds the role's tab scaffold, inside `RouteAccessGate`. A page
   does not draw its own bottom bar.
 - Notifications, Profile and Sign out are at the top right of every Home.
+  The avatar menu holds only Profile; Sign out is its own button.
+- Public pages without an app bar (sign-in, About, Our dietitians) place
+  `PublicPageBackButton` at the top right.
   There is no side menu.
 - `FitAppBar` adds the back button (`TopBackButton`) as the last action when
   there is a page to go back to. Tab pages open with `context.go` and have

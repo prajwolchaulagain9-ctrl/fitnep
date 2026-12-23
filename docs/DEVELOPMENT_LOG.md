@@ -2,6 +2,170 @@
 
 Newest entries first.
 
+## 2026-12-23 — US56 Phase 1: final testing completed
+
+- Tasks 3A and 3B are approved. US56 Phase 1 is ready for commit review.
+- Final test run: 353 backend unit tests, 418 emulator tests and 25 temporary
+  end-to-end checks of the app's data code against the real API pass, all on
+  separate emulators. 1261 Flutter tests pass and the same 14 fail as on commit
+  `f794df3` (without the two files known to hang).
+- The owner tested on an Android phone and approved: scheduling, staff
+  visibility, check-in, check-out and admin review; shift reassignment and
+  cancellation; overlap protection; client and dietitian access.
+- Not tested: the live server. Not built: recording who covers 6:00–7:00 AM.
+- No code changed in this step.
+
+## 2026-12-23 — US56 Phase 1, Task 3B: admin attendance screens
+
+- New `/admin/staff-attendance` (admin only, card on the admin Home). Needs
+  review lists missing checkouts and undecided extra time from any date. All
+  attendance shows a week with filters for staff member and status. Exceptions
+  lists, adds and revokes work approved without a shift.
+- A record's page shows the exact times, the decisions with the admin's name,
+  the reason the staff member sees and the internal note under separate labels,
+  and the complete history. From there an admin enters a verified finish time or
+  closes the checkout without one, corrects that later, and approves or rejects
+  the whole extra time. Each decision asks for confirmation.
+- The server decides what is possible. After a lost answer the history is read
+  again, and only the admin's own matching change counts as saved.
+- Admin data has its own models, repository and controllers; the staff ones read
+  no admin field. The recorded times and chips are shared
+  (`AttendanceFigures`, `AttendanceChips`), as is the staff dropdown of the
+  shift form (`StaffMemberField`). No backend, permission or rule change.
+
+Verification: `flutter analyze` is clean; 1261 Flutter tests pass (22 new) and the
+same 14 fail as on commit `f794df3` (without the two files known to hang). 353
+backend unit tests and the 28 shift and attendance emulator tests pass. The new
+repository passed against the real API code on separate emulators. Not tested on
+a phone; the local demo was not touched.
+
+## 2026-12-22 — US56 Phase 1, Task 3B: staff attendance screens
+
+- Shifts tab: a My attendance card above the team schedule with today's own
+  shift or approved exception (or the next one), one Check in or Check out
+  button, arrival, exact hours, extra-time status and the reasons written for
+  the staff member. Checking out asks first.
+- New `/staff/attendance`: the person's own week, read-only.
+- Staff Home "Today's shift" shows the person's own shift and its state.
+- The server decides what is possible. Success is shown only once it confirmed
+  it, in its answer or in the attendance read again after a lost answer. Nothing
+  is sent again by itself. Only staff-visible fields are read from an answer.
+- `TeamScheduleView` takes an optional `header`; the admin schedule is unchanged.
+  No backend, permission or Firestore rule change.
+
+Verification: `flutter analyze` is clean; 1239 Flutter tests pass (24 new) and
+the same 14 fail as on commit `f794df3` (without the two files known to hang).
+The new repository passed against the real API code on separate emulators. Not
+tested on a phone; the local demo was not touched.
+
+## 2026-12-22 — US56 Phase 1, Task 3B: attendance backend stage
+
+- Admins now send `staff_reason` (shown to the staff member) and an optional
+  `internal_note` (admins only) when they resolve a checkout, decide extra
+  hours or approve an exception. The old `reason` request field is refused.
+- Reasons saved before this stay admin-only: they are read as an internal note
+  and never sent to staff. Nothing stored is rewritten.
+- Staff also get the date of a decision, and the reason for their own exception.
+  They never get internal notes or the deciding admin.
+- The admin's name is saved with each decision and shown in admin answers.
+- New read-only `GET /admin/staff-attendance/:id/history`, behind the existing
+  `review_staff_attendance`. No permission, rule or calculation changed.
+
+Verification: type checks and 353 backend unit tests pass (1 new). The emulator
+suite passes on separate ports, 418 tests in three runs, with 5 new attendance
+tests. No Flutter code, phone or local demo was part of this stage.
+
+## 2026-12-22 — US56 Phase 1, Task 3A: staff attendance backend
+
+- New `functions/src/staff_attendance.ts`: staff check in and out of their own
+  shift or approved exception by the server's clock; arrival early, on time
+  (through 10 minutes) or late; one open attendance per person; self check-out
+  until four hours after the end, then a missing checkout an admin settles with
+  a verified finish time or "could not be verified". Early time and extra time
+  are kept apart; every second of extra time waits for an admin decision on the
+  whole amount, and a correction resets it. History per record; audit events
+  without reasons.
+- New permissions `record_own_attendance` (staff) and `review_staff_attendance`
+  (admin), in the server policy, the route table and the Flutter mirror.
+- Shift schedule changes (approved decisions): a second shift on the same
+  date needs `confirm_second_shift`, shifts never overlap each other or an
+  exception (`staff_schedule_guards.ts`, per-person lock), and a shift cannot
+  be edited or cancelled once someone checked in. The admin shift form asks for
+  the confirmation and treats `attendance-started` like a started shift. Two
+  lines of an existing shift emulator test now send that confirmation.
+- No Firestore rule change: the catch-all denial covers the new collections,
+  which a test checks. No Task 3B screens.
+
+Verification: 352 backend unit tests pass (14 new); the full emulator suite
+with triggers 411 pass and 2 skip (11 new attendance tests), and the separate
+RBAC emulator suite 121 pass, all on separate emulator ports. `flutter analyze`
+is clean; 1215 Flutter tests pass (3 new) and the same 14 fail as on `f794df3`.
+Not tested on a phone or against the local demo.
+
+## 2026-12-21 — US56 Phase 1: admin shift management screen
+
+- Admins open "Staff shifts" from the admin Home to add, edit and cancel shifts.
+  Started shifts show no actions, and the schedule is read again after every
+  change.
+- The staff and admin screens share `TeamScheduleView`, `TeamScheduleDay` and
+  one schedule reader. The staff screen looks and behaves as before.
+- No backend, Firestore rule or permission change. `/admin/staff-shifts` maps
+  to the existing `manage_staff_shifts`.
+
+Verification: 1212 Flutter tests pass, 31 of them new, and `flutter analyze` is
+clean. The same 14 tests fail as on commit `f794df3`. The admin repository was
+also run against the real backend on a separate emulator (add, repeat,
+duplicate, finished, edit, outdated and cancelled shifts, and staff refused).
+Backend tests were not run again because no backend file changed. Not tested on
+a phone.
+
+## 2026-12-21 — US56 Phase 1, Task 2A.2: staff weekly schedule screen
+
+- The Shifts tab shows who works when, one week at a time: seven days, names,
+  one's own shifts, today, the night shift still running after midnight and
+  the 6:00–7:00 AM gap. It replaces the "not set up yet" page.
+- `DayStepper` takes tooltips for weeks; `formats.dart` has `formatTime` and
+  `formatDateRange`. No backend, permission or navigation change.
+
+Verification: `flutter analyze` is clean and 1181 Flutter tests pass, 21 of them
+new. The same 14 tests fail as on commit `f794df3`. Backend tests were not run
+again because no backend file changed. Not tested on a phone or against a
+running backend.
+
+## 2026-12-21 — US56 Phase 1, Task 2A.1: staff read-only schedule (backend)
+
+- `GET /staff/shifts` shows staff the names and times of the scheduled team and
+  no client or account details. Rules: `docs/rbac.md` (Staff shift schedule).
+- No permission, Firestore rule, screen or admin route changed.
+
+Verification: 338 backend tests, the 13 shift emulator tests, the RBAC
+emulator suite (121) and the full emulator suite (399 passed, 2 skipped by
+design) pass. Flutter was not run again because no Dart file changed.
+
+## 2026-12-21 — US56 Phase 1, Task 1: staff shift schedule (backend)
+
+- Admins can create, list, edit and remove staff shifts through the API. Rules
+  and routes: `docs/rbac.md` (Staff shift schedule).
+- New permission `manage_staff_shifts`, admin only, in the backend and Flutter
+  permission maps. No Firestore rule changed: apps already cannot reach the new
+  collections, and an emulator test confirms it.
+- No screen changed. Schedule screens, attendance, late, missing checkout and
+  extra hours are later tasks.
+
+Verification: 338 backend tests, the 8 shift emulator tests and the emulator
+suites pass. `flutter analyze` is clean. In the Flutter suite 14 tests fail;
+the same 14 fail on commit `f794df3` without this work.
+
+## 2026-12-20 — Avatar menu and back arrow
+
+- The avatar menu on every Home offers only Profile. Sign out stays as the
+  separate button beside it; the sign-out logic is unchanged.
+- The last three left-side "Back" buttons (About, Our dietitians, and the
+  shared sign-in, registration and password recovery layout) are now the same
+  arrow as in the app bars, at the top right.
+- Tests cover the menu, the arrow's place beside the other icons at 320–412 px
+  with large text, and returning to Home. Not tested on a phone.
+
 ## 2026-12-20 — One design system for the whole app
 
 Guide: `docs/DESIGN_SYSTEM.md`. Summary in `docs/PROJECT_CONTEXT.md`

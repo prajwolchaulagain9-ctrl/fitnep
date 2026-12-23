@@ -1,6 +1,52 @@
 # FitNEP project context
 
-Last updated: 2026-12-20
+Last updated: 2026-12-23
+
+## US56 Phase 1: staff shifts and attendance (completed and tested, 2026-12-23)
+
+Status: completed and tested, ready for commit review. Test results are in the
+2026-12-23 entries of `docs/DEVELOPMENT_LOG.md`.
+
+- Task 1, done: the backend shift schedule for admins
+  (`functions/src/staff_shifts.ts`). Rules: `docs/rbac.md` (Staff shift
+  schedule).
+- Task 2A.1, done: `GET /staff/shifts`, the read-only team schedule for staff.
+- Task 2A.2, done: the staff Shifts tab shows the weekly Team schedule
+  (`StaffShiftsPage`, `teamScheduleProvider`, `TeamScheduleRepository`),
+  read-only, Sunday to Saturday in Nepal time. It also asks for the day before
+  the week, so Saturday's night shift shows on Sunday morning. Each week is
+  requested once per visit; pull down or return to the app to read it again.
+- Admin shift management, done: "Staff shifts" on the admin Home
+  (`/admin/staff-shifts`, `StaffShiftManagementPage`, permission
+  `manage_staff_shifts`) shows the same week and adds, edits and cancels
+  shifts through the Task 1 routes. The server decides about duplicates and
+  started or finished shifts, and its reason is shown. Trying an unclear save
+  again never adds a shift twice.
+- Task 3A, done and approved (backend only, 2026-12-22): staff attendance in
+  `functions/src/staff_attendance.ts`, with `staff_schedule_guards.ts` shared
+  with the shift schedule. Staff check in and out (`record_own_attendance`);
+  admins settle missing checkouts, decide on extra hours and approve exceptions
+  in advance (`review_staff_attendance`, admin only). Shifts now need the
+  admin's confirmation for a second shift on the same date, never overlap, and
+  lock once someone checks in; the admin shift form asks for that confirmation.
+  Rules: `docs/rbac.md` (Staff attendance).
+- Task 3B, backend stage done and approved (2026-12-22): separate
+  `staff_reason` (shown to the staff member) and `internal_note` (admins only),
+  the deciding admin's name in admin answers, and
+  `GET /admin/staff-attendance/:id/history`. Older single reasons stay
+  admin-only. Rules, permissions and calculations are unchanged.
+- Task 3B, staff screens done, approved and phone-tested by the owner (2026-12-22):
+  the My attendance card on the Shifts tab (check in, check out), the weekly
+  page `/staff/attendance`, and the person's own shift in "Today's shift" on the
+  staff Home. They use `GET /staff/attendance` and the two save routes only.
+- Task 3B admin screens, done, approved and phone-tested by the owner (2026-12-23):
+  `/admin/staff-attendance` (`review_staff_attendance`, card on the admin Home)
+  with Needs review, All attendance (by week, filters for staff and status) and
+  Exceptions (add, revoke). A record's page settles or corrects a checkout,
+  decides about extra time and shows the full history with the admins' names.
+- Not built yet: a way to record who
+  covers 6:00–7:00 AM.
+- Outside Phase 1: salary deductions, paid leave and shared care work.
 
 ## Repository state
 
@@ -1126,7 +1172,8 @@ limited to the new shared template library.
 - Fix: `ProfileAvatarButton` is a `MenuAnchor` whose `MenuController`
   lives in widget state. It opens on tap, stays open, closes on a second
   tap or a tap outside, and survives app-bar rebuilds (such as a new unread
-  count). It offers Profile and Sign out (confirmed). `ProfilePage` always
+  count). It offers Profile only since 2026-12-20; Sign out is the separate
+  button beside the avatar. `ProfilePage` always
   shows Sign out in its app bar. It also starts from the cached profile and
   doesn't overwrite fields the person is editing when the profile reloads.
   This applies to all roles, because the client Home and
@@ -1140,6 +1187,9 @@ limited to the new shared template library.
   with `Navigator.maybePop`, so unsaved-changes guards (`PopScope`) still
   run. Tabs use `context.go`, which replaces the page, so main tabs never
   show it. Pushed pages return to the page they came from.
+- Since 2026-12-20 About, Our dietitians and the sign-in pages, which have
+  no app bar, also show the arrow at the top right (`PublicPageBackButton`)
+  instead of a "Back" text button at the left.
 - Unchanged on purpose: forms with their own leading Close that is
   disabled while saving (saved meal, exchange list), the intake journey's
   own back control, and the "Privacy check" gate, which has no back button.
@@ -1371,8 +1421,8 @@ Frontend only; no backend, permission or Firebase change. Supersedes the
 Phase 5D navigation and Home below. Not yet tested on a device.
 
 - Tabs, exactly: Home, Clients, Plans, Chat, Shifts. Bell (unread count)
-  and avatar on Home open Notifications and the account menu (Profile, Sign
-  out); Appearance is in Profile; the side menu is gone from the staff Home.
+  and avatar on Home open Notifications and the account menu (Profile);
+  Appearance is in Profile; the side menu is gone from the staff Home.
   Since the 2026-12-18 development sync a Sign out icon sits beside the
   avatar.
 - Home: greeting, three horizontally scrolling cards, Tools (Meal photos,
