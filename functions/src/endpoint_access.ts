@@ -17,7 +17,9 @@ const resources: Partial<Record<Permission, string>> = {
   view_consultation_agenda: "dietitian_consultations", review_plans: "plan_review_queue",
   discuss_diet_plans: "plan_comments", manage_meal_library: "own_meal_library",
   manage_exchange_lists: "own_exchange_lists", manage_plan_templates: "shared_plan_templates",
-  use_support_chat: "support_chat",
+  use_support_chat: "support_chat", manage_staff_shifts: "staff_shift_schedule",
+  view_staff_dashboard: "staff_team_schedule",
+  record_own_attendance: "own_staff_attendance", review_staff_attendance: "staff_attendance_review",
   log_own_water_intake: "own_water_intake", view_own_water_intake: "own_water_intake",
 };
 const endpoints: [string, RegExp, Permission][] = [
@@ -28,6 +30,22 @@ const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/admin\/staff-accounts(?:\/history)?$/, "manage_staff_accounts"],
   ["POST", /^\/admin\/staff-accounts$/, "manage_staff_accounts"],
   ["PATCH", /^\/admin\/staff-accounts\/([^/]+)(?:\/active)?$/, "manage_staff_accounts"],
+  ["GET", /^\/admin\/staff-shifts$/, "manage_staff_shifts"],
+  ["POST", /^\/admin\/staff-shifts$/, "manage_staff_shifts"],
+  ["PATCH", /^\/admin\/staff-shifts\/([^/]+)$/, "manage_staff_shifts"],
+  ["POST", /^\/admin\/staff-shifts\/([^/]+)\/cancel$/, "manage_staff_shifts"],
+  // Read-only team schedule: the staff workspace permission, which only staff have.
+  ["GET", /^\/staff\/shifts$/, "view_staff_dashboard"],
+  // Attendance (US56 Task 3A): staff record their own; admins review everyone's.
+  ["GET", /^\/staff\/attendance$/, "record_own_attendance"],
+  ["POST", /^\/staff\/attendance\/check-in$/, "record_own_attendance"],
+  ["POST", /^\/staff\/attendance\/([^/]+)\/check-out$/, "record_own_attendance"],
+  ["GET", /^\/admin\/staff-attendance(?:\/review)?$/, "review_staff_attendance"],
+  ["GET", /^\/admin\/staff-attendance\/([^/]+)\/history$/, "review_staff_attendance"],
+  ["POST", /^\/admin\/staff-attendance\/([^/]+)\/(?:resolve-checkout|extra-hours)$/, "review_staff_attendance"],
+  ["GET", /^\/admin\/attendance-exceptions$/, "review_staff_attendance"],
+  ["POST", /^\/admin\/attendance-exceptions$/, "review_staff_attendance"],
+  ["POST", /^\/admin\/attendance-exceptions\/([^/]+)\/revoke$/, "review_staff_attendance"],
   ["GET", /^\/profile\/me$/, "view_own_profile"],
   ["PATCH", /^\/profile\/me$/, "edit_own_profile"],
   ["PUT", /^\/profile\/me\/onboarding$/, "manage_own_membership"],
