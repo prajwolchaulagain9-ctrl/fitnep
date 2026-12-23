@@ -25,6 +25,8 @@ import { ConsultationError } from "./consultation_scheduling";
 import { MealLibraryError } from "./meal_library";
 import { PlanTemplateError } from "./plan_templates";
 import { ExchangeListError } from "./exchange_lists";
+import { StaffShiftError } from "./staff_shifts";
+import { StaffAttendanceError } from "./staff_attendance";
 import { PlanAlreadySubmittedError } from "./diet_plan_workflow";
 import {
   AuthenticatedUser,
@@ -906,6 +908,10 @@ export function createNotificationApp(
       }
       if (error instanceof ConsultationError) {
         response.status(error.statusCode).json({ error: error.message });
+        return;
+      }
+      if (error instanceof StaffShiftError || error instanceof StaffAttendanceError) {
+        response.status(error.statusCode).json({ code: error.code, error: error.message });
         return;
       }
       if (error instanceof MealLibraryError || error instanceof ExchangeListError || error instanceof PlanTemplateError) {
