@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/model/client/meal_photo.dart';
+import 'package:fitnep/model/client/meal_photo_review.dart';
+import 'package:fitnep/model/shared/nepal_time.dart';
 import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
 import 'package:fitnep/model/onboarding/onboarding_journey.dart';
 import 'package:fitnep/repo/authentication/registration_privacy.dart';
@@ -278,6 +280,67 @@ void main() {
     },
   );
 
+  testWidgets(
+    'staff filter the review queue and open the protected photo route',
+    (tester) async {
+      final repository = _Photos();
+      await _open(
+        tester,
+        repository,
+        ThemeMode.dark,
+        path: AppRoutes.staffMealPhotos,
+        role: FitNepRole.staff,
+        viewerId: 'staff-1',
+      );
+      expect(find.text('Oldest uploads first'), findsOneWidget);
+      expect(find.text('Asha'), findsOneWidget);
+      expect(find.text('Bina'), findsOneWidget);
+      expect(find.textContaining('Plan day'), findsNWidgets(2));
+      expect(repository.previewRequests, isEmpty);
+      expect(repository.reviewRequests.single, (
+        'staff-1',
+        null,
+        null,
+        null,
+        null,
+      ));
+
+      await _tap(tester, find.text('All clients'));
+      await _tap(tester, find.widgetWithText(ListTile, 'Bina'));
+      expect(find.text('Asha'), findsNothing);
+      await _tap(tester, find.widgetWithText(ChoiceChip, 'Reviewed'));
+      await _tap(tester, find.text('Upload date'));
+      await _tap(tester, find.text('OK'));
+      final today = nepalWallClock(DateTime.now())
+          .toIso8601String()
+          .substring(0, 10);
+      expect(repository.reviewRequests.last, (
+        'staff-1',
+        'client-2',
+        today,
+        MealPhotoReviewStatus.reviewed,
+        null,
+      ));
+      await tester.scrollUntilVisible(find.text('View photo'), 180);
+      await _tap(tester, find.text('View photo'));
+      expect(repository.previewRequests.single, (
+        'client-2',
+        'photo-2',
+        'staff-1',
+      ));
+      expect(find.bySemanticsLabel('Uploaded meal photo'), findsOneWidget);
+
+      repository.sharingEnabled = false;
+      await _tap(tester, find.byTooltip('Back'));
+      expect(find.text('View photo'), findsNothing);
+      expect(find.text('No matching meal photos'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Clear filters'), -180);
+      await _tap(tester, find.text('Clear filters'));
+      expect(find.text('No shared meal photos'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final role in [FitNepRole.dietitian, FitNepRole.admin]) {
     testWidgets(
       "Given the ${role.name} role, when it tries to open staff photo or chat pages, then it cannot open them",
@@ -417,6 +480,8 @@ class _User extends Fake implements User {
 class _Photos extends Fake implements MealPhotoRepository {
   final listRequests = <(String, String?, String?)>[];
   final previewRequests = <(String, String, String?)>[];
+  final reviewRequests =
+      <(String, String?, String?, MealPhotoReviewStatus?, String?)>[];
   final detailRequests = <(String, String, String?)>[];
   bool failNextPage = false;
   bool failPreview = false;
@@ -473,6 +538,52 @@ class _Photos extends Fake implements MealPhotoRepository {
     });
     if (after == null) return (records: [legacy], nextCursor: 'legacy-photo');
     return (records: [recent, legacy], nextCursor: null);
+  }
+
+  @override
+  Future<MealPhotoReviewPage> reviewQueue({
+    required String viewerId,
+    String? clientId,
+    String? uploadDate,
+    MealPhotoReviewStatus? status,
+    String? after,
+  }) async {
+    reviewRequests.add((viewerId, clientId, uploadDate, status, after));
+    final photos = [
+      MealPhotoReview(
+        clientId: _uid,
+        photoId: 'photo-1',
+        recordedAt: DateTime.utc(2026, 12, 10),
+        meal: _scheduledPhoto.meal,
+        status: MealPhotoReviewStatus.pending,
+      ),
+      MealPhotoReview(
+        clientId: 'client-2',
+        photoId: 'photo-2',
+        recordedAt: DateTime.now(),
+        meal: _scheduledPhoto.meal,
+        status: MealPhotoReviewStatus.reviewed,
+      ),
+    ];
+    return (
+      reviews: sharingEnabled
+          ? photos
+                .where(
+                  (item) =>
+                      (clientId == null || item.clientId == clientId) &&
+                      (status == null || item.status == status) &&
+                      (uploadDate == null ||
+                          nepalWallClock(item.recordedAt)
+                              .toIso8601String()
+                              .startsWith(uploadDate)),
+                )
+                .toList()
+          : const <MealPhotoReview>[],
+      clients: sharingEnabled
+          ? {_uid: 'Asha', 'client-2': 'Bina'}
+          : const <String, String>{},
+      nextCursor: null,
+    );
   }
 
   @override

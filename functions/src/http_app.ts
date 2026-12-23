@@ -643,6 +643,12 @@ export function createNotificationApp(
     );
     response.status(201).json({ data: { record } });
   }));
+  app.get("/staff/meal-photo-reviews", asyncRoute(async (request, response) => {
+    const queue = await privateRecords().listMealPhotoReviewQueue(
+      currentUser(response), request.query, response.locals.correlationId,
+    );
+    response.json({ data: queue });
+  }));
   app.get("/clients/:clientId/records/meal-photos/:recordId/review", asyncRoute(async (request, response) => {
     const clientId = parseRecordId(request.params.clientId);
     const photoId = parseRecordId(request.params.recordId);

@@ -14,12 +14,18 @@ export type RecordCategory = keyof typeof recordSharingChoices;
 export type RecordDetails = Record<string, string | number>;
 export type PrivateRecord = { id: string; recorded_at: string; details: RecordDetails };
 export type PrivatePhoto = { bytes: Buffer; contentType: string };
+export type MealPhotoReviewStatus = "pending" | "reviewed";
 export type MealPhotoReview = {
   client_id: string;
   photo_id: string;
   recorded_at: string;
   meal: ScheduledMealIdentity | null;
-  status: "pending";
+  status: MealPhotoReviewStatus;
+};
+export type MealPhotoReviewQueue = {
+  reviews: MealPhotoReview[];
+  clients: { id: string; name: string }[];
+  next_cursor: string | null;
 };
 export type PhotoUpload = { uploadId: string; contentType: string };
 export type ScheduledMealPhotoUpload = PhotoUpload & { meal: Record<string, unknown> };
@@ -42,6 +48,8 @@ export interface PrivateRecordsStore {
   readPhoto(actor: AuthenticatedUser, clientId: string, category: RecordCategory, id: string, correlationId?: string): Promise<PrivatePhoto>;
   readMealPhotoReview(actor: AuthenticatedUser, clientId: string, photoId: string,
     correlationId?: string): Promise<MealPhotoReview>;
+  listMealPhotoReviewQueue(actor: AuthenticatedUser, query: Record<string, unknown>,
+    correlationId?: string): Promise<MealPhotoReviewQueue>;
 }
 
 export function parseRecordCategory(value: string | undefined): RecordCategory {

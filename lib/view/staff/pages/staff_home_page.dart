@@ -149,7 +149,7 @@ class _Tools extends ConsumerWidget {
           path: AppRoutes.staffMealPhotos,
           icon: Icons.photo_library_outlined,
           title: 'Meal photos',
-          subtitle: 'Follow the meals your clients share',
+          subtitle: 'Review photos shared by your clients',
         ),
         if (allowed('review_plans'))
           tool(

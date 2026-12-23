@@ -441,7 +441,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.staffMealPhotos,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
-          builder: (_) => const StaffMealPhotosPage(),
+          builder: (_) => StaffMealPhotosPage(
+            viewerId: ref.read(routeSessionProvider).requireValue!.uid,
+          ),
         ),
         routes: [
           GoRoute(

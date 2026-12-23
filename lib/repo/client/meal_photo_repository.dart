@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/client_meals.dart';
 import '../../model/client/meal_photo.dart';
+import '../../model/client/meal_photo_review.dart';
 import '../shared/api_client.dart';
 import '../shared/api_client_provider.dart';
 import '../shared/connection_failure.dart';
@@ -66,6 +67,54 @@ class MealPhotoRepository {
       nextCursor: nextCursor as String?,
     );
   }, action: 'load meal photos');
+
+  Future<MealPhotoReviewPage> reviewQueue({
+    required String viewerId,
+    String? clientId,
+    String? uploadDate,
+    MealPhotoReviewStatus? status,
+    String? after,
+  }) => _request(() async {
+    final response = await _dio.get<Object?>(
+      'staff/meal-photo-reviews',
+      queryParameters: {
+        'client_id': ?clientId,
+        'date': ?uploadDate,
+        'status': ?status?.name,
+        'after': ?after,
+      },
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+    final data = _data(response.data);
+    final rawReviews = data['reviews'];
+    final rawClients = data['clients'];
+    final cursor = data['next_cursor'];
+    if (rawReviews is! List ||
+        rawClients is! List ||
+        (cursor != null &&
+            (cursor is! String || cursor.isEmpty || cursor == after))) {
+      throw const FormatException('Invalid meal photo review queue.');
+    }
+    final clients = <String, String>{};
+    for (final client in rawClients) {
+      if (client case {'id': final String id, 'name': final String name}
+          when id.isNotEmpty) {
+        clients[id] = name;
+      } else {
+        throw const FormatException('Invalid meal photo review client.');
+      }
+    }
+    final reviews = rawReviews.map(MealPhotoReview.fromJson).toList();
+    if (reviews.any(
+      (review) =>
+          !clients.containsKey(review.clientId) ||
+          (clientId != null && review.clientId != clientId) ||
+          (status != null && review.status != status),
+    )) {
+      throw const FormatException('Unexpected meal photo review.');
+    }
+    return (reviews: reviews, clients: clients, nextCursor: cursor as String?);
+  }, action: 'load the meal photo review queue');
 
   Future<MealPhoto> get(String clientId, String recordId, {String? viewerId}) =>
       _request(() async {

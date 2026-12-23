@@ -22,6 +22,7 @@ const resources: Partial<Record<Permission, string>> = {
 };
 const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/staff\/client-flags$/, "view_staff_dashboard"],
+  ["GET", /^\/staff\/meal-photo-reviews$/, "view_staff_dashboard"],
   ["GET", /^\/session$/, "view_dashboard"],
   ["POST", /^\/authorization\/check$/, "view_dashboard"],
   ["POST", /^\/auth\/staff\/change-temporary-password$/, "edit_own_profile"],

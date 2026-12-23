@@ -4,7 +4,7 @@ import { ClientIntakeError } from "./client_intake_service";
 import { parseScheduledMealIdentity, requireClientScheduledMeal, ScheduledMealIdentity } from "./client_daily_meals";
 
 import { AuditWriter, AuditUnavailableError, FirestoreAuditWriter } from "./audit";
-import { AuditedHealthReadService, HealthReadTarget, staffOnlyHealthCategories } from "./audited_health_reads";
+import { AuditedHealthReadService, healthAuditTarget, HealthReadTarget, staffOnlyHealthCategories } from "./audited_health_reads";
 import { AuthenticatedUser } from "./domain";
 import { accountFrom, AccountInputError, accountMatchesActor, assignmentIncludesActor, getCurrentAssignment } from "./account_service";
 import { PermissionDeniedError } from "./authorization_policy";
@@ -13,9 +13,11 @@ import { PrivateRecordAccessService, PrivateRecordAuthorizationError } from "./n
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
 import { isPhotoMimeType, PhotoMimeType, PrivatePhotoStorage } from "./cloudinary_photo_storage";
 import { isTransactionContention } from "./support_chat";
+import { compareReviewPositions, parseReviewQueueQuery, reviewQueueCursor } from "./meal_photo_review_queue";
 import { SupportChatPhotoMessageWriter } from "./support_chat_messages";
 import {
   MealPhotoReview,
+  MealPhotoReviewQueue,
   PhotoUpload,
   PrivatePhoto,
   PrivateRecord,
@@ -76,18 +78,86 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
           { fieldMask: ["recorded_at", "details"] });
         if (!photo?.exists) throw new PrivateRecordsError(404, "Meal photo not found.");
         const saved = await transaction.get(this.mealPhotoReview(clientId, photoId));
-        if (saved.exists && saved.get("status") !== "pending") {
-          throw new PrivateRecordsError(503, "Meal photo review is temporarily unavailable.");
-        }
-
-        // Existing photos are pending until a review is submitted.
-        const record = this.toRecord(photo, "meal-photos");
-        return { data: {
-          client_id: clientId, photo_id: photoId, recorded_at: record.recorded_at,
-          meal: record.details.plan_id === undefined ? null : parseScheduledMealIdentity(record.details),
-          status: "pending",
-        } };
+        return { data: this.toMealPhotoReview(clientId, photo, saved) };
       });
+  }
+
+  async listMealPhotoReviewQueue(actor: AuthenticatedUser, query: Record<string, unknown>,
+    correlationId: string = randomUUID()): Promise<MealPhotoReviewQueue> {
+    if (actor.role !== "staff") throw new PrivateRecordAuthorizationError();
+    const filter = parseReviewQueueQuery(query);
+    const pageSize = 25;
+    return this.withCurrentActor(actor, async transaction => {
+      const assignments = this.firestore.collection("client_assignments");
+      const [current, legacy] = await Promise.all([
+        transaction.get(assignments.where("team_member_ids", "array-contains", actor.uid).select()),
+        transaction.get(assignments.where("staff_ids", "array-contains", actor.uid).select()),
+      ]);
+      const clientIds = [...new Set([...current.docs, ...legacy.docs].map(doc => doc.id))];
+      const access = this.access(transaction, actor);
+      const eligible = await Promise.all(clientIds.map(async id => {
+        try {
+          await access.assertCanRead(actor, id, recordSharingChoices["meal-photos"], false, true);
+        } catch (error) {
+          if (error instanceof PrivateRecordAuthorizationError) return null;
+          throw error;
+        }
+        const client = await transaction.get(this.firestore.collection("users").doc(id));
+        const name: unknown = client.get("full_name");
+        return { id, name: (typeof name === "string" ? name.trim() : "") || "Client" };
+      }));
+      const clients = eligible.filter(client => client !== null)
+        .sort((left, right) => left.name.localeCompare(right.name));
+      const batches = await Promise.all(clients
+        .filter(client => filter.clientId === undefined || client.id === filter.clientId)
+        .map(async ({ id }) => {
+          let photos = this.records(id, "meal-photos").orderBy("recorded_at").orderBy(FieldPath.documentId());
+          if (filter.range) {
+            photos = photos.where("recorded_at", ">=", filter.range.start).where("recorded_at", "<", filter.range.end);
+          }
+          if (filter.after) {
+            const { time, photoId, clientId } = filter.after;
+            // For equal timestamps and photo IDs, the client ID breaks ties across collections.
+            photos = id > clientId ? photos.startAt(time, photoId) : photos.startAfter(time, photoId);
+          }
+          const rows = await transaction.get(photos.select("recorded_at", "details").limit(pageSize + 1));
+          return rows.docs.map(photo => ({
+            clientId: id, photoId: photo.id, time: mealPhotoUploadTime(photo), photo,
+          }));
+        }));
+      const ordered = batches.flat().sort(compareReviewPositions);
+      const page = ordered.slice(0, pageSize);
+      const saved = page.length ? await transaction.getAll(
+        ...page.map(({ clientId, photoId }) => this.mealPhotoReview(clientId, photoId)),
+      ) : [];
+      const reviews = page.map(({ clientId, photo }, index) => this.toMealPhotoReview(clientId, photo, saved[index]!))
+        .filter(review => filter.status === undefined || filter.status === review.status);
+      const reviewedIds = new Map<string, string[]>();
+      for (const { client_id, photo_id } of reviews) {
+        if (!reviewedIds.has(client_id)) reviewedIds.set(client_id, []);
+        reviewedIds.get(client_id)!.push(photo_id);
+      }
+      for (const [clientId, recordIds] of reviewedIds) {
+        this.audit.appendInTransaction(transaction, {
+          actor, action: "health.read", outcome: "succeeded", correlationId, recordIds,
+          ...healthAuditTarget({ clientId, category: "meal-photo-reviews" }),
+        });
+      }
+      return { reviews, clients, next_cursor: ordered.length > pageSize ? reviewQueueCursor(page.at(-1)!) : null };
+    });
+  }
+
+  private toMealPhotoReview(clientId: string, photo: DocumentSnapshot, saved: DocumentSnapshot): MealPhotoReview {
+    const status: unknown = saved.exists ? saved.get("status") : "pending";
+    if (status !== "pending" && status !== "reviewed") {
+      throw new PrivateRecordsError(503, "Meal photo review is temporarily unavailable.");
+    }
+    const record = this.toRecord(photo, "meal-photos");
+    return {
+      client_id: clientId, photo_id: photo.id, recorded_at: record.recorded_at,
+      meal: record.details.plan_id === undefined ? null : parseScheduledMealIdentity(record.details),
+      status,
+    };
   }
 
   collect(actor: AuthenticatedUser, clientId: string, category: RecordCategory, body: unknown,
@@ -422,6 +492,14 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
         .hasCurrentAcceptance(clientId, transaction),
     });
   }
+}
+
+function mealPhotoUploadTime(photo: DocumentSnapshot): Timestamp {
+  const time: unknown = photo.get("recorded_at");
+  if (!(time instanceof Timestamp)) {
+    throw new PrivateRecordsError(503, "Meal photo upload time is temporarily unavailable.");
+  }
+  return time;
 }
 
 function unavailablePhoto() {

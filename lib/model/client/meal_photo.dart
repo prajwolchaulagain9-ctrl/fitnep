@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../nutrition/diet_plan_food.dart';
 import 'client_meals.dart';
 import 'client_photo.dart';
 
@@ -76,6 +77,19 @@ class MealPhoto {
   final DateTime recordedAt;
   final MealPhotoFormat format;
   final ScheduledMealIdentity? meal;
+}
+
+String mealPhotoTitle(ScheduledMealIdentity? meal) {
+  final key = meal?.mealKey;
+  if (key == null) return 'Meal photo';
+  if (key.startsWith('meal-')) {
+    final index = int.tryParse(key.substring('meal-'.length));
+    if (index != null && index >= 0) return 'Meal ${index + 1}';
+  }
+  for (final slot in DietPlanMeal.values) {
+    if (key == 'slot-${slot.name}') return slot.label;
+  }
+  return 'Scheduled meal';
 }
 
 typedef MealPhotoPage = ({List<MealPhoto> records, String? nextCursor});

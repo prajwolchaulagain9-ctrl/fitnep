@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../model/client/meal_photo.dart';
-import '../../../model/nutrition/diet_plan_food.dart';
 import '../../../viewmodel/client/meal_photo_history_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 
@@ -120,7 +119,7 @@ class _MealPhotoRow extends StatelessWidget {
       padding: EdgeInsets.zero,
       child: ListTile(
         leading: const IconBadge(icon: Icons.photo_outlined),
-        title: Text(_mealTitle(photo)),
+        title: Text(mealPhotoTitle(photo.meal)),
         subtitle: Text(
           [
             if (meal != null)
@@ -132,18 +131,5 @@ class _MealPhotoRow extends StatelessWidget {
         onTap: onTap,
       ),
     );
-  }
-
-  String _mealTitle(MealPhoto photo) {
-    final mealKey = photo.meal?.mealKey;
-    if (mealKey == null) return 'Meal photo';
-    if (mealKey.startsWith('meal-')) {
-      final index = int.tryParse(mealKey.substring('meal-'.length));
-      if (index != null && index >= 0) return 'Meal ${index + 1}';
-    }
-    for (final meal in DietPlanMeal.values) {
-      if (mealKey == 'slot-${meal.name}') return meal.label;
-    }
-    return 'Scheduled meal';
   }
 }

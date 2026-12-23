@@ -1667,6 +1667,69 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     denied(await get(preview, "staff").expect("Content-Type", /json/));
     assert.equal(downloads, 5);
   });
+  it("pages the staff meal photo review queue across authorized clients and applies its filters", async () => {
+    const queue = "/staff/meal-photo-reviews";
+    const setTeam = (clientId: string, staff: string[]) => request(api).put(`/admin/clients/${clientId}/assignment`)
+      .set(bearer("ceo")).send({ dietitian_id: "dietitian", staff_ids: staff }).expect(200);
+    const consent = (clientId: string, enabled: boolean) => request(api).patch("/privacy/preferences")
+      .set(bearer(clientId)).send({ share_meal_photos: enabled }).expect(200);
+    const get = (query: Record<string, string> = {}) => request(api).get(queue).set(bearer("staff")).query(query);
+    await Promise.all([setTeam("client", ["staff"]), setTeam("other", ["staff"])]);
+    await Promise.all([consent("client", true), consent("other", true)]);
+    const recorded_at = Timestamp.fromMillis(Date.parse("2026-12-22T18:20:00Z"));
+    const batch = db.batch();
+    for (const clientId of ["client", "other"]) {
+      for (let i = 0; i < 14; i++) {
+        const photoId = `photo-${String(i).padStart(2, "0")}`;
+        // Equal timestamps and repeated IDs deliberately straddle the global page boundary.
+        batch.set(db.doc(`client_records/${clientId}/meal-photos/${photoId}`), {
+          recorded_at, details: { content_type: "image/png", storage_secret: "do not return" },
+        });
+      }
+    }
+    batch.set(db.doc("client_records/other/meal-photo-reviews/photo-01"), { status: "reviewed" });
+    batch.set(db.doc("client_records/client/meal-photos/earlier"), {
+      recorded_at: Timestamp.fromMillis(Date.parse("2026-12-22T18:10:00Z")),
+      details: { content_type: "image/png", plan_id: "first-plan", plan_version: 1,
+        scheduled_date: "2026-12-22", meal_key: "slot-breakfast" },
+    });
+    await batch.commit();
+
+    for (const uid of ["client", "dietitian", "ceo"]) denied(await request(api).get(queue).set(bearer(uid)));
+    await request(api).get(queue).expect(401);
+    await get({ status: "open" }).expect(400);
+    await get({ date: "2026-02-30" }).expect(400);
+    await get({ after: "broken" }).expect(400);
+
+    const owners = (rows: { client_id: string; photo_id: string }[]) =>
+      rows.map(row => `${row.client_id}/${row.photo_id}`);
+    const first = (await get().expect("Cache-Control", "no-store").expect(200)).body.data;
+    assert.equal(first.reviews.length, 25);
+    assert.equal(first.reviews[0].photo_id, "earlier");
+    assert.equal(first.reviews[0].meal.meal_key, "slot-breakfast");
+    assert(first.next_cursor);
+    const second = (await get({ after: first.next_cursor }).expect(200)).body.data;
+    assert.equal(second.next_cursor, null);
+    assert.equal(new Set([...owners(first.reviews), ...owners(second.reviews)]).size, 29);
+    assert.deepEqual(owners(second.reviews), ["client/photo-12", "other/photo-12", "client/photo-13", "other/photo-13"]);
+    assert(!JSON.stringify(first).includes("storage_secret"));
+
+    const reviewed = (await get({ status: "reviewed", client_id: "other", date: "2026-12-23" }).expect(200)).body.data;
+    assert.deepEqual(owners(reviewed.reviews), ["other/photo-01"]);
+    const pending = (await get({ status: "pending", client_id: "other", date: "2026-12-23" }).expect(200)).body.data;
+    assert.equal(pending.reviews.length, 13);
+    const earlier = (await get({ date: "2026-12-22" }).expect(200)).body.data;
+    assert.deepEqual(owners(earlier.reviews), ["client/earlier"]);
+
+    await consent("other", false);
+    let updated = (await get().expect(200)).body.data;
+    assert.deepEqual(updated.clients.map((client: { id: string }) => client.id), ["client"]);
+    assert(updated.reviews.every((review: { client_id: string }) => review.client_id === "client"));
+    await setTeam("client", []);
+    updated = (await get().expect(200)).body.data;
+    assert.deepEqual(updated, { reviews: [], clients: [], next_cursor: null });
+  });
+
   it("pages meal photos without gaps and refuses everyone else on every photo URL form", async () => {
     await extraStaff("never-assigned");
     await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
