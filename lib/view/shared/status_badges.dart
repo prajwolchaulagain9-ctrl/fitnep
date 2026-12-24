@@ -118,6 +118,7 @@ FitTone supportChatEscalationStatusTone(SupportChatEscalationStatus status) =>
       SupportChatEscalationStatus.escalated => FitTone.warning,
       SupportChatEscalationStatus.inProgress => FitTone.info,
       SupportChatEscalationStatus.resolved => FitTone.success,
+      SupportChatEscalationStatus.closed => FitTone.neutral,
     };
 
 /// Support chat escalation status label.
@@ -127,6 +128,7 @@ String supportChatEscalationStatusLabel(SupportChatEscalationStatus status) =>
       SupportChatEscalationStatus.escalated => 'Escalated',
       SupportChatEscalationStatus.inProgress => 'In progress',
       SupportChatEscalationStatus.resolved => 'Resolved',
+      SupportChatEscalationStatus.closed => 'Closed',
     };
 
 /// Support chat escalation status icon.
@@ -137,6 +139,7 @@ IconData supportChatEscalationStatusIcon(SupportChatEscalationStatus status) =>
         Icons.notification_important_rounded,
       SupportChatEscalationStatus.inProgress => Icons.person_rounded,
       SupportChatEscalationStatus.resolved => Icons.check_circle_rounded,
+      SupportChatEscalationStatus.closed => Icons.lock_outline_rounded,
     };
 
 /// An account's Active / Inactive status.

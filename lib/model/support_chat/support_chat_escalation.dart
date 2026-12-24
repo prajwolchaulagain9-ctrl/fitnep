@@ -7,6 +7,7 @@ class SupportChatEscalation {
     required this.escalatedAt,
     required this.status,
     this.reason,
+    this.sharedMessageCount,
   });
 
   factory SupportChatEscalation.fromJson(Map<String, dynamic> json) =>
@@ -16,6 +17,7 @@ class SupportChatEscalation {
         escalatedAt: DateTime.parse(json['escalated_at'] as String),
         status: supportChatEscalationStatusFromString(json['status'] as String),
         reason: json['reason'] as String?,
+        sharedMessageCount: json['shared_message_count'] as int?,
       );
 
   final String clientId;
@@ -23,4 +25,7 @@ class SupportChatEscalation {
   final DateTime escalatedAt;
   final SupportChatEscalationStatus status;
   final String? reason;
+
+  /// How many client messages staff selected; null for older escalations.
+  final int? sharedMessageCount;
 }

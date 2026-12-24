@@ -57,6 +57,13 @@ class FakeSupportChatServer extends Interceptor {
   bool locked = false;
   bool canSend = true;
   Map<String, dynamic>? escalation;
+
+  /// The client shares under the wording before version 2.
+  bool consentUpdateRequired = false;
+
+  /// Bodies sent to escalate or resolve, and the refusal to answer with.
+  final escalationChanges = <(String, Map<String, dynamic>)>[];
+  ({int status, String code, String error})? escalationRefusal;
   int historyStatus = 200;
   String? historyCode;
   int sendStatus = 201;
@@ -151,6 +158,34 @@ class FakeSupportChatServer extends Interceptor {
     } else if (options.method == 'GET' &&
         options.path.endsWith('/escalation')) {
       data = {'escalation': escalation};
+    } else if (options.method == 'POST' &&
+        options.path.contains('/escalation/')) {
+      final action = options.path.split('/').last;
+      escalationChanges.add((
+        action,
+        Map<String, dynamic>.from(options.data as Map),
+      ));
+      if (escalationRefusal case final refusal?) {
+        handler.reject(
+          DioException.badResponse(
+            statusCode: refusal.status,
+            requestOptions: options,
+            response: Response<Object?>(
+              requestOptions: options,
+              statusCode: refusal.status,
+              data: {'code': refusal.code, 'error': refusal.error},
+            ),
+          ),
+        );
+        return;
+      }
+      // Resolving ends the dietitian's access, as on the real server.
+      if (action == 'resolve') {
+        escalation = null;
+        historyStatus = 403;
+        historyCode = 'permission-denied';
+      }
+      data = {'updated': true};
     } else if (options.method == 'POST' && options.path.endsWith('/receipts')) {
       final body = options.data as Map<String, Object?>;
       final outgoing = body['outgoing_ids'] as List<String>;
@@ -284,6 +319,7 @@ class FakeSupportChatServer extends Interceptor {
                 'status': 'unlocked',
                 'can_send': canSend,
                 'conversation': <String, dynamic>{},
+                if (consentUpdateRequired) 'consent_update_required': true,
               },
       };
     }

@@ -9,7 +9,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../model/shared/support_chat_text.dart';
 import '../../../model/support_chat/queued_support_message.dart';
 import '../../../model/support_chat/support_chat_attachment_draft.dart';
-import '../../../model/support_chat/support_chat_escalation_status.dart';
 import '../../../model/support_chat/support_chat_message.dart';
 import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
@@ -494,13 +493,11 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     final escalationStatus = escalation?.hasError == true
         ? null
         : escalation?.value?.status;
-    final resolved = escalationStatus == SupportChatEscalationStatus.resolved;
-    final hasActiveEscalation =
-        escalationStatus == SupportChatEscalationStatus.escalated ||
-        escalationStatus == SupportChatEscalationStatus.inProgress;
+    final hasActiveEscalation = escalationStatus?.isOpen ?? false;
     final sharesReplyWithDietitian =
         _ownChat &&
         hasActiveEscalation &&
+        thread.value?.consentUpdateRequired != true &&
         (thread.value?.messages.any(
               (message) =>
                   message.fromDietitian && message.id == _replyTo?.messageId,
@@ -614,6 +611,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                     target: _target,
                     client: _ownChat,
                     dietitian: widget.escalationOnly,
+                    consentUpdateRequired: data.consentUpdateRequired,
                     onChanged: _refresh,
                   ),
                 Expanded(
@@ -702,7 +700,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                     canSend:
                         data.canSend &&
                         (!widget.escalationOnly || hasActiveEscalation),
-                    resolved: resolved,
+                    consentUpdateRequired: data.consentUpdateRequired,
                     sharesReplyWithDietitian: sharesReplyWithDietitian,
                   ),
                 ),
@@ -735,7 +733,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
           : 'This chat is not available',
       message:
           widget.escalationOnly && kind == SupportChatFailureKind.accessDenied
-          ? 'This concern is unavailable. Check the current assignment and the client’s sharing settings.'
+          ? SupportChatScreenText.concernUnavailable
           : friendlyErrorMessage(error, action: 'load this chat'),
       onRetry: () => ref.invalidate(supportChatControllerProvider(_target)),
     );
@@ -744,7 +742,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   Widget _footer(
     BuildContext context, {
     required bool canSend,
-    required bool resolved,
+    required bool consentUpdateRequired,
     required bool sharesReplyWithDietitian,
   }) {
     final colors = Theme.of(context).colorScheme;
@@ -759,6 +757,29 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (_ownChat && canSend && consentUpdateRequired)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.compactInset,
+                  AppSpacing.compactInset,
+                  AppSpacing.compactInset,
+                  0,
+                ),
+                child: FitNotice(
+                  key: _key('consent_update'),
+                  tone: FitTone.warning,
+                  message: SupportChatScreenText.consentUpdate,
+                  action: switch (widget.onOpenPrivacy) {
+                    final openPrivacy? => TextButton(
+                      onPressed: () => _openThenRecheck(openPrivacy),
+                      child: const Text(
+                        SupportChatScreenText.consentUpdateAction,
+                      ),
+                    ),
+                    null => null,
+                  },
+                ),
+              ),
             if (_ownChat) _EmergencyNotice(key: _key('emergency')),
             Padding(
               padding: const EdgeInsets.all(AppSpacing.compactInset),
@@ -778,11 +799,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                       onClearReply: () => setState(() => _replyTo = null),
                     )
                   : widget.escalationOnly
-                  ? Text(
-                      resolved
-                          ? 'This escalation has been resolved.'
-                          : 'Checking escalation status…',
-                    )
+                  ? const Text('Checking escalation status…')
                   : _sharingOff(context),
             ),
           ],

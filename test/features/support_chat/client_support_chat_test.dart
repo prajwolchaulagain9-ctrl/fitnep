@@ -1040,6 +1040,96 @@ void main() {
     }
   }
 
+  testWidgets('shows the client why a concern was shared and what is visible', (
+    tester,
+  ) async {
+    final server = _clientServer()
+      ..pages = {
+        null: ([chatText('m1', 'Breakfast makes me unwell')], null),
+      }
+      ..escalation = {
+        'client_id': 'asha',
+        'client_name': 'Asha Sharma',
+        'escalated_at': '2026-12-15T04:00:00.000Z',
+        'status': 'in_progress',
+        'reason': 'Unwell after breakfast.',
+        'shared_message_count': 1,
+      };
+    await _open(tester, server);
+    final shared = find.byKey(const Key('chat_shared_with_dietitian'));
+    await tester.tap(shared);
+    await tester.pumpAndSettle();
+    expect(find.text(SupportChatScreenText.sharedReasonTitle), findsOneWidget);
+    expect(find.text('Unwell after breakfast.'), findsOneWidget);
+    expect(find.text('1 message was selected.'), findsOneWidget);
+    expect(find.text(SupportChatScreenText.sharedOpen), findsOneWidget);
+    expect(find.byKey(const Key('chat_escalate_concern')), findsNothing);
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+
+    server.escalation!['status'] = 'closed';
+    await tester.tap(find.byTooltip('Refresh chat'));
+    await tester.pumpAndSettle();
+    await tester.tap(shared);
+    await tester.pumpAndSettle();
+    expect(find.text('Closed'), findsOneWidget);
+    expect(find.text(SupportChatScreenText.sharedEnded), findsOneWidget);
+    expect(find.text(SupportChatScreenText.sharedOpen), findsNothing);
+  });
+
+  testWidgets('asks the client to review the new sharing terms in the chat', (
+    tester,
+  ) async {
+    final server = _clientServer()
+      ..consentUpdateRequired = true
+      ..pages = {
+        null: (
+          [chatText('m1', 'An answer', sender: 'd1', role: 'dietitian')],
+          null,
+        ),
+      }
+      ..escalation = {
+        'client_id': 'asha',
+        'client_name': 'Asha Sharma',
+        'escalated_at': '2026-12-15T04:00:00.000Z',
+        'status': 'in_progress',
+        'reason': 'Unwell after breakfast.',
+      };
+    await _open(tester, server);
+    final notice = find.byKey(const Key('client_chat_consent_update'));
+    expect(notice, findsOneWidget);
+    expect(find.text(SupportChatScreenText.consentUpdate), findsOneWidget);
+    expect(
+      find.text(SupportChatScreenText.consentUpdateAction),
+      findsOneWidget,
+    );
+    // The chat with support staff goes on.
+    expect(find.byKey(_input), findsOneWidget);
+    await tester.tap(find.byKey(const Key('chat_shared_with_dietitian')));
+    await tester.pumpAndSettle();
+    expect(find.text(SupportChatScreenText.sharedPaused), findsOneWidget);
+    expect(find.text(SupportChatScreenText.sharedOpen), findsNothing);
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+
+    server.consentUpdateRequired = false;
+    await tester.tap(find.byTooltip('Refresh chat'));
+    await tester.pumpAndSettle();
+    expect(notice, findsNothing);
+  });
+
+  testWidgets('the consent notice fits 320 px at 2x text', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _open(
+      tester,
+      _clientServer()..consentUpdateRequired = true,
+      textScale: 2,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   group('requests that overlap', () {
     const target = (clientId: 'asha', viewerId: 'staff-1');
     Future<(ProviderContainer, SupportChatController)> start(
