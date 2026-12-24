@@ -241,45 +241,6 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
     }
   }
 
-  Future<void> deleteMessage(
-    String messageId, {
-    required bool forEveryone,
-  }) async {
-    try {
-      await _repository.deleteMessage(
-        _target.clientId,
-        viewerId: _target.viewerId,
-        messageId: messageId,
-        forEveryone: forEveryone,
-      );
-    } catch (error, stack) {
-      reportSendFailure(error, stack);
-      rethrow;
-    }
-    if (!ref.mounted) return;
-    final current = state.asData?.value;
-    if (current == null) return;
-    _shownThread++;
-    state = AsyncData(
-      _with(
-        current,
-        messages: [
-          for (final message in current.messages)
-            if (message.id != messageId)
-              message.replyTo?.messageId == messageId
-                  ? message.withoutQuote()
-                  : message,
-        ],
-        loadingOlder: false,
-      ),
-    );
-    try {
-      await refresh();
-    } catch (_) {
-      // The deletion was confirmed and the local thread already reflects it.
-    }
-  }
-
   Future<Uint8List> downloadAttachment(
     String id,
     SupportChatAttachment attachment,

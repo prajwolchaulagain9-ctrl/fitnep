@@ -83,7 +83,6 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   final _read = <String>{};
   final _seen = <String>{};
   final _checked = <String>{};
-  final _deletingMessages = <String>{};
   late final Timer _receiptsTimer;
   bool _receiptsScheduled = false;
   bool _updatingReceipts = false;
@@ -493,44 +492,6 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     });
   }
 
-  Future<void> _deleteMessage(
-    SupportChatMessage message,
-    bool forEveryone,
-  ) async {
-    final target = _target;
-    final label = forEveryone ? 'Delete for everyone' : 'Delete for me';
-    final confirmed = await confirmAction(
-      context,
-      title: '$label?',
-      message: forEveryone
-          ? 'This removes the message from the conversation.'
-          : 'This removes the message from your chat history.',
-      confirmLabel: label,
-      destructive: true,
-    );
-    if (!mounted ||
-        target != _target ||
-        !confirmed ||
-        !_deletingMessages.add(message.id)) {
-      return;
-    }
-    try {
-      await _controller.deleteMessage(message.id, forEveryone: forEveryone);
-    } catch (error) {
-      if (!mounted || target != _target) return;
-      if (error is SupportChatFailure &&
-          error.kind == SupportChatFailureKind.messageAlreadySeen) {
-        setState(() => _seen.add(message.id));
-      }
-      ScaffoldMessenger.of(context).showMessage(
-        friendlyErrorMessage(error, action: 'delete this message'),
-        tone: FitTone.danger,
-      );
-    } finally {
-      _deletingMessages.remove(message.id);
-    }
-  }
-
   Future<bool> _previewUpload(SupportChatAttachmentDraft draft) async {
     final controller = _controller;
     final target = _target;
@@ -773,9 +734,6 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                                     !_sending
                                 ? _beginReply
                                 : null,
-                            onDelete: widget.readOnly
-                                ? null
-                                : _deleteMessage,
                             readOnly: widget.readOnly,
                             searchResults:
                                 widget.searchEnabled && _searchActive
@@ -1010,7 +968,6 @@ class _Messages extends StatelessWidget {
     required this.onOpenAttachment,
     required this.loadAttachment,
     required this.onReply,
-    required this.onDelete,
     required this.readOnly,
     this.searchResults,
   });
@@ -1028,7 +985,6 @@ class _Messages extends StatelessWidget {
   final Future<Uint8List> Function(String, SupportChatAttachment)?
   loadAttachment;
   final ValueChanged<SupportChatMessage>? onReply;
-  final void Function(SupportChatMessage, bool forEveryone)? onDelete;
   final bool readOnly;
 
   /// When provided, these filtered results are displayed instead of
@@ -1102,9 +1058,6 @@ class _Messages extends StatelessWidget {
               loadAttachment: loadAttachment,
               onReply:
                   readOnly ? null : (onReply == null ? null : () => onReply!(message)),
-              onDelete: readOnly || onDelete == null
-                  ? null
-                  : (everyone) => onDelete!(message, everyone),
             ),
           ],
         );
@@ -1287,7 +1240,6 @@ class _Bubble extends StatelessWidget {
     required this.onOpenAttachment,
     required this.loadAttachment,
     required this.onReply,
-    required this.onDelete,
   });
 
   final bool seen;
@@ -1299,7 +1251,6 @@ class _Bubble extends StatelessWidget {
   final Future<Uint8List> Function(String, SupportChatAttachment)?
   loadAttachment;
   final VoidCallback? onReply;
-  final ValueChanged<bool>? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -1339,10 +1290,6 @@ class _Bubble extends StatelessWidget {
               onOpenAttachment(message.id, attachment),
         if (message.photoRecordId case final recordId?)
           _MessageAction.mealPhoto: () => onOpenPhoto(recordId),
-        if (own && onDelete != null) ...{
-          _MessageAction.deleteForMe: () => onDelete!(false),
-          if (!seen) _MessageAction.deleteForEveryone: () => onDelete!(true),
-        },
       }),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1518,13 +1465,7 @@ enum _MessageAction {
   attachment('Open attachment', Icons.attach_file_rounded),
   mealPhoto('Open meal photo', Icons.photo_outlined),
   retry('Retry send', Icons.refresh_rounded),
-  remove('Remove unsent message', Icons.delete_outline_rounded, FitTone.danger),
-  deleteForMe('Delete for me', Icons.delete_outline_rounded, FitTone.danger),
-  deleteForEveryone(
-    'Delete for everyone',
-    Icons.delete_forever_outlined,
-    FitTone.danger,
-  );
+  remove('Remove unsent message', Icons.delete_outline_rounded, FitTone.danger);
 
   const _MessageAction(this.label, this.icon, [this.tone = FitTone.brand]);
   final String label;
