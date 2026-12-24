@@ -152,7 +152,9 @@ String? permissionForRoute(String path) {
   if (path == '/dietitian/plan-templates') return 'manage_plan_templates';
   if (path == '/dietitian/escalated-requests' ||
       path.startsWith('/dietitian/escalation-audit/') ||
-      path.startsWith('/dietitian/chat/')) {
+      path.startsWith('/dietitian/chat/') ||
+      path == '/dietitian/staff-support' ||
+      path.startsWith('/dietitian/client-support/')) {
     return 'view_dietitian_dashboard';
   }
   if (path.startsWith('/dietitian/assigned-clients/')) {

@@ -35,6 +35,7 @@ class SupportChatThreadView extends ConsumerStatefulWidget {
     this.onOpenPhoto,
     this.showEscalation = false,
     this.escalationOnly = false,
+    this.readOnly = false,
     this.title = 'Support Chat',
     this.onAddPhoto,
     this.onOpenPrivacy,
@@ -46,6 +47,11 @@ class SupportChatThreadView extends ConsumerStatefulWidget {
   final String title;
   final bool showEscalation;
   final bool escalationOnly;
+
+  /// When true, the conversation is shown read-only: no message composer,
+  /// no reply or delete actions are available. Existing client and staff
+  /// chat behaviour is unchanged (defaults to false).
+  final bool readOnly;
 
   /// Opens a meal photo by its record ID on the existing protected preview.
   final Future<void> Function(String recordId)? onOpenPhoto;
@@ -649,13 +655,17 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                                 ? _controller.downloadAttachment
                                 : null,
                             onReply:
+                                !widget.readOnly &&
                                 data.canSend &&
                                     (!widget.escalationOnly ||
                                         hasActiveEscalation) &&
                                     !_sending
                                 ? _beginReply
                                 : null,
-                            onDelete: _deleteMessage,
+                            onDelete: widget.readOnly
+                                ? null
+                                : _deleteMessage,
+                            readOnly: widget.readOnly,
                             onOpenPhoto: (recordId) {
                               if (widget.onOpenPhoto case final open?) {
                                 unawaited(
@@ -700,10 +710,12 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                   child: _footer(
                     context,
                     canSend:
+                        !widget.readOnly &&
                         data.canSend &&
                         (!widget.escalationOnly || hasActiveEscalation),
                     resolved: resolved,
                     sharesReplyWithDietitian: sharesReplyWithDietitian,
+                    readOnly: widget.readOnly,
                   ),
                 ),
               ],
@@ -746,7 +758,12 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     required bool canSend,
     required bool resolved,
     required bool sharesReplyWithDietitian,
+    required bool readOnly,
   }) {
+    if (readOnly) {
+      // Read-only history: no composer, no sharing-off notice.
+      return const SizedBox.shrink();
+    }
     final colors = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -879,6 +896,7 @@ class _Messages extends StatelessWidget {
     required this.loadAttachment,
     required this.onReply,
     required this.onDelete,
+    required this.readOnly,
   });
 
   final SupportChatThread thread;
@@ -894,7 +912,8 @@ class _Messages extends StatelessWidget {
   final Future<Uint8List> Function(String, SupportChatAttachment)?
   loadAttachment;
   final ValueChanged<SupportChatMessage>? onReply;
-  final void Function(SupportChatMessage, bool forEveryone) onDelete;
+  final void Function(SupportChatMessage, bool forEveryone)? onDelete;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -961,8 +980,11 @@ class _Messages extends StatelessWidget {
               onOpenPhoto: onOpenPhoto,
               onOpenAttachment: onOpenAttachment,
               loadAttachment: loadAttachment,
-              onReply: onReply == null ? null : () => onReply!(message),
-              onDelete: (everyone) => onDelete(message, everyone),
+              onReply:
+                  readOnly ? null : (onReply == null ? null : () => onReply!(message)),
+              onDelete: readOnly || onDelete == null
+                  ? null
+                  : (everyone) => onDelete!(message, everyone),
             ),
           ],
         );
@@ -1157,7 +1179,7 @@ class _Bubble extends StatelessWidget {
   final Future<Uint8List> Function(String, SupportChatAttachment)?
   loadAttachment;
   final VoidCallback? onReply;
-  final ValueChanged<bool> onDelete;
+  final ValueChanged<bool>? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -1197,9 +1219,9 @@ class _Bubble extends StatelessWidget {
               onOpenAttachment(message.id, attachment),
         if (message.photoRecordId case final recordId?)
           _MessageAction.mealPhoto: () => onOpenPhoto(recordId),
-        if (own) ...{
-          _MessageAction.deleteForMe: () => onDelete(false),
-          if (!seen) _MessageAction.deleteForEveryone: () => onDelete(true),
+        if (own && onDelete != null) ...{
+          _MessageAction.deleteForMe: () => onDelete!(false),
+          if (!seen) _MessageAction.deleteForEveryone: () => onDelete!(true),
         },
       }),
       child: Column(

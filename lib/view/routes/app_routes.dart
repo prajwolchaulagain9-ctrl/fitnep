@@ -88,6 +88,16 @@ abstract final class AppRoutes {
       '$dietitianChat/${Uri.encodeComponent(clientId)}';
   static const dietitianClientChatName = 'dietitian-client-chat';
 
+  /// The dietitian's Staff Support conversation history list.
+  static const dietitianStaffSupport = '/dietitian/staff-support';
+  static const dietitianStaffSupportName = 'dietitian-staff-support';
+
+  /// A dietitian client's read-only Staff Support conversation history.
+  static const dietitianClientSupport = '/dietitian/client-support';
+  static String dietitianClientSupportPath(String clientId) =>
+      '$dietitianClientSupport/${Uri.encodeComponent(clientId)}';
+  static const dietitianClientSupportName = 'dietitian-client-support';
+
   // Client
   static const clientHome = '/client/home';
   static const clientMeals = '/client/meals';
