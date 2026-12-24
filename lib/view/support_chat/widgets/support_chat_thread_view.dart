@@ -15,6 +15,7 @@ import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/support_chat/support_chat_controller.dart';
+import '../../../repo/support_chat/support_chat_repository.dart';
 import '../../../viewmodel/shared/connection_status.dart';
 import '../../../viewmodel/support_chat/support_message_queue_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -36,6 +37,7 @@ class SupportChatThreadView extends ConsumerStatefulWidget {
     this.showEscalation = false,
     this.escalationOnly = false,
     this.readOnly = false,
+    this.searchEnabled = false,
     this.title = 'Support Chat',
     this.onAddPhoto,
     this.onOpenPrivacy,
@@ -52,6 +54,11 @@ class SupportChatThreadView extends ConsumerStatefulWidget {
   /// no reply or delete actions are available. Existing client and staff
   /// chat behaviour is unchanged (defaults to false).
   final bool readOnly;
+
+  /// When true, enables keyword and date-range search over the full
+  /// conversation history. Existing client and staff chat behaviour is
+  /// unchanged (defaults to false).
+  final bool searchEnabled;
 
   /// Opens a meal photo by its record ID on the existing protected preview.
   final Future<void> Function(String recordId)? onOpenPhoto;
@@ -106,6 +113,15 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   bool _sending = false;
   int _refreshes = 0;
   bool _refreshFromToolbar = false;
+
+  // Search state (only used when widget.searchEnabled is true).
+  final TextEditingController _searchKeywordController = TextEditingController();
+  DateTime? _searchStartDate;
+  DateTime? _searchEndDate;
+  bool _searchActive = false;
+  List<SupportChatMessage> _allMessages = const <SupportChatMessage>[];
+  List<SupportChatMessage> _searchResults = const <SupportChatMessage>[];
+  bool _isLoadingAllMessages = false;
 
   SupportChatTarget get _target =>
       (clientId: widget.clientId, viewerId: widget.viewerId);
@@ -387,6 +403,79 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     }
   }
 
+  /// Loads every message page for the current conversation so that client-side
+  /// search can filter over the complete history. Existing pagination is
+  /// unchanged when search is disabled.
+  Future<void> _loadAllMessages() async {
+    if (!widget.searchEnabled || _isLoadingAllMessages) return;
+    setState(() => _isLoadingAllMessages = true);
+    try {
+      final repository = ref.read(supportChatRepositoryProvider);
+      final collected = <SupportChatMessage>[];
+      String? before;
+      do {
+        final page = await repository.history(
+          widget.clientId,
+          viewerId: widget.viewerId,
+          before: before,
+        );
+        collected.addAll(page.messages);
+        before = page.nextBefore;
+        if (!mounted) return;
+      } while (before != null);
+      if (!mounted) return;
+      setState(() {
+        _allMessages = List<SupportChatMessage>.unmodifiable(collected);
+        _applyFilters();
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showMessage(
+        friendlyErrorMessage(error, action: 'load conversation history'),
+        tone: FitTone.danger,
+      );
+    } finally {
+      if (mounted) setState(() => _isLoadingAllMessages = false);
+    }
+  }
+
+  /// Filters [_allMessages] by the current keyword and date-range selections.
+  void _applyFilters() {
+    final keyword = _searchKeywordController.text.trim().toLowerCase();
+    final start = _searchStartDate;
+    final end = _searchEndDate;
+
+    setState(() {
+      _searchActive = keyword.isNotEmpty || start != null || end != null;
+      _searchResults = _allMessages.where((message) {
+        final matchesKeyword =
+            keyword.isEmpty || (message.text ?? '').toLowerCase().contains(keyword);
+        final messageDay = DateTime(
+          message.createdAt.year,
+          message.createdAt.month,
+          message.createdAt.day,
+        );
+        final matchesStart =
+            start == null || !messageDay.isBefore(DateTime(start.year, start.month, start.day));
+        final matchesEnd =
+            end == null || !messageDay.isAfter(DateTime(end.year, end.month, end.day));
+        return matchesKeyword && matchesStart && matchesEnd;
+      }).toList()
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    });
+  }
+
+  /// Clears all search filters and restores the complete conversation history.
+  void _clearFilters() {
+    _searchKeywordController.clear();
+    setState(() {
+      _searchActive = false;
+      _searchStartDate = null;
+      _searchEndDate = null;
+      _applyFilters();
+    });
+  }
+
   void _beginReply(SupportChatMessage message) {
     final thread = ref
         .read(supportChatControllerProvider(_target))
@@ -522,6 +611,14 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         _replyTo = null;
       }
     });
+    // When search is enabled, load the full conversation history once so
+    // client-side keyword and date filtering can operate over every message.
+    if (widget.searchEnabled &&
+        _allMessages.isEmpty &&
+        !_isLoadingAllMessages &&
+        thread.asData != null) {
+      unawaited(_loadAllMessages());
+    }
     final outboxProvider = supportMessageQueueControllerProvider(
       widget.viewerId,
     );
@@ -622,6 +719,20 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                     dietitian: widget.escalationOnly,
                     onChanged: _refresh,
                   ),
+                if (widget.searchEnabled)
+                  _SearchBar(
+                    keywordController: _searchKeywordController,
+                    startDate: _searchStartDate,
+                    endDate: _searchEndDate,
+                    isLoadingAll: _isLoadingAllMessages,
+                    resultCount: _searchResults.length,
+                    onKeywordChanged: (_) => _applyFilters(),
+                    onStartDateChanged: (date) =>
+                        setState(() => _searchStartDate = date),
+                    onEndDateChanged: (date) =>
+                        setState(() => _searchEndDate = date),
+                    onClearFilters: _clearFilters,
+                  ),
                 Expanded(
                   child: Stack(
                     fit: StackFit.expand,
@@ -666,6 +777,10 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                                 ? null
                                 : _deleteMessage,
                             readOnly: widget.readOnly,
+                            searchResults:
+                                widget.searchEnabled && _searchActive
+                                    ? _searchResults
+                                    : null,
                             onOpenPhoto: (recordId) {
                               if (widget.onOpenPhoto case final open?) {
                                 unawaited(
@@ -897,6 +1012,7 @@ class _Messages extends StatelessWidget {
     required this.onReply,
     required this.onDelete,
     required this.readOnly,
+    this.searchResults,
   });
 
   final SupportChatThread thread;
@@ -915,10 +1031,14 @@ class _Messages extends StatelessWidget {
   final void Function(SupportChatMessage, bool forEveryone)? onDelete;
   final bool readOnly;
 
+  /// When provided, these filtered results are displayed instead of
+  /// `thread.messages`, and pagination is hidden.
+  final List<SupportChatMessage>? searchResults;
+
   @override
   Widget build(BuildContext context) {
-    final messages = thread.messages;
-    final hasOlder = thread.nextBefore != null;
+    final messages = searchResults ?? thread.messages;
+    final hasOlder = searchResults == null && thread.nextBefore != null;
     if (messages.isEmpty && pending.isEmpty && !hasOlder) {
       return LayoutBuilder(
         builder: (context, constraints) => SingleChildScrollView(
@@ -1458,3 +1578,172 @@ Future<void> _selectMessageText(BuildContext context, String text) =>
       builder: (_) =>
           FitSheetBody(title: 'Select text', children: [SelectableText(text)]),
     );
+
+/// Search bar for filtering conversation history by keyword and date range.
+///
+/// Only rendered when [SupportChatThreadView.searchEnabled] is true.
+class _SearchBar extends ConsumerWidget {
+  const _SearchBar({
+    required this.keywordController,
+    required this.startDate,
+    required this.endDate,
+    required this.isLoadingAll,
+    required this.resultCount,
+    required this.onKeywordChanged,
+    required this.onStartDateChanged,
+    required this.onEndDateChanged,
+    required this.onClearFilters,
+  });
+
+  final TextEditingController keywordController;
+  final DateTime? startDate;
+  final DateTime? endDate;
+  final bool isLoadingAll;
+  final int resultCount;
+  final ValueChanged<String> onKeywordChanged;
+  final ValueChanged<DateTime?> onStartDateChanged;
+  final ValueChanged<DateTime?> onEndDateChanged;
+  final VoidCallback onClearFilters;
+
+  String _formatDate(DateTime? date) {
+    if (date == null) return 'Start date';
+    return DateFormat.yMMMd().format(date);
+  }
+
+  String _formatEndDate(DateTime? date) {
+    if (date == null) return 'End date';
+    return DateFormat.yMMMd().format(date);
+  }
+
+  Future<void> _pickDate(BuildContext context, bool isStart) async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: (isStart ? startDate : endDate) ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null) {
+      if (isStart) {
+        onStartDateChanged(picked);
+      } else {
+        onEndDateChanged(picked);
+      }
+    }
+  }
+
+  bool get hasFilters =>
+      keywordController.text.trim().isNotEmpty ||
+      startDate != null ||
+      endDate != null;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      color: colors.surfaceContainerLow,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.md,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.search_rounded, color: colors.primary, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Search conversation history',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (isLoadingAll)
+                const FitSpinner(size: AppSpacing.sm),
+            ],
+          ),
+          if (isLoadingAll)
+            FitLoadingState(
+              label: 'Loading conversation history for search',
+            ),
+          if (!isLoadingAll) ...[
+            TextField(
+              controller: keywordController,
+              onChanged: onKeywordChanged,
+              decoration: InputDecoration(
+                hintText: 'Keyword in message content',
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon:
+                    keywordController.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear_rounded),
+                            onPressed: () {
+                              keywordController.clear();
+                              onKeywordChanged('');
+                            },
+                          )
+                        : null,
+                border: OutlineInputBorder(
+                  borderRadius: AppRadius.field,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.md,
+                ),
+              ),
+            ),
+            Row(
+              spacing: AppSpacing.md,
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _pickDate(context, true),
+                    icon: const Icon(Icons.calendar_today_rounded, size: 18),
+                    label: Text(_formatDate(startDate)),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.md,
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _pickDate(context, false),
+                    icon: const Icon(Icons.calendar_today_rounded, size: 18),
+                    label: Text(_formatEndDate(endDate)),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.md,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (hasFilters)
+              Row(
+                children: [
+                  TextButton.icon(
+                    onPressed: onClearFilters,
+                    icon: const Icon(Icons.filter_alt_off_rounded),
+                    label: const Text('Clear filters'),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '$resultCount result${resultCount == 1 ? '' : 's'} found',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}

@@ -34,6 +34,7 @@ class DietitianSupportConversationPage extends ConsumerWidget {
       showEscalation: false,
       escalationOnly: false,
       readOnly: true,
+      searchEnabled: true,
       onOpenPhoto: (recordId) => context.pushNamed<void>(
         AppRoutes.assignedClientMealPhotoPreviewName,
         pathParameters: {'id': clientId, 'photoId': recordId},

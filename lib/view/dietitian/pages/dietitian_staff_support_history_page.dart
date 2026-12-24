@@ -1,12 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../model/authorization/assigned_client.dart';
 import '../../../model/support_chat/support_chat_escalation_status.dart';
-import '../../../repo/shared/friendly_error.dart';
+import '../../../repo/authorization/authorization_repository.dart';
+import '../../../model/authorization/account.dart';
 import '../../../viewmodel/support_chat/support_chat_controller.dart';
-import '../../../viewmodel/staff/staff_client_directory_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
@@ -20,88 +22,136 @@ import '../../support_chat/widgets/unread_badge.dart';
 /// the dietitian is authorised to access. Each row shows the client name,
 /// the latest message preview and time, and the escalation status where
 /// applicable. Tapping a row opens the read-only conversation history.
-class DietitianStaffSupportHistoryPage extends ConsumerWidget {
+class DietitianStaffSupportHistoryPage extends ConsumerStatefulWidget {
   const DietitianStaffSupportHistoryPage({super.key});
 
   static const keyPrefix = 'dietitian_staff_support_history';
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final directory = ref.watch(staffClientDirectoryProvider);
+  ConsumerState<DietitianStaffSupportHistoryPage> createState() =>
+      _DietitianStaffSupportHistoryPageState();
+}
+
+class _DietitianStaffSupportHistoryPageState
+    extends ConsumerState<DietitianStaffSupportHistoryPage> {
+  final _clients = <AssignedClient>[];
+  String? _nextCursor;
+  String? _error;
+  bool _loading = true;
+  int _request = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_fetch(_request));
+  }
+
+  Future<void> _reload() async {
+    final request = ++_request;
+    setState(() {
+      _clients.clear();
+      _nextCursor = null;
+      _error = null;
+      _loading = true;
+    });
+    await _fetch(request);
+  }
+
+  Future<void> _fetch(int request) async {
+    try {
+      final page = await ref
+          .read(authorizationRepositoryProvider)
+          .assignedClients(after: _nextCursor);
+      if (!mounted || request != _request) return;
+      setState(() {
+        if (_nextCursor == null) _clients.clear();
+        _clients.addAll(page.clients);
+        _nextCursor = page.nextCursor;
+        _error = null;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted || request != _request) return;
+      setState(() {
+        _error = error is AuthorizationFailure
+            ? error.message
+            : 'Could not load assigned clients. Please try again.';
+        _loading = false;
+      });
+    }
+  }
+
+  void _loadMore() {
+    final cursor = _nextCursor;
+    if (_loading || cursor == null) return;
+    setState(() => _loading = true);
+    unawaited(_fetch(++_request));
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final session = ref.watch(routeSessionProvider).asData?.value;
-    final viewerId = session?.uid;
+    final viewerId = session?.uid ?? '';
 
     return Scaffold(
-      appBar: const FitAppBar(title: 'Staff Support History'),
-      body: directory.when(
-        skipLoadingOnRefresh: false,
-        loading: () =>
-            const FitLoadingState(label: 'Loading your clients'),
-        error: (error, _) => FitErrorState(
-          key: const Key('${keyPrefix}_error'),
-          title: 'Could not load your clients',
-          message: friendlyErrorMessage(
-            error,
-            action: 'load your clients',
+      appBar: FitAppBar(
+        title: 'Staff Support History',
+        actions: [
+          IconButton(
+            onPressed: _loading ? null : _reload,
+            tooltip: 'Refresh',
+            icon: _loading
+                ? const FitSpinner(size: AppSpacing.sm)
+                : const Icon(Icons.refresh_rounded),
           ),
-          onRetry: () async => ref.invalidate(staffClientDirectoryProvider),
-        ),
-        data: (data) {
-          if (data.clients.isEmpty) {
-            return FitPageList(
-              onRefresh: () async =>
-                  ref.invalidate(staffClientDirectoryProvider),
+        ],
+      ),
+      body: _error != null
+          ? FitErrorState(
+              key: const Key('${DietitianStaffSupportHistoryPage.keyPrefix}_error'),
+              title: 'Could not load your clients',
+              message: _error!,
+              onRetry: _reload,
+            )
+          : _loading
+          ? const FitLoadingState(label: 'Loading your clients')
+          : _clients.isEmpty
+          ? FitPageList(
+              onRefresh: _reload,
               children: const [
                 FitEmptyState(
-                  key: Key('${keyPrefix}_empty'),
+                  key: Key('${DietitianStaffSupportHistoryPage.keyPrefix}_empty'),
                   icon: Icons.chat_bubble_outline_rounded,
                   title: 'No assigned clients',
                   message:
                       'Clients assigned to you will appear here. Open a client to view their Support Chat history.',
                 ),
               ],
-            );
-          }
-
-          return _ClientList(
-            key: Key(keyPrefix),
-            clients: data.clients,
-            viewerId: viewerId ?? '',
-            onOpenClient: (clientId) =>
-                context.push(AppRoutes.dietitianClientSupportPath(clientId)),
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// One client row in the dietitian's Staff Support history list.
-class _ClientList extends ConsumerWidget {
-  const _ClientList({
-    super.key,
-    required this.clients,
-    required this.viewerId,
-    required this.onOpenClient,
-  });
-
-  final List<AssignedClient> clients;
-  final String viewerId;
-  final ValueChanged<String> onOpenClient;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return FitPageList(
-      onRefresh: () async => ref.invalidate(staffClientDirectoryProvider),
-      children: [
-        for (final client in clients)
-          _SupportHistoryRow(
-            key: ValueKey(client.id),
-            client: client,
-            viewerId: viewerId,
-            onOpen: () => onOpenClient(client.id),
-          ),
-      ],
+            )
+          : FitPageList(
+              onRefresh: _reload,
+              children: [
+                for (final client in _clients)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: _SupportHistoryRow(
+                      key: ValueKey(client.id),
+                      client: client,
+                      viewerId: viewerId,
+                      onOpen: (clientId) =>
+                          context.push(AppRoutes.dietitianClientSupportPath(
+                            clientId,
+                          )),
+                    ),
+                  ),
+                if (_nextCursor != null)
+                  FitLoadMore(
+                    label: 'Load more clients',
+                    loading: _loading,
+                    onPressed: _loadMore,
+                  ),
+              ],
+            ),
     );
   }
 }
@@ -117,7 +167,7 @@ class _SupportHistoryRow extends ConsumerWidget {
 
   final AssignedClient client;
   final String viewerId;
-  final VoidCallback onOpen;
+  final ValueChanged<String> onOpen;
 
   String get _name {
     final name = client.fullName.trim();
@@ -155,7 +205,7 @@ class _SupportHistoryRow extends ConsumerWidget {
       child: FitCard(
         padding: EdgeInsets.zero,
         child: InkWell(
-          onTap: onOpen,
+          onTap: () => onOpen(client.id),
           child: Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: AppSpacing.md,
@@ -173,14 +223,16 @@ class _SupportHistoryRow extends ConsumerWidget {
                       children: [
                         Text(
                           _name,
-                          style: themeText(context).titleMedium,
+                          style: Theme.of(context).textTheme.titleMedium,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
                           subtitle,
-                          style: themeText(context).bodyMedium?.copyWith(
-                            color: themeColor(context).onSurfaceVariant,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -214,10 +266,13 @@ class _SupportHistoryRow extends ConsumerWidget {
                         if (preview != null)
                           Text(
                             _timestamp(context, preview.createdAt),
-                            style: themeText(context).bodySmall?.copyWith(
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
                               color: hasUnread
-                                  ? themeColor(context).primary
-                                  : themeColor(context).onSurfaceVariant,
+                                  ? Theme.of(context).colorScheme.primary
+                                  : Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -268,7 +323,4 @@ class _SupportHistoryRow extends ConsumerWidget {
         ? format.formatShortMonthDay(local)
         : format.formatCompactDate(local);
   }
-
-  TextTheme themeText(BuildContext context) => Theme.of(context).textTheme;
-  ColorScheme themeColor(BuildContext context) => Theme.of(context).colorScheme;
 }
