@@ -112,11 +112,173 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('Seen'), findsOneWidget);
 
-    server.escalation!['status'] = 'resolved';
+    // Resolving ends the access: nothing of the chat stays on screen.
+    await tester.tap(find.byKey(const Key('chat_resolve_escalation')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Resolution summary'),
+      'Reviewed.',
+    );
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Resolve'));
+    await tester.pumpAndSettle();
+    expect(server.escalationChanges.single.$1, 'resolve');
+    expect(server.escalationChanges.single.$2, {'summary': 'Reviewed.'});
+    expect(find.byKey(_input), findsNothing);
+    expect(find.text(edited), findsNothing);
+    expect(find.text(SupportChatScreenText.concernUnavailable), findsOneWidget);
+  });
+
+  testWidgets('a dietitian loses the conversation when access ends elsewhere', (
+    tester,
+  ) async {
+    final server =
+        FakeSupportChatServer(senderId: 'dietitian-1', senderRole: 'dietitian')
+          ..pages = {
+            null: ([chatText('m1', 'Breakfast makes me unwell')], null),
+          }
+          ..escalation = {
+            'client_id': 'asha',
+            'client_name': 'Asha Sharma',
+            'escalated_at': '2026-12-15T04:00:00.000Z',
+            'status': 'in_progress',
+            'reason': 'Needs a follow-up.',
+          };
+    await _open(tester, server, role: FitNepRole.dietitian);
+    expect(find.text('Breakfast makes me unwell'), findsOneWidget);
+    server
+      ..historyStatus = 403
+      ..historyCode = 'permission-denied';
     await tester.tap(find.byTooltip('Refresh chat'));
     await tester.pumpAndSettle();
+    expect(find.text('Breakfast makes me unwell'), findsNothing);
     expect(find.byKey(_input), findsNothing);
-    expect(find.text('This escalation has been resolved.'), findsOneWidget);
+    expect(find.text(SupportChatScreenText.concernUnavailable), findsOneWidget);
+  });
+
+  group('escalating a concern', () {
+    const submit = Key('chat_escalation_submit');
+    const reason = Key('chat_escalation_reason');
+    Finder choice(String id) => find.byKey(Key('chat_escalation_message_$id'));
+    FakeSupportChatServer thread() => FakeSupportChatServer()
+      ..pages = {
+        null: (
+          [
+            chatText('m1', 'Breakfast makes me unwell'),
+            chatText('m2', 'Hello', sender: 'staff-1', role: 'staff'),
+            chatText('m3', 'An answer', sender: 'd1', role: 'dietitian'),
+            chatPhoto('photo-1'),
+            chatText('m4', 'Can I swap the oats?'),
+          ],
+          null,
+        ),
+      };
+    Future<void> openForm(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('chat_escalate_concern')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapShown(WidgetTester tester, Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('shares the reason and only the client messages selected', (
+      tester,
+    ) async {
+      final server = thread();
+      await _open(tester, server);
+      await openForm(tester);
+      expect(find.text(SupportChatScreenText.escalateMessage), findsOneWidget);
+      // Only the client's own text messages are offered, none chosen.
+      expect(
+        tester
+            .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+            .map((tile) => (tile.key, tile.value)),
+        [
+          (const Key('chat_escalation_message_m4'), false),
+          (const Key('chat_escalation_message_m1'), false),
+        ],
+      );
+      expect(tester.widget<FilledButton>(find.byKey(submit)).onPressed, isNull);
+      await tester.enterText(find.byKey(reason), ' Unwell after breakfast ');
+      await tester.pumpAndSettle();
+      expect(find.text('Share the reason only'), findsOneWidget);
+      await tapShown(tester, choice('m1'));
+      expect(find.text('Share the reason and 1 message'), findsOneWidget);
+      await tapShown(tester, find.byKey(submit));
+      expect(server.escalationChanges.single.$1, 'escalate');
+      expect(server.escalationChanges.single.$2, {
+        'reason': 'Unwell after breakfast',
+        'message_ids': ['m1'],
+      });
+      expect(find.byKey(submit), findsNothing);
+      expect(
+        find.text(
+          'Concern sent to the dietitian. The client has been notified.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('keeps the form when the client has not agreed yet', (
+      tester,
+    ) async {
+      const refusal = 'The client has not agreed to the current terms yet.';
+      final server = thread()
+        ..escalationRefusal = (
+          status: 409,
+          code: 'escalation-consent-required',
+          error: refusal,
+        );
+      await _open(tester, server);
+      await openForm(tester);
+      await tester.enterText(find.byKey(reason), 'Unwell');
+      await tester.pumpAndSettle();
+      await tapShown(tester, choice('m4'));
+      await tapShown(tester, find.byKey(submit));
+      expect(find.text(refusal), findsOneWidget);
+      expect(find.text('Unwell'), findsOneWidget);
+      expect(tester.widget<CheckboxListTile>(choice('m4')).value, isTrue);
+      server.escalationRefusal = null;
+      await tapShown(tester, find.byKey(submit));
+      expect(server.escalationChanges, hasLength(2));
+      expect(find.byKey(submit), findsNothing);
+    });
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets('fits 320 px at 2x text with a keyboard in ${mode.name}', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await _open(tester, thread(), mode: mode, textScale: 2);
+        await openForm(tester);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(submit), findsOneWidget);
+      });
+    }
+
+    testWidgets('is offered again after an escalation is closed', (
+      tester,
+    ) async {
+      final server = thread()
+        ..escalation = {
+          'client_id': 'asha',
+          'client_name': 'Asha Sharma',
+          'escalated_at': '2026-12-15T04:00:00.000Z',
+          'status': 'closed',
+          'reason': 'Needs a follow-up.',
+        };
+      await _open(tester, server);
+      expect(find.text('Concern · Closed'), findsOneWidget);
+      expect(find.byKey(const Key('chat_escalate_concern')), findsOneWidget);
+    });
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {

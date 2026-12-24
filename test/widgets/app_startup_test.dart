@@ -233,8 +233,8 @@ void main() {
       await tester.tap(find.byKey(const Key('welcome_next_button')));
       await tester.pumpAndSettle();
       expect(find.text('Create your account'), findsOneWidget);
-      await tester.ensureVisible(find.text('Back'));
-      await tester.tap(find.text('Back'));
+      await tester.ensureVisible(find.byTooltip('Back'));
+      await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       expect(find.text('Get started'), findsOneWidget);
       await tester.drag(carousel, const Offset(280, 0));
@@ -242,7 +242,7 @@ void main() {
       await tester.tap(find.byKey(const Key('welcome_skip_button')));
       await tester.pumpAndSettle();
       expect(find.text('Create your account'), findsOneWidget);
-      await tester.tap(find.text('Back'));
+      await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('welcome_login_button')));
       await tester.pumpAndSettle();

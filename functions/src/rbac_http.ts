@@ -1,4 +1,8 @@
 import { raw, Router, Request, Response, NextFunction } from "express";
+import { checkIn, checkOut, createAttendanceException, decideExtraHours, listAttendanceExceptions,
+  listAttendanceReview, listOwnAttendance, listStaffAttendance, readAttendanceHistory, resolveCheckout,
+  revokeAttendanceException,
+} from "./staff_attendance";
 import { FollowUps } from "./follow_ups";
 import { listClientFlags } from "./client_flags";
 import { FieldPath, Timestamp, Transaction } from "firebase-admin/firestore";
@@ -40,6 +44,7 @@ import { createExchangeList, listExchangeLists, parseExchangeListId, setExchange
   updateExchangeList } from "./exchange_lists";
 import { createPlanTemplate, deletePlanTemplate, duplicatePlanTemplate, getPlanTemplate, listPlanTemplates,
   parseTemplateId, updatePlanTemplate } from "./plan_templates";
+import { cancelStaffShift, createStaffShift, listStaffShifts, listTeamSchedule, updateStaffShift } from "./staff_shifts";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
 import { SupportChatEscalationService } from "./support_chat_escalation";
 import { isSupportChatRecord } from "./support_chat";
@@ -230,6 +235,80 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     });
     response.json({ data: { assignment } });
   }));
+  // Staff schedule (US56 Phase 1): staff read names and times; only admins manage it.
+  router.get("/staff/shifts", wrap(async (request, response) => {
+    const data = await listTeamSchedule(store().firestore, actor(response), request.query);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.get("/admin/staff-shifts", wrap(async (request, response) => {
+    const data = await listStaffShifts(store().firestore, request.query);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.post("/admin/staff-shifts", wrap(async (request, response) => {
+    const shift = await createStaffShift(store().firestore, actor(response), body(request),
+      response.locals.correlationId);
+    response.status(201).json({ data: { shift } });
+  }));
+  router.patch("/admin/staff-shifts/:id", wrap(async (request, response) => {
+    const shift = await updateStaffShift(store().firestore, actor(response), identifier(request.params.id),
+      body(request), response.locals.correlationId);
+    response.json({ data: { shift } });
+  }));
+  router.post("/admin/staff-shifts/:id/cancel", wrap(async (request, response) => {
+    const shift = await cancelStaffShift(store().firestore, actor(response), identifier(request.params.id),
+      body(request), response.locals.correlationId);
+    response.json({ data: { shift } });
+  }));
+  // Attendance (US56 Task 3A): staff record only their own; admins review and settle.
+  router.get("/staff/attendance", wrap(async (request, response) => {
+    const data = await listOwnAttendance(store().firestore, actor(response), request.query);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.post("/staff/attendance/check-in", wrap(async (request, response) => {
+    const attendance = await checkIn(store().firestore, actor(response), body(request), response.locals.correlationId);
+    response.json({ data: { attendance } });
+  }));
+  router.post("/staff/attendance/:id/check-out", wrap(async (request, response) => {
+    const attendance = await checkOut(store().firestore, actor(response), request.params.id ?? "", body(request),
+      response.locals.correlationId);
+    response.json({ data: { attendance } });
+  }));
+  router.get("/admin/staff-attendance", wrap(async (request, response) => {
+    const data = await listStaffAttendance(store().firestore, request.query);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.get("/admin/staff-attendance/review", wrap(async (request, response) => {
+    const data = await listAttendanceReview(store().firestore, request.query);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.get("/admin/staff-attendance/:id/history", wrap(async (request, response) => {
+    const data = await readAttendanceHistory(store().firestore, request.params.id ?? "", request.query);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.post("/admin/staff-attendance/:id/resolve-checkout", wrap(async (request, response) => {
+    const attendance = await resolveCheckout(store().firestore, actor(response), request.params.id ?? "", body(request),
+      response.locals.correlationId);
+    response.json({ data: { attendance } });
+  }));
+  router.post("/admin/staff-attendance/:id/extra-hours", wrap(async (request, response) => {
+    const attendance = await decideExtraHours(store().firestore, actor(response), request.params.id ?? "", body(request),
+      response.locals.correlationId);
+    response.json({ data: { attendance } });
+  }));
+  router.get("/admin/attendance-exceptions", wrap(async (request, response) => {
+    const data = await listAttendanceExceptions(store().firestore, request.query);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.post("/admin/attendance-exceptions", wrap(async (request, response) => {
+    const exception = await createAttendanceException(store().firestore, actor(response), body(request),
+      response.locals.correlationId);
+    response.status(201).json({ data: { exception } });
+  }));
+  router.post("/admin/attendance-exceptions/:id/revoke", wrap(async (request, response) => {
+    const exception = await revokeAttendanceException(store().firestore, actor(response), request.params.id ?? "",
+      body(request), response.locals.correlationId);
+    response.json({ data: { exception } });
+  }));
   router.get("/admin/audit-logs", wrap(async (request, response) => {
     requirePermission(actor(response).role, "view_audit_logs");
     if (!audit) throw new BackendUnavailableError();
@@ -324,7 +403,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }));
   for (const action of ["escalate", "resolve"] as const) {
     router.post(`/support-chat/:clientId/escalation/${action}`, wrap(async (request, response) => {
-      await escalations().change(actor(response), identifier(request.params.clientId), action, request.body);
+      await escalations().change(actor(response), identifier(request.params.clientId), action, request.body,
+        response.locals.correlationId);
       response.json({ data: { updated: true } });
     }));
   }
@@ -346,11 +426,6 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     const { message, created } = await supportChat()
       .send(actor(response), identifier(request.params.clientId), request.body, response.locals.correlationId);
     response.status(created ? 201 : 200).json({ data: { message: publicSupportChatMessage(message) } });
-  }));
-  router.post("/support-chat/:clientId/messages/:messageId/delete", wrap(async (request, response) => {
-    await supportChat().remove(actor(response), identifier(request.params.clientId), request.params.messageId!,
-      body(request), response.locals.correlationId);
-    response.json({ data: { deleted: true } });
   }));
   router.post("/support-chat/:clientId/receipts", wrap(async (request, response) => {
     const data = await supportChat().receipts(actor(response), identifier(request.params.clientId), request.body);

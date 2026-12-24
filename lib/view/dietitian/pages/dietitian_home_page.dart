@@ -24,12 +24,12 @@ import '../widgets/dietitian_bottom_navigation.dart';
 ///
 /// Layout (D2a, D2b): greeting; one swipeable row of four cards (Assigned
 /// clients and Pending clients from the dashboard summary, Today's
-/// consultations from the agenda, and New messages as a "Coming soon"
-/// placeholder with no count); Your Tasks (Meal Plans to Prepare and Plans
+/// consultations from the agenda, and a link to Staff support history with no
+/// count); Your Tasks (Meal Plans to Prepare and Plans
 /// to Revise, from the dashboard summary); Tools (Meal library, Exchange
 /// lists, Plan templates, Quick replies). Clients and Agenda are reached from
 /// the bottom tabs.
-/// Plans and Chat have no backend source and are absent.
+/// Plans has no backend source and is absent.
 class DietitianHomePage extends ConsumerStatefulWidget {
   const DietitianHomePage({super.key});
 
@@ -253,8 +253,7 @@ class _TaskRow extends StatelessWidget {
 }
 
 /// The Home cards in one horizontally scrolling row: three real figures and
-/// the New messages placeholder (no count, badge or destination; it waits
-/// for the Support Chat work).
+/// a link to Staff support history, which counts and loads nothing here.
 ///
 /// Assigned clients and Pending clients come from
 /// [dietitianDashboardSummaryProvider], watched here so the rest of Home
@@ -358,13 +357,14 @@ class _DashboardStatsState extends ConsumerState<_DashboardStats> {
                   : '$scheduledToday still scheduled',
               onTap: () => context.go(AppRoutes.dietitianConsultations),
             ),
-            figure(
+            // A link, not a figure: it counts nothing.
+            StatTile(
               key: const Key('dietitian_home_messages_tile'),
               icon: Icons.chat_bubble_outline_rounded,
-              label: 'Staff Support History',
-              value: null,
-              loading: false,
-              caption: 'Client conversation history',
+              label: 'Staff support history',
+              value: 'View',
+              caption: 'Concerns shared with you',
+              captionMaxLines: 2,
               onTap: () => context.push(AppRoutes.dietitianStaffSupport),
             ),
           ],

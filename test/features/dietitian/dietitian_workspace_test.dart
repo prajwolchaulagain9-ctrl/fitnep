@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/view/shared/top_back_button.dart';
 import 'package:fitnep/model/consultations/consultation.dart';
 import 'package:fitnep/model/notifications/notification_destination_record.dart';
@@ -7,12 +8,14 @@ import 'package:fitnep/model/shared/nepal_time.dart';
 import 'package:fitnep/model/support_chat/support_chat_quick_reply.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/follow_ups.dart';
+import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
 import 'package:fitnep/view/authorization/pages/assigned_clients_page.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/pages/profile_page.dart';
 import 'package:fitnep/view/consultations/pages/dietitian_consultation_agenda_page.dart';
 import 'package:fitnep/view/dietitian/pages/dietitian_client_page.dart';
 import 'package:fitnep/view/dietitian/pages/dietitian_home_page.dart';
+import 'package:fitnep/view/dietitian/pages/dietitian_staff_support_history_page.dart';
 import 'package:fitnep/view/dietitian/widgets/dietitian_bottom_navigation.dart';
 import 'package:fitnep/view/follow_up_dashboard.dart';
 import 'package:fitnep/view/notifications/pages/notifications_page.dart';
@@ -37,6 +40,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../support/offline_hosted_session.dart';
+import '../../support/support_chat_server.dart';
 import 'dietitian_fakes.dart';
 
 void main() {
@@ -214,6 +218,18 @@ void main() {
         find.byType(DietitianBottomNavigation),
       );
       expect(bar.current, isNull);
+      // The back arrow at the top right returns to Home.
+      final back = find.byKey(TopBackButton.buttonKey);
+      expect(
+        tester.getCenter(back).dx,
+        greaterThan(tester.getSize(find.byType(NotificationsPage)).width / 2),
+      );
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(find.byType(DietitianHomePage), findsOneWidget);
+      expect(back, findsNothing);
+      router.push(AppRoutes.notifications);
+      await tester.pumpAndSettle();
       // Every tab still works from there.
       await tester.tap(find.byKey(const ValueKey('dietitian_tab_agenda')));
       await tester.pumpAndSettle();
@@ -235,6 +251,8 @@ void main() {
         DietitianApi(),
         AppRoutes.dietitianHome,
       );
+      // Sign out has its own button beside the avatar. It asks first, like
+      // the one in Profile.
       await tester.tap(signOut);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('sign_out_dialog')), findsOneWidget);
@@ -242,7 +260,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('sign_out_dialog')), findsNothing);
       expect(router.routeInformationProvider.value.uri.path, '/dietitian/home');
+      // The account menu offers only Profile.
       await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsOneWidget);
+      expect(find.text('Sign out'), findsNothing);
+      await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       expect(
         router.routeInformationProvider.value.uri.path,
@@ -543,7 +566,7 @@ void main() {
         inStat('dietitian_home_review_tile', 'Awaiting diet-plan review'),
         findsOneWidget,
       );
-      // Four cards: three real figures and the New messages placeholder.
+      // Four cards: three real figures and the Staff support history link.
       expect(
         find.descendant(of: stats, matching: find.byType(FitCard)),
         findsNWidgets(4),
@@ -1119,17 +1142,27 @@ void main() {
       expect(find.byType(SnackBar), findsOneWidget);
     });
 
-    testWidgets('New messages is a coming-soon card with no count', (
+    testWidgets('Staff support history is a link with no count', (
       tester,
     ) async {
       final api = DietitianApi();
-      final router = await _pumpRouter(tester, api, AppRoutes.dietitianHome);
+      final server = FakeSupportChatServer(
+        senderId: 'dietitian-1',
+        senderRole: 'dietitian',
+      );
+      await _pumpRouter(
+        tester,
+        api,
+        AppRoutes.dietitianHome,
+        chat: server.repository,
+      );
       final card = byKey('dietitian_home_messages_tile');
       expect(card, findsOneWidget);
       Finder inCard(Finder finder) =>
           find.descendant(of: card, matching: finder);
-      expect(inCard(find.text('New messages')), findsOneWidget);
-      expect(inCard(find.text('Coming soon')), findsOneWidget);
+      expect(inCard(find.text('Staff support history')), findsOneWidget);
+      expect(inCard(find.text('Concerns shared with you')), findsOneWidget);
+      expect(inCard(find.text('Not available')), findsNothing);
       expect(
         inCard(find.byIcon(Icons.chat_bubble_outline_rounded)),
         findsOneWidget,
@@ -1138,22 +1171,19 @@ void main() {
       expect(inCard(find.textContaining(RegExp(r'\d'))), findsNothing);
       expect(inCard(find.byType(Badge)), findsNothing);
       expect(inCard(find.byType(CircularProgressIndicator)), findsNothing);
-      expect(
-        tester.getSemantics(card),
-        matchesSemantics(label: 'New messages, coming soon'),
-      );
-      // Not a link, and no request (chat is not built).
+      // Home itself asks for no chat data.
+      expect(server.requests, isEmpty);
       await tester.ensureVisible(card);
       await tester.pumpAndSettle();
-      await tester.tap(card, warnIfMissed: false);
+      await tester.tap(card);
       await tester.pumpAndSettle();
-      expect(location(router), AppRoutes.dietitianHome);
-      expect(
-        api.paths.where(
-          (path) => path.contains('chat') || path.contains('message'),
-        ),
-        isEmpty,
-      );
+      expect(find.byType(DietitianStaffSupportHistoryPage), findsOneWidget);
+      // Only the server's list of shared concerns: the assigned clients list
+      // writes health-read audit entries and names clients without access.
+      expect(server.requests.map((request) => request.path).toSet(), {
+        'support-chat-escalations',
+      });
+      expect(api.paths, isNot(contains('clients/assigned')));
     });
 
     testWidgets('Your Tasks keeps 24px gaps in every state', (tester) async {
@@ -1284,6 +1314,7 @@ Future<GoRouter> _pumpRouter(
   int? unread,
   bool settle = true,
   List<SupportChatQuickReply> Function(String uid)? loadQuickReplies,
+  SupportChatRepository? chat,
 }) async {
   final container = ProviderContainer(
     retry: (_, _) => null,
@@ -1304,6 +1335,7 @@ Future<GoRouter> _pumpRouter(
         (ref) => Stream.value(dietitianAccount(role)),
       ),
       authorizationRepositoryProvider.overrideWithValue(api),
+      if (chat != null) supportChatRepositoryProvider.overrideWithValue(chat),
       if (loadQuickReplies != null)
         supportChatQuickRepliesProvider.overrideWith(
           (ref, uid) async => loadQuickReplies(uid),

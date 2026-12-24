@@ -10,7 +10,9 @@ import {
   defaultSharingChoices,
   sharingChoices,
   sharingFields,
+  supportChatConsentField,
 } from "./privacy_preferences_repository";
+import { prepareEscalationClosure } from "./support_chat_escalation_state";
 
 const excludedMemberField = "meal_adherence_excluded_member_ids";
 const memberIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
@@ -33,6 +35,11 @@ export class FirestorePrivacyPreferencesRepository
    * Saves only choices whose value changes. With a context, each changed
    * choice gets one `privacy.updated` audit event in the same transaction, so
    * the change and its audit entry are stored together or not at all.
+   *
+   * Turning Support Chat sharing off also forgets the wording agreed to and
+   * closes any open escalation in the same transaction. Turning it on closes
+   * one left open by an earlier withdrawal, so old access never returns; the
+   * new wording counts only when the client agrees to it in this change.
    */
   async updateSharing(
     clientId: string,
@@ -57,23 +64,34 @@ export class FirestorePrivacyPreferencesRepository
         ? current.mealAdherenceExcludedMemberIds
         : normalizeExcludedMemberIds(update.mealAdherenceExcludedMemberIds);
       const exclusionsChanged = !sameMemberIds(current.mealAdherenceExcludedMemberIds, nextExcluded);
-      if (changed.length === 0 && !exclusionsChanged) return current;
+      const chatChanged = changed.includes("shareSupportChat");
+      const consentVersion = !(choices.shareSupportChat ?? current.shareSupportChat) ? null
+        : update.supportChatConsentVersion ?? (chatChanged ? null : current.supportChatConsentVersion ?? null);
+      const consentChanged = consentVersion !== (current.supportChatConsentVersion ?? null);
+      if (changed.length === 0 && !exclusionsChanged && !consentChanged) return current;
       // With an audit writer, every change must say who made it; refuse before writing.
       if (this.audit && (!context?.actor?.uid || !context.correlationId)) {
         throw new Error("A privacy preference change requires its audit context.");
       }
+      const closeEscalation = chatChanged
+        ? await prepareEscalationClosure(this.firestore, transaction, clientId) : null;
       const updatedAt = Timestamp.now();
-      const fields: Record<string, boolean | string[] | Timestamp> = { updated_at: updatedAt };
+      const fields: Record<string, boolean | number | null | string[] | Timestamp> = { updated_at: updatedAt };
       for (const choice of changed) fields[sharingFields[choice]] = choices[choice]!;
       if (exclusionsChanged) fields[excludedMemberField] = [...nextExcluded];
+      if (consentChanged) fields[supportChatConsentField] = consentVersion;
       transaction.set(reference, fields, { merge: true });
+      closeEscalation?.("consent_withdrawn", this.audit && context ? { writer: this.audit, ...context } : undefined);
       if (context && this.audit) {
-        for (const choice of changed) {
+        // Agreeing to new wording while sharing stays on is recorded like turning it on.
+        const recorded = consentChanged && !chatChanged ? [...changed, "shareSupportChat" as const] : changed;
+        for (const choice of recorded) {
           // The target names the choice; the status is its new value. No other data.
           this.audit.appendInTransaction(transaction, {
             actor: context.actor, action: "privacy.updated", outcome: "succeeded",
             targetType: "account", targetId: `${clientId}/privacy/${sharingFields[choice]}`,
-            clientId, status: choices[choice] ? "enabled" : "disabled",
+            clientId, status: (choices[choice] ?? current[choice]) ? "enabled" : "disabled",
+            ...(choice === "shareSupportChat" && consentVersion !== null ? { version: consentVersion } : {}),
             correlationId: context.correlationId,
           });
         }
@@ -88,7 +106,7 @@ export class FirestorePrivacyPreferencesRepository
       }
       const saved = { ...current };
       for (const choice of changed) saved[choice] = choices[choice]!;
-      return { ...saved, mealAdherenceExcludedMemberIds: nextExcluded,
+      return { ...saved, mealAdherenceExcludedMemberIds: nextExcluded, supportChatConsentVersion: consentVersion,
         updatedAt: updatedAt.toDate().toISOString() };
     });
   }
@@ -115,6 +133,8 @@ function fromData(data: Record<string, unknown> | undefined): PrivacyPreferences
   return {
     ...choices,
     mealAdherenceExcludedMemberIds: normalizeExcludedMemberIds(data?.[excludedMemberField]),
+    supportChatConsentVersion: choices.shareSupportChat && typeof data?.[supportChatConsentField] === "number"
+      ? data[supportChatConsentField] : null,
     updatedAt: updatedAt instanceof Timestamp
       ? updatedAt.toDate().toISOString()
       : null,

@@ -180,6 +180,7 @@ void main() {
             shareMealPhotos: true,
             shareNutritionRecords: true,
             shareSupportChat: true,
+            supportChatConsentCurrent: true,
           ),
         );
         expect(
@@ -298,6 +299,53 @@ void main() {
       },
     );
 
+    testWidgets(
+      "Given sharing was turned on under the earlier wording, when the page opens, then the client is asked to agree again",
+      (tester) async {
+        final repository = await pumpPage(
+          tester,
+          initial: const PrivacyPreferences(shareSupportChat: true),
+        );
+        final notice = find.byKey(
+          const ValueKey('support_chat_consent_update'),
+        );
+        expect(notice, findsOneWidget);
+        expect(find.text(SupportChatConsentText.updateMessage), findsOneWidget);
+        expect(repository.calls, isEmpty);
+
+        final agree = find.byKey(const ValueKey('support_chat_consent_agree'));
+        await tester.ensureVisible(agree);
+        await tester.pumpAndSettle();
+        await tester.tap(agree);
+        await tester.pumpAndSettle();
+        expect(repository.calls, [(PrivacySharingCategory.supportChat, true)]);
+        expect(notice, findsNothing);
+        expect(tester.widget<SwitchListTile>(chatOption()).value, isTrue);
+
+        // Withdrawing and turning it on again never needs a second question.
+        await tapChatSwitch(tester);
+        await tester.tap(find.byKey(const ValueKey('support_chat_turn_off')));
+        await tester.pumpAndSettle();
+        expect(notice, findsNothing);
+      },
+    );
+
+    test('the consent wording names who sees what', () {
+      const text = SupportChatConsentText.explanation;
+      for (final fact in [
+        'your assigned dietitian',
+        'the reason written by support staff',
+        'the messages support staff select',
+        'replies you send directly to your dietitian',
+        'staff messages, photos or files',
+        'We notify you each time',
+        'FitNep admins do not read your chat',
+      ]) {
+        expect(text, contains(fact));
+      }
+      expect(text, isNot(contains('dietitian and FitNep admins do not read')));
+    });
+
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
       testWidgets(
         "Given the privacy preferences page at 320 px and 2x text in ${mode.name} mode, when it opens, then it fits the screen",
@@ -331,6 +379,7 @@ void main() {
             await tester.scrollUntilVisible(
               find.text(text),
               100,
+              maxScrolls: 200,
               scrollable: find.byType(Scrollable).first,
             );
             expect(tester.takeException(), isNull);
@@ -339,6 +388,7 @@ void main() {
           await tester.scrollUntilVisible(
             chatToggle(),
             -100,
+            maxScrolls: 200,
             scrollable: find.byType(Scrollable).first,
           );
           await tapChatSwitch(tester);
@@ -387,6 +437,9 @@ class _RecordingRepository implements PrivacyPreferencesRepository {
       shareSupportChat: category == PrivacySharingCategory.supportChat
           ? enabled
           : saved.shareSupportChat,
+      supportChatConsentCurrent: category == PrivacySharingCategory.supportChat
+          ? enabled
+          : saved.supportChatConsentCurrent,
       mealAdherenceExcludedMemberIds: saved.mealAdherenceExcludedMemberIds,
     );
     return saved;

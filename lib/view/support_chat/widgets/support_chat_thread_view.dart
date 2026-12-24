@@ -16,10 +16,10 @@ import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/support_chat/support_chat_controller.dart';
-import '../../../repo/support_chat/support_chat_repository.dart';
 import '../../../viewmodel/shared/connection_status.dart';
 import '../../../viewmodel/support_chat/support_message_queue_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/formats.dart';
 import '../../shared/status_badges.dart';
 import '../../follow_ups.dart';
 import '../pages/support_chat_attachment_page.dart';
@@ -52,14 +52,10 @@ class SupportChatThreadView extends ConsumerStatefulWidget {
   final bool showEscalation;
   final bool escalationOnly;
 
-  /// When true, the conversation is shown read-only: no message composer,
-  /// no reply or delete actions are available. Existing client and staff
-  /// chat behaviour is unchanged (defaults to false).
+  /// Shows the messages without a message box or replies.
   final bool readOnly;
 
-  /// When true, enables keyword and date-range search over the full
-  /// conversation history. Existing client and staff chat behaviour is
-  /// unchanged (defaults to false).
+  /// Adds a search by word and date over the messages this reader may see.
   final bool searchEnabled;
 
   /// Opens a meal photo by its record ID on the existing protected preview.
@@ -115,14 +111,13 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   int _refreshes = 0;
   bool _refreshFromToolbar = false;
 
-  // Search state (only used when widget.searchEnabled is true).
-  final TextEditingController _searchKeywordController = TextEditingController();
-  DateTime? _searchStartDate;
-  DateTime? _searchEndDate;
-  bool _searchActive = false;
-  List<SupportChatMessage> _allMessages = const <SupportChatMessage>[];
-  List<SupportChatMessage> _searchResults = const <SupportChatMessage>[];
-  bool _isLoadingAllMessages = false;
+  // Used only with [SupportChatThreadView.searchEnabled].
+  final _searchText = TextEditingController();
+  DateTimeRange? _searchDates;
+
+  bool get _searching =>
+      widget.searchEnabled &&
+      (_searchText.text.trim().isNotEmpty || _searchDates != null);
 
   SupportChatTarget get _target =>
       (clientId: widget.clientId, viewerId: widget.viewerId);
@@ -164,6 +159,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     _scroll.dispose();
     _awayFromLatest.dispose();
     _text.dispose();
+    _searchText.dispose();
     super.dispose();
   }
 
@@ -293,6 +289,9 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       if (mounted && widget.showEscalation) {
         ref.invalidate(supportChatEscalationProvider(_target));
       }
+      if (mounted && widget.escalationOnly) {
+        ref.invalidate(supportChatEventsProvider(_target));
+      }
     } catch (error) {
       if (!mounted || quiet) return;
       ScaffoldMessenger.of(context).showMessage(
@@ -404,76 +403,31 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     }
   }
 
-  /// Loads every message page for the current conversation so that client-side
-  /// search can filter over the complete history. Existing pagination is
-  /// unchanged when search is disabled.
-  Future<void> _loadAllMessages() async {
-    if (!widget.searchEnabled || _isLoadingAllMessages) return;
-    setState(() => _isLoadingAllMessages = true);
-    try {
-      final repository = ref.read(supportChatRepositoryProvider);
-      final collected = <SupportChatMessage>[];
-      String? before;
-      do {
-        final page = await repository.history(
-          widget.clientId,
-          viewerId: widget.viewerId,
-          before: before,
-        );
-        collected.addAll(page.messages);
-        before = page.nextBefore;
-        if (!mounted) return;
-      } while (before != null);
-      if (!mounted) return;
-      setState(() {
-        _allMessages = List<SupportChatMessage>.unmodifiable(collected);
-        _applyFilters();
-      });
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showMessage(
-        friendlyErrorMessage(error, action: 'load conversation history'),
-        tone: FitTone.danger,
-      );
-    } finally {
-      if (mounted) setState(() => _isLoadingAllMessages = false);
+  bool _matchesSearch(SupportChatMessage message) {
+    final words = _searchText.text.trim().toLowerCase();
+    if (words.isNotEmpty &&
+        !(message.text ?? '').toLowerCase().contains(words)) {
+      return false;
     }
+    final dates = _searchDates;
+    if (dates == null) return true;
+    final day = DateUtils.dateOnly(message.createdAt.toLocal());
+    return !day.isBefore(dates.start) && !day.isAfter(dates.end);
   }
 
-  /// Filters [_allMessages] by the current keyword and date-range selections.
-  void _applyFilters() {
-    final keyword = _searchKeywordController.text.trim().toLowerCase();
-    final start = _searchStartDate;
-    final end = _searchEndDate;
-
-    setState(() {
-      _searchActive = keyword.isNotEmpty || start != null || end != null;
-      _searchResults = _allMessages.where((message) {
-        final matchesKeyword =
-            keyword.isEmpty || (message.text ?? '').toLowerCase().contains(keyword);
-        final messageDay = DateTime(
-          message.createdAt.year,
-          message.createdAt.month,
-          message.createdAt.day,
-        );
-        final matchesStart =
-            start == null || !messageDay.isBefore(DateTime(start.year, start.month, start.day));
-        final matchesEnd =
-            end == null || !messageDay.isAfter(DateTime(end.year, end.month, end.day));
-        return matchesKeyword && matchesStart && matchesEnd;
-      }).toList()
-        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-    });
-  }
-
-  /// Clears all search filters and restores the complete conversation history.
-  void _clearFilters() {
-    _searchKeywordController.clear();
-    setState(() {
-      _searchActive = false;
-      _searchStartDate = null;
-      _searchEndDate = null;
-      _applyFilters();
+  /// A search covers the whole history, so the older pages load one by one
+  /// until none is left or one fails. They stay in the thread, which is
+  /// cleared when access ends: no second copy of the messages is kept.
+  void _loadOlderForSearch(SupportChatThread? thread) {
+    if (!_searching ||
+        thread == null ||
+        thread.nextBefore == null ||
+        thread.loadingOlder ||
+        thread.olderError != null) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_controller.loadOlder());
     });
   }
 
@@ -552,13 +506,11 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     final escalationStatus = escalation?.hasError == true
         ? null
         : escalation?.value?.status;
-    final resolved = escalationStatus == SupportChatEscalationStatus.resolved;
-    final hasActiveEscalation =
-        escalationStatus == SupportChatEscalationStatus.escalated ||
-        escalationStatus == SupportChatEscalationStatus.inProgress;
+    final hasActiveEscalation = escalationStatus?.isOpen ?? false;
     final sharesReplyWithDietitian =
         _ownChat &&
         hasActiveEscalation &&
+        thread.value?.consentUpdateRequired != true &&
         (thread.value?.messages.any(
               (message) =>
                   message.fromDietitian && message.id == _replyTo?.messageId,
@@ -574,14 +526,11 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         _replyTo = null;
       }
     });
-    // When search is enabled, load the full conversation history once so
-    // client-side keyword and date filtering can operate over every message.
-    if (widget.searchEnabled &&
-        _allMessages.isEmpty &&
-        !_isLoadingAllMessages &&
-        thread.asData != null) {
-      unawaited(_loadAllMessages());
-    }
+    _loadOlderForSearch(thread.asData?.value);
+    // Only the dietitian may read these, and only while they have access.
+    final events = widget.escalationOnly && thread.asData != null
+        ? ref.watch(supportChatEventsProvider(_target)).value
+        : null;
     final outboxProvider = supportMessageQueueControllerProvider(
       widget.viewerId,
     );
@@ -680,21 +629,28 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                     target: _target,
                     client: _ownChat,
                     dietitian: widget.escalationOnly,
+                    consentUpdateRequired: data.consentUpdateRequired,
                     onChanged: _refresh,
                   ),
                 if (widget.searchEnabled)
-                  _SearchBar(
-                    keywordController: _searchKeywordController,
-                    startDate: _searchStartDate,
-                    endDate: _searchEndDate,
-                    isLoadingAll: _isLoadingAllMessages,
-                    resultCount: _searchResults.length,
-                    onKeywordChanged: (_) => _applyFilters(),
-                    onStartDateChanged: (date) =>
-                        setState(() => _searchStartDate = date),
-                    onEndDateChanged: (date) =>
-                        setState(() => _searchEndDate = date),
-                    onClearFilters: _clearFilters,
+                  // Scrolls when large text and the keyboard leave little
+                  // room, and never takes all of it from the messages.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: constraints.maxHeight * 0.6,
+                    ),
+                    child: SingleChildScrollView(
+                      child: _SearchBar(
+                        text: _searchText,
+                        dates: _searchDates,
+                        results: !_searching || data.nextBefore != null
+                            ? null
+                            : data.messages.where(_matchesSearch).length,
+                        onTextChanged: () => setState(() {}),
+                        onDatesChanged: (dates) =>
+                            setState(() => _searchDates = dates),
+                      ),
+                    ),
                   ),
                 Expanded(
                   child: Stack(
@@ -730,18 +686,14 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                                 : null,
                             onReply:
                                 !widget.readOnly &&
-                                data.canSend &&
+                                    data.canSend &&
                                     (!widget.escalationOnly ||
                                         hasActiveEscalation) &&
                                     !_sending
                                 ? _beginReply
                                 : null,
-                            readOnly: widget.readOnly,
-                            searchResults:
-                                widget.searchEnabled && _searchActive
-                                    ? _searchResults
-                                    : null,
-                            systemEvents: data.systemEvents,
+                            matches: _searching ? _matchesSearch : null,
+                            events: events ?? const [],
                             onOpenPhoto: (recordId) {
                               if (widget.onOpenPhoto case final open?) {
                                 unawaited(
@@ -779,21 +731,20 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                 ),
                 // Scrolls when large text and the keyboard leave little
                 // room, and never takes all of it from the messages.
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: constraints.maxHeight * 0.7,
+                if (!widget.readOnly)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: constraints.maxHeight * 0.7,
+                    ),
+                    child: _footer(
+                      context,
+                      canSend:
+                          data.canSend &&
+                          (!widget.escalationOnly || hasActiveEscalation),
+                      consentUpdateRequired: data.consentUpdateRequired,
+                      sharesReplyWithDietitian: sharesReplyWithDietitian,
+                    ),
                   ),
-                  child: _footer(
-                    context,
-                    canSend:
-                        !widget.readOnly &&
-                        data.canSend &&
-                        (!widget.escalationOnly || hasActiveEscalation),
-                    resolved: resolved,
-                    sharesReplyWithDietitian: sharesReplyWithDietitian,
-                    readOnly: widget.readOnly,
-                  ),
-                ),
               ],
             ),
           ),
@@ -823,7 +774,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
           : 'This chat is not available',
       message:
           widget.escalationOnly && kind == SupportChatFailureKind.accessDenied
-          ? 'This concern is unavailable. Check the current assignment and the client’s sharing settings.'
+          ? SupportChatScreenText.concernUnavailable
           : friendlyErrorMessage(error, action: 'load this chat'),
       onRetry: () => ref.invalidate(supportChatControllerProvider(_target)),
     );
@@ -832,14 +783,9 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   Widget _footer(
     BuildContext context, {
     required bool canSend,
-    required bool resolved,
+    required bool consentUpdateRequired,
     required bool sharesReplyWithDietitian,
-    required bool readOnly,
   }) {
-    if (readOnly) {
-      // Read-only history: no composer, no sharing-off notice.
-      return const SizedBox.shrink();
-    }
     final colors = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -852,6 +798,29 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (_ownChat && canSend && consentUpdateRequired)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.compactInset,
+                  AppSpacing.compactInset,
+                  AppSpacing.compactInset,
+                  0,
+                ),
+                child: FitNotice(
+                  key: _key('consent_update'),
+                  tone: FitTone.warning,
+                  message: SupportChatScreenText.consentUpdate,
+                  action: switch (widget.onOpenPrivacy) {
+                    final openPrivacy? => TextButton(
+                      onPressed: () => _openThenRecheck(openPrivacy),
+                      child: const Text(
+                        SupportChatScreenText.consentUpdateAction,
+                      ),
+                    ),
+                    null => null,
+                  },
+                ),
+              ),
             if (_ownChat) _EmergencyNotice(key: _key('emergency')),
             Padding(
               padding: const EdgeInsets.all(AppSpacing.compactInset),
@@ -871,11 +840,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                       onClearReply: () => setState(() => _replyTo = null),
                     )
                   : widget.escalationOnly
-                  ? Text(
-                      resolved
-                          ? 'This escalation has been resolved.'
-                          : 'Checking escalation status…',
-                    )
+                  ? const Text('Checking escalation status…')
                   : _sharingOff(context),
             ),
           ],
@@ -955,25 +920,6 @@ class _EmergencyNotice extends StatelessWidget {
   }
 }
 
-/// One entry in the combined message + system-event timeline.
-class _TimelineEntry {
-  const _TimelineEntry({
-    required this.timestamp,
-    this.message,
-    this.event,
-  });
-  final DateTime timestamp;
-  final SupportChatMessage? message;
-  final SupportChatEscalationAudit? event;
-
-  bool get isSystemEvent => event != null;
-}
-
-/// The display timestamp for a system event: the resolution time if the
-/// conversation was resolved, otherwise the escalation time.
-DateTime _systemEventTimestamp(SupportChatEscalationAudit event) =>
-    event.resolvedAt ?? event.escalatedAt;
-
 class _Messages extends StatelessWidget {
   final ScrollController scroll;
   const _Messages({
@@ -990,9 +936,8 @@ class _Messages extends StatelessWidget {
     required this.onOpenAttachment,
     required this.loadAttachment,
     required this.onReply,
-    required this.readOnly,
-    this.searchResults,
-    this.systemEvents = const <SupportChatEscalationAudit>[],
+    this.matches,
+    this.events = const [],
   });
 
   final SupportChatThread thread;
@@ -1008,104 +953,121 @@ class _Messages extends StatelessWidget {
   final Future<Uint8List> Function(String, SupportChatAttachment)?
   loadAttachment;
   final ValueChanged<SupportChatMessage>? onReply;
-  final bool readOnly;
 
-  /// When provided, these filtered results are displayed instead of
-  /// `thread.messages`, and pagination is hidden.
-  final List<SupportChatMessage>? searchResults;
+  /// Shows only the messages a search matches; null shows them all.
+  final bool Function(SupportChatMessage)? matches;
 
-  /// Escalation and resolution events interleaved with messages in the
-  /// conversation timeline.
-  final List<SupportChatEscalationAudit> systemEvents;
+  /// The open concern's own events, shown between the messages.
+  final List<SupportChatEscalationAudit> events;
+
+  /// The loaded messages in the server's order, with each event placed before
+  /// the first message sent after it. One older than every loaded message waits
+  /// until the messages before it are loaded; a search shows messages only.
+  List<Object> _entries(bool hasOlder) {
+    final search = matches;
+    if (search != null) return thread.messages.where(search).toList();
+    final waiting = [...events]
+      ..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
+    final entries = <Object>[];
+    for (final (index, message) in thread.messages.indexed) {
+      while (waiting.isNotEmpty &&
+          waiting.first.occurredAt.isBefore(message.createdAt)) {
+        final event = waiting.removeAt(0);
+        if (index > 0 || !hasOlder) entries.add(event);
+      }
+      entries.add(message);
+    }
+    return entries..addAll(waiting);
+  }
+
+  static DateTime _time(Object entry) => entry is SupportChatEscalationAudit
+      ? entry.occurredAt
+      : (entry as SupportChatMessage).createdAt;
 
   @override
   Widget build(BuildContext context) {
-    final messages = searchResults ?? thread.messages;
-    final hasOlder = searchResults == null && thread.nextBefore != null;
-
-    // Build a combined timeline of messages and system events, sorted
-    // chronologically (oldest first).
-    final timeline = <_TimelineEntry>[];
-    for (final message in messages) {
-      timeline.add(_TimelineEntry(
-        timestamp: message.createdAt,
-        message: message,
-      ));
-    }
-    for (final event in systemEvents) {
-      timeline.add(_TimelineEntry(
-        timestamp: _systemEventTimestamp(event),
-        event: event,
-      ));
-    }
-    timeline.sort((a, b) => a.timestamp.compareTo(b.timestamp));
-
-    if (timeline.isEmpty && pending.isEmpty && !hasOlder) {
+    final hasOlder = thread.nextBefore != null;
+    final entries = _entries(hasOlder);
+    if (entries.isEmpty && pending.isEmpty && !hasOlder) {
       return LayoutBuilder(
         builder: (context, constraints) => SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: FitEmptyState(
-              key: emptyKey,
-              icon: Icons.chat_bubble_outline_rounded,
-              title: 'No messages yet',
-              message: ownChat
-                  ? 'Messages with your FitNep support staff will appear here.'
-                  : 'Messages with this client will appear here.',
-            ),
+            child: matches != null
+                ? const FitEmptyState(
+                    key: Key('chat_search_empty'),
+                    icon: Icons.search_off_rounded,
+                    title: 'No matching messages',
+                    message: 'Try another word or other dates.',
+                  )
+                : FitEmptyState(
+                    key: emptyKey,
+                    icon: Icons.chat_bubble_outline_rounded,
+                    title: 'No messages yet',
+                    message: ownChat
+                        ? 'Messages with your FitNep support staff will appear here.'
+                        : 'Messages with this client will appear here.',
+                  ),
           ),
         ),
       );
     }
-    // Reversed, so the list opens at the newest item, at the bottom, and
-    // "Load older messages" sits above the oldest one.
+    // Reversed, so the list opens at the newest message, at the bottom, and
+    // "Load older messages" sits above the oldest one. The order itself is
+    // the server's.
     return ListView.builder(
       controller: scroll,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       reverse: true,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-      itemCount: pending.length + timeline.length + (hasOlder ? 1 : 0),
+      itemCount: pending.length + entries.length + (hasOlder ? 1 : 0),
       itemBuilder: (context, position) {
         if (position < pending.length) {
           return pending[pending.length - position - 1];
         }
         final index = position - pending.length;
-        if (index == timeline.length) return _older();
-        final entry = timeline[timeline.length - 1 - index];
-        final previous = index + 1 < timeline.length
-            ? timeline[timeline.length - 2 - index]
+        if (index == entries.length) return _older();
+        final entry = entries[entries.length - 1 - index];
+        final previous = index + 1 < entries.length
+            ? entries[entries.length - 2 - index]
             : null;
-        final day = entry.timestamp.toLocal();
+        final day = _time(entry).toLocal();
         final startsDay =
             previous == null ||
-            !DateUtils.isSameDay(previous.timestamp.toLocal(), day);
-        // Use the reversed timeline index combined with the message/event ID
-        // as the key. Both IDs are UUIDs (guaranteed unique), but the index
-        // eliminates any theoretical duplicate-key risk from the timestamp
-        // fallback.
-        final entryKey = '${timeline.length - 1 - index}-${entry.message?.id ?? entry.event?.id}';
+            !DateUtils.isSameDay(_time(previous).toLocal(), day);
+        if (entry is SupportChatEscalationAudit) {
+          return Column(
+            key: ValueKey('event-${entry.id}'),
+            children: [
+              if (startsDay) _DayMarker(day),
+              _SystemEvent(event: entry),
+            ],
+          );
+        }
+        final message = entry as SupportChatMessage;
+        final grouped =
+            previous is SupportChatMessage &&
+            !startsDay &&
+            previous.senderId == message.senderId &&
+            previous.createdAt.millisecondsSinceEpoch ~/ 60000 ==
+                message.createdAt.millisecondsSinceEpoch ~/ 60000;
         return Column(
-          key: ValueKey(entryKey),
+          key: ValueKey(message.id),
           children: [
             if (startsDay) _DayMarker(day),
-            if (entry.isSystemEvent && entry.event != null)
-              _SystemEvent(event: entry.event!),
-            if (entry.message != null)
-              _Bubble(
-                key: messageKey(entry.message!.id),
-                seen: entry.message!.seenByRecipient ||
-                    seen.contains(entry.message!.id),
-                grouped: false,
-                message: entry.message!,
-                own: entry.message!.senderId == viewerId,
-                onOpenPhoto: onOpenPhoto,
-                onOpenAttachment: onOpenAttachment,
-                loadAttachment: loadAttachment,
-                onReply:
-                    readOnly ? null : (onReply == null ? null : () => onReply!(entry.message!)),
-              ),
+            _Bubble(
+              key: messageKey(message.id),
+              seen: message.seenByRecipient || seen.contains(message.id),
+              grouped: grouped,
+              message: message,
+              own: message.senderId == viewerId,
+              onOpenPhoto: onOpenPhoto,
+              onOpenAttachment: onOpenAttachment,
+              loadAttachment: loadAttachment,
+              onReply: onReply == null ? null : () => onReply!(message),
+            ),
           ],
         );
       },
@@ -1237,123 +1199,51 @@ class _QueuedMessage extends StatelessWidget {
   }
 }
 
-/// A system-generated event (escalation or resolution) shown within the
-/// conversation timeline. Visually distinct from ordinary messages.
+/// When the concern was shared or opened, shown between the messages. It names
+/// roles only, never account IDs.
 class _SystemEvent extends StatelessWidget {
   const _SystemEvent({required this.event});
 
   final SupportChatEscalationAudit event;
 
-  String get _actorName {
-    if (event.status == SupportChatEscalationStatus.resolved &&
-        event.resolvedByUid != null) {
-      return 'Dietitian (${event.resolvedByUid})';
-    }
-    return 'Staff (${event.escalatingStaffUid})';
-  }
-
-  String get _detail {
-    if (event.status == SupportChatEscalationStatus.resolved &&
-        event.resolutionSummary != null) {
-      return event.resolutionSummary!;
-    }
-    if (event.reason.isNotEmpty) {
-      return event.reason;
-    }
-    return '';
-  }
-
-  DateTime get _displayTime => event.resolvedAt ?? event.escalatedAt;
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final status = event.status;
-    final tone = supportChatEscalationStatusTone(status);
-    final label = supportChatEscalationStatusLabel(status);
-    final icon = supportChatEscalationStatusIcon(status);
-
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Container(
-            decoration: BoxDecoration(
-              color: tone == FitTone.success
-                  ? colors.tertiaryContainer.withValues(alpha: .3)
-                  : colors.surfaceContainerHighest,
-              borderRadius: AppRadius.large,
-              border: Border.all(
-                color: tone == FitTone.success
-                    ? colors.tertiary.withValues(alpha: .3)
-                    : colors.outlineVariant,
-                width: 1,
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final detail = event.status == SupportChatEscalationStatus.resolved
+        ? event.resolutionSummary ?? ''
+        : event.reason;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest,
+          borderRadius: AppRadius.field,
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AppSpacing.xs,
+            children: [
+              Text(
+                supportChatEscalationEventTitle(event.status),
+                style: theme.textTheme.titleSmall,
               ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: AppSpacing.xs,
-                children: [
-                  Row(
-                    spacing: AppSpacing.sm,
-                    children: [
-                      Icon(icon, size: AppSizes.iconSmall, color: colors.onSurfaceVariant),
-                      StatusChip(
-                        label: label,
-                        tone: tone,
-                        icon: icon,
-                      ),
-                      const Spacer(),
-                      Text(
-                        _formatTime(context, _displayTime),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (_actorName.isNotEmpty) ...[
-                    Text(
-                      _actorName,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: colors.onSurface,
-                      ),
-                    ),
-                  ],
-                  if (_detail.isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.xxs),
-                    Text(
-                      _detail,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ],
+              if (detail.isNotEmpty)
+                Text(detail, style: theme.textTheme.bodyMedium),
+              Text(
+                DateFormat.jm().format(event.occurredAt.toLocal()),
+                style: muted,
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
-  }
-
-  String _formatTime(BuildContext context, DateTime dateTime) {
-    final local = dateTime.toLocal();
-    final now = DateTime.now();
-    final format = MaterialLocalizations.of(context);
-    if (DateUtils.isSameDay(local, now)) {
-      return format.formatTimeOfDay(
-        TimeOfDay.fromDateTime(local),
-        alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-      );
-    }
-    return '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
   }
 }
 
@@ -1687,169 +1577,79 @@ Future<void> _selectMessageText(BuildContext context, String text) =>
           FitSheetBody(title: 'Select text', children: [SelectableText(text)]),
     );
 
-/// Search bar for filtering conversation history by keyword and date range.
-///
-/// Only rendered when [SupportChatThreadView.searchEnabled] is true.
-class _SearchBar extends ConsumerWidget {
+/// Search by word and date over the messages this reader may see.
+class _SearchBar extends StatelessWidget {
   const _SearchBar({
-    required this.keywordController,
-    required this.startDate,
-    required this.endDate,
-    required this.isLoadingAll,
-    required this.resultCount,
-    required this.onKeywordChanged,
-    required this.onStartDateChanged,
-    required this.onEndDateChanged,
-    required this.onClearFilters,
+    required this.text,
+    required this.dates,
+    required this.results,
+    required this.onTextChanged,
+    required this.onDatesChanged,
   });
 
-  final TextEditingController keywordController;
-  final DateTime? startDate;
-  final DateTime? endDate;
-  final bool isLoadingAll;
-  final int resultCount;
-  final ValueChanged<String> onKeywordChanged;
-  final ValueChanged<DateTime?> onStartDateChanged;
-  final ValueChanged<DateTime?> onEndDateChanged;
-  final VoidCallback onClearFilters;
+  final TextEditingController text;
+  final DateTimeRange? dates;
 
-  String _formatDate(DateTime? date) {
-    if (date == null) return 'Start date';
-    return DateFormat.yMMMd().format(date);
-  }
+  /// Null without a search, or while older messages are still loading.
+  final int? results;
+  final VoidCallback onTextChanged;
+  final ValueChanged<DateTimeRange?> onDatesChanged;
 
-  String _formatEndDate(DateTime? date) {
-    if (date == null) return 'End date';
-    return DateFormat.yMMMd().format(date);
-  }
-
-  Future<void> _pickDate(BuildContext context, bool isStart) async {
-    final picked = await showDatePicker(
+  Future<void> _pickDates(BuildContext context) async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final picked = await showDateRangePicker(
       context: context,
-      initialDate: (isStart ? startDate : endDate) ?? DateTime.now(),
+      initialDateRange: dates,
       firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
+      lastDate: today,
     );
-    if (picked != null) {
-      if (isStart) {
-        onStartDateChanged(picked);
-      } else {
-        onEndDateChanged(picked);
-      }
-    }
+    if (picked != null) onDatesChanged(picked);
   }
-
-  bool get hasFilters =>
-      keywordController.text.trim().isNotEmpty ||
-      startDate != null ||
-      endDate != null;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Container(
+  Widget build(BuildContext context) {
+    final range = dates;
+    return Padding(
       padding: const EdgeInsets.all(AppSpacing.md),
-      color: colors.surfaceContainerLow,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: AppSpacing.md,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: AppSpacing.xs,
         children: [
-          Row(
+          FitSearchField(
+            key: const Key('chat_search'),
+            label: 'Search messages',
+            controller: text,
+            onChanged: (_) => onTextChanged(),
+            onClear: onTextChanged,
+          ),
+          Wrap(
+            spacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Icon(Icons.search_rounded, color: colors.primary, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Search conversation history',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+              TextButton.icon(
+                key: const Key('chat_search_dates'),
+                onPressed: () => _pickDates(context),
+                icon: const Icon(Icons.date_range_rounded),
+                label: Text(
+                  range == null
+                      ? 'Choose dates'
+                      : formatDateRange(range.start, range.end),
                 ),
               ),
-              if (isLoadingAll)
-                const FitSpinner(size: AppSpacing.sm),
+              if (range != null)
+                TextButton(
+                  key: const Key('chat_search_clear_dates'),
+                  onPressed: () => onDatesChanged(null),
+                  child: const Text('Clear dates'),
+                ),
+              if (results case final count?)
+                Text(
+                  count == 1 ? '1 result' : '$count results',
+                  key: const Key('chat_search_results'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
             ],
           ),
-          if (isLoadingAll)
-            FitLoadingState(
-              label: 'Loading conversation history for search',
-            ),
-          if (!isLoadingAll) ...[
-            TextField(
-              controller: keywordController,
-              onChanged: onKeywordChanged,
-              decoration: InputDecoration(
-                hintText: 'Keyword in message content',
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon:
-                    keywordController.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear_rounded),
-                            onPressed: () {
-                              keywordController.clear();
-                              onKeywordChanged('');
-                            },
-                          )
-                        : null,
-                border: OutlineInputBorder(
-                  borderRadius: AppRadius.field,
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.md,
-                ),
-              ),
-            ),
-            Row(
-              spacing: AppSpacing.md,
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickDate(context, true),
-                    icon: const Icon(Icons.calendar_today_rounded, size: 18),
-                    label: Text(_formatDate(startDate)),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.md,
-                        vertical: AppSpacing.md,
-                      ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickDate(context, false),
-                    icon: const Icon(Icons.calendar_today_rounded, size: 18),
-                    label: Text(_formatEndDate(endDate)),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.md,
-                        vertical: AppSpacing.md,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            if (hasFilters)
-              Row(
-                children: [
-                  TextButton.icon(
-                    onPressed: onClearFilters,
-                    icon: const Icon(Icons.filter_alt_off_rounded),
-                    label: const Text('Clear filters'),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '$resultCount result${resultCount == 1 ? '' : 's'} found',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-          ],
         ],
       ),
     );

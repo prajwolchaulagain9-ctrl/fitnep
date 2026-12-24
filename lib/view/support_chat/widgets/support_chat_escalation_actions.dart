@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../model/shared/support_chat_text.dart';
 import '../../../model/support_chat/support_chat_escalation.dart';
-import '../../../model/support_chat/support_chat_escalation_status.dart';
+import '../../../model/support_chat/support_chat_message.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../repo/support_chat/support_chat_repository.dart';
 import '../../../viewmodel/dietitian/dietitian_escalated_requests_controller.dart';
@@ -11,6 +12,7 @@ import '../../../viewmodel/support_chat/support_chat_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 import '../../shared/status_badges.dart';
+import 'support_chat_escalation_form.dart';
 
 final supportChatEscalationProvider = FutureProvider.autoDispose
     .family<SupportChatEscalation?, SupportChatTarget>((ref, target) {
@@ -25,12 +27,16 @@ class SupportChatEscalationActions extends ConsumerStatefulWidget {
     required this.dietitian,
     required this.client,
     required this.onChanged,
+    this.consentUpdateRequired = false,
     super.key,
   });
 
   final SupportChatTarget target;
   final bool dietitian;
   final bool client;
+
+  /// The client has not agreed to the current wording yet (client only).
+  final bool consentUpdateRequired;
   final Future<void> Function() onChanged;
 
   @override
@@ -42,10 +48,42 @@ class _SupportChatEscalationActionsState
     extends ConsumerState<SupportChatEscalationActions> {
   bool _updating = false;
 
-  Future<void> _change({required bool resolve}) async {
+  Future<void> _escalate() async {
+    final thread = ref
+        .read(supportChatControllerProvider(widget.target))
+        .asData
+        ?.value;
+    final sent = await showFitSheet<bool>(
+      context,
+      builder: (_) => SupportChatEscalationForm(
+        messages: [
+          for (final message
+              in thread?.messages ?? const <SupportChatMessage>[])
+            if (message.fromClient && message.text != null) message,
+        ],
+        onSubmit: (reason, messageIds) => ref
+            .read(supportChatRepositoryProvider)
+            .changeEscalation(
+              widget.target.clientId,
+              viewerId: widget.target.viewerId,
+              resolve: false,
+              text: reason,
+              messageIds: messageIds,
+            ),
+      ),
+    );
+    if (!mounted || sent != true) return;
+    ref.invalidate(supportChatEscalationProvider(widget.target));
+    ScaffoldMessenger.of(context).showMessage(
+      'Concern sent to the dietitian. The client has been notified.',
+      tone: FitTone.success,
+    );
+  }
+
+  Future<void> _resolve() async {
     final text = await showDialog<String>(
       context: context,
-      builder: (_) => _EscalationDialog(resolve: resolve),
+      builder: (_) => const _ResolveDialog(),
     );
     if (!mounted || text == null) return;
     setState(() => _updating = true);
@@ -55,25 +93,24 @@ class _SupportChatEscalationActionsState
           .changeEscalation(
             widget.target.clientId,
             viewerId: widget.target.viewerId,
-            resolve: resolve,
+            resolve: true,
             text: text,
           );
       if (!mounted) return;
       ref.invalidate(dietitianEscalatedRequestsControllerProvider);
-      if (resolve) await widget.onChanged();
-      if (!mounted) return;
-      ref.invalidate(supportChatEscalationProvider(widget.target));
-      ScaffoldMessenger.of(context).showMessage(
-        resolve ? 'Escalation resolved.' : 'Concern sent to the dietitian.',
-        tone: FitTone.success,
-      );
+      ScaffoldMessenger.of(context)
+          .showMessage('Escalation resolved.', tone: FitTone.success);
+      // Resolving ends this dietitian's access, so the page has nothing left.
+      final navigator = Navigator.of(context);
+      if (navigator.canPop()) {
+        navigator.pop();
+      } else {
+        await widget.onChanged();
+      }
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showMessage(
-        friendlyErrorMessage(
-          error,
-          action: resolve ? 'resolve this concern' : 'escalate this concern',
-        ),
+        friendlyErrorMessage(error, action: 'resolve this concern'),
         tone: FitTone.danger,
       );
     } finally {
@@ -87,13 +124,19 @@ class _SupportChatEscalationActionsState
     final state = ref.watch(provider);
     final escalation = state.hasError ? null : state.value;
     final status = escalation?.status;
-    final resolved = status == SupportChatEscalationStatus.resolved;
+    final open = status?.isOpen ?? false;
     if (widget.client) {
       if (status == null) return const SizedBox.shrink();
       return TextButton.icon(
+        key: const Key('chat_shared_with_dietitian'),
         onPressed: () => _details(escalation!),
         icon: Icon(supportChatEscalationStatusIcon(status)),
-        label: Text('Escalation · ${supportChatEscalationStatusLabel(status)}'),
+        label: Text(
+          open
+              ? 'Shared with your dietitian'
+              : 'Shared with your dietitian · '
+                    '${supportChatEscalationStatusLabel(status)}',
+        ),
       );
     }
     if (state.hasError && widget.dietitian) {
@@ -116,19 +159,19 @@ class _SupportChatEscalationActionsState
               'Concern · ${supportChatEscalationStatusLabel(status)}',
             ),
           ),
-        if (widget.dietitian && status != null && !resolved)
+        if (widget.dietitian && open)
           TextButton.icon(
             key: const Key('chat_resolve_escalation'),
-            onPressed: _updating ? null : () => _change(resolve: true),
+            onPressed: _updating ? null : _resolve,
             icon: const Icon(Icons.check_circle_outline),
             label: const Text('Resolve'),
           ),
-        if (!widget.dietitian && (escalation == null || resolved))
+        if (!widget.dietitian && !open)
           TextButton.icon(
             key: const Key('chat_escalate_concern'),
             onPressed: _updating || (state.isLoading && !state.hasValue)
                 ? null
-                : () => _change(resolve: false),
+                : _escalate,
             icon: const Icon(Icons.medical_services_outlined),
             label: const Text('Escalate concern'),
           ),
@@ -140,7 +183,7 @@ class _SupportChatEscalationActionsState
     final action = await showFitSheet<String>(
       context,
       builder: (sheetContext) => FitSheetBody(
-        title: 'Escalation',
+        title: widget.client ? SupportChatScreenText.sharedTitle : 'Escalation',
         children: [
           StatusChip(
             label: supportChatEscalationStatusLabel(escalation.status),
@@ -149,6 +192,13 @@ class _SupportChatEscalationActionsState
           ),
           if (escalation.reason case final reason?) ...[
             const SizedBox(height: AppSpacing.md),
+            if (widget.client) ...[
+              Text(
+                SupportChatScreenText.sharedReasonTitle,
+                style: Theme.of(sheetContext).textTheme.titleMedium,
+              ),
+              const SizedBox(height: AppSpacing.xs),
+            ],
             Text(reason),
             const SizedBox(height: AppSpacing.xs),
             Text(
@@ -156,12 +206,29 @@ class _SupportChatEscalationActionsState
                   .formatMediumDate(escalation.escalatedAt.toLocal()),
             ),
           ],
-          if (widget.client &&
-              escalation.status != SupportChatEscalationStatus.resolved) ...[
+          if (escalation.sharedMessageCount case final count?) ...[
             const SizedBox(height: AppSpacing.md),
-            const Text(
-              'To follow up with the dietitian, reply directly to their message.',
+            Text(switch (count) {
+              0 => 'No messages were selected.',
+              1 => '1 message was selected.',
+              _ => '$count messages were selected.',
+            }),
+          ],
+          if (widget.client) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              !escalation.status.isOpen
+                  ? SupportChatScreenText.sharedEnded
+                  : widget.consentUpdateRequired
+                  ? SupportChatScreenText.sharedPaused
+                  : SupportChatScreenText.sharedOpen,
             ),
+            if (escalation.status.isOpen && !widget.consentUpdateRequired) ...[
+              const SizedBox(height: AppSpacing.md),
+              const Text(
+                'To follow up with the dietitian, reply directly to their message.',
+              ),
+            ],
           ],
           if (widget.dietitian) ...[
             const SizedBox(height: AppSpacing.md),
@@ -183,58 +250,46 @@ class _SupportChatEscalationActionsState
   }
 }
 
-class _EscalationDialog extends StatefulWidget {
-  const _EscalationDialog({required this.resolve});
-
-  final bool resolve;
+class _ResolveDialog extends StatefulWidget {
+  const _ResolveDialog();
 
   @override
-  State<_EscalationDialog> createState() => _EscalationDialogState();
+  State<_ResolveDialog> createState() => _ResolveDialogState();
 }
 
-class _EscalationDialogState extends State<_EscalationDialog> {
+class _ResolveDialogState extends State<_ResolveDialog> {
   String _text = '';
 
   @override
-  Widget build(BuildContext context) {
-    final resolve = widget.resolve;
-    return AlertDialog(
-      title: Text(resolve ? 'Resolve escalation' : 'Escalate to dietitian'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: AppSpacing.md,
-          children: [
-            if (!resolve)
-              const Text(
-                'Summarize the concern and share only the details the dietitian needs.',
-              ),
-            TextField(
-              onChanged: (value) => setState(() => _text = value.trim()),
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(
-                labelText: resolve
-                    ? 'Resolution summary'
-                    : 'Reason for escalation',
-              ),
-              minLines: 2,
-              maxLines: 4,
-              maxLength: 1000,
-            ),
-          ],
-        ),
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Resolve escalation'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.md,
+        children: [
+          const Text('You will no longer be able to see this conversation.'),
+          TextField(
+            onChanged: (value) => setState(() => _text = value.trim()),
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Resolution summary'),
+            minLines: 2,
+            maxLines: 4,
+            maxLength: 1000,
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _text.isEmpty ? null : () => Navigator.pop(context, _text),
-          child: Text(resolve ? 'Resolve' : 'Escalate'),
-        ),
-      ],
-    );
-  }
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: _text.isEmpty ? null : () => Navigator.pop(context, _text),
+        child: const Text('Resolve'),
+      ),
+    ],
+  );
 }

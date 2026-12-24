@@ -17,18 +17,28 @@ typedef SupportChatThread = ({
   /// False only for a client whose Share Support Chat is off: they can still
   /// read. Staff who may not send cannot read either.
   bool canSend,
+
+  /// The client must agree to the current wording before their dietitian sees
+  /// anything (client only).
+  bool consentUpdateRequired,
   bool loadingOlder,
   Object? olderError,
-
-  /// Escalation and resolution events for this conversation, in chronological
-  /// order. Historical events are preserved even when the current status
-  /// changes.
-  List<SupportChatEscalationAudit> systemEvents,
 });
 
 final supportChatControllerProvider = AsyncNotifierProvider.autoDispose
     .family<SupportChatController, SupportChatThread, SupportChatTarget>(
       SupportChatController.new,
+      retry: (_, _) => null,
+    );
+
+/// The open concern's own events. The server answers only its dietitian, so
+/// clients and staff must never ask for them. Without them the messages still
+/// show.
+final supportChatEventsProvider = FutureProvider.autoDispose
+    .family<List<SupportChatEscalationAudit>, SupportChatTarget>(
+      (ref, target) => ref
+          .watch(supportChatRepositoryProvider)
+          .escalationAudit(target.clientId, viewerId: target.viewerId),
       retry: (_, _) => null,
     );
 
@@ -77,6 +87,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
   Future<SupportChatThread> _newest({int pageCount = 1}) async {
     final repository = _repository;
     var canSend = true;
+    var consentUpdateRequired = false;
     if (_ownChat) {
       // Only a client can read without being able to send.
       final access = await repository.access(
@@ -85,6 +96,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
       );
       if (!access.unlocked) throw supportChatLocked(ownChat: true);
       canSend = access.canSend;
+      consentUpdateRequired = access.consentUpdateRequired;
     }
     final first = await repository.history(
       _target.clientId,
@@ -109,29 +121,14 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
       ];
       before = older.nextBefore;
     }
-
-    // Load escalation audit history for this conversation. Audit records are
-    // immutable and are never overwritten, so a single fetch is sufficient.
-    // If the audit endpoint is unavailable, continue displaying messages
-    // without the escalation history rather than failing the whole load.
-    List<SupportChatEscalationAudit> auditRecords = const [];
-    try {
-      auditRecords = await repository.escalationAudit(
-        _target.clientId,
-        viewerId: _target.viewerId,
-      );
-    } catch (_) {
-      // Audit history unavailable; messages still display.
-    }
-
     return (
       messages: messages,
       nextBefore: before,
       visibilityRevision: first.visibilityRevision,
       canSend: canSend,
+      consentUpdateRequired: consentUpdateRequired,
       loadingOlder: false,
       olderError: null,
-      systemEvents: auditRecords,
     );
   }
 
@@ -198,10 +195,10 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
         ...?page?.messages.where((message) => seen.add(message.id)),
         ...latest.messages,
       ],
-      systemEvents: latest.systemEvents,
       nextBefore: page == null ? cursor : page.nextBefore,
       visibilityRevision: latest.visibilityRevision,
       canSend: latest.canSend,
+      consentUpdateRequired: latest.consentUpdateRequired,
       loadingOlder: false,
       olderError: failure,
     ));
@@ -322,15 +319,14 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
   static SupportChatThread _with(
     SupportChatThread thread, {
     List<SupportChatMessage>? messages,
-    List<SupportChatEscalationAudit>? systemEvents,
     bool? canSend,
     bool? loadingOlder,
   }) => (
     messages: messages ?? thread.messages,
-    systemEvents: systemEvents ?? thread.systemEvents,
     nextBefore: thread.nextBefore,
     visibilityRevision: thread.visibilityRevision,
     canSend: canSend ?? thread.canSend,
+    consentUpdateRequired: thread.consentUpdateRequired,
     loadingOlder: loadingOlder ?? thread.loadingOlder,
     olderError: loadingOlder == true ? null : thread.olderError,
   );
@@ -342,7 +338,6 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
         SupportChatFailureKind.accessDenied ||
         SupportChatFailureKind.sessionExpired => true,
         SupportChatFailureKind.sharingOff ||
-        SupportChatFailureKind.messageAlreadySeen ||
         SupportChatFailureKind.messageRemoved ||
         SupportChatFailureKind.escalationFailed ||
         SupportChatFailureKind.other => false,

@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../shared/api_client.dart';
 import '../../model/authentication/privacy_preferences.dart';
+import '../../model/shared/support_chat_text.dart';
 import 'privacy_preferences_repository.dart';
 
 class PrivacyPreferencesRepositoryImpl implements PrivacyPreferencesRepository {
@@ -14,6 +15,7 @@ class PrivacyPreferencesRepositoryImpl implements PrivacyPreferencesRepository {
     PrivacySharingCategory.activityData: 'share_activity_data',
     PrivacySharingCategory.supportChat: 'share_support_chat',
   };
+  static const _chatConsentField = 'support_chat_consent_version';
   final ApiClient _apiClient;
   final String _clientId;
 
@@ -40,7 +42,12 @@ class PrivacyPreferencesRepositoryImpl implements PrivacyPreferencesRepository {
     _ensureConfigured();
     final response = await _apiClient.dio.patch<Object?>(
       _endpoint,
-      data: {_fields[category]!: enabled},
+      data: {
+        _fields[category]!: enabled,
+        // Names the wording the client was shown when they agreed.
+        if (category == PrivacySharingCategory.supportChat && enabled)
+          _chatConsentField: supportChatConsentVersion,
+      },
       options: _accountOptions,
     );
     return _decodePreferences(response.data);
@@ -71,6 +78,9 @@ class PrivacyPreferencesRepositoryImpl implements PrivacyPreferencesRepository {
         shareProgressPhotos: shared(PrivacySharingCategory.progressPhotos),
         shareActivityData: shared(PrivacySharingCategory.activityData),
         shareSupportChat: shared(PrivacySharingCategory.supportChat),
+        supportChatConsentCurrent:
+            shared(PrivacySharingCategory.supportChat) &&
+            preferences[_chatConsentField] == supportChatConsentVersion,
         mealAdherenceExcludedMemberIds: List.unmodifiable(excluded),
       );
     }

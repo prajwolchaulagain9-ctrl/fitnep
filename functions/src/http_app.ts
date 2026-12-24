@@ -26,6 +26,8 @@ import { MealLibraryError } from "./meal_library";
 import { PlanTemplateError } from "./plan_templates";
 import { QuickReplyError } from "./support_chat_quick_replies";
 import { ExchangeListError } from "./exchange_lists";
+import { StaffShiftError } from "./staff_shifts";
+import { StaffAttendanceError } from "./staff_attendance";
 import { PlanAlreadySubmittedError } from "./diet_plan_workflow";
 import {
   AuthenticatedUser,
@@ -47,6 +49,7 @@ import {
   PrivacyPreferencesStorageNotConfiguredError,
   sharingChoices,
   sharingFields,
+  supportChatConsentField,
   UnconfiguredPrivacyPreferencesRepository,
 } from "./privacy_preferences_repository";
 import {
@@ -959,6 +962,10 @@ export function createNotificationApp(
         response.status(error.statusCode).json({ error: error.message });
         return;
       }
+      if (error instanceof StaffShiftError || error instanceof StaffAttendanceError) {
+        response.status(error.statusCode).json({ code: error.code, error: error.message });
+        return;
+      }
       if (error instanceof MealLibraryError || error instanceof ExchangeListError || error instanceof PlanTemplateError) {
         response.status(error.statusCode).json({ error: error.message });
         return;
@@ -1239,9 +1246,10 @@ function toApiNotification(notification: NotificationRecord) {
 }
 
 function toApiPrivacyPreferences(preferences: PrivacyPreferences) {
-  const result: Record<string, boolean | string | null | readonly string[]> = {
+  const result: Record<string, boolean | number | string | null | readonly string[]> = {
     updated_at: preferences.updatedAt,
     meal_adherence_excluded_member_ids: preferences.mealAdherenceExcludedMemberIds,
+    [supportChatConsentField]: preferences.supportChatConsentVersion ?? null,
   };
   for (const choice of sharingChoices) {
     result[sharingFields[choice]] = preferences[choice];

@@ -90,8 +90,8 @@ service cloud.firestore {
     // Clients, staff, and dietitians cannot directly read or write these
     // documents through the Flutter SDK. All access goes through the
     // authenticated REST API (Cloud Functions), which enforces append-only
-    // message semantics: corrections are sent as new messages, and deletion
-    // preserves the server sequence. The Admin SDK bypasses these rules
+    // message semantics: corrections are sent as new messages, and no
+    // message can be deleted. The Admin SDK bypasses these rules
     // after the HTTPS layer verifies identity and authorization.
     match /conversations/{id} {
       allow read, write: if false;

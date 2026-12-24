@@ -8,6 +8,7 @@ import {
   Transaction,
 } from "firebase-admin/firestore";
 import { AuditWriter } from "./audit";
+import { prepareEscalationClosure } from "./support_chat_escalation_state";
 import {
   ClientAssignmentAlreadyExistsError,
   ClientAssignmentAuditContext,
@@ -100,6 +101,10 @@ implements ClientAssignmentRepository {
         return assigned;
       }
 
+      // The earlier dietitian's escalation ends with the assignment and never reopens.
+      const closeEscalation = await prepareEscalationClosure(
+        this.firestore, transaction, record.clientId, record.dietitianId,
+      );
       const previousDietitianId = snapshot.get("dietitian_id");
       if (snapshot.exists && previousDietitianId === null && snapshot.get("active") !== false) {
         throw new ClientAssignmentError(503, "An existing client assignment needs attention.");
@@ -145,6 +150,7 @@ implements ClientAssignmentRepository {
           historyValues(assigned),
         );
       }
+      closeEscalation("dietitian_changed", { writer: this.audit, ...auditContext });
       transaction.set(reference, currentValues);
       const eventType = typeof previousDietitianId === "string" ? "client.reassigned" : "client.assigned";
       this.audit.appendWithEvent(transaction, {

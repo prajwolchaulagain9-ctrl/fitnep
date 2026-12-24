@@ -249,6 +249,288 @@ Sources reviewed: [Firestore quotas](https://firebase.google.com/docs/firestore/
 [TTL](https://firebase.google.com/docs/firestore/ttl?hl=en), and
 [Firestore audit logging](https://docs.cloud.google.com/firestore/native/docs/audit-logging?hl=en).
 
+## Support Chat escalation to the dietitian
+
+Team decisions of 2026-12-24. The server enforces them inside the transaction of
+every request (`SupportChatService.authorize` in `functions/src/support_chat.ts`;
+`support_chat_escalation.ts`, `support_chat_escalation_state.ts`,
+`support_chat_messages.ts`). Hiding something in the app is never the protection.
+
+### Who can read a client's Support Chat
+
+| Role | Access |
+| --- | --- |
+| Client | Their whole chat, also after withdrawing consent, and the reason of the latest escalation. |
+| Assigned support staff | The whole chat while `share_support_chat` is on. Meal photos also need `share_meal_photos`. |
+| Currently assigned dietitian | One open escalation only (below). |
+| Admin | Never, also when on the client's care team: no `use_support_chat` permission, and the service refuses the role. |
+
+Every request needs an active account with the current role revision. Staff and
+dietitians also need the current assignment and the client's privacy policy
+acceptance. A dietitian needs all of this as well:
+
+- `share_support_chat` is on and the client agreed to the current wording;
+- staff have an open escalation (`escalated` or `in_progress`) to this dietitian.
+
+They then see the reason staff wrote, the client text messages staff selected,
+the client's direct replies to them, and their own messages. They never get
+staff messages, other client messages, photos, files, message counts, or
+earlier escalations. A quote of a message outside that set is left out. Each
+shared message carries the escalation's ID: dietitian reads query by the ID of
+the open escalation and check the message type and sender again.
+
+The older `GET /conversations/:id` and `GET /messages/:id` routes refuse Support
+Chat records, and Firestore rules deny direct access to `conversations` and
+`privacy_preferences`.
+
+### Consent version
+
+- `share_support_chat` is off by default; a missing value reads as off.
+- The wording in force is version 2: `supportChatConsentVersion` in
+  `functions/src/privacy_preferences_repository.ts` and in
+  `lib/model/shared/support_chat_text.dart`. An app test compares the two. Raise
+  both when the wording changes what is shared or with whom.
+- Agreeing means `PATCH /privacy/preferences` with `share_support_chat: true` and
+  `support_chat_consent_version: 2`. Any other version, or a version without
+  `share_support_chat: true`, is 400 and saves nothing.
+- `share_support_chat: true` alone, as older app versions send it, turns on
+  support staff access only. Sharing saved before versions existed counts as the
+  earlier wording.
+- Until the client agrees, the dietitian is refused and escalating is 409
+  `escalation-consent-required`. The client's chat state carries
+  `consent_update_required`, and the app asks them to review the change.
+- Turning sharing off removes the agreed version. Turning it on again needs a new
+  agreement.
+
+### Escalating
+
+`POST /support-chat/:clientId/escalation/escalate`, assigned staff only:
+
+- `reason` (1–1000 characters) and optional `message_ids`: at most 20 different
+  text messages sent by this client. Any other message refuses the whole request
+  (400). Without `message_ids` only the reason is shared.
+- 409 `escalation-active` while one is open for the current dietitian.
+- The dietitian and the client each get a notification, without the reason or any
+  message text. Both are saved in the same transaction as the escalation. If they
+  cannot be saved, nothing is escalated, no message is shared and no access opens.
+- The client reads the reason, the number of selected messages and the status in
+  Support Chat (`GET /support-chat/:clientId/escalation`).
+
+### Opening
+
+The dietitian's first read of the messages, or
+`POST /support-chat/:clientId/escalation/in-progress`, moves a new escalation to
+`in_progress`, adds an `escalation_audit` record without the reason and notifies
+the client, in one transaction. Repeating it changes nothing. Only the current
+dietitian of an open escalation can do this.
+
+"Staff support history" (`/dietitian/staff-support`) lists the same open
+escalations as "Escalated requests" and opens them read-only with a search by
+word and date. It gives no access beyond the open escalation.
+
+### Deleting messages
+
+No role can delete a Support Chat message, in any app version: the server has no
+route for it and answers 404 to the request older versions send. Firestore rules
+deny direct changes. Messages deleted before this change stay hidden, and their
+audit entries (`chat.message_hidden`, `chat.message_deleted`) are kept.
+
+### Ending
+
+- `resolved`: the dietitian resolves it with a summary. Their access to the
+  messages, reason and escalation record ends at once. The client is notified.
+- `closed`: the client turned sharing off (`consent_withdrawn`), or the assignment
+  changed to another or no dietitian (`dietitian_changed`). Both assignment routes
+  do this. The closure is saved in the same transaction as the change, or neither
+  is saved. No separate notification is sent.
+- A resolved or closed escalation never reopens, also not after agreeing again or
+  assigning the same dietitian again. Staff create a new one and select the
+  messages again. The client's chat history is always kept.
+
+### Audit
+
+| Event | Contains |
+| --- | --- |
+| `chat.escalated` | Staff member, client, dietitian and the selected message IDs |
+| `chat.escalation_resolved` | Dietitian and client |
+| `chat.escalation_closed` | Who made the change, client, dietitian; status is `consent_withdrawn` or `dietitian_changed` |
+| `privacy.updated` | The choice, on or off, and the version agreed to |
+
+They are saved in the same transaction as the change and never contain the reason,
+the summary or message text. The reason and summary are stored in the
+conversation's `escalation_audit` records, which only the server reads.
+
+### Dietitian Dashboard (US57)
+
+US57 must read Support Chat only through these routes;
+`GET /support-chat-escalations` lists the dietitian's open escalations. It must
+not query `conversations` or their messages itself, show the whole conversation,
+or show anything the dietitian could not open here, including counts and
+resolved or closed escalations.
+
+### Deployment order
+
+Deploy the backend before the app. The earlier backend answers 400 to
+`support_chat_consent_version`, so clients of the new app could not turn sharing
+on. An older app works with the new backend, but its clients cannot agree to the
+new wording, so nothing can be escalated for them.
+
+### Known limitations
+
+- An escalation left open from before version 2 becomes readable to its dietitian
+  once the client agrees.
+- Clients can also read the reason of their latest escalation if staff wrote it
+  before clients could see it.
+- Staff can select only messages already loaded in the chat.
+- "Escalation history" shows a dietitian only the open escalation.
+- Opening the escalation list, an escalation's details or its history writes no
+  audit event; reading the chat does (`chat.read`).
+- A client message has one read receipt, shared by staff and dietitian.
+
+## Staff shift schedule (US56)
+
+Admins manage the schedule with `manage_staff_shifts`. No other role has it and
+no staff grant adds it. A shift gives no access to any client: client records
+still need the current care team and the client's consent.
+
+| Shift | Nepal time |
+|---|---|
+| `morning` | 7:00 AM – 3:00 PM |
+| `evening` | 3:00 PM – 10:00 PM |
+| `night` | 10:00 PM – 6:00 AM the next day |
+
+| Route | Purpose |
+|---|---|
+| `GET /admin/staff-shifts?from=&to=&staff_id=` | Scheduled shifts by start date, at most 31 days |
+| `POST /admin/staff-shifts` | Create: `staff_id`, `date`, `shift_type`, `request_id`, optional `confirm_second_shift` |
+| `PATCH /admin/staff-shifts/:id` | Edit: `staff_id`, `date`, `shift_type`, `revision`, optional `confirm_second_shift` |
+| `POST /admin/staff-shifts/:id/cancel` | Remove: `revision` |
+| `GET /staff/shifts?from=&to=` | Staff only, read-only team schedule, at most 31 days |
+
+- `staff_shifts/{id}` holds one person's shift. `date` is the Nepal date it
+  starts, and the server works out `starts_at` and `ends_at`.
+- `staff_shift_slots/{date}_{type}_{staffId}` stops the same person having the
+  same shift twice, also when two admins save at the same moment.
+- Only active staff accounts can be scheduled. A finished shift cannot be
+  created. From its start, a shift can no longer be edited or removed, and
+  neither can one the staff member has already checked in to (early check-in).
+- Shifts never overlap each other or an attendance exception for the same
+  person. A second shift on the same Nepal date needs `confirm_second_shift:
+  true`; without it the answer is 409 `second-shift-confirmation`. The shift
+  stores `second_shift`, and its audit event has status `second_shift_confirmed`.
+  An exception on that date is not a shift and needs no confirmation.
+- `staff_schedule_locks/{staffId}` is read and written by every change that adds
+  time to one person's schedule, so two admins cannot save overlapping time.
+- Removing a shift marks it `cancelled`; the record is kept.
+- Repeating a create with the same `request_id` saves one shift. An edit or
+  removal needs the current `revision`.
+- Conflicts are 409 with `shift-duplicate`, `shift-changed`, `shift-cancelled`,
+  `shift-started`, `shift-ended`, `second-shift-confirmation`, `shift-overlap`,
+  `attendance-started` or `request-conflict`. A missing shift is 404
+  `shift-not-found`.
+- In the app, admins use "Staff shifts" (`/admin/staff-shifts`), behind
+  `manage_staff_shifts`. It offers a change only while the server says
+  `can_change`, and picks staff from `GET /admin/users?role=staff`.
+- Changes write `staff_shift.created`, `.updated` and `.cancelled` audit events
+  with the admin, shift ID, revision and staff IDs.
+- Apps cannot read or write these collections directly (Firestore rules).
+- `GET /staff/shifts` needs `view_staff_dashboard`, which only staff have, so
+  staff gained no permission. Each shift has only `id`, `staff_name`, `is_own`,
+  `date`, `shift_type`, `starts_at` and `ends_at`. Removed shifts and people
+  without an active staff account are left out.
+- Both lists filter by the Nepal date a shift starts. To include a night shift
+  still running after midnight, ask from the day before.
+- 6:00–7:00 AM has no shift. An admin designates cover for it; the API has no
+  way to record that yet.
+
+## Staff attendance (US56)
+
+Staff record their own attendance with `record_own_attendance`; admins review
+everyone's with `review_staff_attendance`. Each permission belongs to one role
+only, and no optional staff grant adds the admin one. Attendance gives no access
+to any client. Every time is the database server's clock (the transaction's read
+time); a time sent by the app is refused.
+
+| Route | Who | Purpose |
+|---|---|---|
+| `GET /staff/attendance?from=&to=` | Staff | Own shifts, exceptions and attendance, at most 31 days, plus `open_attendance` |
+| `POST /staff/attendance/check-in` | Staff | `shift_id` or `exception_id` (own only) |
+| `POST /staff/attendance/:id/check-out` | Staff | Own open attendance, empty body |
+| `GET /admin/staff-attendance?from=&to=&staff_id=&state=` | Admin | Every scheduled shift and held exception in the range, with its attendance |
+| `GET /admin/staff-attendance/review` | Admin | Missing checkouts and extra hours awaiting a decision, at any date |
+| `GET /admin/staff-attendance/:id/history` | Admin | One record (`attendance`) with every change made to it (`history`, oldest first). Read-only |
+| `POST /admin/staff-attendance/:id/resolve-checkout` | Admin | `revision`, `staff_reason`, optional `internal_note`, and `finish_time` (with time zone) or `finish_unverified: true` |
+| `POST /admin/staff-attendance/:id/extra-hours` | Admin | `revision`, `decision` (`approve` or `reject`), `staff_reason` (required to reject), optional `internal_note` |
+| `GET /admin/attendance-exceptions?from=&to=&staff_id=` | Admin | Exceptions by start date |
+| `POST /admin/attendance-exceptions` | Admin | `staff_id`, `starts_at`, `ends_at` (with time zone), `staff_reason`, optional `internal_note`, `request_id` |
+| `POST /admin/attendance-exceptions/:id/revoke` | Admin | `revision` |
+
+Rules:
+
+- Check-in is allowed from 30 minutes before the scheduled start until the
+  scheduled end, for the person's own scheduled shift or approved exception
+  only. Someone else's is 404. Without either, nobody can check in.
+- Arrival: before the start is `early`; from the start through 10:00 after it
+  `on_time`; later `late` (with `late_seconds`). Times count in whole seconds.
+- One open attendance per person (`staff_attendance_open/{staffId}`): a second
+  check-in, also for a back-to-back shift, is 409 `attendance-open` until the
+  first is checked out or resolved by an admin.
+- Staff check out themselves until four hours after the scheduled end. After
+  that the record is a missing checkout (`state: missing_checkout`, worked out
+  when read; there is no background job) and only an admin can settle it. No
+  checkout time is ever filled in by itself.
+- Figures, in seconds: `scheduled`, `actual`, `early` (before the start),
+  `within_shift`, `extra` (after the scheduled end), `late` and `left_early`.
+  early + within + extra = actual. Early time never counts as extra.
+- Every second of `extra` creates a pending extra-hours request
+  (`extra_hours.status: pending`). An admin approves or rejects the whole
+  amount; nothing is approved automatically.
+- Resolving a missing checkout: either a verified finish time (after check-in,
+  not in the future and not more than four hours after the scheduled end), or
+  "could not be verified", which stores no time and counts no hours. A reason is
+  always required. An admin may correct their own entry later; a staff
+  check-out is never changed. Each correction cancels any extra-hours decision,
+  and the new extra time waits again.
+- `staff_attendance/{id}/history/{revision}` keeps every step (check-in,
+  check-out, resolution, correction, decision) with the values it replaced, who
+  made it (ID, name and role) and both reasons. Check-in times are never changed.
+  Only admins can read it, one record at a time.
+- Attendance IDs are `shift_<shiftId>` or `exception_<exceptionId>`, so the two
+  sources never collide, and a repeated check-in or check-out returns the saved
+  record.
+- Exceptions (`staff_attendance_exceptions/{id}`) are approved before the work:
+  for one active staff member, at most 12 hours, ending in the future and
+  starting within 31 days, never overlapping their shifts or other exceptions.
+  The same check-in, lateness, check-out, missing-checkout and extra-hours rules
+  apply, measured from the exception's own times. An exception allows one
+  check-in (`used`) and can be revoked only before that.
+- Staff never see another person's attendance or staff IDs. Admin answers add
+  staff names, decisions and notes.
+- Two reasons, each up to 500 characters: `staff_reason` is shown to the staff
+  member it concerns (on `extra_hours`, `resolution` and, for their own
+  exception, the list item); `internal_note` is in admin answers only. Staff see
+  what was decided and when, but not which admin decided.
+- Records saved before the two were separated have one `reason`. It stays
+  admin-only: staff get `staff_reason: null` and admins get it as
+  `internal_note`. Those records are not rewritten. A request that still sends
+  `reason` is refused (400), because its visibility would be unclear.
+- The admin's name is saved with each decision (`decided_by_name`, `by_name`,
+  `created_by_name`, `revoked_by_name`, `actor_name`), so a later rename does not
+  change it. Older decisions use the account's current name, or null.
+- Conflicts are 409: `check-in-not-open`, `check-in-closed`, `shift-cancelled`,
+  `exception-unavailable`, `attendance-open`, `attendance-closed`,
+  `check-out-closed`, `checkout-not-missing`, `attendance-changed`,
+  `extra-hours-not-pending`, `attendance-exception-overlap`, `exception-used`,
+  `exception-changed`, `request-conflict`. Missing records are 404
+  `attendance-not-found`, `shift-not-found` or `exception-not-found`.
+- Audit events (identifiers, revision, staff ID and an outcome status; never
+  reasons): `attendance.checked_in` (arrival), `.checked_out`,
+  `.checkout_resolved` (`finish_verified` or `finish_unverified`),
+  `.extra_hours_approved`, `.extra_hours_rejected`,
+  `attendance_exception.created`, `.revoked`.
+- Apps cannot read or write these collections directly (the Firestore rules
+  deny everything not listed).
+
 ## Verification
 
 * `flutter analyze --no-pub`: clean.

@@ -102,6 +102,9 @@ Dietitian roles do not receive an implicit bypass to client notifications.
 
 - `GET /privacy/preferences`
 - `PATCH /privacy/preferences` with `{ "share_nutrition_records": true }`
+- `PATCH /privacy/preferences` with
+  `{ "share_support_chat": true, "support_chat_consent_version": 2 }` to share
+  Support Chat (see "Support Chat consent version" below)
 
 Only the authenticated Client can read or update their own preference; the
 server derives the client ID from the verified token. Preferences are stored in
@@ -406,23 +409,37 @@ See [free demo](../docs/free-demo.md). No gateway or paid Functions deployment i
 ## US8 privacy and consent
 
 - After Firebase verifies their email, clients complete the privacy step before
-  continuing. The default app writes its own `privacy_acceptances/{uid}` record.
-  The current policy is version 2 and covers the explicitly assigned FitNEP
+  continuing. Only the backend reads and writes `privacy_acceptances/{uid}`;
+  Firestore rules deny all direct access to it. With the hosted API configured,
+  the app calls `POST /auth/privacy` (`src/hosted_auth.ts`); without it, the
+  `registrationPrivacy` callable (`src/registration_privacy.ts`). Both use the
+  same checks and storage (`src/privacy_policy_acceptance.ts`). Builds that use
+  the Firebase emulators skip this step.
+- Both take the signed-in account's own `uid` (any other is refused) and an
+  `action`: `status` reports whether the current policy is accepted, `accept`
+  records it. A client needs a verified email. Staff, dietitian and admin
+  accounts need no acceptance and get `accepted: true`.
+- `accept` needs `privacy_policy_accepted: true` and
+  `privacy_policy_version: "2"`. The app's form also sends `terms_accepted: true`,
+  `terms_version: "1"` and `guardian_consent_confirmed: false`, all required when
+  no `age` is sent. An `age` must be 1–120, and under 18 needs
+  `guardian_consent_confirmed: true`. The server sets the timestamps. Accepting
+  again changes nothing while the current version is accepted. If a date of birth
+  saved later shows that the client is under 18, the backend requires the guardian
+  confirmation and adds it to this record.
+- The current policy is version 2 and covers the explicitly assigned FitNEP
   team. Version 1 acceptance must be renewed before team access is granted.
-  Firestore rules validate the entered age, server timestamp and guardian
-  confirmation for minors. The optional `registrationPrivacy` callable writes
-  the same age and consent fields. Returning clients with current acceptance
-  continue directly. Keep the Flutter, Firestore rules and backend policy
-  versions in sync.
-  The consent rules and optional callable require a verified email.
+  Returning clients with current acceptance continue directly. Keep
+  `privacyPolicyVersion` the same in the app
+  (`lib/model/shared/privacy_policy.dart`) and the backend
+  (`src/privacy_policy_acceptance.ts`); Firestore rules hold no policy version.
+  It is separate from `support_chat_consent_version` below.
 - `GET /privacy/preferences` returns the client's current choices.
   `PATCH /privacy/preferences` accepts individual boolean fields
-  `share_nutrition_records`, `share_meal_photos`, `share_progress_photos`,
-  and `share_activity_data`. Missing values in older accounts default to false.
-  The Flutter screen also reads and updates this same document directly.
-  Firestore rules limit the screen to a verified user who has accepted the
-  current policy and owns the document. Newly registered clients can manage
-  their choices while they wait for their client role to be assigned.
+  `share_nutrition_records`, `share_meal_adherence`, `share_meal_photos`,
+  `share_progress_photos`, `share_activity_data` and `share_support_chat`.
+  Missing values in older accounts default to false. The Flutter screen uses
+  this API; Firestore rules deny direct access to the document.
 - The private record API is `/clients/:clientId/records/:category`. The
   categories are `nutrition-records`, `meal-photos`, `progress-photos`, and
   `activity-data`. GET lists up to 50 records and accepts the returned
@@ -439,6 +456,45 @@ See [free demo](../docs/free-demo.md). No gateway or paid Functions deployment i
   must both permit internal access. Clients keep owner access after withdrawal.
   The [Day 2 handoff](../docs/sprint2-day2.md) describes the shared reader,
   private-file and future resource contracts and remaining hosted proof.
+
+### Support Chat consent version
+
+`support_chat_consent_version` records which consent wording the client agreed to
+when they turned on `share_support_chat`. The wording in force is version **2**
+(`supportChatConsentVersion` in `src/privacy_preferences_repository.ts`; the app
+keeps the same number in `lib/model/shared/support_chat_text.dart`). It tells
+clients what their assigned dietitian sees when staff escalate a concern; the
+earlier wording said that dietitians do not read the chat.
+
+`GET` and `PATCH /privacy/preferences` return the stored version, or `null` when
+sharing is off or was given before versions existed.
+
+| `PATCH` body | Result |
+| --- | --- |
+| `share_support_chat: true` and `support_chat_consent_version: 2` | Sharing is on under the current wording. Also used to agree again while sharing is already on. |
+| `share_support_chat: true` alone (older app versions) | Turns sharing on for assigned support staff only; the version stays `null`. If sharing was already on, nothing changes. |
+| `share_support_chat: false` | Withdraws consent and clears the version. |
+| Any other version, or a version without `share_support_chat: true` | `400`; nothing is saved. |
+
+Before a dietitian can open escalated content, the server checks on every request
+that sharing is on and the stored version equals the current one, besides the
+current assignment, privacy policy acceptance and an open escalation to them.
+
+- **Outdated or missing version:** the dietitian gets `403`, and staff who
+  escalate get `409` `escalation-consent-required`. Assigned support staff keep
+  their chat access while sharing is on. The client's `GET /support-chat/:clientId`
+  carries `consent_update_required: true`, so the app can ask them to agree again.
+- **Withdrawn consent:** support staff and the dietitian lose access at once, and
+  an open escalation is closed in the same transaction. The client keeps and can
+  read their chat history but cannot send. Agreeing again does not reopen the
+  escalation; staff must create a new one.
+
+Each change to this choice or its version writes one `privacy.updated` audit
+event, which names the version while the client agrees to one. Raise the number
+in both files whenever the wording changes what is shared or with whom, and
+deploy the backend before the app: a backend that does not accept the version the
+app sends answers `400`. Full rules: `docs/rbac.md`, "Support Chat escalation to
+the dietitian".
 
 ## US7 staff accounts
 
