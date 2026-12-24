@@ -22,6 +22,7 @@ const resources: Partial<Record<Permission, string>> = {
 };
 const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/staff\/client-flags$/, "view_staff_dashboard"],
+  ["GET", /^\/staff\/meal-photo-reviews$/, "view_staff_dashboard"],
   ["GET", /^\/session$/, "view_dashboard"],
   ["POST", /^\/authorization\/check$/, "view_dashboard"],
   ["POST", /^\/auth\/staff\/change-temporary-password$/, "edit_own_profile"],
@@ -87,6 +88,9 @@ const endpoints: [string, RegExp, Permission][] = [
   ["POST", /^\/clients\/([^/]+)\/diet-plans$/, "manage_diet_plans"],
   ["PATCH", /^\/clients\/([^/]+)\/diet-plans\/([^/]+)$/, "view_own_diet_plans"],
   ["GET", /^\/clients\/([^/]+)\/records\/[^/]+(?:\/([^/]+)(?:\/photo)?)?$/, "view_client_records"],
+  ["GET", /^\/clients\/([^/]+)\/records\/meal-photos\/([^/]+)\/review$/, "view_client_records"],
+  ["PUT", /^\/clients\/([^/]+)\/records\/meal-photos\/([^/]+)\/review$/, "view_staff_dashboard"],
+  ["GET", /^\/clients\/([^/]+)\/meal-photo-feedback$/, "view_own_client_records"],
   ["GET", /^\/admin\/client-assignments\/dietitian-counts$/, "manage_client_assignments"],
   ["GET", /^\/admin\/client-assignments\/([^/]+)\/eligibility$/, "manage_client_assignments"],
   ["PUT", /^\/admin\/client-assignments\/([^/]+)$/, "manage_client_assignments"],

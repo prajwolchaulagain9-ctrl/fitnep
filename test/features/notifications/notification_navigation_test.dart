@@ -71,6 +71,24 @@ void main() {
     );
   });
 
+  test('opens the original reviewed photo in the client account', () {
+    final alert = _notification(
+      type: NotificationType.mealPhotoFeedback,
+      referenceId: 'reviewed-photo',
+    );
+    expect(
+      NotificationNavigationTarget.fromNotification(
+        alert,
+        isClient: true,
+      ).location,
+      '/client/meals/photos/reviewed-photo',
+    );
+    expect(
+      () => NotificationNavigationTarget.fromNotification(alert),
+      throwsA(isA<NotificationNavigationException>()),
+    );
+  });
+
   test("Given an unsupported notification type, when it opens, then it is still rejected", () {
     expect(
       () => NotificationNavigationTarget.fromNotification(

@@ -47,6 +47,7 @@ class StaffChatThreadPage extends StatelessWidget {
       onOpenPhoto: (recordId) => context.pushNamed<void>(
         AppRoutes.assignedClientMealPhotoPreviewName,
         pathParameters: {'id': clientId, 'photoId': recordId},
+        queryParameters: {AppRoutes.fromSupportChatQuery: '1'},
       ),
     );
   }

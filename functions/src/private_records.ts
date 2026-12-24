@@ -1,6 +1,7 @@
 import { AuthenticatedUser } from "./domain";
 import type { Transaction } from "firebase-admin/firestore";
 import type { HealthReadTarget } from "./audited_health_reads";
+import type { ScheduledMealIdentity } from "./client_daily_meals";
 
 export const recordSharingChoices = {
   "nutrition-records": "shareNutritionRecords",
@@ -13,6 +14,27 @@ export type RecordCategory = keyof typeof recordSharingChoices;
 export type RecordDetails = Record<string, string | number>;
 export type PrivateRecord = { id: string; recorded_at: string; details: RecordDetails };
 export type PrivatePhoto = { bytes: Buffer; contentType: string };
+export type MealPhotoReviewStatus = "pending" | "reviewed";
+export type MealPhotoRating = "on_track" | "needs_improvement";
+export type MealPhotoFeedback = {
+  rating: MealPhotoRating;
+  comment: string;
+  author_name: string;
+  reviewed_at: string;
+};
+export type MealPhotoReview = {
+  client_id: string;
+  photo_id: string;
+  recorded_at: string;
+  meal: ScheduledMealIdentity | null;
+  status: MealPhotoReviewStatus;
+  feedback?: MealPhotoFeedback;
+};
+export type MealPhotoReviewQueue = {
+  reviews: MealPhotoReview[];
+  clients: { id: string; name: string }[];
+  next_cursor: string | null;
+};
 export type PhotoUpload = { uploadId: string; contentType: string };
 export type ScheduledMealPhotoUpload = PhotoUpload & { meal: Record<string, unknown> };
 
@@ -32,6 +54,30 @@ export interface PrivateRecordsStore {
   collectScheduledMealPhoto(actor: AuthenticatedUser, clientId: string,
     body: unknown, upload: ScheduledMealPhotoUpload): Promise<PrivateRecord>;
   readPhoto(actor: AuthenticatedUser, clientId: string, category: RecordCategory, id: string, correlationId?: string): Promise<PrivatePhoto>;
+  readMealPhotoReview(actor: AuthenticatedUser, clientId: string, photoId: string,
+    correlationId?: string): Promise<MealPhotoReview>;
+  submitMealPhotoReview(actor: AuthenticatedUser, clientId: string, photoId: string,
+    input: unknown, correlationId?: string): Promise<MealPhotoReview>;
+  listOwnMealPhotoFeedback(actor: AuthenticatedUser, clientId: string, query: Record<string, unknown>,
+    correlationId?: string): Promise<MealPhotoReview[]>;
+  listMealPhotoReviewQueue(actor: AuthenticatedUser, query: Record<string, unknown>,
+    correlationId?: string): Promise<MealPhotoReviewQueue>;
+}
+
+export function isMealPhotoRating(value: unknown): value is MealPhotoRating {
+  return value === "on_track" || value === "needs_improvement";
+}
+
+export function parseMealPhotoFeedback(input: unknown) {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    throw new PrivateRecordsError(400, "Enter a rating and a short comment.");
+  }
+  const { rating, comment, ...extra } = input as Record<string, unknown>;
+  if (!isMealPhotoRating(rating) || typeof comment !== "string" || !comment.trim() ||
+      comment.trim().length > 500 || Object.keys(extra).length !== 0) {
+    throw new PrivateRecordsError(400, "Select a rating and enter a comment of up to 500 characters.");
+  }
+  return { rating, comment: comment.trim() };
 }
 
 export function parseRecordCategory(value: string | undefined): RecordCategory {

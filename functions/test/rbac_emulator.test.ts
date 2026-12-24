@@ -1292,6 +1292,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       media.post(path).set(bearer(uid)).set("X-FitNep-Scheduled-Meal", metadata).set("X-FitNep-Upload-Id", key);
     const records = db.collection("client_records/client/meal-photos");
     const pending = db.collection("private_photo_uploads");
+    const reviews = db.collection("client_records/client/meal-photo-reviews");
     const assets = new Map<string, Buffer>();
     let withdrawConsent = false;
     let deactivateOwner = false;
@@ -1347,6 +1348,16 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(hosted.get("photo_storage"), "cloudinary");
     assert.equal(hosted.get("photo"), undefined);
     assert.deepEqual(assets.get(storedPrivately.id), png);
+    for (const photo of [storedLocally, storedPrivately]) {
+      const review = await reviews.doc(photo.id).get();
+      assert.deepEqual(review.data(), {
+        client_id: "client", photo_id: photo.id, recorded_at: Timestamp.fromDate(new Date(photo.recorded_at)),
+        meal, status: "pending",
+      });
+    }
+
+    await upload(media).type("png").send(png).expect(201);
+    assert.equal((await reviews.get()).size, 2);
 
     withdrawConsent = true;
     denied(await upload(media, "client", JSON.stringify(meal), "scheduled-photo-revoked-1")
@@ -1357,12 +1368,14 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await staged.ref.update({ retry_at: Timestamp.fromMillis(Date.now() - 1000) });
     await deps.privateRecordsStore.recoverPhotoUploads();
     assert.equal((await records.doc(staged.id).get()).exists, false);
+    assert.equal((await reviews.doc(staged.id).get()).exists, false);
 
     withdrawConsent = false;
     deactivateOwner = true;
     await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
     denied(await upload(media, "client", JSON.stringify(meal), "scheduled-photo-inactive-1").type("png").send(png));
     assert.equal((await records.get()).size, 2);
+    assert.equal((await reviews.get()).size, 2);
   });
   it("keeps Support Chat consent off by default, independent and audited once per actual change", async () => {
     const path = "/privacy/preferences";
@@ -1589,6 +1602,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await records.doc(legacy.id).update({ "details.plan_id": meal.plan_id });
     const detail = `${path}/${uploaded.id}`;
     const preview = `${detail}/photo`;
+    const reviewPath = `${detail}/review`;
     const get = (url: string, uid: string) => media.get(url).set(bearer(uid));
 
     for (const uid of ["client", "staff"]) {
@@ -1601,13 +1615,29 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       assert.deepEqual(photo.body, png);
       assert.equal(photo.headers.location, undefined);
     }
+    const review = { client_id: "client", photo_id: uploaded.id, recorded_at: uploaded.recorded_at, meal, status: "pending" };
+    assert.deepEqual((await get(reviewPath, "staff").expect("Cache-Control", "no-store").expect(200)).body.data.review, review);
+    const reviews = db.collection("client_records/client/meal-photo-reviews");
+
+    // Support photos that predate the review records without creating a record on read.
+    await reviews.doc(uploaded.id).delete();
+    assert.deepEqual((await get(reviewPath, "staff").expect(200)).body.data.review, review);
+    assert.equal((await reviews.doc(uploaded.id).get()).exists, false);
+    const legacyReview = await get(`${path}/${legacy.id}/review`, "staff").expect(200);
+    assert.equal(legacyReview.body.data.review.meal, null);
+    assert.equal(legacyReview.body.data.review.status, "pending");
+    await get(`${path}/missing/review`, "staff").expect(404);
+    denied(await get(reviewPath, "client"));
+    const firestoreReview = `http://${dbHost}/v1/projects/${project}/databases/(default)/documents/${reviews.doc(legacy.id).path}`;
+    assert.equal((await fetch(firestoreReview, { headers: bearer("staff") })).status, 403);
+
     // Neither the assigned dietitian nor an admin on the team can list, open or preview them.
     for (const uid of ["other", "dietitian", "ceo"]) {
-      for (const url of [path, detail, preview]) denied(await get(url, uid));
+      for (const url of [path, detail, preview, reviewPath]) denied(await get(url, uid));
     }
     assert.equal(downloads, 2);
     await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
-    for (const url of [path, detail, preview]) denied(await get(url, "staff"));
+    for (const url of [path, detail, preview, reviewPath]) denied(await get(url, "staff"));
     assert.equal(downloads, 2);
     await get(preview, "client").expect(200);
     assert.equal(downloads, 3);
@@ -1616,7 +1646,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
     await media.put(assignment).set(bearer("ceo"))
       .send({ dietitian_id: "dietitian", staff_ids: [] }).expect(200);
-    for (const url of [path, detail, preview]) {
+    for (const url of [path, detail, preview, reviewPath]) {
       denied(await get(url, "dietitian"));
       denied(await get(url, "staff"));
     }
@@ -1626,7 +1656,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const replacement = await extraDietitian("replacement-photo-dietitian");
     await media.put(assignment).set(bearer("ceo"))
       .send({ dietitian_id: "replacement-photo-dietitian", staff_ids: ["staff"] }).expect(200);
-    for (const url of [path, detail, preview]) {
+    for (const url of [path, detail, preview, reviewPath]) {
       denied(await media.get(url).set("Authorization", "Bearer " + replacement));
     }
     const current = await get(detail, "staff").expect(200);
@@ -1637,6 +1667,136 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     denied(await get(preview, "staff").expect("Content-Type", /json/));
     assert.equal(downloads, 5);
   });
+  it("pages the staff meal photo review queue across authorized clients and applies its filters", async () => {
+    const queue = "/staff/meal-photo-reviews";
+    const setTeam = (clientId: string, staff: string[]) => request(api).put(`/admin/clients/${clientId}/assignment`)
+      .set(bearer("ceo")).send({ dietitian_id: "dietitian", staff_ids: staff }).expect(200);
+    const consent = (clientId: string, enabled: boolean) => request(api).patch("/privacy/preferences")
+      .set(bearer(clientId)).send({ share_meal_photos: enabled }).expect(200);
+    const get = (query: Record<string, string> = {}) => request(api).get(queue).set(bearer("staff")).query(query);
+    await Promise.all([setTeam("client", ["staff"]), setTeam("other", ["staff"])]);
+    await Promise.all([consent("client", true), consent("other", true)]);
+    const recorded_at = Timestamp.fromMillis(Date.parse("2026-12-22T18:20:00Z"));
+    const batch = db.batch();
+    for (const clientId of ["client", "other"]) {
+      for (let i = 0; i < 14; i++) {
+        const photoId = `photo-${String(i).padStart(2, "0")}`;
+        // Equal timestamps and repeated IDs deliberately straddle the global page boundary.
+        batch.set(db.doc(`client_records/${clientId}/meal-photos/${photoId}`), {
+          recorded_at, details: { content_type: "image/png", storage_secret: "do not return" },
+        });
+      }
+    }
+    batch.set(db.doc("client_records/other/meal-photo-reviews/photo-01"), { status: "reviewed" });
+    batch.set(db.doc("client_records/client/meal-photos/earlier"), {
+      recorded_at: Timestamp.fromMillis(Date.parse("2026-12-22T18:10:00Z")),
+      details: { content_type: "image/png", plan_id: "first-plan", plan_version: 1,
+        scheduled_date: "2026-12-22", meal_key: "slot-breakfast" },
+    });
+    await batch.commit();
+
+    for (const uid of ["client", "dietitian", "ceo"]) denied(await request(api).get(queue).set(bearer(uid)));
+    await request(api).get(queue).expect(401);
+    await get({ status: "open" }).expect(400);
+    await get({ date: "2026-02-30" }).expect(400);
+    await get({ after: "broken" }).expect(400);
+
+    const owners = (rows: { client_id: string; photo_id: string }[]) =>
+      rows.map(row => `${row.client_id}/${row.photo_id}`);
+    const first = (await get().expect("Cache-Control", "no-store").expect(200)).body.data;
+    assert.equal(first.reviews.length, 25);
+    assert.equal(first.reviews[0].photo_id, "earlier");
+    assert.equal(first.reviews[0].meal.meal_key, "slot-breakfast");
+    assert(first.next_cursor);
+    const second = (await get({ after: first.next_cursor }).expect(200)).body.data;
+    assert.equal(second.next_cursor, null);
+    assert.equal(new Set([...owners(first.reviews), ...owners(second.reviews)]).size, 29);
+    assert.deepEqual(owners(second.reviews), ["client/photo-12", "other/photo-12", "client/photo-13", "other/photo-13"]);
+    assert(!JSON.stringify(first).includes("storage_secret"));
+
+    const reviewed = (await get({ status: "reviewed", client_id: "other", date: "2026-12-23" }).expect(200)).body.data;
+    assert.deepEqual(owners(reviewed.reviews), ["other/photo-01"]);
+    const pending = (await get({ status: "pending", client_id: "other", date: "2026-12-23" }).expect(200)).body.data;
+    assert.equal(pending.reviews.length, 13);
+    const earlier = (await get({ date: "2026-12-22" }).expect(200)).body.data;
+    assert.deepEqual(owners(earlier.reviews), ["client/earlier"]);
+
+    await consent("other", false);
+    let updated = (await get().expect(200)).body.data;
+    assert.deepEqual(updated.clients.map((client: { id: string }) => client.id), ["client"]);
+    assert(updated.reviews.every((review: { client_id: string }) => review.client_id === "client"));
+    await setTeam("client", []);
+    updated = (await get().expect(200)).body.data;
+    assert.deepEqual(updated, { reviews: [], clients: [], next_cursor: null });
+  });
+
+  it("publishes staff meal photo feedback once and keeps it linked to the owner's scheduled meal", async () => {
+    const photoId = "feedback-photo";
+    const record = `/clients/client/records/meal-photos/${photoId}/review`;
+    const feedback = "/clients/client/meal-photo-feedback";
+    const assign = (staff: string[]) => request(api).put("/admin/clients/client/assignment")
+      .set(bearer("ceo")).send({ dietitian_id: "dietitian", staff_ids: staff }).expect(200);
+    const sharing = (enabled: boolean) => request(api).patch("/privacy/preferences")
+      .set(bearer("client")).send({ share_meal_photos: enabled }).expect(200);
+    const comment = "Nice variety at lunch.";
+    const draft = { rating: "on_track", comment };
+    const send = (uid: string, body: unknown = draft) => request(api).put(record).set(bearer(uid)).send(body as object);
+    const meal = { plan_id: "original-plan", plan_version: 2, scheduled_date: "2026-12-22", meal_key: "slot-lunch" };
+    await assign(["staff"]);
+    await sharing(true);
+    await db.doc(`client_records/client/meal-photos/${photoId}`).set({
+      recorded_at: Timestamp.fromMillis(Date.parse("2026-12-22T18:20:00Z")),
+      details: { content_type: "image/png", ...meal },
+    });
+    for (const uid of ["client", "other", "dietitian", "ceo"]) denied(await send(uid));
+    for (const uid of ["staff", "other", "dietitian", "ceo"]) {
+      denied(await request(api).get(feedback).set(bearer(uid)).query({ photo_id: photoId }));
+    }
+    await send("staff", { ...draft, author_name: "Someone else" }).expect(400);
+    const before = (await request(api).get(record).set(bearer("staff")).expect(200)).body.data.review;
+    assert.equal(before.status, "pending");
+    const [first, retry] = await Promise.all([send("staff").expect(200), send("staff").expect(200)]);
+    const result = first.body.data.review;
+    assert.deepEqual(retry.body.data.review, result);
+    assert.equal(result.status, "reviewed");
+    assert.deepEqual(result.meal, meal);
+    assert.equal(result.feedback.comment, comment);
+    assert.equal(result.feedback.rating, "on_track");
+    assert(result.feedback.author_name);
+    assert(result.feedback.reviewed_at);
+    assert(!Object.hasOwn(result.feedback, "author_id"));
+    await send("staff", { ...draft, comment: "Different feedback." }).expect(409);
+
+    const only = (await request(api).get(feedback).set(bearer("client")).query({ photo_id: photoId })
+      .expect("Cache-Control", "no-store").expect(200)).body.data.reviews;
+    assert.deepEqual(only, [result]);
+    const onDay = (await request(api).get(feedback).set(bearer("client")).query({ date: meal.scheduled_date })
+      .expect(200)).body.data.reviews;
+    assert.deepEqual(onDay, [result]);
+    const anotherDay = (await request(api).get(feedback).set(bearer("client")).query({ date: "2026-12-23" })
+      .expect(200)).body.data.reviews;
+    assert.deepEqual(anotherDay, []);
+
+    const notifications = (await request(api).get("/notifications").set(bearer("client")).expect(200))
+      .body.data.notifications;
+    const notices = notifications.filter((notice: { type: string }) => notice.type === "meal_photo_feedback");
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0].reference_id, photoId);
+    assert(!JSON.stringify(notices).includes(comment));
+    const audits = await db.collection("audit_events").where("action", "==", "meal_photo.reviewed").get();
+    assert.equal(audits.size, 1);
+    assert(!JSON.stringify(audits.docs[0]!.data()).includes(comment));
+    await sharing(false);
+    denied(await send("staff"));
+    denied(await request(api).get(record).set(bearer("staff")));
+    await sharing(true);
+    await assign([]);
+    denied(await send("staff"));
+    const retained = (await request(api).get(feedback).set(bearer("client")).query({ photo_id: photoId })
+      .expect(200)).body.data.reviews;
+    assert.deepEqual(retained, [result]);
+  });
+
   it("pages meal photos without gaps and refuses everyone else on every photo URL form", async () => {
     await extraStaff("never-assigned");
     await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
