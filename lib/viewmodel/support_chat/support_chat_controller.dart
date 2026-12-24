@@ -2,9 +2,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../model/support_chat/staff_chat_summary.dart';
 import '../../model/support_chat/support_chat_attachment_draft.dart';
+import '../../model/support_chat/support_chat_escalation_audit.dart';
 import '../../model/support_chat/support_chat_message.dart';
+import '../../model/support_chat/staff_chat_summary.dart';
 import '../../repo/support_chat/support_chat_repository.dart';
 
 typedef SupportChatTarget = ({String clientId, String viewerId});
@@ -18,6 +19,11 @@ typedef SupportChatThread = ({
   bool canSend,
   bool loadingOlder,
   Object? olderError,
+
+  /// Escalation and resolution events for this conversation, in chronological
+  /// order. Historical events are preserved even when the current status
+  /// changes.
+  List<SupportChatEscalationAudit> systemEvents,
 });
 
 final supportChatControllerProvider = AsyncNotifierProvider.autoDispose
@@ -103,6 +109,14 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
       ];
       before = older.nextBefore;
     }
+
+    // Load escalation audit history for this conversation. Audit records are
+    // immutable and are never overwritten, so a single fetch is sufficient.
+    final auditRecords = await repository.escalationAudit(
+      _target.clientId,
+      viewerId: _target.viewerId,
+    );
+
     return (
       messages: messages,
       nextBefore: before,
@@ -110,6 +124,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
       canSend: canSend,
       loadingOlder: false,
       olderError: null,
+      systemEvents: auditRecords,
     );
   }
 
@@ -176,6 +191,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
         ...?page?.messages.where((message) => seen.add(message.id)),
         ...latest.messages,
       ],
+      systemEvents: latest.systemEvents,
       nextBefore: page == null ? cursor : page.nextBefore,
       visibilityRevision: latest.visibilityRevision,
       canSend: latest.canSend,
@@ -299,10 +315,12 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
   static SupportChatThread _with(
     SupportChatThread thread, {
     List<SupportChatMessage>? messages,
+    List<SupportChatEscalationAudit>? systemEvents,
     bool? canSend,
     bool? loadingOlder,
   }) => (
     messages: messages ?? thread.messages,
+    systemEvents: systemEvents ?? thread.systemEvents,
     nextBefore: thread.nextBefore,
     visibilityRevision: thread.visibilityRevision,
     canSend: canSend ?? thread.canSend,
