@@ -4,38 +4,35 @@ import 'package:fitnep/repo/nutrition/food_catalogue_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test(
-    'passes a Nepali search through and decodes the standard portion',
-    () async {
-      final api = _CatalogueApi({
-        'foods': [
-          {
-            'id': 'dahi-plain',
-            'name': 'Dahi (plain curd)',
-            'standard_portion_size': 100,
-            'standard_portion_unit': 'g',
-            'calories_kcal': 60,
-            'protein_g': 3.1,
-            'carbohydrates_g': 3,
-            'fat_g': 4,
-            'allergen_tags': ['milk'],
-            'is_custom': false,
-          },
-        ],
-      });
+  test("Given a Nepali search, when the food catalogue repository runs, then the search passes through and the standard portion is decoded", () async {
+    final api = _CatalogueApi({
+      'foods': [
+        {
+          'id': 'dahi-plain',
+          'name': 'Dahi (plain curd)',
+          'standard_portion_size': 100,
+          'standard_portion_unit': 'g',
+          'calories_kcal': 60,
+          'protein_g': 3.1,
+          'carbohydrates_g': 3,
+          'fat_g': 4,
+          'allergen_tags': ['milk'],
+          'is_custom': false,
+        },
+      ],
+    });
 
-      final results = await FoodCatalogueRepository(api).search('  दही  ');
+    final results = await FoodCatalogueRepository(api).search('  दही  ');
 
-      expect(api.lastQuery, {'search': 'दही'});
-      expect(results.single.id, 'dahi-plain');
-      expect(results.single.standardPortionSize, 100);
-      expect(results.single.standardPortionUnit, 'g');
-      expect(results.single.caloriesKcal, 60);
-      expect(results.single.allergenTags, ['milk']);
-    },
-  );
+    expect(api.lastQuery, {'search': 'दही'});
+    expect(results.single.id, 'dahi-plain');
+    expect(results.single.standardPortionSize, 100);
+    expect(results.single.standardPortionUnit, 'g');
+    expect(results.single.caloriesKcal, 60);
+    expect(results.single.allergenTags, ['milk']);
+  });
 
-  test('keeps no matches distinct from a malformed response', () async {
+  test("Given no matches or a malformed response, when the catalogue is searched, then no matches stay distinct from a malformed response", () async {
     final empty = FoodCatalogueRepository(_CatalogueApi({'foods': []}));
     final malformed = FoodCatalogueRepository(
       _CatalogueApi({
@@ -63,6 +60,7 @@ class _CatalogueApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     expect(path, 'food-catalogue');
     expect(method, 'GET');

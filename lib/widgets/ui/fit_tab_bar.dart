@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../view/theme/app_theme.dart';
 import '../../view/theme/app_tokens.dart';
 
 /// One destination in a [FitTabBar].
@@ -97,6 +98,9 @@ class _FitTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final selectedFill = dark ? colors.primaryContainer : colors.primary;
+    final selectedInk = AppTheme.selectedTabForeground(colors);
     return Expanded(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -108,10 +112,11 @@ class _FitTab extends StatelessWidget {
           child: TextButton(
             onPressed: onPressed,
             style: TextButton.styleFrom(
-              backgroundColor: selected ? colors.primaryContainer : null,
-              foregroundColor: selected
-                  ? colors.primary
-                  : colors.onSurfaceVariant,
+              backgroundColor: selected ? selectedFill : null,
+              foregroundColor: selected ? selectedInk : colors.onSurfaceVariant,
+              animationDuration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : AppMotion.fast,
               minimumSize: const Size(0, 56),
               padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
               shape: const RoundedRectangleBorder(

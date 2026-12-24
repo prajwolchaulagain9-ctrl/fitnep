@@ -123,167 +123,181 @@ Future<void> _close(WidgetTester tester, _Auth auth) async {
 }
 
 void main() {
-  testWidgets('signed-out users are redirected away from protected routes', (
-    tester,
-  ) async {
-    final auth = _Auth();
-    final container = await _open(tester, auth, MemorySessionPreferenceStore());
+  testWidgets(
+    "Given a signed-out user, when they open a protected route, then they are redirected away",
+    (tester) async {
+      final auth = _Auth();
+      final container = await _open(
+        tester,
+        auth,
+        MemorySessionPreferenceStore(),
+      );
 
-    container.read(appRouterProvider).go(AppRoutes.clientHome);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Welcome back'), findsOneWidget);
-    expect(find.text('Client Home'), findsNothing);
-    await _close(tester, auth);
-  });
-
-  testWidgets('Login opens the public privacy policy and returns to login', (
-    tester,
-  ) async {
-    final auth = _Auth();
-    final container = await _open(tester, auth, MemorySessionPreferenceStore());
-    final router = container.read(appRouterProvider);
-    router.goNamed(AppRoutes.login);
-    await tester.pumpAndSettle();
-
-    final policyLink = find.byKey(const Key('login_privacy_policy_button'));
-    await tester.ensureVisible(policyLink);
-    await tester.tap(policyLink);
-    await tester.pumpAndSettle();
-    expect(find.text('How FitNep handles your data'), findsOneWidget);
-    expect(auth.currentUser, isNull);
-
-    router.pop();
-    await tester.pumpAndSettle();
-    expect(find.text('Welcome back'), findsOneWidget);
-    await _close(tester, auth);
-  });
-
-  testWidgets('Firebase login reaches client home and logs out', (
-    tester,
-  ) async {
-    FlutterSecureStorage.setMockInitialValues({});
-    addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
-    SharedPreferences.setMockInitialValues({});
-    final auth = _Auth();
-    final preferences = MemorySessionPreferenceStore();
-    final container = await _open(tester, auth, preferences);
-
-    if (AppConfig.useFirebaseEmulators) {
-      await tester.tap(find.text('View welcome screen'));
+      container.read(appRouterProvider).go(AppRoutes.clientHome);
       await tester.pumpAndSettle();
-    }
 
-    await tester.tap(find.byKey(const Key('welcome_login_button')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byType(TextFormField).at(0),
-      ' client@example.com ',
-    );
-    await tester.enterText(find.byType(TextFormField).at(1), 'Password!12');
-    await tester.ensureVisible(find.byType(Checkbox));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(Checkbox));
-    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Log in'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Log in'));
-    await tester.pumpAndSettle();
+      expect(find.text('Welcome back'), findsOneWidget);
+      expect(find.text('Client Home'), findsNothing);
+      await _close(tester, auth);
+    },
+  );
 
-    expect(auth.email, 'client@example.com');
-    expect(auth.password, 'Password!12');
-    expect(preferences.rememberSession, isTrue);
-    expect(find.byType(ClientHomePage), findsOneWidget);
-    final cache = container.read(publishedDietPlanCacheProvider);
-    final load = cache.beginLoad();
-    await cache.finishLoad('client-1', load, {
-      'id': 'saved-plan',
-      'status': 'published',
-      'version': 1,
-    });
-    final signOut = find.byKey(ClientHomePage.signOutButtonKey);
-    expect(signOut.hitTestable(), findsOneWidget);
-    await tester.tap(signOut);
-    await tester.pumpAndSettle();
+  testWidgets(
+    "Given the Login page, when the user opens the public privacy policy and returns, then Login shows again",
+    (tester) async {
+      final auth = _Auth();
+      final container = await _open(
+        tester,
+        auth,
+        MemorySessionPreferenceStore(),
+      );
+      final router = container.read(appRouterProvider);
+      router.goNamed(AppRoutes.login);
+      await tester.pumpAndSettle();
 
-    // Sign-out asks first; cancelling keeps the session.
-    expect(find.text('Sign out?'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('sign_out_cancel')));
-    await tester.pumpAndSettle();
-    expect(auth.signOuts, 0);
-    expect(find.text('Sign out?'), findsNothing);
-    expect(find.byType(ClientHomePage), findsOneWidget);
-    expect((await cache.read('client-1'))?.plan.id, 'saved-plan');
+      final policyLink = find.byKey(const Key('login_privacy_policy_button'));
+      await tester.ensureVisible(policyLink);
+      await tester.tap(policyLink);
+      await tester.pumpAndSettle();
+      expect(find.text('How FitNep handles your data'), findsOneWidget);
+      expect(auth.currentUser, isNull);
 
-    await tester.tap(signOut);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('sign_out_confirm')));
-    await tester.pumpAndSettle();
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Welcome back'), findsOneWidget);
+      await _close(tester, auth);
+    },
+  );
 
-    expect(auth.signOuts, 1);
-    expect(preferences.rememberSession, isNull);
-    expect(await PublishedDietPlanCache().read('client-1'), isNull);
-    expect(find.text('Welcome back'), findsOneWidget);
-    await _close(tester, auth);
-  });
+  testWidgets(
+    "Given Firebase login, when the user logs in, then client home opens and the user can log out",
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+      SharedPreferences.setMockInitialValues({});
+      final auth = _Auth();
+      final preferences = MemorySessionPreferenceStore();
+      final container = await _open(tester, auth, preferences);
 
-  testWidgets('login failures are shown without exposing Firebase details', (
-    tester,
-  ) async {
-    final auth = _Auth()
-      ..signInError = FirebaseAuthException(code: 'invalid-credential');
-    await _open(tester, auth, MemorySessionPreferenceStore());
+      if (AppConfig.useFirebaseEmulators) {
+        await tester.tap(find.text('View welcome screen'));
+        await tester.pumpAndSettle();
+      }
 
-    await tester.tap(find.byKey(const Key('welcome_login_button')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byType(TextFormField).at(0),
-      'client@example.com',
-    );
-    await tester.enterText(find.byType(TextFormField).at(1), 'wrong');
-    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Log in'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Log in'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('welcome_login_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextFormField).at(0),
+        ' client@example.com ',
+      );
+      await tester.enterText(find.byType(TextFormField).at(1), 'Password!12');
+      await tester.ensureVisible(find.byType(Checkbox));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Log in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Log in'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('The email or password is incorrect.'), findsOneWidget);
-    expect(
-      tester
-          .widget<TextFormField>(find.byType(TextFormField).at(1))
-          .controller
-          ?.text,
-      isEmpty,
-    );
-    await _close(tester, auth);
-  });
+      expect(auth.email, 'client@example.com');
+      expect(auth.password, 'Password!12');
+      expect(preferences.rememberSession, isTrue);
+      expect(find.byType(ClientHomePage), findsOneWidget);
+      final cache = container.read(publishedDietPlanCacheProvider);
+      final load = cache.beginLoad();
+      await cache.finishLoad('client-1', load, {
+        'id': 'saved-plan',
+        'status': 'published',
+        'version': 1,
+      });
+      final signOut = find.byKey(ClientHomePage.signOutButtonKey);
+      expect(signOut.hitTestable(), findsOneWidget);
+      await tester.tap(signOut);
+      await tester.pumpAndSettle();
 
-  testWidgets('remembered sessions open client home on startup', (
-    tester,
-  ) async {
-    final auth = _Auth(user: _User());
-    await _open(
-      tester,
-      auth,
-      MemorySessionPreferenceStore(rememberSession: true),
-    );
+      // Sign-out asks first; cancelling keeps the session.
+      expect(find.text('Sign out?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sign_out_cancel')));
+      await tester.pumpAndSettle();
+      expect(auth.signOuts, 0);
+      expect(find.text('Sign out?'), findsNothing);
+      expect(find.byType(ClientHomePage), findsOneWidget);
+      expect((await cache.read('client-1'))?.plan.id, 'saved-plan');
 
-    expect(find.byType(ClientHomePage), findsOneWidget);
-    expect(auth.signOuts, 0);
-    await _close(tester, auth);
-  });
+      await tester.tap(signOut);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sign_out_confirm')));
+      await tester.pumpAndSettle();
 
-  testWidgets('unremembered sessions sign out before protected UI appears', (
-    tester,
-  ) async {
-    final auth = _Auth(user: _User());
-    await _open(
-      tester,
-      auth,
-      MemorySessionPreferenceStore(rememberSession: false),
-    );
+      expect(auth.signOuts, 1);
+      expect(preferences.rememberSession, isNull);
+      expect(await PublishedDietPlanCache().read('client-1'), isNull);
+      expect(find.text('Welcome back'), findsOneWidget);
+      await _close(tester, auth);
+    },
+  );
 
-    expect(find.text('App Under Development'), findsNothing);
-    expect(find.text('Learn about FitNep'), findsOneWidget);
-    expect(auth.signOuts, 1);
-    await _close(tester, auth);
-  });
+  testWidgets(
+    "Given a login failure, when it shows, then Firebase details are not exposed",
+    (tester) async {
+      final auth = _Auth()
+        ..signInError = FirebaseAuthException(code: 'invalid-credential');
+      await _open(tester, auth, MemorySessionPreferenceStore());
+
+      await tester.tap(find.byKey(const Key('welcome_login_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextFormField).at(0),
+        'client@example.com',
+      );
+      await tester.enterText(find.byType(TextFormField).at(1), 'wrong');
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Log in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Log in'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('The email or password is incorrect.'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextFormField>(find.byType(TextFormField).at(1))
+            .controller
+            ?.text,
+        isEmpty,
+      );
+      await _close(tester, auth);
+    },
+  );
+
+  testWidgets(
+    "Given a remembered session, when the app starts, then client home opens",
+    (tester) async {
+      final auth = _Auth(user: _User());
+      await _open(
+        tester,
+        auth,
+        MemorySessionPreferenceStore(rememberSession: true),
+      );
+
+      expect(find.byType(ClientHomePage), findsOneWidget);
+      expect(auth.signOuts, 0);
+      await _close(tester, auth);
+    },
+  );
+
+  testWidgets(
+    "Given an unremembered session, when the app starts, then it signs out before protected UI appears",
+    (tester) async {
+      final auth = _Auth(user: _User());
+      await _open(
+        tester,
+        auth,
+        MemorySessionPreferenceStore(rememberSession: false),
+      );
+
+      expect(find.text('App Under Development'), findsNothing);
+      expect(find.text('Learn about FitNep'), findsOneWidget);
+      expect(auth.signOuts, 1);
+      await _close(tester, auth);
+    },
+  );
 }

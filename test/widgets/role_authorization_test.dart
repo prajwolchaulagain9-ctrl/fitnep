@@ -1,6 +1,5 @@
 import '../support/empty_package_catalog.dart';
 
-import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/repo/packages/package_repository.dart';
 import 'package:fitnep/viewmodel/admin/package_management_controller.dart';
 
@@ -14,6 +13,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/repo/authentication/registration_privacy.dart';
+import 'package:fitnep/repo/follow_ups.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
@@ -207,6 +207,7 @@ class _Repository extends AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     requestedPaths.add(path);
     if (path == 'profile/me') {
@@ -455,6 +456,7 @@ Future<ProviderContainer> _open(
           return assignedIntake;
         }),
       offlineHostedSessionOverride,
+      followUpsProvider.overrideWith((ref, uid) async => const []),
       registrationAcceptedProvider.overrideWith((ref, uid) async => true),
       authenticationStateProvider.overrideWith(
         (ref) => Stream.value(_Identity()),
@@ -503,42 +505,46 @@ Future<void> _revealPlanAction(WidgetTester tester, Finder action) async {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
-  testWidgets('My profile opens saved health information without a package', (
-    tester,
-  ) async {
-    await _open(tester, _Repository(FitNepRole.client), AppRoutes.ownProfile);
-    expect(find.text('My profile'), findsOneWidget);
-    expect(find.text('Date of birth'), findsOneWidget);
-    expect(find.byKey(const ValueKey('height_cm')), findsNothing);
-    await tester.scrollUntilVisible(
-      find.text('Health information'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Health information'));
-    await tester.pumpAndSettle();
-    expect(find.text('Step 1 of 4'), findsOneWidget);
-    expect(find.text('175'), findsOneWidget);
-  });
-
-  testWidgets('the dashboard opens the intake form directly', (tester) async {
-    await _open(tester, _Repository(FitNepRole.client), AppRoutes.clientHome);
-    final intake = find.text('Health intake');
-    await tester.scrollUntilVisible(
-      intake.hitTestable(),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(intake);
-    await tester.pumpAndSettle();
-    expect(find.text('Step 1 of 4'), findsOneWidget);
-    expect(find.text('175'), findsOneWidget);
-  });
+  testWidgets(
+    "Given the My profile page, when it opens without a package, then saved health information opens",
+    (tester) async {
+      await _open(tester, _Repository(FitNepRole.client), AppRoutes.ownProfile);
+      expect(find.text('My profile'), findsOneWidget);
+      expect(find.text('Date of birth'), findsOneWidget);
+      expect(find.byKey(const ValueKey('height_cm')), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Health information'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Health information'));
+      await tester.pumpAndSettle();
+      expect(find.text('Step 1 of 4'), findsOneWidget);
+      expect(find.text('175'), findsOneWidget);
+    },
+  );
 
   testWidgets(
-    'staff audit grants govern navigation, filtering and revocation',
+    "Given the dashboard, when the user opens the intake form, then it opens directly",
+    (tester) async {
+      await _open(tester, _Repository(FitNepRole.client), AppRoutes.clientHome);
+      final intake = find.text('Health intake');
+      await tester.scrollUntilVisible(
+        intake.hitTestable(),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(intake);
+      await tester.pumpAndSettle();
+      expect(find.text('Step 1 of 4'), findsOneWidget);
+      expect(find.text('175'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given staff audit grants, when navigation, filtering, and revocation run, then the grants govern them",
     (tester) async {
       tester.view.physicalSize = const Size(360, 780);
       tester.view.devicePixelRatio = 1;
@@ -593,7 +599,7 @@ void main() {
     },
   );
 
-  test('every role has only its permitted menu items and valid canonical identifiers', () {
+  test("Given every role, when its menu shows, then it has only its permitted menu items and valid canonical identifiers", () {
     for (final role in FitNepRole.values) {
       final menu = menusForRole(role).map((item) => item.label).toSet();
       expect(menu.contains('Users and roles'), role == FitNepRole.admin);
@@ -616,7 +622,7 @@ void main() {
   });
   for (final role in FitNepRole.values) {
     testWidgets(
-      '${role.name} login opens its dashboard and rejects restricted navigation',
+      "Given ${role.name} login, when it succeeds, then its dashboard opens and restricted navigation is rejected",
       (tester) async {
         final repository = _Repository(role);
         final container = await _open(tester, repository, AppRoutes.dashboard);
@@ -652,61 +658,62 @@ void main() {
       },
     );
   }
-  testWidgets('assigned clients use server filters and load subsequent pages', (
-    tester,
-  ) async {
-    final repository = _Repository(FitNepRole.dietitian)
-      ..includeAssignedClients = true;
-    await _open(tester, repository, AppRoutes.assignedClients);
-    expect(find.text('Asha Sharma'), findsOneWidget);
-    expect(find.text('Package: Active'), findsOneWidget);
-    expect(find.text('Plan: No plan yet'), findsOneWidget);
-    expect(find.text('Intake: Submitted'), findsOneWidget);
-    expect(find.textContaining('Last activity:'), findsOneWidget);
-    await tester.tap(find.text('Load more'));
-    await tester.pumpAndSettle();
-    expect(repository.assignedQueries.last['after'], 'asha');
-    expect(find.text('Hari Sharma'), findsOneWidget);
-    expect(find.text('Load more'), findsNothing);
+  testWidgets(
+    "Given assigned clients, when the list loads, then it uses server filters and loads subsequent pages",
+    (tester) async {
+      final repository = _Repository(FitNepRole.dietitian)
+        ..includeAssignedClients = true;
+      await _open(tester, repository, AppRoutes.assignedClients);
+      expect(find.text('Asha Sharma'), findsOneWidget);
+      expect(find.text('Package: Active'), findsOneWidget);
+      expect(find.text('Plan: No plan yet'), findsOneWidget);
+      expect(find.text('Intake: Submitted'), findsOneWidget);
+      expect(find.textContaining('Last activity:'), findsOneWidget);
+      await tester.tap(find.text('Load more'));
+      await tester.pumpAndSettle();
+      expect(repository.assignedQueries.last['after'], 'asha');
+      expect(find.text('Hari Sharma'), findsOneWidget);
+      expect(find.text('Load more'), findsNothing);
 
-    await tester.enterText(find.byType(TextField), ' Sharma ');
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pumpAndSettle();
-    expect(repository.assignedQueries.last['search'], 'Sharma');
-    expect(repository.assignedQueries.last.containsKey('after'), false);
-    await tester.tap(find.text('Load more'));
-    await tester.pumpAndSettle();
-    expect(repository.assignedQueries.last, {
-      'limit': '20',
-      'search': 'Sharma',
-      'after': 'asha',
-    });
-    final filter = find.byType(DropdownButtonFormField<String>);
-    await tester.tap(filter);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Published').last);
-    await tester.pumpAndSettle();
-    expect(repository.assignedQueries.last, {
-      'limit': '20',
-      'search': 'Sharma',
-      'plan_status': 'published',
-    });
-    expect(find.text('Plan: Published'), findsOneWidget);
-    expect(find.text('Asha Sharma'), findsNothing);
+      await tester.enterText(find.byType(TextField), ' Sharma ');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(repository.assignedQueries.last['search'], 'Sharma');
+      expect(repository.assignedQueries.last.containsKey('after'), false);
+      await tester.tap(find.text('Load more'));
+      await tester.pumpAndSettle();
+      expect(repository.assignedQueries.last, {
+        'limit': '20',
+        'search': 'Sharma',
+        'after': 'asha',
+      });
+      final filter = find.byType(DropdownButtonFormField<String>);
+      await tester.tap(filter);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Published').last);
+      await tester.pumpAndSettle();
+      expect(repository.assignedQueries.last, {
+        'limit': '20',
+        'search': 'Sharma',
+        'plan_status': 'published',
+      });
+      expect(find.text('Plan: Published'), findsOneWidget);
+      expect(find.text('Asha Sharma'), findsNothing);
 
-    await tester.enterText(find.byType(TextField), 'No match');
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('No assigned clients match your search and filters.'),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      await tester.enterText(find.byType(TextField), 'No match');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No assigned clients match your search and filters.'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets(
-    'assigned clients refresh on resume and show an empty assignment',
+    "Given assigned clients, when the page resumes, then the list refreshes and shows an empty assignment",
     (tester) async {
       final repository = _Repository(FitNepRole.dietitian)
         ..includeAssignedClients = true;
@@ -731,7 +738,7 @@ void main() {
   );
 
   testWidgets(
-    'an admin client-list entry point remains guarded for every non-admin role',
+    "Given an admin client-list entry point, when a non-admin role tries it, then it remains guarded for every non-admin role",
     (tester) async {
       for (final role in [
         FitNepRole.client,
@@ -757,7 +764,7 @@ void main() {
     },
   );
   testWidgets(
-    'a live role change clears the forbidden page and redirects to the new dashboard',
+    "Given a live role change, when it happens, then the forbidden page clears and redirects to the new dashboard",
     (tester) async {
       final repository = _Repository(FitNepRole.admin);
       final container = await _open(tester, repository, AppRoutes.adminUsers);
@@ -780,7 +787,7 @@ void main() {
     },
   );
   testWidgets(
-    'admin role selection sends an authenticated backend operation after confirmation',
+    "Given admin role selection, when it is confirmed, then an authenticated backend operation is sent",
     (tester) async {
       final repository = _Repository(FitNepRole.admin);
       await _open(tester, repository, AppRoutes.adminUsers);
@@ -801,32 +808,33 @@ void main() {
     },
   );
 
-  testWidgets('cancelling a role change preserves the displayed server role', (
-    tester,
-  ) async {
-    final repository = _Repository(FitNepRole.admin);
-    await _open(tester, repository, AppRoutes.adminUsers);
-    final selector = find.byType(DropdownButtonFormField<FitNepRole>).last;
-    await tester.ensureVisible(selector);
-    await tester.tap(selector);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Staff').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(repository.updates, isEmpty);
-    expect(
-      tester
-          .state<FormFieldState<FitNepRole>>(
-            find.byType(DropdownButtonFormField<FitNepRole>).last,
-          )
-          .value,
-      FitNepRole.client,
-    );
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
   testWidgets(
-    'role changes close administrative dialogs and remove restricted content',
+    "Given an admin role change, when it is cancelled, then the displayed server role is preserved",
+    (tester) async {
+      final repository = _Repository(FitNepRole.admin);
+      await _open(tester, repository, AppRoutes.adminUsers);
+      final selector = find.byType(DropdownButtonFormField<FitNepRole>).last;
+      await tester.ensureVisible(selector);
+      await tester.tap(selector);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Staff').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(repository.updates, isEmpty);
+      expect(
+        tester
+            .state<FormFieldState<FitNepRole>>(
+              find.byType(DropdownButtonFormField<FitNepRole>).last,
+            )
+            .value,
+        FitNepRole.client,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    "Given a role change, when it happens, then administrative dialogs close and restricted content is removed",
     (tester) async {
       final repository = _Repository(FitNepRole.admin);
       final container = await _open(tester, repository, AppRoutes.adminUsers);
@@ -855,7 +863,7 @@ void main() {
     },
   );
   testWidgets(
-    'dietitian plans meals with intake context, copies days, and retries a private draft',
+    "Given a dietitian, when they plan meals with intake context, copy days, and retry a private draft, then each action works",
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1059,55 +1067,56 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
-  testWidgets('revising the current plan saves a draft, not a snapshot', (
-    tester,
-  ) async {
-    final repository = _Repository(FitNepRole.dietitian)
-      ..plans = [
-        {
-          'id': 'plan',
-          'title': 'Current meal plan',
-          'description': 'Current meal plan details.',
-          'status': 'published',
-          'version': 3,
-          'revision': 7,
-        },
-      ];
-    await _open(tester, repository, '/care/clients/client/records');
-    await tester.ensureVisible(find.text('Revise plan'));
-    await tester.tap(find.text('Revise plan'));
-    await tester.pumpAndSettle();
-    final reasonDialog = find.byKey(const Key('revision_reason_dialog'));
-    await tester.enterText(
-      find.descendant(of: reasonDialog, matching: find.byType(TextField)),
-      'Update the meal plan',
-    );
-    await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
-    await tester.pumpAndSettle();
-    expect(find.text('Revise diet plan'), findsOneWidget);
-    expect(
-      find.textContaining('Saved versions stay unchanged.'),
-      findsOneWidget,
-    );
-    expect(find.text('Current meal plan details.'), findsWidgets);
-    await tester.enterText(
-      find.byType(TextFormField).first,
-      'Revised meal plan',
-    );
-    await tester.tap(find.text('Save draft'));
-    await tester.pumpAndSettle();
-    expect(repository.updates.single, {
-      'title': 'Revised meal plan',
-      'description': 'Current meal plan details.',
-      'food_ids': [],
-      'meal_days': List.generate(15, (_) => {'meals': []}),
-      'draft': true,
-      'revision': 7,
-      'revision_reason': 'Update the meal plan',
-    });
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  testWidgets(
+    "Given the current plan, when the dietitian revises it, then a draft is saved, not a snapshot",
+    (tester) async {
+      final repository = _Repository(FitNepRole.dietitian)
+        ..plans = [
+          {
+            'id': 'plan',
+            'title': 'Current meal plan',
+            'description': 'Current meal plan details.',
+            'status': 'published',
+            'version': 3,
+            'revision': 7,
+          },
+        ];
+      await _open(tester, repository, '/care/clients/client/records');
+      await tester.ensureVisible(find.text('Revise plan'));
+      await tester.tap(find.text('Revise plan'));
+      await tester.pumpAndSettle();
+      final reasonDialog = find.byKey(const Key('revision_reason_dialog'));
+      await tester.enterText(
+        find.descendant(of: reasonDialog, matching: find.byType(TextField)),
+        'Update the meal plan',
+      );
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Revise diet plan'), findsOneWidget);
+      expect(
+        find.textContaining('Saved versions stay unchanged.'),
+        findsOneWidget,
+      );
+      expect(find.text('Current meal plan details.'), findsWidgets);
+      await tester.enterText(
+        find.byType(TextFormField).first,
+        'Revised meal plan',
+      );
+      await tester.tap(find.text('Save draft'));
+      await tester.pumpAndSettle();
+      expect(repository.updates.single, {
+        'title': 'Revised meal plan',
+        'description': 'Current meal plan details.',
+        'food_ids': [],
+        'meal_days': List.generate(15, (_) => {'meals': []}),
+        'draft': true,
+        'revision': 7,
+        'revision_reason': 'Update the meal plan',
+      });
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
   for (final (layout, content, hasNote)
       in <(String, Map<String, dynamic>, bool)>[
         ('catalogue', {}, true),
@@ -1136,83 +1145,85 @@ void main() {
         ),
         ('unreturned', {}, false),
       ]) {
-    testWidgets('$layout plan editor shows the correction note: $hasNote', (
-      tester,
-    ) async {
-      const note = 'Add a snack on day 2.';
-      final repository = _Repository(FitNepRole.dietitian)
-        ..plans = [
-          {
-            'id': 'plan',
-            'title': 'Weekly plan',
-            'description': 'Lunch plan',
-            'status': 'draft',
-            'version': 1,
-            'revision': 1,
-            'return_reason': hasNote ? note : null,
-            if (hasNote) 'revision_reason': 'An earlier revision reason',
-            ...content,
-          },
-        ];
-      await _open(
-        tester,
-        repository,
-        '/care/clients/client/records',
-        assignedIntake: const ClientIntake(
-          clientId: 'client',
-          allergies: [],
-          medicalConditions: [],
-          sections: [],
-          submittedAt: null,
-          updatedAt: null,
-        ),
-      );
-      await tester.ensureVisible(find.text('Edit plan'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Edit plan'));
-      await tester.pumpAndSettle();
-      expect(find.text('Edit diet plan'), findsOneWidget);
-      final panel = find.byKey(const Key('plan_changes_requested'));
-      expect(panel, hasNote ? findsOneWidget : findsNothing);
-      if (hasNote) {
-        expect(
-          find.descendant(of: panel, matching: find.text(note)),
-          findsOneWidget,
+    testWidgets(
+      "Given the $layout plan editor, when it opens, then it shows the correction note: $hasNote",
+      (tester) async {
+        const note = 'Add a snack on day 2.';
+        final repository = _Repository(FitNepRole.dietitian)
+          ..plans = [
+            {
+              'id': 'plan',
+              'title': 'Weekly plan',
+              'description': 'Lunch plan',
+              'status': 'draft',
+              'version': 1,
+              'revision': 1,
+              'return_reason': hasNote ? note : null,
+              if (hasNote) 'revision_reason': 'An earlier revision reason',
+              ...content,
+            },
+          ];
+        await _open(
+          tester,
+          repository,
+          '/care/clients/client/records',
+          assignedIntake: const ClientIntake(
+            clientId: 'client',
+            allergies: [],
+            medicalConditions: [],
+            sections: [],
+            submittedAt: null,
+            updatedAt: null,
+          ),
         );
-      }
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
+        await tester.ensureVisible(find.text('Edit plan'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit plan'));
+        await tester.pumpAndSettle();
+        expect(find.text('Edit diet plan'), findsOneWidget);
+        final panel = find.byKey(const Key('plan_changes_requested'));
+        expect(panel, hasNote ? findsOneWidget : findsNothing);
+        if (hasNote) {
+          expect(
+            find.descendant(of: panel, matching: find.text(note)),
+            findsOneWidget,
+          );
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   }
-  testWidgets('the correction note fits a 320 px screen at 2x text', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(320, 640);
-    addTearDown(tester.view.reset);
-    for (final theme in [AppTheme.light, AppTheme.dark]) {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: theme,
-          home: MediaQuery(
-            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
-            child: Scaffold(
-              body: SingleChildScrollView(
-                child: PlanChangesRequested(
-                  plan: {'return_reason': 'Change this meal. ' * 27},
+  testWidgets(
+    "Given the correction note at a 320 px screen and 2x text, when it shows, then it fits the screen",
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      addTearDown(tester.view.reset);
+      for (final theme in [AppTheme.light, AppTheme.dark]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+              child: Scaffold(
+                body: SingleChildScrollView(
+                  child: PlanChangesRequested(
+                    plan: {'return_reason': 'Change this meal. ' * 27},
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Changes requested'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    }
-  });
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Changes requested'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
   testWidgets(
-    'meal plan editor lets a dietitian remove or acknowledge a conflict',
+    "Given the meal plan editor, when a dietitian removes or acknowledges a conflict, then the conflict changes as chosen",
     (tester) async {
       final repository = _Repository(FitNepRole.dietitian)
         ..plans = [
@@ -1474,270 +1485,291 @@ void main() {
     Future<void> save(WidgetTester tester) =>
         tap(tester, find.text('Save draft'));
 
-    testWidgets('an untouched plan saves as before', (tester) async {
-      final repository = await open(tester, [
-        [
-          ['peanut-bar', 'rice'],
-        ],
-      ]);
-      expect(find.text(acknowledgedText), findsOneWidget);
-      await save(tester);
-      final update = repository.updates.single;
-      expect(update.containsKey('food_acknowledgements'), isFalse);
-      expect((update['meal_days'] as List).first, {
-        'meals': [
-          {
-            'food_ids': ['peanut-bar', 'rice'],
-          },
-        ],
-      });
-    });
+    testWidgets(
+      "Given an untouched plan, when it is saved, then it saves as before",
+      (tester) async {
+        final repository = await open(tester, [
+          [
+            ['peanut-bar', 'rice'],
+          ],
+        ]);
+        expect(find.text(acknowledgedText), findsOneWidget);
+        await save(tester);
+        final update = repository.updates.single;
+        expect(update.containsKey('food_acknowledgements'), isFalse);
+        expect((update['meal_days'] as List).first, {
+          'meals': [
+            {
+              'food_ids': ['peanut-bar', 'rice'],
+            },
+          ],
+        });
+      },
+    );
 
-    testWidgets('removing one use keeps the acknowledgement for the others', (
-      tester,
-    ) async {
-      final repository = await open(tester, [
-        [
-          ['peanut-bar', 'rice'],
-        ],
-        [
-          ['peanut-bar'],
-        ],
-      ]);
-      await removeChip(tester, 'Peanut bar');
-      await add(tester, 'Peanut bar');
-      expect(find.text(acknowledgedText), findsOneWidget);
-      expect(acknowledge, findsNothing);
-      await save(tester);
-      expect(
-        repository.updates.single.containsKey('food_acknowledgements'),
-        isFalse,
-      );
-    });
-
-    testWidgets('a new reason also covers every use and outlives one', (
-      tester,
-    ) async {
-      final repository = await open(tester, [
-        [
-          ['peanut-bar'],
-          ['peanut-bar'],
-        ],
-      ], acknowledged: const []);
-      await writeReason(tester);
-      await tap(tester, find.text('Remove meal'));
-      expect(find.text(pendingText), findsOneWidget);
-      await save(tester);
-      expect(repository.updates.single['food_acknowledgements'], [payload]);
-    });
-
-    testWidgets('a food added back after its last use needs a new reason', (
-      tester,
-    ) async {
-      final repository = await open(tester, [
-        [
-          ['peanut-bar', 'rice'],
-        ],
-      ]);
-      await removeChip(tester, 'Peanut bar');
-      await add(tester, 'Peanut bar');
-      expect(find.text(acknowledgedText), findsNothing);
-      expect(acknowledge, findsOneWidget);
-
-      await save(tester);
-      expect(repository.updates, isEmpty);
-      expect(blocked, findsOneWidget);
-      expect(tester.widget<Text>(blocked).data, contains('Peanut bar'));
-
-      await writeReason(tester);
-      expect(blocked, findsNothing);
-      await save(tester);
-      expect(repository.updates.single['food_acknowledgements'], [payload]);
-    });
-
-    testWidgets('saving is blocked from another day too', (tester) async {
-      final repository = await open(tester, [
-        [
-          ['peanut-bar'],
-        ],
-        [
-          ['rice'],
-        ],
-      ]);
-      await removeChip(tester, 'Peanut bar');
-      await add(tester, 'Peanut bar');
-      await tap(tester, find.byType(DropdownButton<int>).first);
-      await tester.tap(find.text('Day 2 (1 meals)').last);
-      await tester.pumpAndSettle();
-      await save(tester);
-      expect(repository.updates, isEmpty);
-      expect(blocked, findsOneWidget);
-    });
-
-    testWidgets('a reason written before removal is not reused', (
-      tester,
-    ) async {
-      final repository = await open(tester, [
-        [
-          ['peanut-bar', 'rice'],
-        ],
-      ]);
-      // Twice: the saved acknowledgement, then the one written here.
-      for (final reason in ['First reason', newReason]) {
+    testWidgets(
+      "Given a conflict acknowledged on several uses, when one use is removed, then the acknowledgement stays for the others",
+      (tester) async {
+        final repository = await open(tester, [
+          [
+            ['peanut-bar', 'rice'],
+          ],
+          [
+            ['peanut-bar'],
+          ],
+        ]);
         await removeChip(tester, 'Peanut bar');
         await add(tester, 'Peanut bar');
-        expect(find.text(pendingText), findsNothing);
+        expect(find.text(acknowledgedText), findsOneWidget);
+        expect(acknowledge, findsNothing);
+        await save(tester);
+        expect(
+          repository.updates.single.containsKey('food_acknowledgements'),
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets(
+      "Given a new reason, when it is written and one use is removed, then it covers every use and outlives one",
+      (tester) async {
+        final repository = await open(tester, [
+          [
+            ['peanut-bar'],
+            ['peanut-bar'],
+          ],
+        ], acknowledged: const []);
+        await writeReason(tester);
+        await tap(tester, find.text('Remove meal'));
+        expect(find.text(pendingText), findsOneWidget);
+        await save(tester);
+        expect(repository.updates.single['food_acknowledgements'], [payload]);
+      },
+    );
+
+    testWidgets(
+      "Given a food added back after its last use, when it returns, then it needs a new reason",
+      (tester) async {
+        final repository = await open(tester, [
+          [
+            ['peanut-bar', 'rice'],
+          ],
+        ]);
+        await removeChip(tester, 'Peanut bar');
+        await add(tester, 'Peanut bar');
+        expect(find.text(acknowledgedText), findsNothing);
+        expect(acknowledge, findsOneWidget);
+
         await save(tester);
         expect(repository.updates, isEmpty);
-        await writeReason(tester, reason);
+        expect(blocked, findsOneWidget);
+        expect(tester.widget<Text>(blocked).data, contains('Peanut bar'));
+
+        await writeReason(tester);
+        expect(blocked, findsNothing);
+        await save(tester);
+        expect(repository.updates.single['food_acknowledgements'], [payload]);
+      },
+    );
+
+    testWidgets(
+      "Given an unresolved conflict, when the user tries to save from another day, then saving is blocked",
+      (tester) async {
+        final repository = await open(tester, [
+          [
+            ['peanut-bar'],
+          ],
+          [
+            ['rice'],
+          ],
+        ]);
+        await removeChip(tester, 'Peanut bar');
+        await add(tester, 'Peanut bar');
+        await tap(tester, find.byType(DropdownButton<int>).first);
+        await tester.tap(find.text('Day 2 (1 meals)').last);
+        await tester.pumpAndSettle();
+        await save(tester);
+        expect(repository.updates, isEmpty);
+        expect(blocked, findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      "Given a reason written before a food was removed, when the food returns, then the old reason is not reused",
+      (tester) async {
+        final repository = await open(tester, [
+          [
+            ['peanut-bar', 'rice'],
+          ],
+        ]);
+        // Twice: the saved acknowledgement, then the one written here.
+        for (final reason in ['First reason', newReason]) {
+          await removeChip(tester, 'Peanut bar');
+          await add(tester, 'Peanut bar');
+          expect(find.text(pendingText), findsNothing);
+          await save(tester);
+          expect(repository.updates, isEmpty);
+          await writeReason(tester, reason);
+          expect(find.text(pendingText), findsOneWidget);
+        }
+        await save(tester);
+        expect(repository.updates.single['food_acknowledgements'], [payload]);
+      },
+    );
+
+    testWidgets(
+      "Given a meal holding the last use of some foods, when the meal is removed, then foods whose last use it held are cleared",
+      (tester) async {
+        final repository = await open(
+          tester,
+          [
+            [
+              ['peanut-bar', 'peanut-twin'],
+              ['peanut-twin'],
+            ],
+          ],
+          acknowledged: ['peanut-bar', 'peanut-twin'],
+        );
+        await tap(tester, find.text('Remove meal'));
+        expect(
+          find.text('Peanut mix: Food warning acknowledged.'),
+          findsOneWidget,
+        );
+        await add(tester, 'Peanut bar');
+        expect(find.text(acknowledgedText), findsNothing);
+        await save(tester);
+        expect(repository.updates, isEmpty);
+        expect(
+          tester.widget<Text>(blocked).data,
+          isNot(contains('Peanut mix')),
+        );
+        await writeReason(tester);
+        await save(tester);
+        expect(repository.updates.single['food_acknowledgements'], [payload]);
+      },
+    );
+
+    testWidgets(
+      "Given a food with the same name, when it has its own acknowledgement, then it keeps its own acknowledgement",
+      (tester) async {
+        final repository = await open(
+          tester,
+          [
+            [
+              ['peanut-bar', 'peanut-twin'],
+            ],
+          ],
+          acknowledged: ['peanut-bar', 'peanut-twin'],
+          twinName: 'Peanut bar',
+        );
+        expect(find.text(acknowledgedText), findsNWidgets(2));
+        await removeChip(tester, 'Peanut bar');
+        await add(tester, 'Peanut bar');
+        expect(find.text(acknowledgedText), findsOneWidget);
+        await writeReason(tester);
+        await save(tester);
+        expect(repository.updates.single['food_acknowledgements'], [payload]);
+      },
+    );
+
+    testWidgets(
+      "Given a food removed for good, when it is removed, then it needs no reason",
+      (tester) async {
+        final repository = await open(tester, [
+          [
+            ['peanut-bar', 'rice'],
+          ],
+        ]);
+        await removeChip(tester, 'Peanut bar');
+        await save(tester);
+        expect(
+          repository.updates.single.containsKey('food_acknowledgements'),
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets(
+      "Given a conflict that ends and returns, when it returns, then it needs a new reason",
+      (tester) async {
+        final repository = await open(tester, [
+          [
+            ['peanut-bar', 'rice'],
+          ],
+        ]);
+        expect(find.text(acknowledgedText), findsOneWidget);
+        final conflicting = repository.foodOptions;
+        // A failed save reloads the food list, here with the allergy gone and
+        // then reported again.
+        repository.failPlanSave = true;
+        repository.foodOptions = [
+          for (final food in conflicting) {...food, 'conflicts': <String>[]},
+        ];
+        await save(tester);
+        expect(find.text('Draft could not be saved.'), findsOneWidget);
+        expect(find.text(acknowledgedText), findsNothing);
+        expect(acknowledge, findsNothing);
+        repository.foodOptions = conflicting;
+        await save(tester);
+        expect(find.text(acknowledgedText), findsNothing);
+        expect(acknowledge, findsOneWidget);
+
+        repository
+          ..failPlanSave = false
+          ..updates.clear();
+        await save(tester);
+        expect(repository.updates, isEmpty);
+        expect(blocked, findsOneWidget);
+        await writeReason(tester);
+        await save(tester);
+        expect(repository.updates.single['food_acknowledgements'], [payload]);
+      },
+    );
+
+    testWidgets(
+      "Given a save is refused, when the user retries, then the written reason is kept for the retry",
+      (tester) async {
+        final repository = await open(tester, [
+          [
+            ['peanut-bar'],
+          ],
+        ], acknowledged: const []);
+        await writeReason(tester);
+        repository.failPlanSave = true;
+        await save(tester);
+        expect(find.text('Draft could not be saved.'), findsOneWidget);
         expect(find.text(pendingText), findsOneWidget);
-      }
-      await save(tester);
-      expect(repository.updates.single['food_acknowledgements'], [payload]);
-    });
+        repository
+          ..failPlanSave = false
+          ..updates.clear();
+        await save(tester);
+        expect(repository.updates.single['food_acknowledgements'], [payload]);
+        expect(find.text('Save draft'), findsNothing);
+      },
+    );
 
-    testWidgets('removing a meal clears foods whose last use it held', (
-      tester,
-    ) async {
-      final repository = await open(
-        tester,
-        [
-          [
-            ['peanut-bar', 'peanut-twin'],
-            ['peanut-twin'],
-          ],
-        ],
-        acknowledged: ['peanut-bar', 'peanut-twin'],
-      );
-      await tap(tester, find.text('Remove meal'));
-      expect(
-        find.text('Peanut mix: Food warning acknowledged.'),
-        findsOneWidget,
-      );
-      await add(tester, 'Peanut bar');
-      expect(find.text(acknowledgedText), findsNothing);
-      await save(tester);
-      expect(repository.updates, isEmpty);
-      expect(tester.widget<Text>(blocked).data, isNot(contains('Peanut mix')));
-      await writeReason(tester);
-      await save(tester);
-      expect(repository.updates.single['food_acknowledgements'], [payload]);
-    });
-
-    testWidgets('a food with the same name keeps its own acknowledgement', (
-      tester,
-    ) async {
-      final repository = await open(
-        tester,
-        [
-          [
-            ['peanut-bar', 'peanut-twin'],
-          ],
-        ],
-        acknowledged: ['peanut-bar', 'peanut-twin'],
-        twinName: 'Peanut bar',
-      );
-      expect(find.text(acknowledgedText), findsNWidgets(2));
-      await removeChip(tester, 'Peanut bar');
-      await add(tester, 'Peanut bar');
-      expect(find.text(acknowledgedText), findsOneWidget);
-      await writeReason(tester);
-      await save(tester);
-      expect(repository.updates.single['food_acknowledgements'], [payload]);
-    });
-
-    testWidgets('removing a food for good needs no reason', (tester) async {
-      final repository = await open(tester, [
-        [
-          ['peanut-bar', 'rice'],
-        ],
-      ]);
-      await removeChip(tester, 'Peanut bar');
-      await save(tester);
-      expect(
-        repository.updates.single.containsKey('food_acknowledgements'),
-        isFalse,
-      );
-    });
-
-    testWidgets('a conflict that ends and returns needs a new reason', (
-      tester,
-    ) async {
-      final repository = await open(tester, [
-        [
-          ['peanut-bar', 'rice'],
-        ],
-      ]);
-      expect(find.text(acknowledgedText), findsOneWidget);
-      final conflicting = repository.foodOptions;
-      // A failed save reloads the food list, here with the allergy gone and
-      // then reported again.
-      repository.failPlanSave = true;
-      repository.foodOptions = [
-        for (final food in conflicting) {...food, 'conflicts': <String>[]},
-      ];
-      await save(tester);
-      expect(find.text('Draft could not be saved.'), findsOneWidget);
-      expect(find.text(acknowledgedText), findsNothing);
-      expect(acknowledge, findsNothing);
-      repository.foodOptions = conflicting;
-      await save(tester);
-      expect(find.text(acknowledgedText), findsNothing);
-      expect(acknowledge, findsOneWidget);
-
-      repository
-        ..failPlanSave = false
-        ..updates.clear();
-      await save(tester);
-      expect(repository.updates, isEmpty);
-      expect(blocked, findsOneWidget);
-      await writeReason(tester);
-      await save(tester);
-      expect(repository.updates.single['food_acknowledgements'], [payload]);
-    });
-
-    testWidgets('a refused save keeps the written reason for the retry', (
-      tester,
-    ) async {
-      final repository = await open(tester, [
-        [
-          ['peanut-bar'],
-        ],
-      ], acknowledged: const []);
-      await writeReason(tester);
-      repository.failPlanSave = true;
-      await save(tester);
-      expect(find.text('Draft could not be saved.'), findsOneWidget);
-      expect(find.text(pendingText), findsOneWidget);
-      repository
-        ..failPlanSave = false
-        ..updates.clear();
-      await save(tester);
-      expect(repository.updates.single['food_acknowledgements'], [payload]);
-      expect(find.text('Save draft'), findsNothing);
-    });
-
-    testWidgets('moving an unscheduled food into a meal is not a removal', (
-      tester,
-    ) async {
-      final repository = await open(
-        tester,
-        const [],
-        unscheduled: ['peanut-bar'],
-      );
-      await add(tester, 'Peanut bar');
-      expect(find.text(acknowledgedText), findsOneWidget);
-      await save(tester);
-      expect(repository.updates.single['food_ids'], isEmpty);
-      expect(
-        repository.updates.single.containsKey('food_acknowledgements'),
-        isFalse,
-      );
-    });
+    testWidgets(
+      "Given an unscheduled food, when it is moved into a meal, then the move is not a removal",
+      (tester) async {
+        final repository = await open(
+          tester,
+          const [],
+          unscheduled: ['peanut-bar'],
+        );
+        await add(tester, 'Peanut bar');
+        expect(find.text(acknowledgedText), findsOneWidget);
+        await save(tester);
+        expect(repository.updates.single['food_ids'], isEmpty);
+        expect(
+          repository.updates.single.containsKey('food_acknowledgements'),
+          isFalse,
+        );
+      },
+    );
   });
 
   testWidgets(
-    'meal editor warns about tagged foods and retains written reasons',
+    "Given the meal editor, when tagged foods show, then it warns about them and keeps written reasons",
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(430, 850);
@@ -1845,32 +1877,39 @@ void main() {
     },
   );
 
-  testWidgets('the client My Plan tab opens their records and diet plans', (
-    tester,
-  ) async {
-    final repository = _Repository(FitNepRole.client);
-    await _open(tester, repository, AppRoutes.dashboard);
-
-    // Nutrition is no longer repeated on Home; My Plan holds it.
-    expect(find.text('View nutrition'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('client_tab_plan')));
-    await tester.pumpAndSettle();
-
-    expect(find.widgetWithText(AppBar, 'My Plan'), findsOneWidget);
-    expect(find.text('Published diet plans'), findsOneWidget);
-    expect(find.textContaining('No published diet plans yet.'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('No entries yet for nutrition records.'),
-      200,
-    );
-    expect(find.text('No entries yet for nutrition records.'), findsOneWidget);
-    expect(find.byKey(_newDietPlan), findsNothing);
-    expect(find.text('Approve and publish'), findsNothing);
-    expect(repository.recordRequests, 1);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
   testWidgets(
-    'client opens their profile and reaches weight history from Home',
+    "Given a client, when the My Plan tab opens, then their records and diet plans open",
+    (tester) async {
+      final repository = _Repository(FitNepRole.client);
+      await _open(tester, repository, AppRoutes.dashboard);
+
+      // Nutrition is no longer repeated on Home; My Plan holds it.
+      expect(find.text('View nutrition'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('client_tab_plan')));
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(AppBar, 'My Plan'), findsOneWidget);
+      expect(find.text('Published diet plans'), findsOneWidget);
+      expect(
+        find.textContaining('No published diet plans yet.'),
+        findsOneWidget,
+      );
+      await tester.scrollUntilVisible(
+        find.text('No entries yet for nutrition records.'),
+        200,
+      );
+      expect(
+        find.text('No entries yet for nutrition records.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(_newDietPlan), findsNothing);
+      expect(find.text('Approve and publish'), findsNothing);
+      expect(repository.recordRequests, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    "Given a client, when they open their profile and reach weight history from Home, then both open",
     (tester) async {
       final repository = _Repository(FitNepRole.client)
         ..includeClientMeasurements = true
@@ -1880,10 +1919,7 @@ void main() {
       final container = await _open(tester, repository, AppRoutes.clientHome);
       // Profile opens from the avatar beside the bell; it is not a tab.
       expect(find.byKey(const ValueKey('client_tab_profile')), findsNothing);
-      // It opens the account menu; Profile is its first item.
       await tester.tap(find.byTooltip('Profile'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       expect(find.text('My profile'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('client_tab_home')));
@@ -1923,495 +1959,520 @@ void main() {
     },
   );
 
-  testWidgets('client sees meal and daily totals on a published plan', (
-    tester,
-  ) async {
-    final repository = _Repository(FitNepRole.client)
-      ..plans = [_nutritionPlan('published')];
-    await _open(tester, repository, AppRoutes.clientRecords);
-    final meals = find.widgetWithText(ChoiceChip, 'Meals');
-    await tester.ensureVisible(meals);
-    await tester.tap(meals);
-    await tester.pumpAndSettle();
+  testWidgets(
+    "Given a published plan, when a client views it, then meal and daily totals show",
+    (tester) async {
+      final repository = _Repository(FitNepRole.client)
+        ..plans = [_nutritionPlan('published')];
+      await _open(tester, repository, AppRoutes.clientRecords);
+      final meals = find.widgetWithText(ChoiceChip, 'Meals');
+      await tester.ensureVisible(meals);
+      await tester.tap(meals);
+      await tester.pumpAndSettle();
 
-    expect(find.text('Version 2 • Published'), findsOneWidget);
-    expect(find.text('193.5 kcal'), findsNWidgets(2));
-    expect(find.text('3.75 g protein'), findsNWidgets(2));
-    expect(find.text('Approve and publish'), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-  testWidgets('dietitian starts a new plan in the Diet Plan Builder', (
-    tester,
-  ) async {
-    final repository = _Repository(FitNepRole.dietitian);
-    await _open(tester, repository, '/care/clients/client/records');
-    // One entry point replaces "Create new plan" and "New 15-day plan".
-    expect(find.text('New nutrition plan'), findsNothing);
-    expect(find.text('New 15-day plan'), findsNothing);
-    await tester.ensureVisible(find.byKey(_newDietPlan));
-    await tester.tap(find.byKey(_newDietPlan));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('plan_start_dialog')), findsOneWidget);
-    expect(find.byKey(const Key('plan_start_template')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('plan_start_blank')));
-    await tester.pumpAndSettle();
+      expect(find.text('Version 2 • Published'), findsOneWidget);
+      expect(find.text('193.5 kcal'), findsNWidgets(2));
+      expect(find.text('3.75 g protein'), findsNWidgets(2));
+      expect(find.text('Approve and publish'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    "Given a dietitian, when they start a new plan in the Diet Plan Builder, then the builder opens",
+    (tester) async {
+      final repository = _Repository(FitNepRole.dietitian);
+      await _open(tester, repository, '/care/clients/client/records');
+      // One entry point replaces "Create new plan" and "New 15-day plan".
+      expect(find.text('New nutrition plan'), findsNothing);
+      expect(find.text('New 15-day plan'), findsNothing);
+      await tester.ensureVisible(find.byKey(_newDietPlan));
+      await tester.tap(find.byKey(_newDietPlan));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('plan_start_dialog')), findsOneWidget);
+      expect(find.byKey(const Key('plan_start_template')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('plan_start_blank')));
+      await tester.pumpAndSettle();
 
-    // A blank plan: 15 days, each with the standard meals.
-    expect(find.text('New diet plan'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('plan_builder_day_count')),
-        matching: find.text('15 days'),
-      ),
-      findsOneWidget,
-    );
-    expect(find.byKey(const ValueKey('Plan day')), findsOneWidget);
-    // The whole day's schedule, one card per meal (Phase 2, 2026-12-18).
-    expect(find.byKey(const Key('plan_full_day')), findsOneWidget);
-    expect(find.byKey(const ValueKey('plan_meal_card_0')), findsOneWidget);
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Plan title'),
-      'Nutrition draft',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'General guidance (optional)'),
-      'Meal notes',
-    );
-    await tester.pumpAndSettle();
+      // A blank plan: 15 days, each with the standard meals.
+      expect(find.text('New diet plan'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('plan_builder_day_count')),
+          matching: find.text('15 days'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('Plan day')), findsOneWidget);
+      // The whole day's schedule, one card per meal (Phase 2, 2026-12-18).
+      expect(find.byKey(const Key('plan_full_day')), findsOneWidget);
+      expect(find.byKey(const ValueKey('plan_meal_card_0')), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Plan title'),
+        'Nutrition draft',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'General guidance (optional)'),
+        'Meal notes',
+      );
+      await tester.pumpAndSettle();
 
-    // A failed save keeps the builder open and is retried with the same
-    // request ID, so it can never create a second plan.
-    repository.failPlanSave = true;
-    final save = find.byKey(const Key('plan_builder_save'));
-    FocusManager.instance.primaryFocus?.unfocus();
-    await tester.ensureVisible(save);
-    await tester.pumpAndSettle();
-    await tester.tap(save);
-    await tester.pumpAndSettle();
-    expect(find.text('Draft could not be saved.'), findsOneWidget);
-    expect(find.byKey(const Key('plan_builder_save')), findsOneWidget);
-    repository.failPlanSave = false;
-    await tester.tap(save);
-    await tester.pumpAndSettle();
-    final payload = repository.updates.last;
-    expect(repository.updates, [payload, payload]);
-    expect(
-      repository.planWritePaths,
-      everyElement('clients/client/diet-plans'),
-    );
-    expect(
-      payload,
-      allOf(
-        containsPair('title', 'Nutrition draft'),
-        containsPair('description', 'Meal notes'),
-        containsPair('draft', true),
-        contains('request_id'),
-      ),
-    );
-    final days = payload['days'] as List;
-    expect(days, hasLength(15));
-    for (final day in days.cast<Map>()) {
-      final meals = (day['meals'] as List).cast<Map>();
-      expect(meals.map((meal) => meal['title']), [
-        'Early Morning',
-        'Breakfast',
-        'Lunch',
-        'Snack',
-        'Dinner',
+      // A failed save keeps the builder open and is retried with the same
+      // request ID, so it can never create a second plan.
+      repository.failPlanSave = true;
+      final save = find.byKey(const Key('plan_builder_save'));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(find.text('Draft could not be saved.'), findsOneWidget);
+      expect(find.byKey(const Key('plan_builder_save')), findsOneWidget);
+      repository.failPlanSave = false;
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      final payload = repository.updates.last;
+      expect(repository.updates, [payload, payload]);
+      expect(
+        repository.planWritePaths,
+        everyElement('clients/client/diet-plans'),
+      );
+      expect(
+        payload,
+        allOf(
+          containsPair('title', 'Nutrition draft'),
+          containsPair('description', 'Meal notes'),
+          containsPair('draft', true),
+          contains('request_id'),
+        ),
+      );
+      final days = payload['days'] as List;
+      expect(days, hasLength(15));
+      for (final day in days.cast<Map>()) {
+        final meals = (day['meals'] as List).cast<Map>();
+        expect(meals.map((meal) => meal['title']), [
+          'Early Morning',
+          'Breakfast',
+          'Lunch',
+          'Snack',
+          'Dinner',
+        ]);
+        for (final meal in meals) {
+          expect(
+            meal,
+            allOf(
+              containsPair('items', isEmpty),
+              containsPair(
+                'reminder_id',
+                matches(r'^meal-[A-Za-z0-9_-]{1,64}$'),
+              ),
+            ),
+          );
+        }
+      }
+      // Back on the client's records, with the new draft listed.
+      // Let the saved-draft message time out before the tree is removed.
+      await tester.pump(const Duration(seconds: 10));
+      expect(find.byKey(const Key('plan_builder_save')), findsNothing);
+      await tester.scrollUntilVisible(find.text('Nutrition draft'), 180);
+      expect(find.text('Nutrition draft'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    "Given an open client, when a new plan is saved, then it is saved for the open client only",
+    (tester) async {
+      Map<String, dynamic> previousPlan(String id, String title) => {
+        'id': id,
+        'title': title,
+        'description': 'Previous 15-day plan notes',
+        'status': 'published',
+        'version': 1,
+        'created_at': '2026-11-20T00:00:00Z',
+        'days': List.generate(15, (index) => {'day': index + 1, 'meals': []}),
+      };
+      final repository = _Repository(FitNepRole.dietitian)
+        ..includeAssignedClients = true
+        ..plansByClient['asha'] = [
+          previousPlan('asha-plan', 'Asha’s previous schedule'),
+          _nutritionPlan('published'),
+        ]
+        ..plansByClient['hari'] = [
+          previousPlan('hari-plan', 'Hari’s previous schedule'),
+        ];
+      final container = await _open(
+        tester,
+        repository,
+        '/care/clients/asha/records',
+      );
+      // The client's earlier plans stay on the records page for reference;
+      // another client's never appear.
+      await tester.scrollUntilVisible(
+        find.text('Asha’s previous schedule'),
+        180,
+      );
+      expect(find.text('Asha’s previous schedule'), findsOneWidget);
+      expect(find.text('Hari’s previous schedule'), findsNothing);
+      final assignedBefore = repository.assignedQueries.length;
+      await tester.scrollUntilVisible(find.byKey(_newDietPlan), -180);
+      await tester.tap(find.byKey(_newDietPlan));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('plan_start_blank')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Plan title'),
+        'Asha’s new plan',
+      );
+      // The duration can change before saving; the default is 15 days.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.ensureVisible(find.byKey(const Key('plan_duration_7')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('plan_duration_7')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('plan_builder_day_count')),
+          matching: find.text('7 days'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('plan_duration_15')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('plan_builder_save')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('plan_builder_save')));
+      await tester.pumpAndSettle();
+      expect(repository.planWritePaths, ['clients/asha/diet-plans']);
+      expect(repository.updates.single['title'], 'Asha’s new plan');
+      expect(repository.updates.single['days'], hasLength(15));
+      // Starting a plan reads no assigned-client list (each read is audited).
+      expect(repository.assignedQueries, hasLength(assignedBefore));
+      expect(
+        container
+            .read(appRouterProvider)
+            .routeInformationProvider
+            .value
+            .uri
+            .path,
+        '/care/clients/asha/records',
+      );
+      // Let the saved-draft message time out before the tree is removed.
+      await tester.pump(const Duration(seconds: 10));
+      final newPlan = find.text('Asha’s new plan');
+      await tester.scrollUntilVisible(newPlan, 180);
+      expect(newPlan, findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    "Given Previous Plans, when it opens, then it lists each assigned client and their plans",
+    (tester) async {
+      Map<String, dynamic> previousPlan(String id, String title) => {
+        'id': id,
+        'title': title,
+        'description': 'Previous plan notes',
+        'status': 'published',
+        'version': 1,
+        'created_at': '2026-11-20T00:00:00Z',
+        'days': List.generate(15, (index) => {'day': index + 1, 'meals': []}),
+      };
+      final hariPlan = {
+        ...previousPlan('hari-plan', 'Hari’s published one-day plan'),
+        'days': [
+          {'day': 1, 'meals': []},
+        ],
+      };
+      final repository = _Repository(FitNepRole.dietitian)
+        ..includeAssignedClients = true
+        ..plansByClient['asha'] = [
+          previousPlan('asha-plan', 'Asha’s previous schedule'),
+          {
+            ...previousPlan('asha-recent', 'Asha’s latest schedule'),
+            'created_at': '2026-11-18T00:00:00Z',
+            'published_at': '2026-11-25T00:00:00Z',
+          },
+          _nutritionPlan('published'),
+        ]
+        ..plansByClient['hari'] = [];
+      final planDetails = _SubmittedPlanDetails(hariPlan);
+      final container = await _open(
+        tester,
+        repository,
+        '/care/clients/asha/records',
+        planDetails: planDetails,
+        assignedIntake: const ClientIntake(
+          clientId: 'hari',
+          allergies: [],
+          medicalConditions: [],
+          sections: [],
+          submittedAt: null,
+          updatedAt: null,
+        ),
+      );
+      await tester.tap(find.text('Previous Plans'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, 'Previous Plans'), findsOneWidget);
+      expect(find.text('Plan history'), findsOneWidget);
+      expect(repository.assignedQueries.map((query) => query['after']), [
+        null,
+        'asha',
       ]);
-      for (final meal in meals) {
+      expect(find.text('Asha Sharma'), findsOneWidget);
+      expect(find.text('Asha’s previous schedule'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.widgetWithText(ListTile, 'Asha’s latest schedule'),
+          matching: find.textContaining('Active plan'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Active plan'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Asha’s latest schedule')).dy,
+        lessThan(tester.getTopLeft(find.text('Asha’s previous schedule')).dy),
+      );
+      expect(find.text('Lunch plan'), findsOneWidget);
+
+      await tester.tap(find.byType(DropdownButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hari Sharma').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Asha’s previous schedule'), findsNothing);
+      expect(find.text('Asha’s latest schedule'), findsNothing);
+      expect(find.text('Lunch plan'), findsNothing);
+      expect(find.text('No plans for this client yet.'), findsOneWidget);
+      repository.plansByClient['hari'] = [hariPlan];
+      await tester.tap(find.byTooltip('Refresh plan history'));
+      await tester.pumpAndSettle();
+      expect(find.text('No plans for this client yet.'), findsNothing);
+      expect(find.text('Hari’s published one-day plan'), findsOneWidget);
+      expect(find.text('Shared meal photos'), findsNothing);
+      expect(repository.requestedPaths, contains('clients/hari/diet-plans'));
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      repository.plansByClient['hari']!.add(
+        previousPlan('hari-follow-up', 'Hari’s follow-up plan'),
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('Hari’s follow-up plan'), findsOneWidget);
+
+      await tester.tap(find.text('Hari’s published one-day plan'));
+      await tester.pumpAndSettle();
+      expect(planDetails.requestedId, 'hari-plan');
+      expect(find.text('Previous plan notes'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      // Continue to editor starts a new draft for the chosen client in the
+      // Diet Plan Builder (Fix 2), checked against that client's intake: the
+      // intake override above expects client "hari" and viewer "account".
+      await tester.tap(find.text('Continue to editor'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('plan_start_dialog')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('plan_start_blank')));
+      await tester.pumpAndSettle();
+      expect(find.text('Create New Plan'), findsNothing);
+      var builder = tester.widget<DietPlanBuilderPage>(
+        find.byType(DietPlanBuilderPage),
+      );
+      expect(builder.clientId, 'hari');
+      expect(builder.viewerId, 'account');
+      expect(builder.plan, isNull);
+      expect(find.text('New diet plan'), findsOneWidget);
+      expect(
+        find.byKey(const Key('plan_builder_checks_unavailable')),
+        findsNothing,
+      );
+
+      // Closing the builder returns to Previous Plans and saves nothing.
+      await tester.tap(find.byType(CloseButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(DietPlanBuilderPage), findsNothing);
+      expect(find.widgetWithText(AppBar, 'Previous Plans'), findsOneWidget);
+      expect(repository.planWritePaths, isEmpty);
+
+      await tester.tap(find.text('Continue to editor'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('plan_start_blank')));
+      await tester.pumpAndSettle();
+      builder = tester.widget<DietPlanBuilderPage>(
+        find.byType(DietPlanBuilderPage),
+      );
+      expect(builder.clientId, 'hari');
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Plan title'),
+        'Hari’s new plan',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'General guidance (optional)'),
+        'Focus on breakfast consistency.',
+      );
+      await tester.pumpAndSettle();
+      final save = find.byKey(const Key('plan_builder_save'));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(repository.planWritePaths, ['clients/hari/diet-plans']);
+      expect(
+        repository.requestedPaths.where((path) => path.contains('meal-photos')),
+        isEmpty,
+      );
+      final payload = repository.updates.single;
+      expect(
+        payload,
+        allOf(
+          containsPair('title', 'Hari’s new plan'),
+          containsPair('description', 'Focus on breakfast consistency.'),
+          containsPair('draft', true),
+          contains('request_id'),
+        ),
+      );
+      expect(payload.containsKey('food_items'), isFalse);
+      expect(payload.containsKey('food_acknowledgements'), isFalse);
+      final days = payload['days'] as List;
+      expect(days, hasLength(15));
+      expect(
+        days.map((day) => (day['meals'] as List).map((meal) => meal['title'])),
+        everyElement(contains('Breakfast')),
+      );
+      expect(
+        container
+            .read(appRouterProvider)
+            .routeInformationProvider
+            .value
+            .uri
+            .path,
+        '/care/clients/hari/records',
+      );
+      final newPlan = find.text('Hari’s new plan');
+      await tester.scrollUntilVisible(newPlan, 180);
+      expect(newPlan, findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    "Given an admin, when they open a submitted plan, then they read it without review actions",
+    (tester) async {
+      final repository = _Repository(FitNepRole.admin)
+        ..plans = [_nutritionPlan('submitted')];
+      await _open(tester, repository, '${AppRoutes.adminClients}/client/plans');
+
+      expect(find.widgetWithText(AppBar, 'Diet plans'), findsOneWidget);
+      expect(find.text('Version 2 • Submitted for review'), findsOneWidget);
+      expect(find.text('193.5 kcal'), findsNWidgets(2));
+      expect(find.text('44.1 g carbs'), findsNWidgets(2));
+      // Only assigned staff decide on a plan.
+      expect(find.text('Approve and publish'), findsNothing);
+      expect(find.text('Publish plan'), findsNothing);
+      expect(find.text('Return for changes'), findsNothing);
+      expect(repository.requestedPaths, contains('clients/client/diet-plans'));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    "Given staff, when they review a submitted version, then they open its details",
+    (tester) async {
+      final plan = _nutritionPlan('submitted');
+      final repository = _Repository(FitNepRole.staff)..plans = [plan];
+      final details = _SubmittedPlanDetails(plan);
+      await _open(
+        tester,
+        repository,
+        '/care/clients/client/records',
+        planDetails: details,
+      );
+
+      expect(find.text('Version 2 • Submitted for review'), findsOneWidget);
+      expect(find.text('193.5 kcal'), findsNWidgets(2));
+      final open = find.text('View plan details');
+      await tester.scrollUntilVisible(open, 180);
+      await tester.ensureVisible(open);
+      await tester.pumpAndSettle();
+      expect(find.text('Approve and publish'), findsOneWidget);
+      expect(find.text('Return for changes'), findsOneWidget);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(details.requestedId, 'plan-1');
+      expect(find.text('Diet plan details'), findsOneWidget);
+      expect(find.text('Lunch plan'), findsOneWidget);
+      expect(find.text('193.5 kcal'), findsNWidgets(2));
+      expect(find.text('Version history'), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Records and diet plans'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    "Given a saved draft, when it opens, then the meal editor opens and can be changed",
+    (tester) async {
+      final repository = _Repository(FitNepRole.dietitian)
+        ..plans = [
+          {
+            'id': 'plan',
+            'title': 'Lunch plan',
+            'description': 'Draft notes',
+            'status': 'draft',
+            'revision': 1,
+            'foods': [
+              {'id': 'rice', 'name': 'Rice'},
+            ],
+            'meal_days': [
+              {
+                'meals': [
+                  {
+                    'food_ids': ['rice'],
+                  },
+                ],
+              },
+            ],
+          },
+        ];
+      await _open(tester, repository, '/care/clients/client/records');
+      expect(find.text('Draft'), findsOneWidget);
+      final edit = find.text('Edit plan');
+      await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(edit);
+      await tester.pumpAndSettle();
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      expect(find.text('Edit diet plan'), findsOneWidget);
+      for (final label in ['Add meal', 'Remove meal']) {
         expect(
-          meal,
-          allOf(
-            containsPair('items', isEmpty),
-            containsPair('reminder_id', matches(r'^meal-[A-Za-z0-9_-]{1,64}$')),
-          ),
+          tester
+              .widget<TextButton>(find.widgetWithText(TextButton, label))
+              .onPressed,
+          isNotNull,
         );
       }
-    }
-    // Back on the client's records, with the new draft listed.
-    // Let the saved-draft message time out before the tree is removed.
-    await tester.pump(const Duration(seconds: 10));
-    expect(find.byKey(const Key('plan_builder_save')), findsNothing);
-    await tester.scrollUntilVisible(find.text('Nutrition draft'), 180);
-    expect(find.text('Nutrition draft'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('a new plan is saved for the open client only', (tester) async {
-    Map<String, dynamic> previousPlan(String id, String title) => {
-      'id': id,
-      'title': title,
-      'description': 'Previous 15-day plan notes',
-      'status': 'published',
-      'version': 1,
-      'created_at': '2026-11-20T00:00:00Z',
-      'days': List.generate(15, (index) => {'day': index + 1, 'meals': []}),
-    };
-    final repository = _Repository(FitNepRole.dietitian)
-      ..includeAssignedClients = true
-      ..plansByClient['asha'] = [
-        previousPlan('asha-plan', 'Asha’s previous schedule'),
-        _nutritionPlan('published'),
-      ]
-      ..plansByClient['hari'] = [
-        previousPlan('hari-plan', 'Hari’s previous schedule'),
-      ];
-    final container = await _open(
-      tester,
-      repository,
-      '/care/clients/asha/records',
-    );
-    // The client's earlier plans stay on the records page for reference;
-    // another client's never appear.
-    await tester.scrollUntilVisible(find.text('Asha’s previous schedule'), 180);
-    expect(find.text('Asha’s previous schedule'), findsOneWidget);
-    expect(find.text('Hari’s previous schedule'), findsNothing);
-    final assignedBefore = repository.assignedQueries.length;
-    await tester.scrollUntilVisible(find.byKey(_newDietPlan), -180);
-    await tester.tap(find.byKey(_newDietPlan));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('plan_start_blank')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Plan title'),
-      'Asha’s new plan',
-    );
-    // The duration can change before saving; the default is 15 days.
-    FocusManager.instance.primaryFocus?.unfocus();
-    await tester.ensureVisible(find.byKey(const Key('plan_duration_7')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('plan_duration_7')));
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('plan_builder_day_count')),
-        matching: find.text('7 days'),
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const Key('plan_duration_15')));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('plan_builder_save')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('plan_builder_save')));
-    await tester.pumpAndSettle();
-    expect(repository.planWritePaths, ['clients/asha/diet-plans']);
-    expect(repository.updates.single['title'], 'Asha’s new plan');
-    expect(repository.updates.single['days'], hasLength(15));
-    // Starting a plan reads no assigned-client list (each read is audited).
-    expect(repository.assignedQueries, hasLength(assignedBefore));
-    expect(
-      container.read(appRouterProvider).routeInformationProvider.value.uri.path,
-      '/care/clients/asha/records',
-    );
-    // Let the saved-draft message time out before the tree is removed.
-    await tester.pump(const Duration(seconds: 10));
-    final newPlan = find.text('Asha’s new plan');
-    await tester.scrollUntilVisible(newPlan, 180);
-    expect(newPlan, findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('Previous Plans lists each assigned client and their plans', (
-    tester,
-  ) async {
-    Map<String, dynamic> previousPlan(String id, String title) => {
-      'id': id,
-      'title': title,
-      'description': 'Previous plan notes',
-      'status': 'published',
-      'version': 1,
-      'created_at': '2026-11-20T00:00:00Z',
-      'days': List.generate(15, (index) => {'day': index + 1, 'meals': []}),
-    };
-    final hariPlan = {
-      ...previousPlan('hari-plan', 'Hari’s published one-day plan'),
-      'days': [
-        {'day': 1, 'meals': []},
-      ],
-    };
-    final repository = _Repository(FitNepRole.dietitian)
-      ..includeAssignedClients = true
-      ..plansByClient['asha'] = [
-        previousPlan('asha-plan', 'Asha’s previous schedule'),
-        {
-          ...previousPlan('asha-recent', 'Asha’s latest schedule'),
-          'created_at': '2026-11-18T00:00:00Z',
-          'published_at': '2026-11-25T00:00:00Z',
-        },
-        _nutritionPlan('published'),
-      ]
-      ..plansByClient['hari'] = [];
-    final planDetails = _SubmittedPlanDetails(hariPlan);
-    final container = await _open(
-      tester,
-      repository,
-      '/care/clients/asha/records',
-      planDetails: planDetails,
-      assignedIntake: const ClientIntake(
-        clientId: 'hari',
-        allergies: [],
-        medicalConditions: [],
-        sections: [],
-        submittedAt: null,
-        updatedAt: null,
-      ),
-    );
-    await tester.tap(find.text('Previous Plans'));
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Previous Plans'), findsOneWidget);
-    expect(find.text('Plan history'), findsOneWidget);
-    expect(repository.assignedQueries.map((query) => query['after']), [
-      null,
-      'asha',
-    ]);
-    expect(find.text('Asha Sharma'), findsOneWidget);
-    expect(find.text('Asha’s previous schedule'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.widgetWithText(ListTile, 'Asha’s latest schedule'),
-        matching: find.textContaining('Active plan'),
-      ),
-      findsOneWidget,
-    );
-    expect(find.textContaining('Active plan'), findsOneWidget);
-    expect(
-      tester.getTopLeft(find.text('Asha’s latest schedule')).dy,
-      lessThan(tester.getTopLeft(find.text('Asha’s previous schedule')).dy),
-    );
-    expect(find.text('Lunch plan'), findsOneWidget);
-
-    await tester.tap(find.byType(DropdownButton<String>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Hari Sharma').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Asha’s previous schedule'), findsNothing);
-    expect(find.text('Asha’s latest schedule'), findsNothing);
-    expect(find.text('Lunch plan'), findsNothing);
-    expect(find.text('No plans for this client yet.'), findsOneWidget);
-    repository.plansByClient['hari'] = [hariPlan];
-    await tester.tap(find.byTooltip('Refresh plan history'));
-    await tester.pumpAndSettle();
-    expect(find.text('No plans for this client yet.'), findsNothing);
-    expect(find.text('Hari’s published one-day plan'), findsOneWidget);
-    expect(find.text('Shared meal photos'), findsNothing);
-    expect(repository.requestedPaths, contains('clients/hari/diet-plans'));
-
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    repository.plansByClient['hari']!.add(
-      previousPlan('hari-follow-up', 'Hari’s follow-up plan'),
-    );
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpAndSettle();
-    expect(find.text('Hari’s follow-up plan'), findsOneWidget);
-
-    await tester.tap(find.text('Hari’s published one-day plan'));
-    await tester.pumpAndSettle();
-    expect(planDetails.requestedId, 'hari-plan');
-    expect(find.text('Previous plan notes'), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    // Continue to editor starts a new draft for the chosen client in the
-    // Diet Plan Builder (Fix 2), checked against that client's intake: the
-    // intake override above expects client "hari" and viewer "account".
-    await tester.tap(find.text('Continue to editor'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('plan_start_dialog')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('plan_start_blank')));
-    await tester.pumpAndSettle();
-    expect(find.text('Create New Plan'), findsNothing);
-    var builder = tester.widget<DietPlanBuilderPage>(
-      find.byType(DietPlanBuilderPage),
-    );
-    expect(builder.clientId, 'hari');
-    expect(builder.viewerId, 'account');
-    expect(builder.plan, isNull);
-    expect(find.text('New diet plan'), findsOneWidget);
-    expect(
-      find.byKey(const Key('plan_builder_checks_unavailable')),
-      findsNothing,
-    );
-
-    // Closing the builder returns to Previous Plans and saves nothing.
-    await tester.tap(find.byType(CloseButton));
-    await tester.pumpAndSettle();
-    expect(find.byType(DietPlanBuilderPage), findsNothing);
-    expect(find.widgetWithText(AppBar, 'Previous Plans'), findsOneWidget);
-    expect(repository.planWritePaths, isEmpty);
-
-    await tester.tap(find.text('Continue to editor'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('plan_start_blank')));
-    await tester.pumpAndSettle();
-    builder = tester.widget<DietPlanBuilderPage>(
-      find.byType(DietPlanBuilderPage),
-    );
-    expect(builder.clientId, 'hari');
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Plan title'),
-      'Hari’s new plan',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'General guidance (optional)'),
-      'Focus on breakfast consistency.',
-    );
-    await tester.pumpAndSettle();
-    final save = find.byKey(const Key('plan_builder_save'));
-    FocusManager.instance.primaryFocus?.unfocus();
-    await tester.ensureVisible(save);
-    await tester.pumpAndSettle();
-    await tester.tap(save);
-    await tester.pumpAndSettle();
-    expect(repository.planWritePaths, ['clients/hari/diet-plans']);
-    expect(
-      repository.requestedPaths.where((path) => path.contains('meal-photos')),
-      isEmpty,
-    );
-    final payload = repository.updates.single;
-    expect(
-      payload,
-      allOf(
-        containsPair('title', 'Hari’s new plan'),
-        containsPair('description', 'Focus on breakfast consistency.'),
-        containsPair('draft', true),
-        contains('request_id'),
-      ),
-    );
-    expect(payload.containsKey('food_items'), isFalse);
-    expect(payload.containsKey('food_acknowledgements'), isFalse);
-    final days = payload['days'] as List;
-    expect(days, hasLength(15));
-    expect(
-      days.map((day) => (day['meals'] as List).map((meal) => meal['title'])),
-      everyElement(contains('Breakfast')),
-    );
-    expect(
-      container.read(appRouterProvider).routeInformationProvider.value.uri.path,
-      '/care/clients/hari/records',
-    );
-    final newPlan = find.text('Hari’s new plan');
-    await tester.scrollUntilVisible(newPlan, 180);
-    expect(newPlan, findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('admin reads a submitted plan without review actions', (
-    tester,
-  ) async {
-    final repository = _Repository(FitNepRole.admin)
-      ..plans = [_nutritionPlan('submitted')];
-    await _open(tester, repository, '${AppRoutes.adminClients}/client/plans');
-
-    expect(find.widgetWithText(AppBar, 'Diet plans'), findsOneWidget);
-    expect(find.text('Version 2 • Submitted for review'), findsOneWidget);
-    expect(find.text('193.5 kcal'), findsNWidgets(2));
-    expect(find.text('44.1 g carbs'), findsNWidgets(2));
-    // Only assigned staff decide on a plan.
-    expect(find.text('Approve and publish'), findsNothing);
-    expect(find.text('Publish plan'), findsNothing);
-    expect(find.text('Return for changes'), findsNothing);
-    expect(repository.requestedPaths, contains('clients/client/diet-plans'));
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('staff review the submitted version and open its details', (
-    tester,
-  ) async {
-    final plan = _nutritionPlan('submitted');
-    final repository = _Repository(FitNepRole.staff)..plans = [plan];
-    final details = _SubmittedPlanDetails(plan);
-    await _open(
-      tester,
-      repository,
-      '/care/clients/client/records',
-      planDetails: details,
-    );
-
-    expect(find.text('Version 2 • Submitted for review'), findsOneWidget);
-    expect(find.text('193.5 kcal'), findsNWidgets(2));
-    final open = find.text('View plan details');
-    await tester.scrollUntilVisible(open, 180);
-    await tester.ensureVisible(open);
-    await tester.pumpAndSettle();
-    expect(find.text('Approve and publish'), findsOneWidget);
-    expect(find.text('Return for changes'), findsOneWidget);
-    await tester.tap(open);
-    await tester.pumpAndSettle();
-    expect(details.requestedId, 'plan-1');
-    expect(find.text('Diet plan details'), findsOneWidget);
-    expect(find.text('Lunch plan'), findsOneWidget);
-    expect(find.text('193.5 kcal'), findsNWidgets(2));
-    expect(find.text('Version history'), findsNothing);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.text('Records and diet plans'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('a saved draft still opens the meal editor and can be changed', (
-    tester,
-  ) async {
-    final repository = _Repository(FitNepRole.dietitian)
-      ..plans = [
-        {
-          'id': 'plan',
-          'title': 'Lunch plan',
-          'description': 'Draft notes',
-          'status': 'draft',
-          'revision': 1,
-          'foods': [
-            {'id': 'rice', 'name': 'Rice'},
-          ],
-          'meal_days': [
-            {
-              'meals': [
-                {
-                  'food_ids': ['rice'],
-                },
-              ],
-            },
-          ],
-        },
-      ];
-    await _open(tester, repository, '/care/clients/client/records');
-    expect(find.text('Draft'), findsOneWidget);
-    final edit = find.text('Edit plan');
-    await tester.drag(find.byType(ListView).last, const Offset(0, -300));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(edit);
-    await tester.pumpAndSettle();
-    await tester.tap(edit);
-    await tester.pumpAndSettle();
-    expect(find.text('Edit diet plan'), findsOneWidget);
-    for (final label in ['Add meal', 'Remove meal']) {
-      expect(
-        tester
-            .widget<TextButton>(find.widgetWithText(TextButton, label))
-            .onPressed,
-        isNotNull,
+      await tester.enterText(
+        find.byType(TextFormField).last,
+        'Edited draft notes',
       );
-    }
-    await tester.enterText(
-      find.byType(TextFormField).last,
-      'Edited draft notes',
-    );
-    await tester.tap(find.text('Save draft'));
-    await tester.pumpAndSettle();
-    expect(
-      repository.updates.single,
-      containsPair('description', 'Edited draft notes'),
-    );
-    expect(repository.updates.single, containsPair('draft', true));
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      await tester.tap(find.text('Save draft'));
+      await tester.pumpAndSettle();
+      expect(
+        repository.updates.single,
+        containsPair('description', 'Edited draft notes'),
+      );
+      expect(repository.updates.single, containsPair('draft', true));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   final submissionTime = DateFormat.yMMMd().add_jm().format(
     DateTime.parse(_submittedAt).toLocal(),
   );
 
   testWidgets(
-    'plan submission shows validation errors, then updates to read only on success',
+    "Given plan submission, when validation fails and then succeeds, then validation errors show and the plan becomes read-only on success",
     (tester) async {
       const failure =
           'Add at least one meal to days 2, 15.\n'
@@ -2507,7 +2568,7 @@ void main() {
   final submitButton = find.widgetWithText(TextButton, 'Submit for review');
 
   testWidgets(
-    'a fresh app session shows the saved confirmation and opens the submitted plan',
+    "Given a fresh app session, when it opens, then the saved confirmation shows and the submitted plan opens",
     (tester) async {
       final repository = _Repository(FitNepRole.dietitian)
         ..plans = [submittedPlan];
@@ -2544,33 +2605,34 @@ void main() {
     },
   );
 
-  testWidgets('rapid submit taps send only one request and show progress', (
-    tester,
-  ) async {
-    final reply = Completer<Map<String, dynamic>>();
-    addTearDown(() {
-      if (!reply.isCompleted) reply.complete({});
-    });
-    final repository = _Repository(FitNepRole.dietitian)
-      ..plans = [draftToSubmit]
-      ..submitResponse = (_) => reply.future;
-    await _open(tester, repository, '/care/clients/client/records');
-    await _revealPlanAction(tester, submitButton);
-    await tester.tap(submitButton);
-    await tester.tap(submitButton);
-    await tester.pump();
-    expect(repository.updates, hasLength(1));
-    expect(tester.widget<TextButton>(submitButton).onPressed, isNull);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+  testWidgets(
+    "Given plan submission, when the user taps submit rapidly, then only one request is sent and progress shows",
+    (tester) async {
+      final reply = Completer<Map<String, dynamic>>();
+      addTearDown(() {
+        if (!reply.isCompleted) reply.complete({});
+      });
+      final repository = _Repository(FitNepRole.dietitian)
+        ..plans = [draftToSubmit]
+        ..submitResponse = (_) => reply.future;
+      await _open(tester, repository, '/care/clients/client/records');
+      await _revealPlanAction(tester, submitButton);
+      await tester.tap(submitButton);
+      await tester.tap(submitButton);
+      await tester.pump();
+      expect(repository.updates, hasLength(1));
+      expect(tester.widget<TextButton>(submitButton).onPressed, isNull);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
-    repository.plans = [submittedPlan];
-    reply.complete({'plan': submittedPlan});
-    await tester.pumpAndSettle();
-    expect(find.byType(LinearProgressIndicator), findsNothing);
-    expect(find.textContaining('Submitted for review'), findsOneWidget);
-    expect(submitButton, findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      repository.plans = [submittedPlan];
+      reply.complete({'plan': submittedPlan});
+      await tester.pumpAndSettle();
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.textContaining('Submitted for review'), findsOneWidget);
+      expect(submitButton, findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   const cases = [
     (
@@ -2604,7 +2666,7 @@ void main() {
   ];
   for (final (scenario, type, status, code, message) in cases) {
     testWidgets(
-      '$scenario preserves the draft and restores submit for a safe retry',
+      "Given $scenario, when submit fails, then the draft is preserved and submit is restored for a safe retry",
       (tester) async {
         final repository = _Repository(FitNepRole.dietitian)
           ..plans = [draftToSubmit];
@@ -2706,9 +2768,9 @@ void main() {
   for (final unavailableChecks in [0, 1, 2]) {
     testWidgets(
       switch (unavailableChecks) {
-        0 => 'a timeout after commit refreshes to submitted without a second write',
-        1 => 'offline status check can be retried and a duplicate response refreshes the plan',
-        _ => 'a known duplicate stays locked when its status check also fails',
+        0 => 'Given a timeout after commit, when the plan refreshes, then it shows submitted without a second write',
+        1 => 'Given an offline status check, when it is retried and a duplicate response arrives, then the plan refreshes',
+        _ => 'Given a known duplicate and its status check also fails, when it stays locked, then it remains locked',
       },
       (tester) async {
         final repository = _Repository(FitNepRole.dietitian)
@@ -2798,7 +2860,7 @@ void main() {
   }
 
   testWidgets(
-    'record screens distinguish own-client access from assigned-dietitian access',
+    "Given record screens, when access is checked, then own-client access is distinguished from assigned-dietitian access",
     (tester) async {
       for (final role in [
         FitNepRole.client,
@@ -2823,7 +2885,7 @@ void main() {
     },
   );
   testWidgets(
-    'staff open read-only assigned records and onboarding but not clinical intake',
+    "Given staff, when they open assigned records, then they read assigned records and onboarding but not clinical intake",
     (tester) async {
       final repository = _Repository(FitNepRole.staff);
       final container = await _open(tester, repository, AppRoutes.dashboard);
@@ -2849,7 +2911,7 @@ void main() {
     },
   );
   testWidgets(
-    'staff assigned-client cards show onboarding summaries and open read-only records',
+    "Given staff assigned-client cards, when they show, then onboarding summaries show and read-only records open",
     (tester) async {
       final repository = _Repository(FitNepRole.staff)
         ..includeAssignedClients = true;

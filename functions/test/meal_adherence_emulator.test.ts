@@ -6,6 +6,7 @@ import { getFirestore, Firestore, Timestamp } from "firebase-admin/firestore";
 import request from "supertest";
 
 import { FirestoreAccountService } from "../src/account_service";
+import { daysSince, flagIntervals, weightOverdue } from "../src/client_flags";
 import { createFitnepDependencies } from "../src/api_factory";
 import { UserRole } from "../src/domain";
 import { createNotificationApp } from "../src/http_app";
@@ -40,6 +41,25 @@ const defaultPlanDays = () => [
   { day: 3, meals: [] },
   { day: 4, meals: [scheduledMeal("Breakfast", "08:00")] },
 ];
+
+it("Given configurable client flags, when Nepal midnight passes, then the day count increases even before UTC midnight", () => {
+  const midnight = Date.parse("2026-12-21T18:15:00Z");
+  assert.equal(daysSince(midnight, midnight - 1), 1);
+  assert.equal(daysSince(midnight - 1, midnight - 60000), 0);
+  assert.deepEqual(flagIntervals({ meal_days: 1, inactive_days: 0, weight_days: 2.5 }),
+    { meal_days: 1, inactive_days: 7, weight_days: 7 });
+  assert.equal(weightOverdue(midnight, midnight - dayMillis, undefined, null, 2), false);
+  assert.equal(weightOverdue(midnight, midnight - 2 * dayMillis, undefined, null, 2), true);
+});
+
+it("Given weekly weight flags, when the due time passes, then a weight logged on the due date clears the flag", () => {
+  const first = Date.parse("2026-12-15T08:00:00+05:45");
+  const schedule = { first_due_at: Timestamp.fromMillis(first), every_days: 7 };
+  const next = first + 7 * dayMillis;
+  assert.equal(weightOverdue(next - 1, first, "2026-12-15", schedule, 1), false);
+  assert.equal(weightOverdue(next + 1, first, "2026-12-15", schedule, 1), true);
+  assert.equal(weightOverdue(next + 1, first, "2026-12-22", schedule, 1), false);
+});
 
 suite("Meal adherence with Firestore transactions, rules and care-team access", () => {
   let app: App;
@@ -131,6 +151,43 @@ suite("Meal adherence with Firestore transactions, rules and care-team access", 
   const todayStartMillis = () => Date.parse(today) - offsetMillis;
   const dateAt = (days: number) =>
     new Date(Date.parse(today) + days * dayMillis).toISOString().slice(0, 10);
+
+  it("Given assigned clients, when staff reload flags after logging or access changes, then each visible unresolved flag appears once", async () => {
+    const flags = async () => (await request(api).get("/staff/client-flags").set(bearer("staff"))
+      .expect(200)).body.data.clients;
+    await request(api).get("/staff/client-flags").set(bearer("client")).expect(403);
+    await setSharing({ share_meal_adherence: true, share_nutrition_records: true,
+      share_activity_data: true, share_support_chat: true });
+    const old = Timestamp.fromMillis(Date.now() - 10 * dayMillis);
+    await db.doc("users/client").update({ created_at: old, last_activity_at: old });
+    await db.doc("settings/client_flags").set({ inactive_days: 10, meal_days: 2 });
+    const initial = await flags();
+    assert.equal(initial.length, 1);
+    assert.deepEqual(await flags(), initial);
+    assert.equal(initial[0].days_inactive, 10);
+    assert.equal(initial[0].missing_meals, true);
+    assert.equal(initial[0].overdue_weight, true);
+    assert.equal(initial[0].can_chat, true);
+    await assignClient("other-client", "dietitian", ["staff"]);
+    await db.doc("privacy_preferences/other-client").set({ share_activity_data: true });
+    await db.doc("users/other-client").update({ last_activity_at: Timestamp.fromMillis(Date.now() - 14 * dayMillis) });
+    assert.deepEqual((await flags()).map((row: { days_inactive: number }) => row.days_inactive), [14, 10]);
+    await assignClient("other-client", "dietitian", []);
+    await setSharing({ meal_adherence_excluded_member_ids: ["staff"], share_support_chat: false });
+    assert.equal((await flags())[0].missing_meals, false);
+    assert.equal((await flags())[0].can_chat, false);
+    await setSharing({ meal_adherence_excluded_member_ids: [] });
+    await db.doc(`client_meal_logs/client/days/${today}/plans/p:1`).set({
+      client_id: "client", scheduled_date: today, statuses: { lunch: "logged" },
+    });
+    assert.equal((await flags())[0].missing_meals, false);
+    await db.doc(`clients/client/weight_records/${today}`).set({ measurement_date: today, weight_kg: 60 });
+    await db.doc("users/client").update({ last_activity_at: Timestamp.now() });
+    assert.deepEqual(await flags(), []);
+    await db.doc("users/client").update({ last_activity_at: old });
+    await assignClient("client", "dietitian", []);
+    assert.deepEqual(await flags(), []);
+  });
 
   async function activatePackage(clientId: string) {
     await db

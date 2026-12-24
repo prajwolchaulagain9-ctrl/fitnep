@@ -13,13 +13,13 @@ Map<String, dynamic> account(Object? role) => {
   'updated_at': '2026-11-22T00:00:00Z',
 };
 void main() {
-  test('canonical server account roles determine the four dashboards', () {
+  test("Given canonical server account roles, when routes resolve, then the roles determine the four dashboards", () {
     for (final role in FitNepRole.values) {
       expect(FitNepAccount.fromJson(account(role.name)).role, role);
       expect(dashboardForRole(role), contains(role.name));
     }
   });
-  test('missing, malformed, and multiple roles fail closed', () {
+  test("Given a missing, malformed, or multiple role values, when routes resolve, then access fails closed", () {
     for (final role in [
       null,
       '',
@@ -34,7 +34,7 @@ void main() {
       );
     }
   });
-  test('nonadmin roles cannot gain administrative permissions', () {
+  test("Given nonadmin roles, when permissions resolve, then they cannot gain administrative permissions", () {
     for (final role in [
       FitNepRole.client,
       FitNepRole.staff,
@@ -45,7 +45,7 @@ void main() {
       expect(authorization.hasPermission('manage_user_roles'), isFalse);
     }
   });
-  test('only clients have permission to open the Meals screen', () {
+  test("Given each account role, when route permission resolves, then only clients can open the Meals screen", () {
     final permission = permissionForRoute(AppRoutes.clientMeals);
     expect(permission, permissionForRoute(AppRoutes.clientHome));
     for (final role in FitNepRole.values) {

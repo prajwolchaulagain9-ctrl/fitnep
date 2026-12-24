@@ -27,7 +27,7 @@ void main() {
   });
 
   group('ClientListController', () {
-    test('rebuilds after invalidation and loads again', () async {
+    test("Given an invalidated admin controller, when it rebuilds, then it loads again", () async {
       final source = _ScriptedDatasource();
       final container = _container(source);
       addTearDown(container.dispose);
@@ -55,7 +55,7 @@ void main() {
       expect(state.isLoading, isFalse);
     });
 
-    test('uses the new repository when a dependency changes', () async {
+    test("Given an admin controller with a changed dependency, when it rebuilds, then it uses the new repository", () async {
       final first = _ScriptedDatasource();
       final second = _ScriptedDatasource();
       var current = first;
@@ -79,7 +79,7 @@ void main() {
       ]);
     });
 
-    test('an older load cannot overwrite a newer one', () async {
+    test("Given two overlapping loads, when the older load finishes last, then it cannot overwrite the newer one", () async {
       final source = _ScriptedDatasource();
       final container = _container(source);
       addTearDown(container.dispose);
@@ -115,101 +115,96 @@ void main() {
   });
 
   group('ClientProfileController', () {
-    test(
-      'rebuilds while listened to and keeps every dependency usable',
-      () async {
-        final first = _ScriptedDatasource();
-        final second = _ScriptedDatasource();
-        var current = first;
-        final api = _AssignmentApi();
-        final container = ProviderContainer(
-          overrides: [
-            adminDatasourceProvider.overrideWith((ref) => current),
-            clientAssignmentRepositoryProvider.overrideWithValue(
-              ClientAssignmentRepository(api.dio),
-            ),
-            routeSessionProvider.overrideWith(
-              (ref) async => (
-                uid: 'admin-1',
-                role: FitNepRole.admin,
-                auditRead: true,
-                paymentsVerify: true,
-                plansReview: false,
-              ),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
-        final client = sample[0];
-        final provider = clientProfileControllerProvider(client.id);
-        final errors = <Object>[];
-        container.listen(
-          provider,
-          (_, _) {},
-          onError: (error, _) => errors.add(error),
-        );
-        container.listen(routeSessionProvider, (_, _) {});
-        await container.read(routeSessionProvider.future);
-        first.completeProfile(client);
-        await _settle();
-        expect(container.read(provider).client, client);
-
-        // Invalidate while the page still listens.
-        container.invalidate(provider);
-        expect(container.read(provider).isLoading, isTrue);
-        first.completeProfile(client);
-        await _settle();
-        expect(container.read(provider).client, client);
-
-        // A dependency change rebuilds against the new repository.
-        current = second;
-        container.invalidate(adminDatasourceProvider);
-        expect(container.read(provider).isLoading, isTrue);
-        expect(second.clientsById, hasLength(1));
-        expect(second.auditLogs, hasLength(1));
-        second.completeProfile(client);
-        await _settle();
-        expect(container.read(provider).client, client);
-        expect(errors, isEmpty);
-
-        // The assignment repository set by the latest build is used.
-        final notifier = container.read(provider.notifier);
-        const dietitian = StaffAccount(
-          uid: 'dietitian-2',
-          name: 'Dietitian Two',
-          email: 'dietitian2@fitnep.test',
-          role: StaffRole.dietitian,
-          isActive: true,
-        );
-        expect(await notifier.assignDietitian(dietitian), isTrue);
-        expect(
-          api.paths,
-          contains(
-            'admin/client-assignments/${Uri.encodeComponent(client.id)}',
+    test("Given a listened admin controller, when its dependencies change, then it rebuilds and keeps every dependency usable", () async {
+      final first = _ScriptedDatasource();
+      final second = _ScriptedDatasource();
+      var current = first;
+      final api = _AssignmentApi();
+      final container = ProviderContainer(
+        overrides: [
+          adminDatasourceProvider.overrideWith((ref) => current),
+          clientAssignmentRepositoryProvider.overrideWithValue(
+            ClientAssignmentRepository(api.dio),
           ),
-        );
-        expect(
-          container.read(provider).client?.assignedDietitianId,
-          'dietitian-2',
-        );
+          routeSessionProvider.overrideWith(
+            (ref) async => (
+              uid: 'admin-1',
+              role: FitNepRole.admin,
+              auditRead: true,
+              paymentsVerify: true,
+              plansReview: false,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final client = sample[0];
+      final provider = clientProfileControllerProvider(client.id);
+      final errors = <Object>[];
+      container.listen(
+        provider,
+        (_, _) {},
+        onError: (error, _) => errors.add(error),
+      );
+      container.listen(routeSessionProvider, (_, _) {});
+      await container.read(routeSessionProvider.future);
+      first.completeProfile(client);
+      await _settle();
+      expect(container.read(provider).client, client);
 
-        // The deactivation use case and lookups go to the new repository.
-        final deactivation = notifier.deactivateClient('Requested by client');
-        await _settle();
-        expect(second.deactivations, ['${client.id}:Requested by client']);
-        second.clientsById.last.complete(
-          client.copyWith(status: ClientStatus.inactive),
-        );
-        await _settle();
-        second.auditLogs.last.complete(const []);
-        expect(await deactivation, isTrue);
-        expect(container.read(provider).client?.status, ClientStatus.inactive);
-        expect(first.deactivations, isEmpty);
-        expect(errors, isEmpty);
-      },
-    );
+      // Invalidate while the page still listens.
+      container.invalidate(provider);
+      expect(container.read(provider).isLoading, isTrue);
+      first.completeProfile(client);
+      await _settle();
+      expect(container.read(provider).client, client);
 
-    test('an older load cannot overwrite a newer one', () async {
+      // A dependency change rebuilds against the new repository.
+      current = second;
+      container.invalidate(adminDatasourceProvider);
+      expect(container.read(provider).isLoading, isTrue);
+      expect(second.clientsById, hasLength(1));
+      expect(second.auditLogs, hasLength(1));
+      second.completeProfile(client);
+      await _settle();
+      expect(container.read(provider).client, client);
+      expect(errors, isEmpty);
+
+      // The assignment repository set by the latest build is used.
+      final notifier = container.read(provider.notifier);
+      const dietitian = StaffAccount(
+        uid: 'dietitian-2',
+        name: 'Dietitian Two',
+        email: 'dietitian2@fitnep.test',
+        role: StaffRole.dietitian,
+        isActive: true,
+      );
+      expect(await notifier.assignDietitian(dietitian), isTrue);
+      expect(
+        api.paths,
+        contains('admin/client-assignments/${Uri.encodeComponent(client.id)}'),
+      );
+      expect(
+        container.read(provider).client?.assignedDietitianId,
+        'dietitian-2',
+      );
+
+      // The deactivation use case and lookups go to the new repository.
+      final deactivation = notifier.deactivateClient('Requested by client');
+      await _settle();
+      expect(second.deactivations, ['${client.id}:Requested by client']);
+      second.clientsById.last.complete(
+        client.copyWith(status: ClientStatus.inactive),
+      );
+      await _settle();
+      second.auditLogs.last.complete(const []);
+      expect(await deactivation, isTrue);
+      expect(container.read(provider).client?.status, ClientStatus.inactive);
+      expect(first.deactivations, isEmpty);
+      expect(errors, isEmpty);
+    });
+
+    test("Given two overlapping loads in the newer controller, when the older load finishes last, then it cannot overwrite the newer one", () async {
       final source = _ScriptedDatasource();
       final container = _container(source);
       addTearDown(container.dispose);
@@ -247,7 +242,7 @@ void main() {
       expect(state.isLoading, isFalse);
     });
 
-    test('a load finishing after disposal is ignored', () async {
+    test("Given an admin controller is disposed, when a load finishes later, then the load is ignored", () async {
       final source = _ScriptedDatasource();
       final container = _container(source);
       addTearDown(container.dispose);

@@ -238,618 +238,673 @@ ClientIntake _intake({
 
 void main() {
   group('Diet Plan Builder', () {
-    testWidgets('starts a blank plan with 15 days and the standard meals', (
-      tester,
-    ) async {
-      final saved = await _pumpBuilder(tester);
-      expect(find.text('New diet plan'), findsOneWidget);
-      expect(_dayCount(tester), '15 days');
-      expect(find.text('Early Morning'), findsWidgets);
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(saved, hasLength(1));
-      final days = saved.single.days;
-      expect(days, hasLength(15));
-      expect(days.first.meals.map((meal) => meal.title), [
-        'Early Morning',
-        'Breakfast',
-        'Lunch',
-        'Snack',
-        'Dinner',
-      ]);
-    });
+    testWidgets(
+      "Given a new plan, when it starts, then it is blank with 15 days and the standard meals",
+      (tester) async {
+        final saved = await _pumpBuilder(tester);
+        expect(find.text('New diet plan'), findsOneWidget);
+        expect(_dayCount(tester), '15 days');
+        expect(find.text('Early Morning'), findsWidgets);
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(saved, hasLength(1));
+        final days = saved.single.days;
+        expect(days, hasLength(15));
+        expect(days.first.meals.map((meal) => meal.title), [
+          'Early Morning',
+          'Breakfast',
+          'Lunch',
+          'Snack',
+          'Dinner',
+        ]);
+      },
+    );
 
-    testWidgets('duration presets and a custom duration set the day count', (
-      tester,
-    ) async {
-      final saved = await _pumpBuilder(tester);
-      await _tap(tester, find.byKey(const Key('plan_duration_7')));
-      expect(_dayCount(tester), '7 days');
-      await _tap(tester, find.byKey(const Key('plan_duration_30')));
-      expect(_dayCount(tester), '30 days');
+    testWidgets(
+      "Given duration presets or a custom duration, when the duration is set, then the day count follows it",
+      (tester) async {
+        final saved = await _pumpBuilder(tester);
+        await _tap(tester, find.byKey(const Key('plan_duration_7')));
+        expect(_dayCount(tester), '7 days');
+        await _tap(tester, find.byKey(const Key('plan_duration_30')));
+        expect(_dayCount(tester), '30 days');
 
-      await _tap(tester, find.byKey(const Key('plan_duration_custom')));
-      await tester.enterText(
-        find.byKey(const Key('plan_custom_duration_field')),
-        '61',
-      );
-      await tester.tap(find.byKey(const Key('plan_custom_duration_apply')));
-      await tester.pumpAndSettle();
-      expect(find.text('Enter 1 to 60 days.'), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const Key('plan_custom_duration_field')),
-        '10',
-      );
-      await tester.tap(find.byKey(const Key('plan_custom_duration_apply')));
-      await tester.pumpAndSettle();
-      expect(_dayCount(tester), '10 days');
-      expect(find.text('Custom (10)'), findsOneWidget);
+        await _tap(tester, find.byKey(const Key('plan_duration_custom')));
+        await tester.enterText(
+          find.byKey(const Key('plan_custom_duration_field')),
+          '61',
+        );
+        await tester.tap(find.byKey(const Key('plan_custom_duration_apply')));
+        await tester.pumpAndSettle();
+        expect(find.text('Enter 1 to 60 days.'), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const Key('plan_custom_duration_field')),
+          '10',
+        );
+        await tester.tap(find.byKey(const Key('plan_custom_duration_apply')));
+        await tester.pumpAndSettle();
+        expect(_dayCount(tester), '10 days');
+        expect(find.text('Custom (10)'), findsOneWidget);
 
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(saved.single.days, hasLength(10));
-    });
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(saved.single.days, hasLength(10));
+      },
+    );
 
-    testWidgets('shortening the plan asks before removing planned days', (
-      tester,
-    ) async {
-      final days = DietPlanBuilderPage.blankDays();
-      final withFood = [
-        ...days.take(11),
-        const DietPlanDay(
-          meals: [
-            DietPlanMeal(title: 'Lunch', foods: [_rice]),
+    testWidgets(
+      "Given a plan with planned days, when the user shortens it, then a prompt asks before planned days are removed",
+      (tester) async {
+        final days = DietPlanBuilderPage.blankDays();
+        final withFood = [
+          ...days.take(11),
+          const DietPlanDay(
+            meals: [
+              DietPlanMeal(title: 'Lunch', foods: [_rice]),
+            ],
+          ),
+          ...days.skip(12),
+        ];
+        final saved = await _pumpBuilder(tester, days: withFood);
+        await _tap(tester, find.byKey(const Key('plan_duration_7')));
+        expect(find.byKey(const Key('plan_duration_confirm')), findsOneWidget);
+        expect(find.textContaining('day 12'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(_dayCount(tester), '15 days');
+
+        await _tap(tester, find.byKey(const Key('plan_duration_7')));
+        await tester.tap(find.text('Remove days'));
+        await tester.pumpAndSettle();
+        expect(_dayCount(tester), '7 days');
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(saved.single.days, hasLength(7));
+      },
+    );
+
+    testWidgets(
+      "Given the meal builder, when meals are added, then they can be added from categories or with a custom name",
+      (tester) async {
+        final saved = await _pumpBuilder(
+          tester,
+          days: const [
+            DietPlanDay(meals: [DietPlanMeal(title: 'Early Morning')]),
           ],
-        ),
-        ...days.skip(12),
-      ];
-      final saved = await _pumpBuilder(tester, days: withFood);
-      await _tap(tester, find.byKey(const Key('plan_duration_7')));
-      expect(find.byKey(const Key('plan_duration_confirm')), findsOneWidget);
-      expect(find.textContaining('day 12'), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(_dayCount(tester), '15 days');
+        );
+        await _tap(tester, find.text('Add meal'));
+        expect(
+          find.byKey(const Key('plan_meal_category_dialog')),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Bedtime'));
+        await tester.pumpAndSettle();
+        expect(find.widgetWithText(TextFormField, 'Bedtime'), findsOneWidget);
 
-      await _tap(tester, find.byKey(const Key('plan_duration_7')));
-      await tester.tap(find.text('Remove days'));
-      await tester.pumpAndSettle();
-      expect(_dayCount(tester), '7 days');
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(saved.single.days, hasLength(7));
-    });
+        await _tap(tester, find.text('Add meal'));
+        await tester.tap(find.byKey(const Key('plan_meal_category_custom')));
+        await tester.pumpAndSettle();
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(saved, isEmpty);
+        expect(find.text('Enter a name for meal 3 on day 1.'), findsOneWidget);
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Meal name').last,
+          'Post-workout shake',
+        );
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(saved.single.days.single.meals.map((meal) => meal.title), [
+          'Early Morning',
+          'Bedtime',
+          'Post-workout shake',
+        ]);
+      },
+    );
 
-    testWidgets('meals can be added from categories or with a custom name', (
-      tester,
-    ) async {
-      final saved = await _pumpBuilder(
-        tester,
-        days: const [
-          DietPlanDay(meals: [DietPlanMeal(title: 'Early Morning')]),
-        ],
-      );
-      await _tap(tester, find.text('Add meal'));
-      expect(
-        find.byKey(const Key('plan_meal_category_dialog')),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('Bedtime'));
-      await tester.pumpAndSettle();
-      expect(find.widgetWithText(TextFormField, 'Bedtime'), findsOneWidget);
+    testWidgets(
+      "Given a day, when it is duplicated, then the copies are not linked",
+      (tester) async {
+        final saved = await _pumpBuilder(
+          tester,
+          days: const [
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(
+                  title: 'Lunch',
+                  time: '13:00',
+                  note: 'Steam the greens.',
+                  foods: [_rice],
+                ),
+              ],
+            ),
+          ],
+        );
+        await _tap(tester, find.byKey(const Key('plan_duplicate_day')));
+        expect(_dayCount(tester), '2 days');
+        expect(find.text('Day 1 duplicated as day 2.'), findsOneWidget);
+        // Editing the copy leaves day 1 unchanged.
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Lunch'),
+          'Light lunch',
+        );
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        final days = saved.single.days;
+        expect(days, hasLength(2));
+        expect(days[0].meals.single.title, 'Lunch');
+        expect(days[1].meals.single.title, 'Light lunch');
+        expect(days[1].meals.single.note, 'Steam the greens.');
+        expect(days[1].meals.single.time, '13:00');
+        expect(days[1].meals.single.foods.single.foodId, 'bhat-cooked');
+      },
+    );
 
-      await _tap(tester, find.text('Add meal'));
-      await tester.tap(find.byKey(const Key('plan_meal_category_custom')));
-      await tester.pumpAndSettle();
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(saved, isEmpty);
-      expect(find.text('Enter a name for meal 3 on day 1.'), findsOneWidget);
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Meal name').last,
-        'Post-workout shake',
-      );
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(saved.single.days.single.meals.map((meal) => meal.title), [
-        'Early Morning',
-        'Bedtime',
-        'Post-workout shake',
-      ]);
-    });
+    testWidgets(
+      "Given meals on one day, when they are copied to other days, then empty meals are filled",
+      (tester) async {
+        final saved = await _pumpBuilder(
+          tester,
+          days: const [
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(title: 'Breakfast', foods: [_oats]),
+                DietPlanMeal(title: 'Lunch', foods: [_rice]),
+              ],
+            ),
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(title: 'Breakfast'),
+                DietPlanMeal(title: 'Dinner', foods: [_rice]),
+              ],
+            ),
+            DietPlanDay(meals: [DietPlanMeal(title: 'Snack')]),
+          ],
+        );
+        await _tap(tester, find.byKey(const Key('plan_copy_meals')));
+        expect(find.byKey(const Key('plan_copy_meals_dialog')), findsOneWidget);
+        // Copy only Breakfast to days 2 and 3.
+        await tester.tap(find.widgetWithText(CheckboxListTile, 'Lunch'));
+        await tester.tap(find.widgetWithText(FilterChip, 'Day 2'));
+        await tester.tap(find.widgetWithText(FilterChip, 'Day 3'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('plan_copy_meals_confirm')));
+        await tester.pumpAndSettle();
+        expect(find.text('Copied 1 meal to 2 days.'), findsOneWidget);
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        final days = saved.single.days;
+        expect(days[0].meals.map((meal) => meal.title), ['Breakfast', 'Lunch']);
+        // Day 2's empty Breakfast was filled; Dinner was kept.
+        expect(days[1].meals.map((meal) => meal.title), [
+          'Breakfast',
+          'Dinner',
+        ]);
+        expect(days[1].meals.first.foods.single.foodId, 'oatmeal-cooked-water');
+        expect(days[2].meals.map((meal) => meal.title), ['Snack', 'Breakfast']);
+      },
+    );
 
-    testWidgets('a day can be duplicated without linking the copies', (
-      tester,
-    ) async {
-      final saved = await _pumpBuilder(
-        tester,
-        days: const [
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(
-                title: 'Lunch',
-                time: '13:00',
-                note: 'Steam the greens.',
-                foods: [_rice],
-              ),
-            ],
+    testWidgets(
+      "Given a day with existing meals, when meals are copied to it, then copying can replace the existing meals",
+      (tester) async {
+        final saved = await _pumpBuilder(
+          tester,
+          days: const [
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(title: 'Lunch', foods: [_rice]),
+              ],
+            ),
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(title: 'Dinner', foods: [_oats]),
+              ],
+            ),
+          ],
+        );
+        await _tap(tester, find.byKey(const Key('plan_copy_meals')));
+        await tester.tap(find.widgetWithText(FilterChip, 'Day 2'));
+        await tester.tap(find.byType(Switch));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('plan_copy_meals_confirm')));
+        await tester.pumpAndSettle();
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(saved.single.days[1].meals.map((meal) => meal.title), ['Lunch']);
+      },
+    );
+
+    testWidgets(
+      "Given a day with several meals, when one meal is replaced, then no other meal changes",
+      (tester) async {
+        final saved = await _pumpBuilder(
+          tester,
+          days: const [
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(title: 'Breakfast', foods: [_oats]),
+                DietPlanMeal(title: 'Lunch', foods: [_rice]),
+              ],
+            ),
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(title: 'Dinner', note: 'Light.', foods: [_rice]),
+              ],
+            ),
+          ],
+        );
+        await _openMealMenu(tester, 0);
+        await _tap(tester, find.byKey(const Key('plan_replace_meal')));
+        expect(
+          find.byKey(const Key('plan_replace_meal_dialog')),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Day 2 · Dinner'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Replaced meal 1 on day 1 with “Dinner”.'),
+          findsOneWidget,
+        );
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        final days = saved.single.days;
+        expect(days[0].meals.map((meal) => meal.title), ['Dinner', 'Lunch']);
+        expect(days[0].meals.first.note, 'Light.');
+        expect(days[0].meals.last.foods.single.foodId, 'bhat-cooked');
+        expect(days[1].meals.single.title, 'Dinner');
+      },
+    );
+
+    testWidgets(
+      "Given a plan with several days, when a day is edited, then each day is edited on its own",
+      (tester) async {
+        final saved = await _pumpBuilder(
+          tester,
+          days: const [
+            DietPlanDay(meals: [DietPlanMeal(title: 'Breakfast')]),
+            DietPlanDay(meals: [DietPlanMeal(title: 'Breakfast')]),
+          ],
+        );
+        await _selectDay(tester, 2);
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Breakfast'),
+          'Brunch',
+        );
+        await _selectDay(tester, 1);
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(saved.single.days.map((day) => day.meals.single.title), [
+          'Breakfast',
+          'Brunch',
+        ]);
+      },
+    );
+
+    testWidgets(
+      "Given a plan preview, when it shows, then it shows every day and flags meals without foods",
+      (tester) async {
+        await _pumpBuilder(
+          tester,
+          days: const [
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(title: 'Lunch', foods: [_rice]),
+                DietPlanMeal(title: 'Snack'),
+              ],
+            ),
+          ],
+        );
+        await tester.tap(find.byKey(const Key('plan_builder_preview')));
+        await tester.pumpAndSettle();
+        expect(find.text('Preview'), findsWidgets);
+        expect(find.text('Day 1'), findsOneWidget);
+        expect(
+          find.byKey(const Key('plan_preview_empty_meals')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Day 1 · Snack'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      "Given a plan from a template, when it shows, then it says it is the client's own copy",
+      (tester) async {
+        await _pumpBuilder(tester, sourceTemplate: 'Test weight-loss week');
+        expect(
+          find.byKey(const Key('plan_builder_template_notice')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('never change the template'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      "Given a template, when custom foods are checked, then the template refuses custom foods before sending anything",
+      (tester) async {
+        final saved = await _pumpBuilder(
+          tester,
+          isTemplate: true,
+          days: [
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(
+                  title: 'Lunch',
+                  foods: [
+                    DietPlanFood(
+                      foodId: 'custom-${'a' * 64}',
+                      name: 'Test millet flakes',
+                      unit: 'g',
+                      amount: 30,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        );
+        expect(find.text('New template'), findsOneWidget);
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Template name'),
+          'Test template',
+        );
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(saved, isEmpty);
+        expect(find.textContaining('catalogue foods only'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      "Given a plan day, when it shows, then it shows the whole day with each meal's own Add food",
+      (tester) async {
+        await _pumpBuilder(
+          tester,
+          days: [
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(title: 'Breakfast', time: '08:00', foods: [_milk]),
+                DietPlanMeal(title: 'Lunch', foods: [_rice]),
+                DietPlanMeal(title: 'Dinner'),
+              ],
+            ),
+          ],
+        );
+        expect(find.text('Day 1 schedule'), findsOneWidget);
+        for (var index = 0; index < 3; index++) {
+          expect(find.byKey(ValueKey('plan_meal_card_$index')), findsOneWidget);
+          expect(find.byKey(ValueKey('plan_add_food_$index')), findsOneWidget);
+        }
+        expect(find.byKey(const ValueKey('Meal')), findsNothing);
+        expect(find.text('8:00 AM (Nepal time)'), findsOneWidget);
+        expect(find.text('Set meal time (optional)'), findsNWidgets(2));
+        // Where each food's nutrition comes from.
+        expect(find.text('Calculated: 122 kcal'), findsOneWidget);
+        expect(find.text('Nutrition unavailable'), findsOneWidget);
+
+        await _tap(tester, find.byKey(const ValueKey('plan_add_food_2')));
+        expect(find.byKey(const Key('plan_add_food_sheet')), findsOneWidget);
+        expect(find.text('Add food to Dinner'), findsOneWidget);
+        expect(find.text('Choose from Food Catalogue'), findsOneWidget);
+        expect(find.text('Add Food Manually'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      "Given a food, when it is added manually, edited, and saved, then it is saved in full",
+      (tester) async {
+        final saved = await _pumpBuilder(
+          tester,
+          days: [
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(title: 'Breakfast', foods: [_milk]),
+              ],
+            ),
+          ],
+        );
+        await _tap(tester, find.byKey(const ValueKey('plan_add_food_0')));
+        await tester.tap(find.byKey(const Key('plan_add_food_manual')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('manual_food_form')), findsOneWidget);
+
+        // Name, amount and unit are required.
+        await _tap(tester, find.byKey(const Key('manual_food_save')));
+        expect(find.text('Enter a food name.'), findsOneWidget);
+        expect(find.text('Enter a unit.'), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const Key('manual_food_name')),
+          'Homemade millet porridge',
+        );
+        await tester.enterText(
+          find.byKey(const Key('manual_food_amount')),
+          '1',
+        );
+        await tester.enterText(
+          find.byKey(const Key('manual_food_unit')),
+          'bowl',
+        );
+        await tester.enterText(
+          find.byKey(const Key('manual_food_preparation')),
+          'Cooked with water',
+        );
+        await tester.enterText(
+          find.byKey(const Key('manual_food_tags')),
+          'Millet, millet',
+        );
+        await _tap(
+          tester,
+          find.byKey(const Key('manual_food_nutrition_toggle')),
+        );
+        await tester.enterText(
+          find.byKey(const Key('manual_food_calories')),
+          '210',
+        );
+        await _tap(tester, find.byKey(const Key('manual_food_save')));
+
+        expect(find.text('Homemade millet porridge'), findsOneWidget);
+        expect(find.text('1 bowl · Added manually'), findsOneWidget);
+        expect(find.text('Preparation: Cooked with water'), findsOneWidget);
+        expect(find.text('Entered nutrition: 210 kcal'), findsOneWidget);
+        expect(
+          find.byKey(const Key('nutrition_summary_manual_note')),
+          findsWidgets,
+        );
+
+        // Editing opens the same form and keeps the food's identity.
+        await _tap(tester, find.text('Homemade millet porridge'));
+        expect(find.text('Edit food'), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const Key('manual_food_amount')),
+          '2',
+        );
+        await _tap(tester, find.byKey(const Key('manual_food_save')));
+        expect(find.text('2 bowl · Added manually'), findsOneWidget);
+
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        final foods = saved.single.days.single.meals.single.foods;
+        expect(foods.first.foodId, 'dudh-cow');
+        final typed = foods.last;
+        expect(typed.isManual, isTrue);
+        expect(typed.toSelection(), {
+          'food_id': typed.foodId,
+          'source': 'manual',
+          'name': 'Homemade millet porridge',
+          'unit': 'bowl',
+          'amount': 2.0,
+          'preparation': 'Cooked with water',
+          'allergen_tags': ['Millet'],
+          'entered_nutrition': {'calories_kcal': 210.0},
+        });
+      },
+    );
+
+    testWidgets(
+      "Given empty meals, when they are checked, then they are marked and can be removed together",
+      (tester) async {
+        final saved = await _pumpBuilder(
+          tester,
+          days: const [
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(title: 'Breakfast', foods: [_oats]),
+                DietPlanMeal(title: 'Snack'),
+                DietPlanMeal(title: 'Bedtime'),
+              ],
+            ),
+          ],
+        );
+        expect(find.byKey(const ValueKey('plan_meal_empty_1')), findsOneWidget);
+        expect(find.byKey(const ValueKey('plan_meal_empty_2')), findsOneWidget);
+        expect(
+          find.text('2 meals have no foods yet: Snack, Bedtime.'),
+          findsOneWidget,
+        );
+        await _tap(tester, find.byKey(const Key('plan_remove_empty_meals')));
+        expect(
+          find.byKey(const Key('plan_remove_empty_meals_dialog')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const Key('plan_remove_empty_meals_confirm')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Removed 2 empty meals from day 1.'), findsOneWidget);
+        expect(find.byKey(const Key('plan_empty_meals_notice')), findsNothing);
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(saved.single.days.single.meals.map((meal) => meal.title), [
+          'Breakfast',
+        ]);
+      },
+    );
+
+    testWidgets(
+      "Given Review day, when it opens, then it summarises the day before moving on",
+      (tester) async {
+        await _pumpBuilder(
+          tester,
+          days: const [
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(title: 'Breakfast', time: '08:00', foods: [_oats]),
+                DietPlanMeal(title: 'Snack'),
+              ],
+            ),
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(title: 'Lunch', foods: [_rice]),
+              ],
+            ),
+          ],
+        );
+        expect(find.text('Not reviewed'), findsOneWidget);
+        await _tap(tester, find.byKey(const Key('plan_review_day')));
+        expect(find.byKey(const Key('plan_review_day_dialog')), findsOneWidget);
+        expect(find.text('Review day 1'), findsOneWidget);
+        expect(find.text('Breakfast · 1 food'), findsOneWidget);
+        expect(find.text('Snack · no foods'), findsOneWidget);
+        expect(find.byKey(const Key('plan_review_empty')), findsOneWidget);
+        expect(find.byKey(const Key('plan_review_no_checks')), findsOneWidget);
+
+        // Keep editing stays on the day.
+        await tester.tap(find.text('Keep editing'));
+        await tester.pumpAndSettle();
+        expect(find.text('Day 1 schedule'), findsOneWidget);
+
+        await _tap(tester, find.byKey(const Key('plan_review_day')));
+        await tester.tap(find.text('Continue to day 2'));
+        await tester.pumpAndSettle();
+        expect(find.text('Day 2 schedule'), findsOneWidget);
+        await _selectDay(tester, 1);
+        expect(find.text('Reviewed'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      "Given food conflicts, when the plan is checked, then it warns about each conflict until each has a written reason",
+      (tester) async {
+        final saved = await _pumpBuilder(
+          tester,
+          intake: _intake(allergies: ['Peanuts'], restrictions: 'Vegetarian'),
+          days: [
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(
+                  title: 'Lunch',
+                  foods: [
+                    DietPlanFood.manual(
+                      name: 'Peanut butter toast',
+                      unit: 'slice',
+                      amount: 1,
+                    ),
+                    const DietPlanFood(
+                      foodId: 'chicken-breast-roasted',
+                      name: 'Chicken breast (roasted)',
+                      unit: 'g',
+                      amount: 100,
+                    ),
+                    _rice,
+                  ],
+                ),
+              ],
+            ),
+          ],
+        );
+        // The server's conflicts, shown on each food with Remove and
+        // Acknowledge (manual foods are checked by name too).
+        expect(
+          find.byKey(const ValueKey('plan_meal_warnings_0')),
+          findsNothing,
+        );
+        expect(
+          find.text(
+            'Day 1, Lunch: Peanut butter toast - Allergy conflict: peanut',
           ),
-        ],
-      );
-      await _tap(tester, find.byKey(const Key('plan_duplicate_day')));
-      expect(_dayCount(tester), '2 days');
-      expect(find.text('Day 1 duplicated as day 2.'), findsOneWidget);
-      // Editing the copy leaves day 1 unchanged.
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Lunch'),
-        'Light lunch',
-      );
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      final days = saved.single.days;
-      expect(days, hasLength(2));
-      expect(days[0].meals.single.title, 'Lunch');
-      expect(days[1].meals.single.title, 'Light lunch');
-      expect(days[1].meals.single.note, 'Steam the greens.');
-      expect(days[1].meals.single.time, '13:00');
-      expect(days[1].meals.single.foods.single.foodId, 'bhat-cooked');
-    });
-
-    testWidgets('meals are copied to other days, filling empty meals', (
-      tester,
-    ) async {
-      final saved = await _pumpBuilder(
-        tester,
-        days: const [
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(title: 'Breakfast', foods: [_oats]),
-              DietPlanMeal(title: 'Lunch', foods: [_rice]),
-            ],
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Day 1, Lunch: Chicken breast (roasted) - '
+            "Conflicts with the client's vegetarian diet",
           ),
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(title: 'Breakfast'),
-              DietPlanMeal(title: 'Dinner', foods: [_rice]),
-            ],
+          findsOneWidget,
+        );
+        expect(find.textContaining('Rice (cooked) -'), findsNothing);
+        await _tap(tester, find.byKey(const Key('plan_review_day')));
+        expect(find.byKey(const Key('plan_review_allergies')), findsOneWidget);
+        expect(
+          find.byKey(const Key('plan_review_restrictions')),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Keep editing'));
+        await tester.pumpAndSettle();
+
+        await _tap(
+          tester,
+          find.widgetWithText(TextButton, 'Acknowledge').first,
+        );
+        await tester.enterText(
+          find.widgetWithText(
+            TextFormField,
+            'Reason for keeping this food (required)',
           ),
-          DietPlanDay(meals: [DietPlanMeal(title: 'Snack')]),
-        ],
-      );
-      await _tap(tester, find.byKey(const Key('plan_copy_meals')));
-      expect(find.byKey(const Key('plan_copy_meals_dialog')), findsOneWidget);
-      // Copy only Breakfast to days 2 and 3.
-      await tester.tap(find.widgetWithText(CheckboxListTile, 'Lunch'));
-      await tester.tap(find.widgetWithText(FilterChip, 'Day 2'));
-      await tester.tap(find.widgetWithText(FilterChip, 'Day 3'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('plan_copy_meals_confirm')));
-      await tester.pumpAndSettle();
-      expect(find.text('Copied 1 meal to 2 days.'), findsOneWidget);
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      final days = saved.single.days;
-      expect(days[0].meals.map((meal) => meal.title), ['Breakfast', 'Lunch']);
-      // Day 2's empty Breakfast was filled; Dinner was kept.
-      expect(days[1].meals.map((meal) => meal.title), ['Breakfast', 'Dinner']);
-      expect(days[1].meals.first.foods.single.foodId, 'oatmeal-cooked-water');
-      expect(days[2].meals.map((meal) => meal.title), ['Snack', 'Breakfast']);
-    });
+          'Client tolerates peanut butter, confirmed by the doctor.',
+        );
+        await tester.tap(find.text('Confirm acknowledgement'));
+        await tester.pumpAndSettle();
+        expect(find.text('Food warning acknowledged.'), findsOneWidget);
+        await _tap(tester, find.byKey(const Key('plan_review_day')));
+        expect(find.byKey(const Key('plan_review_allergies')), findsNothing);
+        expect(
+          find.byKey(const Key('plan_review_restrictions')),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Keep editing'));
+        await tester.pumpAndSettle();
 
-    testWidgets('copying can replace the meals already on a day', (
-      tester,
-    ) async {
-      final saved = await _pumpBuilder(
-        tester,
-        days: const [
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(title: 'Lunch', foods: [_rice]),
-            ],
-          ),
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(title: 'Dinner', foods: [_oats]),
-            ],
-          ),
-        ],
-      );
-      await _tap(tester, find.byKey(const Key('plan_copy_meals')));
-      await tester.tap(find.widgetWithText(FilterChip, 'Day 2'));
-      await tester.tap(find.byType(Switch));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('plan_copy_meals_confirm')));
-      await tester.pumpAndSettle();
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(saved.single.days[1].meals.map((meal) => meal.title), ['Lunch']);
-    });
-
-    testWidgets('one meal is replaced without changing any other meal', (
-      tester,
-    ) async {
-      final saved = await _pumpBuilder(
-        tester,
-        days: const [
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(title: 'Breakfast', foods: [_oats]),
-              DietPlanMeal(title: 'Lunch', foods: [_rice]),
-            ],
-          ),
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(title: 'Dinner', note: 'Light.', foods: [_rice]),
-            ],
-          ),
-        ],
-      );
-      await _openMealMenu(tester, 0);
-      await _tap(tester, find.byKey(const Key('plan_replace_meal')));
-      expect(find.byKey(const Key('plan_replace_meal_dialog')), findsOneWidget);
-      await tester.tap(find.text('Day 2 · Dinner'));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Replaced meal 1 on day 1 with “Dinner”.'),
-        findsOneWidget,
-      );
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      final days = saved.single.days;
-      expect(days[0].meals.map((meal) => meal.title), ['Dinner', 'Lunch']);
-      expect(days[0].meals.first.note, 'Light.');
-      expect(days[0].meals.last.foods.single.foodId, 'bhat-cooked');
-      expect(days[1].meals.single.title, 'Dinner');
-    });
-
-    testWidgets('each day is edited on its own', (tester) async {
-      final saved = await _pumpBuilder(
-        tester,
-        days: const [
-          DietPlanDay(meals: [DietPlanMeal(title: 'Breakfast')]),
-          DietPlanDay(meals: [DietPlanMeal(title: 'Breakfast')]),
-        ],
-      );
-      await _selectDay(tester, 2);
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Breakfast'),
-        'Brunch',
-      );
-      await _selectDay(tester, 1);
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(saved.single.days.map((day) => day.meals.single.title), [
-        'Breakfast',
-        'Brunch',
-      ]);
-    });
-
-    testWidgets('the preview shows every day and flags meals without foods', (
-      tester,
-    ) async {
-      await _pumpBuilder(
-        tester,
-        days: const [
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(title: 'Lunch', foods: [_rice]),
-              DietPlanMeal(title: 'Snack'),
-            ],
-          ),
-        ],
-      );
-      await tester.tap(find.byKey(const Key('plan_builder_preview')));
-      await tester.pumpAndSettle();
-      expect(find.text('Preview'), findsWidgets);
-      expect(find.text('Day 1'), findsOneWidget);
-      expect(find.byKey(const Key('plan_preview_empty_meals')), findsOneWidget);
-      expect(find.textContaining('Day 1 · Snack'), findsOneWidget);
-    });
-
-    testWidgets('a plan from a template says it is the client’s own copy', (
-      tester,
-    ) async {
-      await _pumpBuilder(tester, sourceTemplate: 'Test weight-loss week');
-      expect(
-        find.byKey(const Key('plan_builder_template_notice')),
-        findsOneWidget,
-      );
-      expect(find.textContaining('never change the template'), findsOneWidget);
-    });
-
-    testWidgets('a template refuses custom foods before sending anything', (
-      tester,
-    ) async {
-      final saved = await _pumpBuilder(
-        tester,
-        isTemplate: true,
-        days: [
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(
-                title: 'Lunch',
-                foods: [
-                  DietPlanFood(
-                    foodId: 'custom-${'a' * 64}',
-                    name: 'Test millet flakes',
-                    unit: 'g',
-                    amount: 30,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ],
-      );
-      expect(find.text('New template'), findsOneWidget);
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Template name'),
-        'Test template',
-      );
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(saved, isEmpty);
-      expect(find.textContaining('catalogue foods only'), findsOneWidget);
-    });
-
-    testWidgets('shows the whole day, each meal with its own Add food', (
-      tester,
-    ) async {
-      await _pumpBuilder(
-        tester,
-        days: [
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(title: 'Breakfast', time: '08:00', foods: [_milk]),
-              DietPlanMeal(title: 'Lunch', foods: [_rice]),
-              DietPlanMeal(title: 'Dinner'),
-            ],
-          ),
-        ],
-      );
-      expect(find.text('Day 1 schedule'), findsOneWidget);
-      for (var index = 0; index < 3; index++) {
-        expect(find.byKey(ValueKey('plan_meal_card_$index')), findsOneWidget);
-        expect(find.byKey(ValueKey('plan_add_food_$index')), findsOneWidget);
-      }
-      expect(find.byKey(const ValueKey('Meal')), findsNothing);
-      expect(find.text('8:00 AM (Nepal time)'), findsOneWidget);
-      expect(find.text('Set meal time (optional)'), findsNWidgets(2));
-      // Where each food's nutrition comes from.
-      expect(find.text('Calculated: 122 kcal'), findsOneWidget);
-      expect(find.text('Nutrition unavailable'), findsOneWidget);
-
-      await _tap(tester, find.byKey(const ValueKey('plan_add_food_2')));
-      expect(find.byKey(const Key('plan_add_food_sheet')), findsOneWidget);
-      expect(find.text('Add food to Dinner'), findsOneWidget);
-      expect(find.text('Choose from Food Catalogue'), findsOneWidget);
-      expect(find.text('Add Food Manually'), findsOneWidget);
-    });
-
-    testWidgets('a food can be added manually, edited and saved in full', (
-      tester,
-    ) async {
-      final saved = await _pumpBuilder(
-        tester,
-        days: [
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(title: 'Breakfast', foods: [_milk]),
-            ],
-          ),
-        ],
-      );
-      await _tap(tester, find.byKey(const ValueKey('plan_add_food_0')));
-      await tester.tap(find.byKey(const Key('plan_add_food_manual')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('manual_food_form')), findsOneWidget);
-
-      // Name, amount and unit are required.
-      await _tap(tester, find.byKey(const Key('manual_food_save')));
-      expect(find.text('Enter a food name.'), findsOneWidget);
-      expect(find.text('Enter a unit.'), findsOneWidget);
-
-      await tester.enterText(
-        find.byKey(const Key('manual_food_name')),
-        'Homemade millet porridge',
-      );
-      await tester.enterText(find.byKey(const Key('manual_food_amount')), '1');
-      await tester.enterText(find.byKey(const Key('manual_food_unit')), 'bowl');
-      await tester.enterText(
-        find.byKey(const Key('manual_food_preparation')),
-        'Cooked with water',
-      );
-      await tester.enterText(
-        find.byKey(const Key('manual_food_tags')),
-        'Millet, millet',
-      );
-      await _tap(tester, find.byKey(const Key('manual_food_nutrition_toggle')));
-      await tester.enterText(
-        find.byKey(const Key('manual_food_calories')),
-        '210',
-      );
-      await _tap(tester, find.byKey(const Key('manual_food_save')));
-
-      expect(find.text('Homemade millet porridge'), findsOneWidget);
-      expect(find.text('1 bowl · Added manually'), findsOneWidget);
-      expect(find.text('Preparation: Cooked with water'), findsOneWidget);
-      expect(find.text('Entered nutrition: 210 kcal'), findsOneWidget);
-      expect(
-        find.byKey(const Key('nutrition_summary_manual_note')),
-        findsWidgets,
-      );
-
-      // Editing opens the same form and keeps the food's identity.
-      await _tap(tester, find.text('Homemade millet porridge'));
-      expect(find.text('Edit food'), findsOneWidget);
-      await tester.enterText(find.byKey(const Key('manual_food_amount')), '2');
-      await _tap(tester, find.byKey(const Key('manual_food_save')));
-      expect(find.text('2 bowl · Added manually'), findsOneWidget);
-
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      final foods = saved.single.days.single.meals.single.foods;
-      expect(foods.first.foodId, 'dudh-cow');
-      final typed = foods.last;
-      expect(typed.isManual, isTrue);
-      expect(typed.toSelection(), {
-        'food_id': typed.foodId,
-        'source': 'manual',
-        'name': 'Homemade millet porridge',
-        'unit': 'bowl',
-        'amount': 2.0,
-        'preparation': 'Cooked with water',
-        'allergen_tags': ['Millet'],
-        'entered_nutrition': {'calories_kcal': 210.0},
-      });
-    });
-
-    testWidgets('empty meals are marked and can be removed together', (
-      tester,
-    ) async {
-      final saved = await _pumpBuilder(
-        tester,
-        days: const [
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(title: 'Breakfast', foods: [_oats]),
-              DietPlanMeal(title: 'Snack'),
-              DietPlanMeal(title: 'Bedtime'),
-            ],
-          ),
-        ],
-      );
-      expect(find.byKey(const ValueKey('plan_meal_empty_1')), findsOneWidget);
-      expect(find.byKey(const ValueKey('plan_meal_empty_2')), findsOneWidget);
-      expect(
-        find.text('2 meals have no foods yet: Snack, Bedtime.'),
-        findsOneWidget,
-      );
-      await _tap(tester, find.byKey(const Key('plan_remove_empty_meals')));
-      expect(
-        find.byKey(const Key('plan_remove_empty_meals_dialog')),
-        findsOneWidget,
-      );
-      await tester.tap(
-        find.byKey(const Key('plan_remove_empty_meals_confirm')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Removed 2 empty meals from day 1.'), findsOneWidget);
-      expect(find.byKey(const Key('plan_empty_meals_notice')), findsNothing);
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(saved.single.days.single.meals.map((meal) => meal.title), [
-        'Breakfast',
-      ]);
-    });
-
-    testWidgets('Review day summarises the day before moving on', (
-      tester,
-    ) async {
-      await _pumpBuilder(
-        tester,
-        days: const [
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(title: 'Breakfast', time: '08:00', foods: [_oats]),
-              DietPlanMeal(title: 'Snack'),
-            ],
-          ),
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(title: 'Lunch', foods: [_rice]),
-            ],
-          ),
-        ],
-      );
-      expect(find.text('Not reviewed'), findsOneWidget);
-      await _tap(tester, find.byKey(const Key('plan_review_day')));
-      expect(find.byKey(const Key('plan_review_day_dialog')), findsOneWidget);
-      expect(find.text('Review day 1'), findsOneWidget);
-      expect(find.text('Breakfast · 1 food'), findsOneWidget);
-      expect(find.text('Snack · no foods'), findsOneWidget);
-      expect(find.byKey(const Key('plan_review_empty')), findsOneWidget);
-      expect(find.byKey(const Key('plan_review_no_checks')), findsOneWidget);
-
-      // Keep editing stays on the day.
-      await tester.tap(find.text('Keep editing'));
-      await tester.pumpAndSettle();
-      expect(find.text('Day 1 schedule'), findsOneWidget);
-
-      await _tap(tester, find.byKey(const Key('plan_review_day')));
-      await tester.tap(find.text('Continue to day 2'));
-      await tester.pumpAndSettle();
-      expect(find.text('Day 2 schedule'), findsOneWidget);
-      await _selectDay(tester, 1);
-      expect(find.text('Reviewed'), findsOneWidget);
-    });
-
-    testWidgets('warns about food conflicts until each has a written reason', (
-      tester,
-    ) async {
-      final saved = await _pumpBuilder(
-        tester,
-        intake: _intake(allergies: ['Peanuts'], restrictions: 'Vegetarian'),
-        days: [
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(
-                title: 'Lunch',
-                foods: [
-                  DietPlanFood.manual(
-                    name: 'Peanut butter toast',
-                    unit: 'slice',
-                    amount: 1,
-                  ),
-                  const DietPlanFood(
-                    foodId: 'chicken-breast-roasted',
-                    name: 'Chicken breast (roasted)',
-                    unit: 'g',
-                    amount: 100,
-                  ),
-                  _rice,
-                ],
-              ),
-            ],
-          ),
-        ],
-      );
-      // The server's conflicts, shown on each food with Remove and
-      // Acknowledge (manual foods are checked by name too).
-      expect(find.byKey(const ValueKey('plan_meal_warnings_0')), findsNothing);
-      expect(
-        find.text(
-          'Day 1, Lunch: Peanut butter toast - Allergy conflict: peanut',
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.text(
-          'Day 1, Lunch: Chicken breast (roasted) - '
-          "Conflicts with the client's vegetarian diet",
-        ),
-        findsOneWidget,
-      );
-      expect(find.textContaining('Rice (cooked) -'), findsNothing);
-      await _tap(tester, find.byKey(const Key('plan_review_day')));
-      expect(find.byKey(const Key('plan_review_allergies')), findsOneWidget);
-      expect(find.byKey(const Key('plan_review_restrictions')), findsOneWidget);
-      await tester.tap(find.text('Keep editing'));
-      await tester.pumpAndSettle();
-
-      await _tap(tester, find.widgetWithText(TextButton, 'Acknowledge').first);
-      await tester.enterText(
-        find.widgetWithText(
-          TextFormField,
-          'Reason for keeping this food (required)',
-        ),
-        'Client tolerates peanut butter, confirmed by the doctor.',
-      );
-      await tester.tap(find.text('Confirm acknowledgement'));
-      await tester.pumpAndSettle();
-      expect(find.text('Food warning acknowledged.'), findsOneWidget);
-      await _tap(tester, find.byKey(const Key('plan_review_day')));
-      expect(find.byKey(const Key('plan_review_allergies')), findsNothing);
-      expect(find.byKey(const Key('plan_review_restrictions')), findsOneWidget);
-      await tester.tap(find.text('Keep editing'));
-      await tester.pumpAndSettle();
-
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      final acknowledgements = planFoodAcknowledgements(saved.single.days);
-      expect(acknowledgements, hasLength(1));
-      expect(acknowledgements.single, {
-        'food_id': saved.single.days.single.meals.single.foods.first.foodId,
-        'conflict': 'allergy:peanut',
-        'reason': 'Client tolerates peanut butter, confirmed by the doctor.',
-      });
-    });
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        final acknowledgements = planFoodAcknowledgements(saved.single.days);
+        expect(acknowledgements, hasLength(1));
+        expect(acknowledgements.single, {
+          'food_id': saved.single.days.single.meals.single.foods.first.foodId,
+          'conflict': 'allergy:peanut',
+          'reason': 'Client tolerates peanut butter, confirmed by the doctor.',
+        });
+      },
+    );
 
     // Fix 3: as on the server (`planFoodAllergenTags`), the catalogue's
     // current tags for the exact food ID come first, then the saved tags.
@@ -867,7 +922,7 @@ void main() {
     );
 
     testWidgets(
-      'an older saved food without tags is checked with the catalogue tags',
+      "Given an older saved food without tags, when conflicts are checked, then it is checked with the catalogue tags",
       (tester) async {
         final catalogue = _Catalogue([
           _catalogueFood('paneer-plain', 'Paneer', ['milk']),
@@ -966,41 +1021,42 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('one reason covers the same food in several meals', (
-      tester,
-    ) async {
-      final saved = await _pumpBuilder(
-        tester,
-        intake: _intake(allergies: ['Milk']),
-        days: const [
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(title: 'Breakfast', foods: [taggedPaneer]),
-              DietPlanMeal(title: 'Lunch', foods: [taggedPaneer, _rice]),
-              DietPlanMeal(title: 'Dinner', foods: [taggedPaneer]),
-            ],
-          ),
-        ],
-      );
-      expect(acknowledgeButton, findsNWidgets(3));
-      await acknowledgeFirst(tester, uses: 3);
-      expect(acknowledgeButton, findsNothing);
-      expect(acknowledgedText, findsNWidgets(3));
-      await _tap(tester, find.byKey(const Key('plan_review_day')));
-      expect(find.byKey(const Key('plan_review_allergies')), findsNothing);
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
+    testWidgets(
+      "Given the same food in several meals, when one reason is written, then it covers the same food in several meals",
+      (tester) async {
+        final saved = await _pumpBuilder(
+          tester,
+          intake: _intake(allergies: ['Milk']),
+          days: const [
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(title: 'Breakfast', foods: [taggedPaneer]),
+                DietPlanMeal(title: 'Lunch', foods: [taggedPaneer, _rice]),
+                DietPlanMeal(title: 'Dinner', foods: [taggedPaneer]),
+              ],
+            ),
+          ],
+        );
+        expect(acknowledgeButton, findsNWidgets(3));
+        await acknowledgeFirst(tester, uses: 3);
+        expect(acknowledgeButton, findsNothing);
+        expect(acknowledgedText, findsNWidgets(3));
+        await _tap(tester, find.byKey(const Key('plan_review_day')));
+        expect(find.byKey(const Key('plan_review_allergies')), findsNothing);
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
 
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(planFoodAcknowledgements(saved.single.days), [paneerPayload]);
-      // Foods without the conflict never receive a reason.
-      final rice = saved.single.days.single.meals[1].foods.last;
-      expect(rice.foodId, 'bhat-cooked');
-      expect(rice.acknowledgements, isEmpty);
-    });
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(planFoodAcknowledgements(saved.single.days), [paneerPayload]);
+        // Foods without the conflict never receive a reason.
+        final rice = saved.single.days.single.meals[1].foods.last;
+        expect(rice.foodId, 'bhat-cooked');
+        expect(rice.acknowledgements, isEmpty);
+      },
+    );
 
     testWidgets(
-      'one reason covers other days and outlives the row it was written on',
+      "Given a reason written on a row, when that row is removed, then the reason covers other days and outlives the row",
       (tester) async {
         final saved = await _pumpBuilder(
           tester,
@@ -1025,273 +1081,283 @@ void main() {
       },
     );
 
-    testWidgets('a food added again is covered while another use remains', (
-      tester,
-    ) async {
-      await _pumpBuilder(
-        tester,
-        intake: _intake(allergies: ['Milk']),
-        catalogue: _Catalogue([
-          _catalogueFood('paneer-plain', 'Paneer', ['milk']),
-        ]),
-        days: lunch([taggedPaneer]),
-      );
-      Future<void> addPaneer() async {
-        await _tap(tester, find.byKey(const ValueKey('plan_add_food_0')));
-        await tester.tap(find.text('Choose from Food Catalogue'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Paneer').last);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Use amount'));
-        await tester.pumpAndSettle();
-      }
+    testWidgets(
+      "Given a food added again while another use remains, when the reason is checked, then the food is still covered",
+      (tester) async {
+        await _pumpBuilder(
+          tester,
+          intake: _intake(allergies: ['Milk']),
+          catalogue: _Catalogue([
+            _catalogueFood('paneer-plain', 'Paneer', ['milk']),
+          ]),
+          days: lunch([taggedPaneer]),
+        );
+        Future<void> addPaneer() async {
+          await _tap(tester, find.byKey(const ValueKey('plan_add_food_0')));
+          await tester.tap(find.text('Choose from Food Catalogue'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Paneer').last);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Use amount'));
+          await tester.pumpAndSettle();
+        }
 
-      await acknowledgeFirst(tester);
-      await addPaneer();
-      expect(acknowledgedText, findsNWidgets(2));
+        await acknowledgeFirst(tester);
+        await addPaneer();
+        expect(acknowledgedText, findsNWidgets(2));
 
-      // Once every use is gone, a new one needs its own reason.
-      await _tap(tester, find.byTooltip('Remove Paneer').first);
-      await _tap(tester, find.byTooltip('Remove Paneer'));
-      await addPaneer();
-      expect(acknowledgedText, findsNothing);
-      expect(acknowledgeButton, findsOneWidget);
-    });
+        // Once every use is gone, a new one needs its own reason.
+        await _tap(tester, find.byTooltip('Remove Paneer').first);
+        await _tap(tester, find.byTooltip('Remove Paneer'));
+        await addPaneer();
+        expect(acknowledgedText, findsNothing);
+        expect(acknowledgeButton, findsOneWidget);
+      },
+    );
 
-    testWidgets('different food IDs with one name are acknowledged apart', (
-      tester,
-    ) async {
-      final saved = await _pumpBuilder(
-        tester,
-        intake: _intake(allergies: ['Milk']),
-        days: lunch([
-          taggedPaneer,
-          const DietPlanFood(
-            foodId: 'paneer-other',
-            name: 'Paneer',
-            unit: 'g',
-            amount: 50,
-            allergenTags: ['milk'],
-          ),
-          DietPlanFood.manual(
-            name: 'Paneer',
-            unit: 'g',
-            amount: 50,
-            allergenTags: ['milk'],
-          ),
-        ]),
-      );
-      expect(acknowledgeButton, findsNWidgets(3));
-      await acknowledgeFirst(tester);
-      expect(acknowledgedText, findsOneWidget);
-      expect(acknowledgeButton, findsNWidgets(2));
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(planFoodAcknowledgements(saved.single.days), [paneerPayload]);
-    });
+    testWidgets(
+      "Given different food IDs with one name, when they are acknowledged, then they are acknowledged apart",
+      (tester) async {
+        final saved = await _pumpBuilder(
+          tester,
+          intake: _intake(allergies: ['Milk']),
+          days: lunch([
+            taggedPaneer,
+            const DietPlanFood(
+              foodId: 'paneer-other',
+              name: 'Paneer',
+              unit: 'g',
+              amount: 50,
+              allergenTags: ['milk'],
+            ),
+            DietPlanFood.manual(
+              name: 'Paneer',
+              unit: 'g',
+              amount: 50,
+              allergenTags: ['milk'],
+            ),
+          ]),
+        );
+        expect(acknowledgeButton, findsNWidgets(3));
+        await acknowledgeFirst(tester);
+        expect(acknowledgedText, findsOneWidget);
+        expect(acknowledgeButton, findsNWidgets(2));
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(planFoodAcknowledgements(saved.single.days), [paneerPayload]);
+      },
+    );
 
-    testWidgets('a conflict found on only one use still needs its own reason', (
-      tester,
-    ) async {
-      final saved = await _pumpBuilder(
-        tester,
-        intake: _intake(allergies: ['Milk', 'Peanuts']),
-        days: lunch([
-          taggedPaneer,
-          const DietPlanFood(
-            foodId: 'paneer-plain',
-            name: 'Paneer',
-            unit: 'g',
-            amount: 50,
-            allergenTags: ['milk'],
-            preparation: 'Fried in peanut oil',
-          ),
-        ]),
-      );
-      await acknowledgeFirst(tester, uses: 2);
-      // Milk is covered on both; peanut is still open on the fried one.
-      expect(acknowledgedText, findsOneWidget);
-      expect(
-        find.text('Day 1, Lunch: Paneer - Allergy conflict: milk'),
-        findsNothing,
-      );
-      expect(
-        find.text('Day 1, Lunch: Paneer - Allergy conflict: peanut'),
-        findsOneWidget,
-      );
-      await acknowledgeFirst(tester, reason: 'Oil is peanut-free.');
-      expect(acknowledgedText, findsNWidgets(2));
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(planFoodAcknowledgements(saved.single.days), [
-        paneerPayload,
-        {
-          'food_id': 'paneer-plain',
-          'conflict': 'allergy:peanut',
-          'reason': 'Oil is peanut-free.',
-        },
-      ]);
-      final foods = saved.single.days.single.meals.single.foods;
-      expect(foods.first.acknowledgements.keys, ['allergy:milk']);
-    });
-
-    testWidgets('a reopened plan shows its saved reasons on every use', (
-      tester,
-    ) async {
-      // The saved shape: the server stores the reason on each use.
-      Map<String, Object> item() => {
-        'food_id': 'paneer-plain',
-        'name': 'Paneer',
-        'unit': 'g',
-        'amount': 50,
-        'allergen_tags': ['milk'],
-        'acknowledgements': [
-          {'conflict': 'allergy:milk', 'reason': paneerReason},
-        ],
-      };
-      final saved = await _pumpBuilder(
-        tester,
-        intake: _intake(allergies: ['Milk']),
-        days: DietPlanDay.readList([
+    testWidgets(
+      "Given a conflict found on only one use, when reasons are checked, then that use still needs its own reason",
+      (tester) async {
+        final saved = await _pumpBuilder(
+          tester,
+          intake: _intake(allergies: ['Milk', 'Peanuts']),
+          days: lunch([
+            taggedPaneer,
+            const DietPlanFood(
+              foodId: 'paneer-plain',
+              name: 'Paneer',
+              unit: 'g',
+              amount: 50,
+              allergenTags: ['milk'],
+              preparation: 'Fried in peanut oil',
+            ),
+          ]),
+        );
+        await acknowledgeFirst(tester, uses: 2);
+        // Milk is covered on both; peanut is still open on the fried one.
+        expect(acknowledgedText, findsOneWidget);
+        expect(
+          find.text('Day 1, Lunch: Paneer - Allergy conflict: milk'),
+          findsNothing,
+        );
+        expect(
+          find.text('Day 1, Lunch: Paneer - Allergy conflict: peanut'),
+          findsOneWidget,
+        );
+        await acknowledgeFirst(tester, reason: 'Oil is peanut-free.');
+        expect(acknowledgedText, findsNWidgets(2));
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(planFoodAcknowledgements(saved.single.days), [
+          paneerPayload,
           {
-            'meals': [
-              {
-                'title': 'Lunch',
-                'items': [item()],
-              },
-              {
-                'title': 'Dinner',
-                'items': [item()],
-              },
-            ],
+            'food_id': 'paneer-plain',
+            'conflict': 'allergy:peanut',
+            'reason': 'Oil is peanut-free.',
           },
-        ]),
-      );
-      expect(acknowledgedText, findsNWidgets(2));
-      expect(acknowledgeButton, findsNothing);
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(planFoodAcknowledgements(saved.single.days), [paneerPayload]);
-    });
+        ]);
+        final foods = saved.single.days.single.meals.single.foods;
+        expect(foods.first.acknowledgements.keys, ['allergy:milk']);
+      },
+    );
+
+    testWidgets(
+      "Given a reopened plan, when it shows, then its saved reasons show on every use",
+      (tester) async {
+        // The saved shape: the server stores the reason on each use.
+        Map<String, Object> item() => {
+          'food_id': 'paneer-plain',
+          'name': 'Paneer',
+          'unit': 'g',
+          'amount': 50,
+          'allergen_tags': ['milk'],
+          'acknowledgements': [
+            {'conflict': 'allergy:milk', 'reason': paneerReason},
+          ],
+        };
+        final saved = await _pumpBuilder(
+          tester,
+          intake: _intake(allergies: ['Milk']),
+          days: DietPlanDay.readList([
+            {
+              'meals': [
+                {
+                  'title': 'Lunch',
+                  'items': [item()],
+                },
+                {
+                  'title': 'Dinner',
+                  'items': [item()],
+                },
+              ],
+            },
+          ]),
+        );
+        expect(acknowledgedText, findsNWidgets(2));
+        expect(acknowledgeButton, findsNothing);
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(planFoodAcknowledgements(saved.single.days), [paneerPayload]);
+      },
+    );
 
     // The server keeps only the reasons sent with the foods (Fix 8).
-    testWidgets('every saved reason is sent even without the intake checks', (
-      tester,
-    ) async {
-      final foods = [
-        savedPaneer.withAcknowledgements({
-          'allergy:milk': paneerReason,
-          'restriction:vegan': 'Agreed with the client.',
-        }),
-        const DietPlanFood(
-          foodId: 'manual-typedmix1',
-          name: 'Typed mix',
-          unit: 'g',
-          amount: 30,
-          acknowledgements: {'allergy:peanut': 'Peanut-free brand.'},
-        ),
-      ];
-      final saved = await _pumpBuilder(tester, days: lunch(foods));
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(planFoodAcknowledgements(saved.single.days), [
-        paneerPayload,
-        {
-          'food_id': 'paneer-plain',
-          'conflict': 'restriction:vegan',
-          'reason': 'Agreed with the client.',
-        },
-        {
-          'food_id': 'manual-typedmix1',
-          'conflict': 'allergy:peanut',
-          'reason': 'Peanut-free brand.',
-        },
-      ]);
-    });
-
-    testWidgets('a saved tag the catalogue dropped is no longer a conflict', (
-      tester,
-    ) async {
-      final catalogue = _Catalogue([
-        _catalogueFood('paneer-plain', 'Paneer', []),
-      ]);
-      await _pumpBuilder(
-        tester,
-        intake: _intake(allergies: ['Milk']),
-        catalogue: catalogue,
-        days: lunch([
-          savedPaneer.withAllergenTags(['milk']),
-        ]),
-      );
-      expect(catalogue.searches, ['']);
-      expect(find.textContaining('Allergy conflict'), findsNothing);
-      expect(
-        find.byKey(const Key('plan_builder_tags_unconfirmed')),
-        findsNothing,
-      );
-    });
-
-    testWidgets('an allergen added to the catalogue since saving is found', (
-      tester,
-    ) async {
-      final saved = await _pumpBuilder(
-        tester,
-        intake: _intake(allergies: ['Peanuts', 'Soy']),
-        catalogue: _Catalogue([
-          _catalogueFood('trail-mix', 'Trail mix', ['peanut']),
-        ]),
-        days: lunch([
+    testWidgets(
+      "Given saved reasons, when the plan is sent without intake checks, then every saved reason is still sent",
+      (tester) async {
+        final foods = [
+          savedPaneer.withAcknowledgements({
+            'allergy:milk': paneerReason,
+            'restriction:vegan': 'Agreed with the client.',
+          }),
           const DietPlanFood(
-            foodId: 'trail-mix',
-            name: 'Trail mix',
+            foodId: 'manual-typedmix1',
+            name: 'Typed mix',
             unit: 'g',
             amount: 30,
-            allergenTags: ['soy'],
+            acknowledgements: {'allergy:peanut': 'Peanut-free brand.'},
           ),
-        ]),
-      );
-      expect(
-        find.text('Day 1, Lunch: Trail mix - Allergy conflict: peanut'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('Allergy conflict: soy'), findsNothing);
+        ];
+        final saved = await _pumpBuilder(tester, days: lunch(foods));
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(planFoodAcknowledgements(saved.single.days), [
+          paneerPayload,
+          {
+            'food_id': 'paneer-plain',
+            'conflict': 'restriction:vegan',
+            'reason': 'Agreed with the client.',
+          },
+          {
+            'food_id': 'manual-typedmix1',
+            'conflict': 'allergy:peanut',
+            'reason': 'Peanut-free brand.',
+          },
+        ]);
+      },
+    );
 
-      await acknowledgeFirst(tester, reason: 'Confirmed by the doctor.');
-      expect(acknowledgedText, findsOneWidget);
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(planFoodAcknowledgements(saved.single.days), [
-        {
-          'food_id': 'trail-mix',
-          'conflict': 'allergy:peanut',
-          'reason': 'Confirmed by the doctor.',
-        },
-      ]);
-    });
+    testWidgets(
+      "Given a saved tag the catalogue dropped, when conflicts are checked, then it is no longer a conflict",
+      (tester) async {
+        final catalogue = _Catalogue([
+          _catalogueFood('paneer-plain', 'Paneer', []),
+        ]);
+        await _pumpBuilder(
+          tester,
+          intake: _intake(allergies: ['Milk']),
+          catalogue: catalogue,
+          days: lunch([
+            savedPaneer.withAllergenTags(['milk']),
+          ]),
+        );
+        expect(catalogue.searches, ['']);
+        expect(find.textContaining('Allergy conflict'), findsNothing);
+        expect(
+          find.byKey(const Key('plan_builder_tags_unconfirmed')),
+          findsNothing,
+        );
+      },
+    );
 
-    testWidgets('a food the catalogue no longer lists keeps its saved tags', (
-      tester,
-    ) async {
-      final catalogue = _Catalogue([_catalogueFood('bhat-cooked', 'Rice', [])]);
-      await _pumpBuilder(
-        tester,
-        intake: _intake(allergies: ['Milk']),
-        catalogue: catalogue,
-        days: lunch([
-          savedPaneer.withAllergenTags(['milk']),
-        ]),
-      );
-      expect(catalogue.searches, ['']);
-      expect(
-        find.text('Day 1, Lunch: Paneer - Allergy conflict: milk'),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const Key('plan_builder_tags_unconfirmed')),
-        findsNothing,
-      );
-    });
+    testWidgets(
+      "Given an allergen added to the catalogue since saving, when conflicts are checked, then the new allergen is found",
+      (tester) async {
+        final saved = await _pumpBuilder(
+          tester,
+          intake: _intake(allergies: ['Peanuts', 'Soy']),
+          catalogue: _Catalogue([
+            _catalogueFood('trail-mix', 'Trail mix', ['peanut']),
+          ]),
+          days: lunch([
+            const DietPlanFood(
+              foodId: 'trail-mix',
+              name: 'Trail mix',
+              unit: 'g',
+              amount: 30,
+              allergenTags: ['soy'],
+            ),
+          ]),
+        );
+        expect(
+          find.text('Day 1, Lunch: Trail mix - Allergy conflict: peanut'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Allergy conflict: soy'), findsNothing);
+
+        await acknowledgeFirst(tester, reason: 'Confirmed by the doctor.');
+        expect(acknowledgedText, findsOneWidget);
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(planFoodAcknowledgements(saved.single.days), [
+          {
+            'food_id': 'trail-mix',
+            'conflict': 'allergy:peanut',
+            'reason': 'Confirmed by the doctor.',
+          },
+        ]);
+      },
+    );
+
+    testWidgets(
+      "Given a food the catalogue no longer lists, when conflicts are checked, then it keeps its saved tags",
+      (tester) async {
+        final catalogue = _Catalogue([
+          _catalogueFood('bhat-cooked', 'Rice', []),
+        ]);
+        await _pumpBuilder(
+          tester,
+          intake: _intake(allergies: ['Milk']),
+          catalogue: catalogue,
+          days: lunch([
+            savedPaneer.withAllergenTags(['milk']),
+          ]),
+        );
+        expect(catalogue.searches, ['']);
+        expect(
+          find.text('Day 1, Lunch: Paneer - Allergy conflict: milk'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('plan_builder_tags_unconfirmed')),
+          findsNothing,
+        );
+      },
+    );
 
     for (final fail in [false, true]) {
       testWidgets(
         fail
-            ? 'a failed catalogue read never removes a saved reason'
-            : 'a reason goes once the catalogue drops its allergen',
+            ? 'Given a failed catalogue read, when the plan saves, then it never removes a saved reason'
+            : 'Given the catalogue drops an allergen, when the plan saves, then the reason goes',
         (tester) async {
           final catalogue = _Catalogue([
             _catalogueFood('paneer-plain', 'Paneer', []),
@@ -1315,134 +1381,138 @@ void main() {
       );
     }
 
-    testWidgets('a saved plan reopens and saves again with its reasons', (
-      tester,
-    ) async {
-      final intake = _intake(allergies: ['Milk']);
-      var saved = await _pumpBuilder(
-        tester,
-        intake: intake,
-        days: lunch([taggedPaneer, _rice, taggedPaneer]),
-      );
-      await acknowledgeFirst(tester, uses: 2);
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      final days = saved.single.days;
+    testWidgets(
+      "Given a saved plan, when it reopens and saves again, then it keeps its reasons",
+      (tester) async {
+        final intake = _intake(allergies: ['Milk']);
+        var saved = await _pumpBuilder(
+          tester,
+          intake: intake,
+          days: lunch([taggedPaneer, _rice, taggedPaneer]),
+        );
+        await acknowledgeFirst(tester, uses: 2);
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        final days = saved.single.days;
 
-      await tester.pumpWidget(const SizedBox());
-      saved = await _pumpBuilder(tester, intake: intake, days: days);
-      expect(acknowledgedText, findsNWidgets(2));
-      expect(acknowledgeButton, findsNothing);
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(planFoodAcknowledgements(saved.single.days), [paneerPayload]);
-    });
-
-    testWidgets('a failed read keeps saved tags and says they may be old', (
-      tester,
-    ) async {
-      final catalogue = _Catalogue([
-        _catalogueFood('paneer-plain', 'Paneer', []),
-      ])..fail = true;
-      await _pumpBuilder(
-        tester,
-        intake: _intake(allergies: ['Milk']),
-        catalogue: catalogue,
-        days: lunch([
-          savedPaneer.withAllergenTags(['milk']),
-          _rice,
-          _oats,
-          _milk,
-        ]),
-      );
-      expect(
-        find.textContaining(
-          'Allergy warnings may be incomplete for Paneer, Rice (cooked), Oats '
-          'and 1 more: the food catalogue could not be loaded, so their '
-          'current allergens are not known.',
-        ),
-        findsOneWidget,
-      );
-      // Only the saved tag warns; nothing is invented for untagged foods.
-      expect(find.textContaining('Allergy conflict'), findsOneWidget);
-      expect(
-        find.text('Day 1, Lunch: Paneer - Allergy conflict: milk'),
-        findsOneWidget,
-      );
-
-      catalogue.fail = false;
-      await _tap(tester, find.byKey(const Key('plan_builder_tags_retry')));
-      expect(find.textContaining('Allergy conflict'), findsNothing);
-    });
-
-    testWidgets('manual and custom foods keep their own saved tags', (
-      tester,
-    ) async {
-      final custom = 'custom-${'b' * 64}';
-      final catalogue = _Catalogue([
-        _catalogueFood(custom, 'House mix', [], custom: true),
-      ]);
-      await _pumpBuilder(
-        tester,
-        intake: _intake(allergies: ['Sesame']),
-        catalogue: catalogue,
-        days: lunch([
-          DietPlanFood.manual(
-            name: 'Typed mix',
-            unit: 'bowl',
-            amount: 1,
-            allergenTags: ['sesame'],
-          ),
-          DietPlanFood(
-            foodId: custom,
-            name: 'House mix',
-            unit: 'g',
-            amount: 50,
-            allergenTags: const ['sesame'],
-          ),
-        ]),
-      );
-      expect(catalogue.searches, isEmpty);
-      expect(
-        find.text('Day 1, Lunch: Typed mix - Allergy conflict: sesame'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('Day 1, Lunch: House mix - Allergy conflict: sesame'),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('manual and custom foods never use catalogue tags', (
-      tester,
-    ) async {
-      final custom = 'custom-${'a' * 64}';
-      final catalogue = _Catalogue([
-        _catalogueFood('house-mix', 'House mix', ['sesame']),
-        _catalogueFood(custom, 'House mix', ['sesame'], custom: true),
-      ]);
-      await _pumpBuilder(
-        tester,
-        intake: _intake(allergies: ['Sesame']),
-        catalogue: catalogue,
-        days: lunch([
-          DietPlanFood.manual(name: 'House mix', unit: 'bowl', amount: 1),
-          DietPlanFood(
-            foodId: custom,
-            name: 'House mix',
-            unit: 'g',
-            amount: 50,
-          ),
-        ]),
-      );
-      expect(catalogue.searches, isEmpty);
-      expect(find.textContaining('Allergy conflict'), findsNothing);
-      expect(
-        find.byKey(const Key('plan_builder_tags_unconfirmed')),
-        findsNothing,
-      );
-    });
+        await tester.pumpWidget(const SizedBox());
+        saved = await _pumpBuilder(tester, intake: intake, days: days);
+        expect(acknowledgedText, findsNWidgets(2));
+        expect(acknowledgeButton, findsNothing);
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(planFoodAcknowledgements(saved.single.days), [paneerPayload]);
+      },
+    );
 
     testWidgets(
-      'a food the catalogue no longer lists is flagged, not cleared',
+      "Given a failed read, when saved tags show, then saved tags stay and the page says they may be old",
+      (tester) async {
+        final catalogue = _Catalogue([
+          _catalogueFood('paneer-plain', 'Paneer', []),
+        ])..fail = true;
+        await _pumpBuilder(
+          tester,
+          intake: _intake(allergies: ['Milk']),
+          catalogue: catalogue,
+          days: lunch([
+            savedPaneer.withAllergenTags(['milk']),
+            _rice,
+            _oats,
+            _milk,
+          ]),
+        );
+        expect(
+          find.textContaining(
+            'Allergy warnings may be incomplete for Paneer, Rice (cooked), Oats '
+            'and 1 more: the food catalogue could not be loaded, so their '
+            'current allergens are not known.',
+          ),
+          findsOneWidget,
+        );
+        // Only the saved tag warns; nothing is invented for untagged foods.
+        expect(find.textContaining('Allergy conflict'), findsOneWidget);
+        expect(
+          find.text('Day 1, Lunch: Paneer - Allergy conflict: milk'),
+          findsOneWidget,
+        );
+
+        catalogue.fail = false;
+        await _tap(tester, find.byKey(const Key('plan_builder_tags_retry')));
+        expect(find.textContaining('Allergy conflict'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      "Given manual and custom foods, when tags are checked, then they keep their own saved tags",
+      (tester) async {
+        final custom = 'custom-${'b' * 64}';
+        final catalogue = _Catalogue([
+          _catalogueFood(custom, 'House mix', [], custom: true),
+        ]);
+        await _pumpBuilder(
+          tester,
+          intake: _intake(allergies: ['Sesame']),
+          catalogue: catalogue,
+          days: lunch([
+            DietPlanFood.manual(
+              name: 'Typed mix',
+              unit: 'bowl',
+              amount: 1,
+              allergenTags: ['sesame'],
+            ),
+            DietPlanFood(
+              foodId: custom,
+              name: 'House mix',
+              unit: 'g',
+              amount: 50,
+              allergenTags: const ['sesame'],
+            ),
+          ]),
+        );
+        expect(catalogue.searches, isEmpty);
+        expect(
+          find.text('Day 1, Lunch: Typed mix - Allergy conflict: sesame'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Day 1, Lunch: House mix - Allergy conflict: sesame'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      "Given manual and custom foods, when catalogue tags are checked, then they never use catalogue tags",
+      (tester) async {
+        final custom = 'custom-${'a' * 64}';
+        final catalogue = _Catalogue([
+          _catalogueFood('house-mix', 'House mix', ['sesame']),
+          _catalogueFood(custom, 'House mix', ['sesame'], custom: true),
+        ]);
+        await _pumpBuilder(
+          tester,
+          intake: _intake(allergies: ['Sesame']),
+          catalogue: catalogue,
+          days: lunch([
+            DietPlanFood.manual(name: 'House mix', unit: 'bowl', amount: 1),
+            DietPlanFood(
+              foodId: custom,
+              name: 'House mix',
+              unit: 'g',
+              amount: 50,
+            ),
+          ]),
+        );
+        expect(catalogue.searches, isEmpty);
+        expect(find.textContaining('Allergy conflict'), findsNothing);
+        expect(
+          find.byKey(const Key('plan_builder_tags_unconfirmed')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      "Given a food the catalogue no longer lists, when tags are checked, then it is flagged, not cleared",
       (tester) async {
         await _pumpBuilder(
           tester,
@@ -1481,270 +1551,294 @@ void main() {
       },
     );
 
-    testWidgets('a failed catalogue read is shown and can be retried', (
-      tester,
-    ) async {
-      final catalogue = _Catalogue([
-        _catalogueFood('paneer-plain', 'Paneer', ['milk']),
-      ])..fail = true;
-      await _pumpBuilder(
-        tester,
-        intake: _intake(allergies: ['dudh']),
-        catalogue: catalogue,
-        days: lunch([savedPaneer]),
-      );
-      expect(
-        find.textContaining('the food catalogue could not be loaded'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('Paneer -'), findsNothing);
-
-      catalogue.fail = false;
-      await _tap(tester, find.byKey(const Key('plan_builder_tags_retry')));
-      expect(catalogue.searches, ['', '']);
-      expect(
-        find.byKey(const Key('plan_builder_tags_unconfirmed')),
-        findsNothing,
-      );
-      expect(
-        find.text('Day 1, Lunch: Paneer - Allergy conflict: milk'),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('no catalogue read without the client intake checks', (
-      tester,
-    ) async {
-      final catalogue = _Catalogue();
-      await _pumpBuilder(
-        tester,
-        catalogue: catalogue,
-        days: lunch([savedPaneer]),
-      );
-      expect(catalogue.searches, isEmpty);
-    });
-
-    testWidgets('a template refuses manually added foods', (tester) async {
-      final saved = await _pumpBuilder(
-        tester,
-        isTemplate: true,
-        days: [
-          DietPlanDay(
-            meals: [
-              DietPlanMeal(
-                title: 'Lunch',
-                foods: [
-                  DietPlanFood.manual(
-                    name: 'Test stew',
-                    unit: 'bowl',
-                    amount: 1,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ],
-      );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Template name'),
-        'Test template',
-      );
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(saved, isEmpty);
-      expect(
-        find.textContaining('custom or manually added foods'),
-        findsOneWidget,
-      );
-    });
-
-    for (final mode in ThemeMode.values.where((m) => m != ThemeMode.system)) {
-      testWidgets('fits 320 px at 2x text in ${mode.name} mode', (
-        tester,
-      ) async {
+    testWidgets(
+      "Given a failed catalogue read, when the error shows, then it can be retried",
+      (tester) async {
+        final catalogue = _Catalogue([
+          _catalogueFood('paneer-plain', 'Paneer', ['milk']),
+        ])..fail = true;
         await _pumpBuilder(
           tester,
-          mode: mode,
-          textScale: 2,
-          size: const Size(320, 640),
+          intake: _intake(allergies: ['dudh']),
+          catalogue: catalogue,
+          days: lunch([savedPaneer]),
         );
-        expect(tester.takeException(), isNull);
-        await tester.dragUntilVisible(
-          find.byKey(const Key('plan_review_day')),
-          find.byKey(const Key('plan_builder_scroll')),
-          const Offset(0, -200),
+        expect(
+          find.textContaining('the food catalogue could not be loaded'),
+          findsOneWidget,
         );
-        expect(tester.takeException(), isNull);
-        // The Review day dialog, the Add food choice and the manual form.
-        await _tap(tester, find.byKey(const Key('plan_review_day')));
-        expect(tester.takeException(), isNull);
-        await tester.tap(find.text('Keep editing'));
-        await tester.pumpAndSettle();
-        await _tap(tester, find.byKey(const ValueKey('plan_add_food_0')));
-        expect(find.byKey(const Key('plan_add_food_sheet')), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        await _tap(tester, find.byKey(const Key('plan_add_food_manual')));
-        expect(find.byKey(const Key('manual_food_form')), findsOneWidget);
-        await tester.dragUntilVisible(
-          find.byKey(const Key('manual_food_nutrition_toggle')),
-          find
-              .descendant(
-                of: find.byKey(const Key('manual_food_form')),
-                matching: find.byType(Scrollable),
-              )
-              .first,
-          const Offset(0, -100),
+        expect(find.textContaining('Paneer -'), findsNothing);
+
+        catalogue.fail = false;
+        await _tap(tester, find.byKey(const Key('plan_builder_tags_retry')));
+        expect(catalogue.searches, ['', '']);
+        expect(
+          find.byKey(const Key('plan_builder_tags_unconfirmed')),
+          findsNothing,
         );
-        expect(tester.takeException(), isNull);
-      });
+        expect(
+          find.text('Day 1, Lunch: Paneer - Allergy conflict: milk'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      "Given no client intake checks, when tags are checked, then no catalogue read runs",
+      (tester) async {
+        final catalogue = _Catalogue();
+        await _pumpBuilder(
+          tester,
+          catalogue: catalogue,
+          days: lunch([savedPaneer]),
+        );
+        expect(catalogue.searches, isEmpty);
+      },
+    );
+
+    testWidgets(
+      "Given a template, when manually added foods are checked, then the template refuses them",
+      (tester) async {
+        final saved = await _pumpBuilder(
+          tester,
+          isTemplate: true,
+          days: [
+            DietPlanDay(
+              meals: [
+                DietPlanMeal(
+                  title: 'Lunch',
+                  foods: [
+                    DietPlanFood.manual(
+                      name: 'Test stew',
+                      unit: 'bowl',
+                      amount: 1,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Template name'),
+          'Test template',
+        );
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(saved, isEmpty);
+        expect(
+          find.textContaining('custom or manually added foods'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    for (final mode in ThemeMode.values.where((m) => m != ThemeMode.system)) {
+      testWidgets(
+        "Given the plan builder in ${mode.name} mode at 320 px and 2x text, when it opens, then it fits the screen",
+        (tester) async {
+          await _pumpBuilder(
+            tester,
+            mode: mode,
+            textScale: 2,
+            size: const Size(320, 640),
+          );
+          expect(tester.takeException(), isNull);
+          await tester.dragUntilVisible(
+            find.byKey(const Key('plan_review_day')),
+            find.byKey(const Key('plan_builder_scroll')),
+            const Offset(0, -200),
+          );
+          expect(tester.takeException(), isNull);
+          // The Review day dialog, the Add food choice and the manual form.
+          await _tap(tester, find.byKey(const Key('plan_review_day')));
+          expect(tester.takeException(), isNull);
+          await tester.tap(find.text('Keep editing'));
+          await tester.pumpAndSettle();
+          await _tap(tester, find.byKey(const ValueKey('plan_add_food_0')));
+          expect(find.byKey(const Key('plan_add_food_sheet')), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          await _tap(tester, find.byKey(const Key('plan_add_food_manual')));
+          expect(find.byKey(const Key('manual_food_form')), findsOneWidget);
+          await tester.dragUntilVisible(
+            find.byKey(const Key('manual_food_nutrition_toggle')),
+            find
+                .descendant(
+                  of: find.byKey(const Key('manual_food_form')),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+            const Offset(0, -100),
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
     }
   });
 
   group('Shared plan templates', () {
-    testWidgets('the start dialog offers a blank plan or a template', (
-      tester,
-    ) async {
-      final api = _TemplateApi();
-      PlanStart? start;
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            _session(),
-            authorizationRepositoryProvider.overrideWithValue(api),
-          ],
-          child: MaterialApp(
-            home: Builder(
-              builder: (context) => Scaffold(
-                body: FilledButton(
-                  onPressed: () async => start = await choosePlanStart(
-                    context,
-                    templatesAllowed: true,
+    testWidgets(
+      "Given the start dialog, when it opens, then it offers a blank plan or a template",
+      (tester) async {
+        final api = _TemplateApi();
+        PlanStart? start;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              _session(),
+              authorizationRepositoryProvider.overrideWithValue(api),
+            ],
+            child: MaterialApp(
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: FilledButton(
+                    onPressed: () async => start = await choosePlanStart(
+                      context,
+                      templatesAllowed: true,
+                    ),
+                    child: const Text('Start'),
                   ),
-                  child: const Text('Start'),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.tap(find.text('Start'));
-      await tester.pumpAndSettle();
-      expect(find.text('Create new plan'), findsOneWidget);
-      expect(find.text('Use shared template'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('plan_start_blank')));
-      await tester.pumpAndSettle();
-      expect(start, isNotNull);
-      expect(start!.template, isNull);
+        );
+        await tester.tap(find.text('Start'));
+        await tester.pumpAndSettle();
+        expect(find.text('Create new plan'), findsOneWidget);
+        expect(find.text('Use shared template'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('plan_start_blank')));
+        await tester.pumpAndSettle();
+        expect(start, isNotNull);
+        expect(start!.template, isNull);
 
-      await tester.tap(find.text('Start'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('plan_start_template')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('plan_template_picker')), findsOneWidget);
-      expect(find.text('By Test Dietitian B'), findsOneWidget);
-      await tester.tap(find.text('Test 7-day reset'));
-      await tester.pumpAndSettle();
-      expect(start!.template?.id, 'other');
-      expect(start!.template?.days, hasLength(7));
-      expect(
-        api.calls.map((call) => call.path),
-        contains('plan-templates/other'),
-      );
-    });
+        await tester.tap(find.text('Start'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('plan_start_template')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('plan_template_picker')), findsOneWidget);
+        expect(find.text('By Test Dietitian B'), findsOneWidget);
+        await tester.tap(find.text('Test 7-day reset'));
+        await tester.pumpAndSettle();
+        expect(start!.template?.id, 'other');
+        expect(start!.template?.days, hasLength(7));
+        expect(
+          api.calls.map((call) => call.path),
+          contains('plan-templates/other'),
+        );
+      },
+    );
 
-    testWidgets('the start dialog hides templates without the permission', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [_session()],
-          child: MaterialApp(
-            home: Builder(
-              builder: (context) => Scaffold(
-                body: FilledButton(
-                  onPressed: () =>
-                      choosePlanStart(context, templatesAllowed: false),
-                  child: const Text('Start'),
+    testWidgets(
+      "Given a user without permission, when the start dialog opens, then it hides templates",
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [_session()],
+            child: MaterialApp(
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: FilledButton(
+                    onPressed: () =>
+                        choosePlanStart(context, templatesAllowed: false),
+                    child: const Text('Start'),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.tap(find.text('Start'));
-      await tester.pumpAndSettle();
-      expect(find.text('Use shared template'), findsNothing);
-    });
+        );
+        await tester.tap(find.text('Start'));
+        await tester.pumpAndSettle();
+        expect(find.text('Use shared template'), findsNothing);
+      },
+    );
 
-    testWidgets('others see Duplicate but never Edit or Delete', (
-      tester,
-    ) async {
-      final api = _TemplateApi();
-      await _pumpLibrary(tester, api);
-      expect(find.text('Created by you'), findsOneWidget);
-      expect(find.text('By Test Dietitian B'), findsOneWidget);
-      await tester.tap(find.text('Test 7-day reset'));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('plan_template_read_only')), findsOneWidget);
-      expect(find.byKey(const Key('plan_template_duplicate')), findsOneWidget);
-      expect(find.byKey(const Key('plan_template_edit')), findsNothing);
-      expect(find.byKey(const Key('plan_template_delete')), findsNothing);
+    testWidgets(
+      "Given another user's plan, when its actions show, then others see Duplicate but never Edit or Delete",
+      (tester) async {
+        final api = _TemplateApi();
+        await _pumpLibrary(tester, api);
+        expect(find.text('Created by you'), findsOneWidget);
+        expect(find.text('By Test Dietitian B'), findsOneWidget);
+        await tester.tap(find.text('Test 7-day reset'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('plan_template_read_only')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('plan_template_duplicate')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('plan_template_edit')), findsNothing);
+        expect(find.byKey(const Key('plan_template_delete')), findsNothing);
 
-      await tester.tap(find.byKey(const Key('plan_template_duplicate')));
-      await tester.pumpAndSettle();
-      final duplicate = api.calls.lastWhere(
-        (call) => call.path == 'plan-templates/other/duplicate',
-      );
-      expect(duplicate.method, 'POST');
-      expect(duplicate.data?['request_id'], isA<String>());
-      // The copy opens, owned by the dietitian.
-      expect(find.byKey(const Key('plan_template_edit')), findsOneWidget);
-      expect(find.text('Copy of Test 7-day reset'), findsOneWidget);
-    });
+        await tester.tap(find.byKey(const Key('plan_template_duplicate')));
+        await tester.pumpAndSettle();
+        final duplicate = api.calls.lastWhere(
+          (call) => call.path == 'plan-templates/other/duplicate',
+        );
+        expect(duplicate.method, 'POST');
+        expect(duplicate.data?['request_id'], isA<String>());
+        // The copy opens, owned by the dietitian.
+        expect(find.byKey(const Key('plan_template_edit')), findsOneWidget);
+        expect(find.text('Copy of Test 7-day reset'), findsOneWidget);
+      },
+    );
 
-    testWidgets('the creator can delete after confirming', (tester) async {
-      final api = _TemplateApi();
-      await _pumpLibrary(tester, api);
-      await tester.tap(find.text('Test own plan'));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('plan_template_read_only')), findsNothing);
-      await tester.tap(find.byKey(const Key('plan_template_delete')));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('not changed'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('plan_template_delete_confirm')));
-      await tester.pumpAndSettle();
-      final delete = api.calls.lastWhere(
-        (call) => call.path == 'plan-templates/own/delete',
-      );
-      expect(delete.data, {'revision': 2});
-      expect(find.text('Plan templates'), findsOneWidget);
-      expect(find.text('Test own plan'), findsNothing);
-    });
+    testWidgets(
+      "Given a plan created by the user, when they delete it after confirming, then the plan is deleted",
+      (tester) async {
+        final api = _TemplateApi();
+        await _pumpLibrary(tester, api);
+        await tester.tap(find.text('Test own plan'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('plan_template_read_only')), findsNothing);
+        await tester.tap(find.byKey(const Key('plan_template_delete')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('not changed'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('plan_template_delete_confirm')));
+        await tester.pumpAndSettle();
+        final delete = api.calls.lastWhere(
+          (call) => call.path == 'plan-templates/own/delete',
+        );
+        expect(delete.data, {'revision': 2});
+        expect(find.text('Plan templates'), findsOneWidget);
+        expect(find.text('Test own plan'), findsNothing);
+      },
+    );
 
-    testWidgets('a refused edit shows the server message', (tester) async {
-      final api = _TemplateApi()..refuseEdits = true;
-      await _pumpLibrary(tester, api);
-      await tester.tap(find.text('Test own plan'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('plan_template_edit')));
-      await tester.pumpAndSettle();
-      await _tap(tester, find.byKey(const Key('plan_builder_save')));
-      expect(
-        find.textContaining('Only the dietitian who created'),
-        findsOneWidget,
-      );
-    });
+    testWidgets(
+      "Given an edit is refused, when the refusal returns, then the server message shows",
+      (tester) async {
+        final api = _TemplateApi()..refuseEdits = true;
+        await _pumpLibrary(tester, api);
+        await tester.tap(find.text('Test own plan'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('plan_template_edit')));
+        await tester.pumpAndSettle();
+        await _tap(tester, find.byKey(const Key('plan_builder_save')));
+        expect(
+          find.textContaining('Only the dietitian who created'),
+          findsOneWidget,
+        );
+      },
+    );
 
-    testWidgets('shows empty and error states', (tester) async {
-      final api = _TemplateApi(templates: []);
-      await _pumpLibrary(tester, api);
-      expect(find.byKey(const Key('plan_templates_empty')), findsOneWidget);
-      api.failList = true;
-      await tester.tap(find.byKey(const Key('plan_templates_filter_mine')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('plan_templates_error')), findsOneWidget);
-    });
+    testWidgets(
+      "Given the plans list, when it loads or fails, then empty and error states show",
+      (tester) async {
+        final api = _TemplateApi(templates: []);
+        await _pumpLibrary(tester, api);
+        expect(find.byKey(const Key('plan_templates_empty')), findsOneWidget);
+        api.failList = true;
+        await tester.tap(find.byKey(const Key('plan_templates_filter_mine')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('plan_templates_error')), findsOneWidget);
+      },
+    );
 
-    test('templates parse strictly and send only content', () {
+    test("Given template data, when it is parsed and sent, then parsing is strict and only content is sent", () {
       final template = PlanTemplate.fromJson(_template('own', owner: true));
       expect(template.isOwner, isTrue);
       expect(template.days, hasLength(2));
@@ -1841,6 +1935,7 @@ class _TemplateApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     calls.add((method: method, path: path, data: data));
     if (path == 'plan-templates' && method == 'GET') {

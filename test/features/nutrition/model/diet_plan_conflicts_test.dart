@@ -24,7 +24,7 @@ ClientIntake _intake({
 
 void main() {
   group('DietPlanChecks', () {
-    test('detects allergies and vegetarian and vegan conflicts', () {
+    test("Given allergies and vegetarian or vegan restrictions, when plan conflicts are checked, then the conflicts are detected", () {
       final checks = DietPlanChecks(
         _intake(allergies: ['Dairy'], restrictions: 'Vegetarian; Vegan'),
       );
@@ -46,7 +46,7 @@ void main() {
       expect(fish, isNot(contains('allergy:fish')));
     });
 
-    test('treats tree nut allergies separately from peanut allergies', () {
+    test("Given tree nut and peanut allergies, when plan conflicts are checked, then tree nut allergies are treated separately from peanut allergies", () {
       final treeNut = DietPlanChecks(_intake(allergies: ['Tree nuts']));
       expect(
         treeNut.structuredConflicts(
@@ -80,7 +80,7 @@ void main() {
       );
     });
 
-    test('uses catalogue food tags for vegetarian and vegan checks', () {
+    test("Given catalogue food tags, when vegetarian and vegan checks run, then catalogue tags are used", () {
       final vegetarian = DietPlanChecks(_intake(restrictions: 'Vegetarian'));
       expect(
         vegetarian
@@ -114,7 +114,7 @@ void main() {
       );
     });
 
-    test('requires a nonblank written reason for every conflict key', () {
+    test("Given a conflict key has a blank reason, when reasons are checked, then every conflict key requires a nonblank written reason", () {
       const conflicts = {
         'allergy:milk': 'Allergy conflict: milk',
         'restriction:vegan': "Conflicts with the client's vegan diet",

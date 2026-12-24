@@ -61,6 +61,7 @@ class _ReviewApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     expect(path, 'clients/client-1/diet-plans/record-99');
     expect(method, 'PATCH');
@@ -192,6 +193,7 @@ class _DietPlanApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     if (method == 'POST') {
       expect(path, 'diet-plans/record-99/versions/1/restore');
@@ -269,6 +271,7 @@ class _StructuredDietPlanApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     expect(method, 'GET');
     final version = int.parse(path.split('/').last);
@@ -350,126 +353,131 @@ class _StructuredDietPlanApi extends Fake implements AuthorizationRepository {
 }
 
 void main() {
-  testWidgets('payment notification opens the requested payment details', (
-    tester,
-  ) async {
-    String? paymentId;
-    final container = ProviderContainer(
-      overrides: [
-        offlineHostedSessionOverride,
-        routeSessionProvider.overrideWith(
-          (ref) async => (
-            uid: 'admin-1',
-            role: FitNepRole.admin,
-            auditRead: false,
-            paymentsVerify: true,
-            plansReview: false,
+  testWidgets(
+    "Given a payment notification, when staff open it, then the requested payment details open",
+    (tester) async {
+      String? paymentId;
+      final container = ProviderContainer(
+        overrides: [
+          offlineHostedSessionOverride,
+          routeSessionProvider.overrideWith(
+            (ref) async => (
+              uid: 'admin-1',
+              role: FitNepRole.admin,
+              auditRead: false,
+              paymentsVerify: true,
+              plansReview: false,
+            ),
           ),
+          paymentDetailsProvider.overrideWith((ref, id) async {
+            paymentId = id;
+            throw const PackageFailure('Test payment response');
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      router.goNamed(
+        AppRoutes.paymentDetailsName,
+        pathParameters: {'id': 'payment-99'},
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
         ),
-        paymentDetailsProvider.overrideWith((ref, id) async {
-          paymentId = id;
-          throw const PackageFailure('Test payment response');
-        }),
-      ],
-    );
-    addTearDown(container.dispose);
-    final router = container.read(appRouterProvider);
-    router.goNamed(
-      AppRoutes.paymentDetailsName,
-      pathParameters: {'id': 'payment-99'},
-    );
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(paymentId, 'payment-99');
-    expect(find.text('Payment details'), findsOneWidget);
-  });
+      );
+      await tester.pumpAndSettle();
+      expect(paymentId, 'payment-99');
+      expect(find.text('Payment details'), findsOneWidget);
+    },
+  );
 
-  testWidgets('staff opens a review submission from the dashboard inbox', (
-    tester,
-  ) async {
-    final submission = NotificationModel.fromJson({
-      'id': 'notice-1',
-      'recipient_id': 'staff-1',
-      'title': 'New Diet Plan Submitted',
-      'message': 'Client: Client A\nDietitian: Dietitian B\nPlan ID: record-99',
-      'type': 'diet_plan',
-      'reference_id': 'record-99',
-      'is_read': false,
-      'created_at': '2026-11-30T12:00:00Z',
-    });
-    final inbox = _SubmissionInbox(submission);
-    final destination = _FakeDestinationRepository(includeSubmission: true);
-    final container = ProviderContainer(
-      overrides: [
-        offlineHostedSessionOverride,
-        routeSessionProvider.overrideWith(
-          (ref) async => (
-            uid: 'staff-1',
-            role: FitNepRole.staff,
-            auditRead: false,
-            paymentsVerify: false,
-            plansReview: false,
+  testWidgets(
+    "Given a review submission notification in the dashboard inbox, when staff open it, then the review submission opens",
+    (tester) async {
+      final submission = NotificationModel.fromJson({
+        'id': 'notice-1',
+        'recipient_id': 'staff-1',
+        'title': 'New Diet Plan Submitted',
+        'message':
+            'Client: Client A\nDietitian: Dietitian B\nPlan ID: record-99',
+        'type': 'diet_plan',
+        'reference_id': 'record-99',
+        'is_read': false,
+        'created_at': '2026-11-30T12:00:00Z',
+      });
+      final inbox = _SubmissionInbox(submission);
+      final destination = _FakeDestinationRepository(includeSubmission: true);
+      final container = ProviderContainer(
+        overrides: [
+          offlineHostedSessionOverride,
+          routeSessionProvider.overrideWith(
+            (ref) async => (
+              uid: 'staff-1',
+              role: FitNepRole.staff,
+              auditRead: false,
+              paymentsVerify: false,
+              plansReview: false,
+            ),
           ),
+          notificationRepositoryProvider.overrideWithValue(inbox),
+          notificationDestinationRepositoryProvider.overrideWithValue(
+            destination,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      router.go(AppRoutes.staffHome);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
         ),
-        notificationRepositoryProvider.overrideWithValue(inbox),
-        notificationDestinationRepositoryProvider.overrideWithValue(
-          destination,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Staff dashboard'), findsOneWidget);
+      // Notifications open from the bell; they are not a staff tab.
+      await tester.tap(
+        find.byKey(
+          RoleDashboardAppBar.notificationsKey(StaffHomePage.keyPrefix),
         ),
-      ],
-    );
-    addTearDown(container.dispose);
-    final router = container.read(appRouterProvider);
-    router.go(AppRoutes.staffHome);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Staff dashboard'), findsOneWidget);
-    // Notifications open from the bell; they are not a staff tab.
-    await tester.tap(
-      find.byKey(RoleDashboardAppBar.notificationsKey(StaffHomePage.keyPrefix)),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text(submission.message), findsOneWidget);
-    expect(
-      find.text(
+      expect(find.text(submission.message), findsOneWidget);
+      expect(
+        find.text(
+          DateFormat.yMMMd().add_jm().format(submission.createdAt.toLocal()),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(submission.title));
+      await tester.pumpAndSettle();
+
+      expect(destination.lastType, NotificationType.dietPlan);
+      expect(destination.lastReferenceId, 'record-99');
+      expect(inbox.readIds, ['notice-1']);
+      expect(find.text('Diet plan details'), findsOneWidget);
+      expect(find.text('Submitted for review'), findsOneWidget);
+      expect(find.text('Read only'), findsOneWidget);
+      expect(find.text('Edit plan'), findsNothing);
+      await tester.scrollUntilVisible(find.text('Submission ID'), 200);
+      for (final text in [
+        'submission-1',
+        'record-99',
+        'Client A',
+        'client-1',
+        'Dietitian B',
+        'dietitian-1',
+        'Draft \u2192 Submitted for review',
         DateFormat.yMMMd().add_jm().format(submission.createdAt.toLocal()),
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(find.text(submission.title));
-    await tester.pumpAndSettle();
-
-    expect(destination.lastType, NotificationType.dietPlan);
-    expect(destination.lastReferenceId, 'record-99');
-    expect(inbox.readIds, ['notice-1']);
-    expect(find.text('Diet plan details'), findsOneWidget);
-    expect(find.text('Submitted for review'), findsOneWidget);
-    expect(find.text('Read only'), findsOneWidget);
-    expect(find.text('Edit plan'), findsNothing);
-    await tester.scrollUntilVisible(find.text('Submission ID'), 200);
-    for (final text in [
-      'submission-1',
-      'record-99',
-      'Client A',
-      'client-1',
-      'Dietitian B',
-      'dietitian-1',
-      'Draft \u2192 Submitted for review',
-      DateFormat.yMMMd().add_jm().format(submission.createdAt.toLocal()),
-    ]) {
-      expect(find.text(text), findsOneWidget);
-    }
-  });
+      ]) {
+        expect(find.text(text), findsOneWidget);
+      }
+    },
+  );
 
   final dayWisePlan = {
     'days': [
@@ -485,212 +493,225 @@ void main() {
     ('day-wise', dayWisePlan, {'version': 2}),
   ]) {
     for (final dark in [false, true]) {
-      testWidgets('staff review a $layout plan from its notification at '
-          '320 px and 2x text in ${dark ? 'dark' : 'light'} mode', (
-        tester,
-      ) async {
-        tester.view.physicalSize = const Size(320, 568);
-        tester.view.devicePixelRatio = 1;
-        tester.platformDispatcher.textScaleFactorTestValue = 2;
-        addTearDown(tester.view.reset);
-        addTearDown(tester.platformDispatcher.clearAllTestValues);
-        final destination = _FakeDestinationRepository(
-          clientId: 'client-1',
-          content: content,
-        );
-        final api = _ReviewApi(destination, {
-          'id': 'record-99',
-          'title': 'Submitted lunch plan',
-          'status': 'submitted',
-          'revision': 7,
-          'version': 2,
-          ...content,
-        });
-        final router = await _openPlanDetails(
-          tester,
-          destination,
-          api: api,
-          theme: dark ? AppTheme.dark : AppTheme.light,
-        );
-        final review = find.byKey(const Key('review_plan_button'));
-        await tester.ensureVisible(review);
-        await tester.pumpAndSettle();
-        final bounds = tester.getRect(review);
-        expect(bounds.left, greaterThanOrEqualTo(0));
-        expect(bounds.right, lessThanOrEqualTo(320));
-        await expectLater(tester, meetsGuideline(textContrastGuideline));
+      testWidgets(
+        "Given a $layout plan notification in ${dark ? 'dark' : 'light'} mode at 320 px and 2x text, when staff review the plan, then the review page fits the screen",
+        (tester) async {
+          tester.view.physicalSize = const Size(320, 568);
+          tester.view.devicePixelRatio = 1;
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.view.reset);
+          addTearDown(tester.platformDispatcher.clearAllTestValues);
+          final destination = _FakeDestinationRepository(
+            clientId: 'client-1',
+            content: content,
+          );
+          final api = _ReviewApi(destination, {
+            'id': 'record-99',
+            'title': 'Submitted lunch plan',
+            'status': 'submitted',
+            'revision': 7,
+            'version': 2,
+            ...content,
+          });
+          final router = await _openPlanDetails(
+            tester,
+            destination,
+            api: api,
+            theme: dark ? AppTheme.dark : AppTheme.light,
+          );
+          final review = find.byKey(const Key('review_plan_button'));
+          await tester.ensureVisible(review);
+          await tester.pumpAndSettle();
+          final bounds = tester.getRect(review);
+          expect(bounds.left, greaterThanOrEqualTo(0));
+          expect(bounds.right, lessThanOrEqualTo(320));
+          await expectLater(tester, meetsGuideline(textContrastGuideline));
 
-        final open = tester.widget<ButtonStyleButton>(review).onPressed!;
-        open();
-        open();
-        await tester.pumpAndSettle();
-        expect(
-          router.state.uri.toString(),
-          '/care/clients/client-1/records?review_plan=record-99',
-        );
-        expect(find.text('Review diet plan'), findsOneWidget);
-        expect(find.text('Other plan'), findsNothing);
-        final publish = find.text('Approve and publish');
-        await tester.scrollUntilVisible(
-          publish,
-          150,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.ensureVisible(publish);
-        await tester.pumpAndSettle();
-        await tester.tap(publish);
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('publish_plan_confirm')));
-        await tester.pumpAndSettle();
-        expect(api.saved, [
-          {'action': 'publish', ...token},
-        ]);
+          final open = tester.widget<ButtonStyleButton>(review).onPressed!;
+          open();
+          open();
+          await tester.pumpAndSettle();
+          expect(
+            router.state.uri.toString(),
+            '/care/clients/client-1/records?review_plan=record-99',
+          );
+          expect(find.text('Review diet plan'), findsOneWidget);
+          expect(find.text('Other plan'), findsNothing);
+          final publish = find.text('Approve and publish');
+          await tester.scrollUntilVisible(
+            publish,
+            150,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.ensureVisible(publish);
+          await tester.pumpAndSettle();
+          await tester.tap(publish);
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('publish_plan_confirm')));
+          await tester.pumpAndSettle();
+          expect(api.saved, [
+            {'action': 'publish', ...token},
+          ]);
 
-        // One back step returns to the details, which now show the result.
-        final loads = destination.requests;
-        await tester.pageBack();
-        await tester.pumpAndSettle();
-        expect(find.text('Diet plan details'), findsOneWidget);
-        expect(destination.requests, loads + 1);
-        expect(review, findsNothing);
-        expect(
-          find.text('This plan is not waiting for review.'),
-          findsOneWidget,
-        );
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-      });
+          // One back step returns to the details, which now show the result.
+          final loads = destination.requests;
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+          expect(find.text('Diet plan details'), findsOneWidget);
+          expect(destination.requests, loads + 1);
+          expect(review, findsNothing);
+          expect(
+            find.text('This plan is not waiting for review.'),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
     }
   }
 
-  testWidgets('only staff get a review action, and only while it applies', (
-    tester,
-  ) async {
-    for (final role in [
-      FitNepRole.staff,
-      FitNepRole.admin,
-      FitNepRole.dietitian,
-    ]) {
-      for (final status in [
-        'draft',
-        'submitted',
-        'returned',
-        'approved',
-        'published',
+  testWidgets(
+    "Given a plan review notification, when the user can act on it, then only staff get a review action and only while it applies",
+    (tester) async {
+      for (final role in [
+        FitNepRole.staff,
+        FitNepRole.admin,
+        FitNepRole.dietitian,
       ]) {
+        for (final status in [
+          'draft',
+          'submitted',
+          'returned',
+          'approved',
+          'published',
+        ]) {
+          await _openPlanDetails(
+            tester,
+            _FakeDestinationRepository(
+              clientId: 'client-1',
+              planStatus: status,
+            ),
+            role: role,
+          );
+          final reason = '${role.name}, $status';
+          final staff = role == FitNepRole.staff;
+          final waiting = status == 'submitted' || status == 'approved';
+          expect(
+            find.text('Diet plan details'),
+            findsOneWidget,
+            reason: reason,
+          );
+          expect(
+            find.text('Review this plan'),
+            staff && waiting ? findsOneWidget : findsNothing,
+            reason: reason,
+          );
+          expect(
+            find.text('This plan is not waiting for review.'),
+            staff && !waiting ? findsOneWidget : findsNothing,
+            reason: reason,
+          );
+          await tester.pumpWidget(const SizedBox.shrink());
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    "Given a plan with accepted food warnings, when the reviewer opens plan details, then the warnings are shown",
+    (tester) async {
+      for (final role in [FitNepRole.staff, FitNepRole.dietitian]) {
         await _openPlanDetails(
           tester,
-          _FakeDestinationRepository(clientId: 'client-1', planStatus: status),
+          _FakeDestinationRepository(
+            clientId: 'client-1',
+            content: {
+              'days': [
+                {
+                  'day': 1,
+                  'meals': [
+                    {
+                      'type': 'lunch',
+                      'time': '',
+                      'notes': '',
+                      'foods': [
+                        {
+                          'name': 'Test lunch',
+                          'portion': '1 serving',
+                          'acknowledgements': [
+                            {
+                              'conflict': 'allergy:peanut',
+                              'reason': 'Checked with the care team.',
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ),
           role: role,
         );
-        final reason = '${role.name}, $status';
-        final staff = role == FitNepRole.staff;
-        final waiting = status == 'submitted' || status == 'approved';
-        expect(find.text('Diet plan details'), findsOneWidget, reason: reason);
-        expect(
-          find.text('Review this plan'),
-          staff && waiting ? findsOneWidget : findsNothing,
-          reason: reason,
+        final day = find.text('1 meal');
+        await tester.scrollUntilVisible(
+          day,
+          150,
+          scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(day);
+        await tester.pumpAndSettle();
+        await tester.tap(day);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Test lunch'), findsWidgets);
         expect(
-          find.text('This plan is not waiting for review.'),
-          staff && !waiting ? findsOneWidget : findsNothing,
-          reason: reason,
+          find.textContaining(
+            'Allergy conflict: peanut acknowledged. Checked with the care team.',
+          ),
+          role == FitNepRole.staff ? findsOneWidget : findsNothing,
         );
         await tester.pumpWidget(const SizedBox.shrink());
       }
-    }
-  });
+    },
+  );
 
-  testWidgets('plan details show accepted food warnings to the reviewer', (
-    tester,
-  ) async {
-    for (final role in [FitNepRole.staff, FitNepRole.dietitian]) {
-      await _openPlanDetails(
-        tester,
-        _FakeDestinationRepository(
-          clientId: 'client-1',
-          content: {
-            'days': [
-              {
-                'day': 1,
-                'meals': [
-                  {
-                    'type': 'lunch',
-                    'time': '',
-                    'notes': '',
-                    'foods': [
-                      {
-                        'name': 'Test lunch',
-                        'portion': '1 serving',
-                        'acknowledgements': [
-                          {
-                            'conflict': 'allergy:peanut',
-                            'reason': 'Checked with the care team.',
-                          },
-                        ],
-                      },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-        ),
-        role: role,
-      );
-      final day = find.text('1 meal');
-      await tester.scrollUntilVisible(
-        day,
-        150,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.ensureVisible(day);
-      await tester.pumpAndSettle();
-      await tester.tap(day);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Test lunch'), findsWidgets);
-      expect(
-        find.textContaining(
-          'Allergy conflict: peanut acknowledged. Checked with the care team.',
-        ),
-        role == FitNepRole.staff ? findsOneWidget : findsNothing,
-      );
-      await tester.pumpWidget(const SizedBox.shrink());
-    }
-  });
-
-  testWidgets('staff get directions when the plan client is not known', (
-    tester,
-  ) async {
-    await _openPlanDetails(tester, _FakeDestinationRepository());
-    expect(find.text('Review this plan'), findsNothing);
-    expect(
-      find.text('To review this plan, open the client from your Clients tab.'),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('missing and inaccessible plans offer no review action', (
-    tester,
-  ) async {
-    for (final (failure, title) in [
-      (NotificationDestinationFailure.notFound, 'Record not found'),
-      (NotificationDestinationFailure.forbidden, 'Access denied'),
-    ]) {
-      await _openPlanDetails(
-        tester,
-        _FakeDestinationRepository(
-          clientId: 'client-1',
-          failure: NotificationDestinationException(failure, 'Unavailable.'),
-        ),
-      );
-      expect(find.text(title), findsOneWidget);
-      expect(find.text('Go back'), findsOneWidget);
+  testWidgets(
+    "Given a plan notification where the client is not known, when staff open it, then they get directions",
+    (tester) async {
+      await _openPlanDetails(tester, _FakeDestinationRepository());
       expect(find.text('Review this plan'), findsNothing);
-      await tester.pumpWidget(const SizedBox.shrink());
-    }
-  });
+      expect(
+        find.text(
+          'To review this plan, open the client from your Clients tab.',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    "Given a missing or inaccessible plan, when staff open its notification, then no review action is offered",
+    (tester) async {
+      for (final (failure, title) in [
+        (NotificationDestinationFailure.notFound, 'Record not found'),
+        (NotificationDestinationFailure.forbidden, 'Access denied'),
+      ]) {
+        await _openPlanDetails(
+          tester,
+          _FakeDestinationRepository(
+            clientId: 'client-1',
+            failure: NotificationDestinationException(failure, 'Unavailable.'),
+          ),
+        );
+        expect(find.text(title), findsOneWidget);
+        expect(find.text('Go back'), findsOneWidget);
+        expect(find.text('Review this plan'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    },
+  );
 
   final cases = <(String, NotificationType, String)>[
     (
@@ -703,197 +724,202 @@ void main() {
   ];
 
   for (final testCase in cases) {
-    testWidgets('registered ${testCase.$2.name} route passes the record ID', (
-      tester,
-    ) async {
-      final repository = _FakeDestinationRepository();
-      final container = ProviderContainer(
-        overrides: [
-          offlineHostedSessionOverride,
-          routeSessionProvider.overrideWith(
-            (ref) async => (
-              uid: 'dietitian-1',
-              role: FitNepRole.dietitian,
-              auditRead: false,
-              paymentsVerify: false,
-              plansReview: false,
+    testWidgets(
+      "Given a registered ${testCase.$2.name} route, when the route opens, then it passes the record ID",
+      (tester) async {
+        final repository = _FakeDestinationRepository();
+        final container = ProviderContainer(
+          overrides: [
+            offlineHostedSessionOverride,
+            routeSessionProvider.overrideWith(
+              (ref) async => (
+                uid: 'dietitian-1',
+                role: FitNepRole.dietitian,
+                auditRead: false,
+                paymentsVerify: false,
+                plansReview: false,
+              ),
+            ),
+            notificationDestinationRepositoryProvider.overrideWithValue(
+              repository,
+            ),
+            authorizationRepositoryProvider.overrideWithValue(_DietPlanApi()),
+          ],
+        );
+        addTearDown(container.dispose);
+        final router = container.read(appRouterProvider);
+        router.goNamed(testCase.$1, pathParameters: const {'id': 'record-99'});
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text(testCase.$3), findsOneWidget);
+        expect(find.text('Reference: record-99'), findsOneWidget);
+        expect(repository.lastType, testCase.$2);
+        expect(repository.lastReferenceId, 'record-99');
+        if (testCase.$2 == NotificationType.dietPlan) {
+          expect(find.text('Read only'), findsOneWidget);
+          expect(find.text('Submitted for review'), findsOneWidget);
+          expect(find.text('Edit plan'), findsNothing);
+          expect(find.text('Add meal'), findsNothing);
+          await tester.scrollUntilVisible(find.text('Meal 1: Rice'), 150);
+          expect(find.text('Meal 1: Rice'), findsOneWidget);
+          await tester.tap(find.text('Version history'));
+          await tester.pumpAndSettle();
+          expect(find.text('Plan version history'), findsOneWidget);
+          expect(find.text('Current'), findsOneWidget);
+          expect(find.text('Previous version'), findsNWidgets(2));
+          expect(find.text('Submitted for review · Read only'), findsOneWidget);
+          expect(
+            find.textContaining('Returned for changes by Admin Reviewer'),
+            findsOneWidget,
+          );
+          expect(
+            find.text('Include a vegetarian lunch option.'),
+            findsOneWidget,
+          );
+          for (final (date, attribution) in [
+            ('2026-11-30T12:00:00Z', 'Updated by Dietitian A'),
+            ('2026-11-28T12:00:00Z', 'Updated by Dietitian A'),
+            ('2026-11-25T12:00:00Z', 'Created by Dietitian B'),
+          ]) {
+            final savedAt = DateFormat.yMMMd().add_jm().format(
+              DateTime.parse(date).toLocal(),
+            );
+            expect(find.text('$savedAt · $attribution'), findsOneWidget);
+          }
+          await tester.ensureVisible(find.text('View Version 2'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('View Version 2'));
+          await tester.pumpAndSettle();
+
+          expect(find.text('Version 2 – Historical plan'), findsOneWidget);
+          expect(find.text('Read only'), findsOneWidget);
+          expect(
+            find.text('Previous version\nEditing and deletion are disabled.'),
+            findsOneWidget,
+          );
+          expect(find.text('Original lunch plan'), findsOneWidget);
+          expect(find.text('Rice and vegetables for lunch.'), findsOneWidget);
+          await tester.scrollUntilVisible(find.text('Rice'), 150);
+          expect(find.text('Rice'), findsOneWidget);
+          expect(find.text('Dietitian A'), findsOneWidget);
+          expect(find.textContaining('Nov 28, 2026'), findsOneWidget);
+          expect(find.text('Edit plan'), findsNothing);
+          expect(find.text('Revise plan'), findsNothing);
+          expect(find.text('Delete plan'), findsNothing);
+          expect(find.text('Version history'), findsNothing);
+          expect(find.text('Restore as new version'), findsNothing);
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    "Given historical plan versions, when the user confirms a restore, then the restore runs and version history refreshes",
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final api = _DietPlanApi();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            routeSessionProvider.overrideWith(
+              (ref) async => (
+                uid: 'dietitian-1',
+                role: FitNepRole.dietitian,
+                auditRead: false,
+                paymentsVerify: false,
+                plansReview: false,
+              ),
+            ),
+            notificationDestinationRepositoryProvider.overrideWithValue(
+              _FakeDestinationRepository(planStatus: 'published'),
+            ),
+            authorizationRepositoryProvider.overrideWithValue(api),
+          ],
+          child: const MaterialApp(
+            home: NotificationDestinationPage(
+              type: NotificationType.dietPlan,
+              referenceId: 'record-99',
             ),
           ),
-          notificationDestinationRepositoryProvider.overrideWithValue(
-            repository,
-          ),
-          authorizationRepositoryProvider.overrideWithValue(_DietPlanApi()),
-        ],
-      );
-      addTearDown(container.dispose);
-      final router = container.read(appRouterProvider);
-      router.goNamed(testCase.$1, pathParameters: const {'id': 'record-99'});
-
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp.router(routerConfig: router),
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Version history'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Reason for revision: Increase the lunch portion.'),
+        findsOneWidget,
+      );
+      expect(find.text('Revised from Version 2'), findsOneWidget);
+      await tester.tap(find.text('View Version 3'));
+      await tester.pumpAndSettle();
+      final restore = find.text('Restore as new version');
+      expect(restore, findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      final originalVersion = find.text('View Version 1');
+      await tester.scrollUntilVisible(originalVersion, 120);
+      await tester.pumpAndSettle();
+      await tester.tap(originalVersion);
+      await tester.pumpAndSettle();
+      await tester.tap(restore);
+      await tester.pumpAndSettle();
+      expect(find.text('Restore Version 1?'), findsOneWidget);
+      expect(find.textContaining('Existing versions'), findsOneWidget);
+      expect(api.restoreRequests, 0);
 
-      expect(find.text(testCase.$3), findsOneWidget);
-      expect(find.text('Reference: record-99'), findsOneWidget);
-      expect(repository.lastType, testCase.$2);
-      expect(repository.lastReferenceId, 'record-99');
-      if (testCase.$2 == NotificationType.dietPlan) {
-        expect(find.text('Read only'), findsOneWidget);
-        expect(find.text('Submitted for review'), findsOneWidget);
-        expect(find.text('Edit plan'), findsNothing);
-        expect(find.text('Add meal'), findsNothing);
-        await tester.scrollUntilVisible(find.text('Meal 1: Rice'), 150);
-        expect(find.text('Meal 1: Rice'), findsOneWidget);
-        await tester.tap(find.text('Version history'));
-        await tester.pumpAndSettle();
-        expect(find.text('Plan version history'), findsOneWidget);
-        expect(find.text('Current'), findsOneWidget);
-        expect(find.text('Previous version'), findsNWidgets(2));
-        expect(find.text('Submitted for review · Read only'), findsOneWidget);
-        expect(
-          find.textContaining('Returned for changes by Admin Reviewer'),
-          findsOneWidget,
-        );
-        expect(find.text('Include a vegetarian lunch option.'), findsOneWidget);
-        for (final (date, attribution) in [
-          ('2026-11-30T12:00:00Z', 'Updated by Dietitian A'),
-          ('2026-11-28T12:00:00Z', 'Updated by Dietitian A'),
-          ('2026-11-25T12:00:00Z', 'Created by Dietitian B'),
-        ]) {
-          final savedAt = DateFormat.yMMMd().add_jm().format(
-            DateTime.parse(date).toLocal(),
-          );
-          expect(find.text('$savedAt · $attribution'), findsOneWidget);
-        }
-        await tester.ensureVisible(find.text('View Version 2'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('View Version 2'));
-        await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(api.restoreRequests, 0);
+      api.restoreResponse = Completer<void>();
+      await tester.tap(restore);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm restore'));
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(api.restoreRequests, 1);
+      api.restoreResponse!.completeError(StateError('Server unavailable'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Could not confirm the restore'),
+        findsOneWidget,
+      );
+      expect(find.text('Version 1 – Historical plan'), findsOneWidget);
+      expect(api.restored, isFalse);
+      ScaffoldMessenger.of(tester.element(restore)).hideCurrentSnackBar();
+      await tester.pumpAndSettle();
 
-        expect(find.text('Version 2 – Historical plan'), findsOneWidget);
-        expect(find.text('Read only'), findsOneWidget);
-        expect(
-          find.text('Previous version\nEditing and deletion are disabled.'),
-          findsOneWidget,
-        );
-        expect(find.text('Original lunch plan'), findsOneWidget);
-        expect(find.text('Rice and vegetables for lunch.'), findsOneWidget);
-        await tester.scrollUntilVisible(find.text('Rice'), 150);
-        expect(find.text('Rice'), findsOneWidget);
-        expect(find.text('Dietitian A'), findsOneWidget);
-        expect(find.textContaining('Nov 28, 2026'), findsOneWidget);
-        expect(find.text('Edit plan'), findsNothing);
-        expect(find.text('Revise plan'), findsNothing);
-        expect(find.text('Delete plan'), findsNothing);
-        expect(find.text('Version history'), findsNothing);
-        expect(find.text('Restore as new version'), findsNothing);
-      }
-    });
-  }
+      api.restoreResponse = null;
+      await tester.tap(restore);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm restore'));
+      await tester.pumpAndSettle();
 
-  testWidgets('confirms a historical restore and refreshes version history', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(360, 720);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final api = _DietPlanApi();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          routeSessionProvider.overrideWith(
-            (ref) async => (
-              uid: 'dietitian-1',
-              role: FitNepRole.dietitian,
-              auditRead: false,
-              paymentsVerify: false,
-              plansReview: false,
-            ),
-          ),
-          notificationDestinationRepositoryProvider.overrideWithValue(
-            _FakeDestinationRepository(planStatus: 'published'),
-          ),
-          authorizationRepositoryProvider.overrideWithValue(api),
-        ],
-        child: const MaterialApp(
-          home: NotificationDestinationPage(
-            type: NotificationType.dietPlan,
-            referenceId: 'record-99',
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Version history'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Reason for revision: Increase the lunch portion.'),
-      findsOneWidget,
-    );
-    expect(find.text('Revised from Version 2'), findsOneWidget);
-    await tester.tap(find.text('View Version 3'));
-    await tester.pumpAndSettle();
-    final restore = find.text('Restore as new version');
-    expect(restore, findsNothing);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    final originalVersion = find.text('View Version 1');
-    await tester.scrollUntilVisible(originalVersion, 120);
-    await tester.pumpAndSettle();
-    await tester.tap(originalVersion);
-    await tester.pumpAndSettle();
-    await tester.tap(restore);
-    await tester.pumpAndSettle();
-    expect(find.text('Restore Version 1?'), findsOneWidget);
-    expect(find.textContaining('Existing versions'), findsOneWidget);
-    expect(api.restoreRequests, 0);
-
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(api.restoreRequests, 0);
-    api.restoreResponse = Completer<void>();
-    await tester.tap(restore);
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Confirm restore'));
-    await tester.pump(const Duration(milliseconds: 250));
-    await tester.pump();
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(api.restoreRequests, 1);
-    api.restoreResponse!.completeError(StateError('Server unavailable'));
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining('Could not confirm the restore'),
-      findsOneWidget,
-    );
-    expect(find.text('Version 1 – Historical plan'), findsOneWidget);
-    expect(api.restored, isFalse);
-    ScaffoldMessenger.of(tester.element(restore)).hideCurrentSnackBar();
-    await tester.pumpAndSettle();
-
-    api.restoreResponse = null;
-    await tester.tap(restore);
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Confirm restore'));
-    await tester.pumpAndSettle();
-
-    expect(api.restoreRequests, 2);
-    expect(find.text('Plan version history'), findsOneWidget);
-    expect(find.text('View Version 4'), findsOneWidget);
-    expect(find.text('Restored from Version 1'), findsOneWidget);
-    expect(find.textContaining('Restored by Dietitian A'), findsOneWidget);
-    expect(find.text('Restored Version 1 as Version 4.'), findsOneWidget);
-    await tester.scrollUntilVisible(originalVersion, 120);
-    await tester.pumpAndSettle();
-    expect(originalVersion, findsOneWidget);
-  });
+      expect(api.restoreRequests, 2);
+      expect(find.text('Plan version history'), findsOneWidget);
+      expect(find.text('View Version 4'), findsOneWidget);
+      expect(find.text('Restored from Version 1'), findsOneWidget);
+      expect(find.textContaining('Restored by Dietitian A'), findsOneWidget);
+      expect(find.text('Restored Version 1 as Version 4.'), findsOneWidget);
+      await tester.scrollUntilVisible(originalVersion, 120);
+      await tester.pumpAndSettle();
+      expect(originalVersion, findsOneWidget);
+    },
+  );
 
   testWidgets(
-    'compares distinct saved versions and retries a missing version',
+    "Given distinct saved versions, when the user compares them, then the differences are shown and a missing version is retried",
     (tester) async {
       tester.view.physicalSize = const Size(360, 720);
       tester.view.devicePixelRatio = 1;
@@ -986,7 +1012,7 @@ void main() {
   );
 
   testWidgets(
-    'shows chronological revision audit history with attribution and reviewer details',
+    "Given a plan with revision history, when the history opens, then revisions appear in time order with attribution and reviewer details",
     (tester) async {
       tester.view.physicalSize = const Size(1080, 3200);
       tester.view.devicePixelRatio = 1;
@@ -1073,79 +1099,80 @@ void main() {
     },
   );
 
-  testWidgets('compares structured day-wise versions and shows change labels', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1080, 3200);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          routeSessionProvider.overrideWith(
-            (ref) async => (
-              uid: 'dietitian-1',
-              role: FitNepRole.dietitian,
-              auditRead: false,
-              paymentsVerify: false,
-              plansReview: false,
+  testWidgets(
+    "Given structured day-wise versions, when the user compares them, then differences are shown with change labels",
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 3200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            routeSessionProvider.overrideWith(
+              (ref) async => (
+                uid: 'dietitian-1',
+                role: FitNepRole.dietitian,
+                auditRead: false,
+                paymentsVerify: false,
+                plansReview: false,
+              ),
+            ),
+            notificationDestinationRepositoryProvider.overrideWithValue(
+              _FakeDestinationRepository(planStatus: 'published'),
+            ),
+            authorizationRepositoryProvider.overrideWithValue(
+              _StructuredDietPlanApi(),
+            ),
+          ],
+          child: const MaterialApp(
+            home: NotificationDestinationPage(
+              type: NotificationType.dietPlan,
+              referenceId: 'plan-77',
             ),
           ),
-          notificationDestinationRepositoryProvider.overrideWithValue(
-            _FakeDestinationRepository(planStatus: 'published'),
-          ),
-          authorizationRepositoryProvider.overrideWithValue(
-            _StructuredDietPlanApi(),
-          ),
-        ],
-        child: const MaterialApp(
-          home: NotificationDestinationPage(
-            type: NotificationType.dietPlan,
-            referenceId: 'plan-77',
-          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Version history'));
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Version history'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Compare versions'), findsOneWidget);
-    await tester.tap(find.text('Compare versions'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Compare'));
-    await tester.pumpAndSettle();
+      expect(find.text('Compare versions'), findsOneWidget);
+      await tester.tap(find.text('Compare versions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Compare'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Plan comparison'), findsOneWidget);
-    expect(find.text('Older \u00b7 Version 1'), findsOneWidget);
-    expect(find.text('Newer \u00b7 Version 2'), findsOneWidget);
-    expect(
-      find.text('Reason for revision: Update breakfast time and portion.'),
-      findsOneWidget,
-    );
-    expect(find.text('Added items'), findsOneWidget);
-    expect(find.text('Removed items'), findsOneWidget);
-    expect(find.text('Changed items'), findsOneWidget);
-    expect(find.text('Unchanged items'), findsOneWidget);
-    expect(find.text('Added'), findsOneWidget);
-    expect(find.text('Removed'), findsOneWidget);
-    expect(find.text('Modified'), findsWidgets);
-    expect(find.text('Unchanged'), findsOneWidget);
-    expect(find.text('Meal time'), findsOneWidget);
-    expect(find.text('Portion'), findsOneWidget);
-    expect(find.text('Day 1 \u00b7 Dinner'), findsOneWidget);
-    expect(find.text('Day 1 \u00b7 Lunch'), findsOneWidget);
-    expect(find.text('Before: 07:30\nAfter: 08:00'), findsOneWidget);
-    expect(find.text('Before: 50 g\nAfter: 60 g'), findsOneWidget);
-    expect(find.text('Dal \u00b7 1 bowl'), findsOneWidget);
-    expect(find.text('Rice \u00b7 1 cup'), findsOneWidget);
-    expect(find.text('Apple \u00b7 1 piece'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      expect(find.text('Plan comparison'), findsOneWidget);
+      expect(find.text('Older \u00b7 Version 1'), findsOneWidget);
+      expect(find.text('Newer \u00b7 Version 2'), findsOneWidget);
+      expect(
+        find.text('Reason for revision: Update breakfast time and portion.'),
+        findsOneWidget,
+      );
+      expect(find.text('Added items'), findsOneWidget);
+      expect(find.text('Removed items'), findsOneWidget);
+      expect(find.text('Changed items'), findsOneWidget);
+      expect(find.text('Unchanged items'), findsOneWidget);
+      expect(find.text('Added'), findsOneWidget);
+      expect(find.text('Removed'), findsOneWidget);
+      expect(find.text('Modified'), findsWidgets);
+      expect(find.text('Unchanged'), findsOneWidget);
+      expect(find.text('Meal time'), findsOneWidget);
+      expect(find.text('Portion'), findsOneWidget);
+      expect(find.text('Day 1 \u00b7 Dinner'), findsOneWidget);
+      expect(find.text('Day 1 \u00b7 Lunch'), findsOneWidget);
+      expect(find.text('Before: 07:30\nAfter: 08:00'), findsOneWidget);
+      expect(find.text('Before: 50 g\nAfter: 60 g'), findsOneWidget);
+      expect(find.text('Dal \u00b7 1 bowl'), findsOneWidget);
+      expect(find.text('Rice \u00b7 1 cup'), findsOneWidget);
+      expect(find.text('Apple \u00b7 1 piece'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
-    'assigned dietitian opens the complete intake with priority health alerts first',
+    "Given an assigned dietitian, when the intake opens, then the complete intake is shown with priority health alerts first",
     (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1;
@@ -1226,85 +1253,93 @@ void main() {
     },
   );
 
-  testWidgets('direct links enforce role changes and sign-out', (tester) async {
-    final auth = _RouteAuth();
-    addTearDown(auth.users.close);
-    final repository = _FakeDestinationRepository();
-    final sessions = StreamProvider<RouteSession?>(
-      (ref) => auth.users.stream.map(
-        (user) => user == null
-            ? null
-            : (
-                uid: user.uid,
-                role: parseRole((user as _RouteUser).role),
-                auditRead: false,
-                paymentsVerify: false,
-                plansReview: false,
-              ),
-      ),
-    );
-    final container = ProviderContainer(
-      overrides: [
-        offlineHostedSessionOverride,
-        firebaseInitializationProvider.overrideWith((ref) async {}),
-        firebaseAuthProvider.overrideWithValue(auth),
-        authorizationRepositoryProvider.overrideWithValue(
-          DeniedPermissionRepository(),
+  testWidgets(
+    "Given a direct link, when the user role changes or the user signs out, then the link enforces the change",
+    (tester) async {
+      final auth = _RouteAuth();
+      addTearDown(auth.users.close);
+      final repository = _FakeDestinationRepository();
+      final sessions = StreamProvider<RouteSession?>(
+        (ref) => auth.users.stream.map(
+          (user) => user == null
+              ? null
+              : (
+                  uid: user.uid,
+                  role: parseRole((user as _RouteUser).role),
+                  auditRead: false,
+                  paymentsVerify: false,
+                  plansReview: false,
+                ),
         ),
-        routeSessionProvider.overrideWith((ref) async {
-          final state = ref.watch(sessions);
-          return state.isLoading
-              ? await ref.watch(sessions.future)
-              : state.requireValue;
-        }),
-        notificationDestinationRepositoryProvider.overrideWithValue(repository),
-      ],
-    );
-    addTearDown(container.dispose);
-    final router = container.read(appRouterProvider);
-    router.goNamed(AppRoutes.messageThreadName, pathParameters: {'id': 'one'});
+      );
+      final container = ProviderContainer(
+        overrides: [
+          offlineHostedSessionOverride,
+          firebaseInitializationProvider.overrideWith((ref) async {}),
+          firebaseAuthProvider.overrideWithValue(auth),
+          authorizationRepositoryProvider.overrideWithValue(
+            DeniedPermissionRepository(),
+          ),
+          routeSessionProvider.overrideWith((ref) async {
+            final state = ref.watch(sessions);
+            return state.isLoading
+                ? await ref.watch(sessions.future)
+                : state.requireValue;
+          }),
+          notificationDestinationRepositoryProvider.overrideWithValue(
+            repository,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      router.goNamed(
+        AppRoutes.messageThreadName,
+        pathParameters: {'id': 'one'},
+      );
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    await tester.pump();
-    auth.users.add(null);
-    await tester.pumpAndSettle();
-    expect(find.text('Sign in required'), findsOneWidget);
-
-    auth.users.add(_RouteUser('unassigned'));
-    await tester.pumpAndSettle();
-    expect(find.text('Access denied'), findsOneWidget);
-    expect(repository.lastReferenceId, isNull);
-
-    auth.users.add(_RouteUser('dietitian'));
-    await tester.pumpAndSettle();
-    expect(find.text('Loaded record'), findsOneWidget);
-
-    for (final path in [
-      AppRoutes.adminClients,
-      AppRoutes.adminStaffAccounts,
-      AppRoutes.adminStaffHistory,
-      AppRoutes.adminPackages,
-      AppRoutes.adminPackageHistory,
-      AppRoutes.adminCreatePackage,
-      AppRoutes.adminEditPackage('package-1'),
-      AppRoutes.clientPackages,
-      AppRoutes.clientMembership,
-    ]) {
-      router.go(path);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pump();
+      auth.users.add(null);
       await tester.pumpAndSettle();
-      expect(find.text('Access denied'), findsOneWidget, reason: path);
-      expect(tester.takeException(), isNull, reason: path);
-    }
+      expect(find.text('Sign in required'), findsOneWidget);
 
-    auth.users.add(null);
-    await tester.pumpAndSettle();
-    expect(find.text('Sign in required'), findsOneWidget);
-  });
+      auth.users.add(_RouteUser('unassigned'));
+      await tester.pumpAndSettle();
+      expect(find.text('Access denied'), findsOneWidget);
+      expect(repository.lastReferenceId, isNull);
+
+      auth.users.add(_RouteUser('dietitian'));
+      await tester.pumpAndSettle();
+      expect(find.text('Loaded record'), findsOneWidget);
+
+      for (final path in [
+        AppRoutes.adminClients,
+        AppRoutes.adminStaffAccounts,
+        AppRoutes.adminStaffHistory,
+        AppRoutes.adminPackages,
+        AppRoutes.adminPackageHistory,
+        AppRoutes.adminCreatePackage,
+        AppRoutes.adminEditPackage('package-1'),
+        AppRoutes.clientPackages,
+        AppRoutes.clientMembership,
+      ]) {
+        router.go(path);
+        await tester.pumpAndSettle();
+        expect(find.text('Access denied'), findsOneWidget, reason: path);
+        expect(tester.takeException(), isNull, reason: path);
+      }
+
+      auth.users.add(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in required'), findsOneWidget);
+    },
+  );
 }
 
 class _RouteAuth extends Fake implements FirebaseAuth {

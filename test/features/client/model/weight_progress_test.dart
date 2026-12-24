@@ -15,7 +15,7 @@ void main() {
   final now = DateTime.parse('2026-12-18T04:15:00Z');
 
   group('weightTrend periods', () {
-    test('7 days starts at midnight Nepal time, six days before today', () {
+    test("Given the 7-day weight period, when it starts, then it starts at midnight Nepal time six days before today", () {
       // Nepal 2026-12-12 00:00 is 2026-12-11 18:15 UTC.
       final entries = [
         _at('2026-12-11T18:14:59Z', 70), // Nepal 2026-12-11 23:59:59
@@ -27,7 +27,7 @@ void main() {
       expect(trend.hasEnoughForChart, isTrue);
     });
 
-    test('30 days starts 29 days before today', () {
+    test("Given the 30-day weight period, when it starts, then it starts 29 days before today", () {
       // Nepal 2026-11-19 00:00 is 2026-11-18 18:15 UTC.
       final entries = [
         _at('2026-11-18T18:14:00Z', 60),
@@ -40,7 +40,7 @@ void main() {
       ]);
     });
 
-    test('All time keeps every day, however old', () {
+    test("Given the All time weight period, when it shows days, then it keeps every day, however old", () {
       final entries = [
         _at('2024-02-29T06:00:00Z', 80),
         _at('2026-12-18T04:00:00Z', 75),
@@ -50,7 +50,7 @@ void main() {
       expect(trend.allTimeDays, 2);
     });
 
-    test('periods cross month and year boundaries', () {
+    test("Given weight periods, when they cross month and year boundaries, then they still cover the correct days", () {
       // Nepal 2027-01-03 09:00; seven days start on 2026-12-28.
       final newYear = DateTime.parse('2027-01-03T03:15:00Z');
       final entries = [
@@ -74,7 +74,7 @@ void main() {
       );
     });
 
-    test('today is the Nepal date, whatever the device time zone', () {
+    test("Given a device in any time zone, when today is checked, then today is the Nepal date", () {
       // 2026-12-17 18:30 UTC is already 2026-12-18 00:15 in Nepal.
       final lateUtc = DateTime.parse('2026-12-17T18:30:00Z');
       final entries = [
@@ -107,7 +107,7 @@ void main() {
       _at('2027-06-01T06:00:00Z', 92),
     ];
 
-    test('are left out of every period, mixed with history', () {
+    test("Given future weights mixed with history, when periods are built, then future weights are left out of every period", () {
       // Future entries first, so input order cannot hide the result.
       final entries = [...future, ...history];
       expect(_weights(weightTrend(entries, WeightPeriod.week, now: now)), [
@@ -124,7 +124,7 @@ void main() {
       expect(allTime.allTimeDays, 4);
     });
 
-    test('a weight from later today still counts', () {
+    test("Given a weight from later today, when progress is built, then it still counts", () {
       // 2026-12-18 17:00 UTC is Nepal 22:45, after `now` but still today.
       final entries = [
         _at('2026-12-17T06:00:00Z', 70),
@@ -136,7 +136,7 @@ void main() {
       ]);
     });
 
-    test('never replace a historical weight or count toward a trend', () {
+    test("Given future weights, when history and trends are built, then they never replace a historical weight or count toward a trend", () {
       final entries = [
         _at('2026-12-17T06:00:00Z', 70),
         _at('2026-12-20T06:00:00Z', 71),
@@ -150,13 +150,13 @@ void main() {
       }
     });
 
-    test('only future weights leave nothing to chart', () {
+    test("Given only future weights, when the chart is built, then nothing is left to chart", () {
       final trend = weightTrend(future, WeightPeriod.allTime, now: now);
       expect(trend.points, isEmpty);
       expect(trend.allTimeDays, 0);
     });
 
-    test('future days do not make All time look sufficient', () {
+    test("Given future days only, when All time is checked, then future days do not make All time look sufficient", () {
       final entries = [
         _at('2026-10-01T06:00:00Z', 72), // only historical day outside 7 days
         _at('2026-12-19T06:00:00Z', 70),
@@ -168,7 +168,7 @@ void main() {
   });
 
   group('weightTrend days and order', () {
-    test('keeps the latest weight of each Nepal day, in any input order', () {
+    test("Given weights in any input order, when daily weights are built, then the latest weight of each Nepal day is kept", () {
       final entries = [
         _at('2026-12-16T12:00:00Z', 73), // Nepal 2026-12-16 17:45, latest
         _at('2026-12-15T05:00:00Z', 70),
@@ -181,7 +181,7 @@ void main() {
       expect(entries, input, reason: 'the input is not changed');
     });
 
-    test('one UTC date can hold two Nepal days', () {
+    test("Given one UTC date that spans two Nepal days, when weights are grouped, then each Nepal day is kept separate", () {
       final entries = [
         _at('2026-12-15T18:00:00Z', 70), // Nepal 2026-12-15 23:45
         _at('2026-12-15T18:30:00Z', 71), // Nepal 2026-12-16 00:15
@@ -192,7 +192,7 @@ void main() {
       ]);
     });
 
-    test('two weights at the same instant keep the later one given', () {
+    test("Given two weights at the same instant, when they are ordered, then the later one given is kept", () {
       final entries = [
         _at('2026-12-16T06:00:00Z', 70),
         _at('2026-12-16T06:00:00Z', 71),
@@ -200,7 +200,7 @@ void main() {
       expect(_weights(weightTrend(entries, WeightPeriod.week, now: now)), [71]);
     });
 
-    test('points are oldest first and cannot be changed', () {
+    test("Given weight progress points, when they are read, then they are oldest first and cannot be changed", () {
       final trend = weightTrend(
         [_at('2026-12-17T06:00:00Z', 71), _at('2026-12-10T06:00:00Z', 70)],
         WeightPeriod.month,
@@ -213,7 +213,7 @@ void main() {
       );
     });
 
-    test('weights the server would refuse are left out', () {
+    test("Given weights the server would refuse, when progress is built, then those weights are left out", () {
       final entries = [
         _at('2026-12-10T06:00:00Z', double.nan),
         _at('2026-12-11T06:00:00Z', double.infinity),
@@ -227,7 +227,7 @@ void main() {
       expect(trend.allTimeDays, 2);
     });
 
-    test('a refused weight never replaces a valid one on the same day', () {
+    test("Given a valid weight and a refused weight on the same day, when progress is built, then the refused weight never replaces the valid one", () {
       final entries = [
         _at('2026-12-16T02:00:00Z', 70),
         _at('2026-12-16T09:00:00Z', double.nan),
@@ -237,25 +237,31 @@ void main() {
   });
 
   group('fewer than two weights', () {
-    test('no weights', () {
-      final trend = weightTrend(const [], WeightPeriod.allTime, now: now);
-      expect(trend.points, isEmpty);
-      expect(trend.hasEnoughForChart, isFalse);
-      expect(trend.allTimeHasEnough, isFalse);
-      expect(trend.allTimeDays, 0);
-    });
+    test(
+      "Given no weights, when progress is built, then no points are shown",
+      () {
+        final trend = weightTrend(const [], WeightPeriod.allTime, now: now);
+        expect(trend.points, isEmpty);
+        expect(trend.hasEnoughForChart, isFalse);
+        expect(trend.allTimeHasEnough, isFalse);
+        expect(trend.allTimeDays, 0);
+      },
+    );
 
-    test('one weight', () {
-      final trend = weightTrend(
-        [_at('2026-12-17T06:00:00Z', 70)],
-        WeightPeriod.week,
-        now: now,
-      );
-      expect(trend.hasEnoughForChart, isFalse);
-      expect(trend.allTimeHasEnough, isFalse);
-    });
+    test(
+      "Given one weight, when progress is built, then one point is shown",
+      () {
+        final trend = weightTrend(
+          [_at('2026-12-17T06:00:00Z', 70)],
+          WeightPeriod.week,
+          now: now,
+        );
+        expect(trend.hasEnoughForChart, isFalse);
+        expect(trend.allTimeHasEnough, isFalse);
+      },
+    );
 
-    test('two weights on one day are a single point', () {
+    test("Given two weights on one day, when progress is built, then they become a single point", () {
       final trend = weightTrend(
         [_at('2026-12-17T02:00:00Z', 70), _at('2026-12-17T09:00:00Z', 71)],
         WeightPeriod.allTime,
@@ -265,7 +271,7 @@ void main() {
       expect(trend.hasEnoughForChart, isFalse);
     });
 
-    test('suggests All time when only older days have enough', () {
+    test("Given enough weights only on older days, when the period is suggested, then All time is suggested", () {
       final entries = [
         _at('2026-10-01T06:00:00Z', 72),
         _at('2026-12-17T06:00:00Z', 70),
@@ -279,7 +285,7 @@ void main() {
     });
   });
 
-  test('period labels and lengths', () {
+  test("Given each weight period, when its label and length are read, then they match the period", () {
     expect(
       [for (final period in WeightPeriod.values) period.label],
       ['7 days', '30 days', 'All time'],
@@ -290,7 +296,7 @@ void main() {
     );
   });
 
-  test('nepalDate is the Nepal calendar date at UTC midnight', () {
+  test("Given a UTC midnight date, when nepalDate is called, then it returns the Nepal calendar date", () {
     expect(
       nepalDate(DateTime.parse('2026-12-17T18:15:00Z')),
       DateTime.utc(2026, 12, 18),

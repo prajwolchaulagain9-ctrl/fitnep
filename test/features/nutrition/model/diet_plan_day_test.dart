@@ -4,59 +4,56 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('DietPlanDay', () {
-    test(
-      'preserves day, meal and food order with flexible titles and notes',
-      () {
-        final days = DietPlanDay.readList([
-          {
-            'meals': [
-              {
-                'title': ' Early morning ',
-                'note': '  Warm water first  ',
-                'items': [
-                  {
-                    'food_id': 'chiura-taichin',
-                    'name': 'Chiura',
-                    'unit': 'g',
-                    'amount_text': '50–60 gms',
-                  },
-                ],
-              },
-              {
-                'title': 'Breakfast',
-                'items': [
-                  {
-                    'food_id': 'bhat-cooked',
-                    'name': 'Bhat',
-                    'unit': 'g',
-                    'amount': 150,
-                  },
-                ],
-              },
-            ],
-          },
-          {
-            'meals': [
-              {'title': 'Lunch', 'items': <Object?>[]},
-            ],
-          },
-        ]);
+    test("Given days, meals, and foods, when a plan day is built, then order is kept with flexible titles and notes", () {
+      final days = DietPlanDay.readList([
+        {
+          'meals': [
+            {
+              'title': ' Early morning ',
+              'note': '  Warm water first  ',
+              'items': [
+                {
+                  'food_id': 'chiura-taichin',
+                  'name': 'Chiura',
+                  'unit': 'g',
+                  'amount_text': '50–60 gms',
+                },
+              ],
+            },
+            {
+              'title': 'Breakfast',
+              'items': [
+                {
+                  'food_id': 'bhat-cooked',
+                  'name': 'Bhat',
+                  'unit': 'g',
+                  'amount': 150,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          'meals': [
+            {'title': 'Lunch', 'items': <Object?>[]},
+          ],
+        },
+      ]);
 
-        expect(days, hasLength(2));
-        expect(days.first.meals.map((meal) => meal.title), [
-          'Early morning',
-          'Breakfast',
-        ]);
-        expect(days.first.meals.first.note, 'Warm water first');
-        expect(days.first.meals.last.note, isNull);
-        expect(days.first.meals.first.foods.single.portionLabel, '50–60 gms');
-        expect(days.first.meals.last.foods.single.portionLabel, '150 g');
-        expect(days.last.meals.single.title, 'Lunch');
-        expect(days.last.meals.single.foods, isEmpty);
-      },
-    );
+      expect(days, hasLength(2));
+      expect(days.first.meals.map((meal) => meal.title), [
+        'Early morning',
+        'Breakfast',
+      ]);
+      expect(days.first.meals.first.note, 'Warm water first');
+      expect(days.first.meals.last.note, isNull);
+      expect(days.first.meals.first.foods.single.portionLabel, '50–60 gms');
+      expect(days.first.meals.last.foods.single.portionLabel, '150 g');
+      expect(days.last.meals.single.title, 'Lunch');
+      expect(days.last.meals.single.foods, isEmpty);
+    });
 
-    test('serializes the ordered structure with the right quantity fields', () {
+    test("Given an ordered plan day, when it is serialized, then the ordered structure is serialized with the right quantity fields", () {
       final days = DietPlanDay.readList([
         {
           'meals': [
@@ -108,13 +105,13 @@ void main() {
       ]);
     });
 
-    test('treats missing days and meals as empty for legacy records', () {
+    test("Given a legacy record with missing days and meals, when it is read, then missing days and meals are treated as empty", () {
       expect(DietPlanDay.readList(null), isEmpty);
       expect(DietPlanMeal.readList(null), isEmpty);
       expect(DietPlanDay.readList(<Object?>[]), isEmpty);
     });
 
-    test('rejects malformed days, meals, notes and foods', () {
+    test("Given malformed days, meals, notes, or foods, when a plan day is parsed, then the malformed data is rejected", () {
       final invalid = <Object?>[
         'days',
         [null],
@@ -190,7 +187,7 @@ void main() {
       }
     });
 
-    test('reads a manually added food and re-saves every detail', () {
+    test("Given a manually added food, when it is read and saved again, then every detail is re-saved", () {
       // Stored by the server since Phase 1 (2026-12-18). Only the plan holds
       // a manual food's details, so the app sends them all back (Phase 2).
       final days = DietPlanDay.readList([
@@ -244,7 +241,7 @@ void main() {
       });
     });
 
-    test('keeps a catalogue food\'s preparation note and tags on edits', () {
+    test("Given a catalogue food with a preparation note and tags, when it is edited, then the note and tags are kept", () {
       final food = DietPlanDay.readList([
         {
           'meals': [

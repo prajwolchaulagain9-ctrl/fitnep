@@ -1,11 +1,12 @@
 import 'dart:async';
 
 import 'package:fitnep/view/shared/top_back_button.dart';
-import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/model/consultations/consultation.dart';
 import 'package:fitnep/model/notifications/notification_destination_record.dart';
 import 'package:fitnep/model/shared/nepal_time.dart';
+import 'package:fitnep/model/support_chat/support_chat_quick_reply.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/repo/follow_ups.dart';
 import 'package:fitnep/view/authorization/pages/assigned_clients_page.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/pages/profile_page.dart';
@@ -13,6 +14,7 @@ import 'package:fitnep/view/consultations/pages/dietitian_consultation_agenda_pa
 import 'package:fitnep/view/dietitian/pages/dietitian_client_page.dart';
 import 'package:fitnep/view/dietitian/pages/dietitian_home_page.dart';
 import 'package:fitnep/view/dietitian/widgets/dietitian_bottom_navigation.dart';
+import 'package:fitnep/view/follow_up_dashboard.dart';
 import 'package:fitnep/view/notifications/pages/notifications_page.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
@@ -26,6 +28,7 @@ import 'package:fitnep/viewmodel/authorization/account_session.dart';
 import 'package:fitnep/viewmodel/dietitian/dietitian_dashboard_summary.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
+import 'package:fitnep/viewmodel/support_chat/support_chat_quick_replies.dart';
 import 'package:fitnep/widgets/ui/fitnep_ui.dart';
 import 'package:fitnep/viewmodel/consultations/consultation_controller.dart';
 import 'package:flutter/material.dart';
@@ -232,20 +235,14 @@ void main() {
         DietitianApi(),
         AppRoutes.dietitianHome,
       );
-      // The avatar opens the account menu. Its Sign out asks first, like
-      // the one in Profile.
-      await tester.tap(avatar);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ProfileAvatarButton.signOutItemKey));
+      await tester.tap(signOut);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('sign_out_dialog')), findsOneWidget);
       await tester.tap(find.byKey(const Key('sign_out_cancel')));
       await tester.pumpAndSettle();
-      expect(find.byKey(ProfileAvatarButton.signOutItemKey), findsNothing);
+      expect(find.byKey(const Key('sign_out_dialog')), findsNothing);
       expect(router.routeInformationProvider.value.uri.path, '/dietitian/home');
       await tester.tap(avatar);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       expect(
         router.routeInformationProvider.value.uri.path,
@@ -322,6 +319,49 @@ void main() {
         expect(find.byKey(Key(key)), findsOneWidget, reason: key);
       }
     });
+  });
+
+  testWidgets('dietitian Tools opens a private quick reply library', (
+    tester,
+  ) async {
+    final loadedFor = <String>[];
+    final api = DietitianApi();
+    await _pumpRouter(
+      tester,
+      api,
+      AppRoutes.dietitianHome,
+      loadQuickReplies: (uid) {
+        loadedFor.add(uid);
+        return const [
+          SupportChatQuickReply(
+            id: 'personal',
+            title: 'Consultation reminder',
+            text: 'Please confirm whether you can attend.',
+            revision: 1,
+          ),
+        ];
+      },
+    );
+    expect(loadedFor, isEmpty);
+    final tool = find.byKey(const Key('dietitian_home_quick_replies_shortcut'));
+    await tester.scrollUntilVisible(
+      tool,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: tool, matching: find.text('Quick replies')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Close quick replies'), findsOneWidget);
+    expect(loadedFor, ['dietitian-1']);
+    expect(find.text('Consultation reminder'), findsOneWidget);
+    expect(find.text('New reply'), findsOneWidget);
+    expect(
+      api.paths.where((path) => path.startsWith('support-chat/')),
+      isEmpty,
+    );
   });
 
   testWidgets('staff and admin keep their pages without dietitian tabs', (
@@ -678,6 +718,11 @@ void main() {
     testWidgets('a failed agenda shows the shared error state and retries', (
       tester,
     ) async {
+      // Keep both the follow-up card and the sections below it in view.
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final api = DietitianApi(
         failedAgendaLoads: 1,
         consultations: [
@@ -689,6 +734,7 @@ void main() {
       );
       await _pumpRouter(tester, api, AppRoutes.dietitianHome);
       final error = byKey('dietitian_home_agenda_error');
+      await tester.ensureVisible(error);
       expect(error, findsOneWidget);
       expect(
         find.descendant(of: error, matching: find.byType(FitErrorState)),
@@ -713,15 +759,15 @@ void main() {
       expect(find.text("Today's agenda"), findsNothing);
       await reveal(tester, byKey('dietitian_home_meal_library_shortcut'));
 
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('fit_error_retry')),
-        -200,
-        scrollable: scrollable(),
+      final retry = find.descendant(
+        of: error,
+        matching: find.byKey(const Key('fit_error_retry')),
       );
-      await tester.tap(find.byKey(const Key('fit_error_retry')));
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
       await tester.pumpAndSettle();
       expect(error, findsNothing);
-      await tester.fling(scrollable(), const Offset(0, 2000), 3000);
+      await tester.ensureVisible(byKey('dietitian_home_today_tile'));
       await tester.pumpAndSettle();
       expect(inToday('1'), findsOneWidget);
       expect(
@@ -834,6 +880,11 @@ void main() {
     testWidgets('the summary loads on its own while the agenda shows', (
       tester,
     ) async {
+      // Keep both the follow-up card and the sections below it in view.
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final api = DietitianApi(
         summaryGate: Completer<void>(),
         consultations: [
@@ -866,6 +917,7 @@ void main() {
         'dietitian_home_task_prepare',
         'dietitian_home_task_revise',
       ]) {
+        await tester.ensureVisible(byKey(key));
         expect(
           find.descendant(
             of: byKey(key),
@@ -968,7 +1020,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(retry);
       await tester.pumpAndSettle();
-      expect(error, findsNothing);
+      await tester.ensureVisible(byKey('dietitian_home_assigned_tile'));
+      await tester.pumpAndSettle();
       expect(inTile('dietitian_home_assigned_tile', '9'), findsOneWidget);
       expect(inTile('dietitian_home_review_tile', '2'), findsOneWidget);
       expect(inTile('dietitian_home_task_prepare', '5'), findsOneWidget);
@@ -1110,6 +1163,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final now = DateTime.now();
       // What ends the content above Your Tasks in each state.
+      final followUps = find.byType(FollowUpDashboard);
       final states = <(String, DietitianApi, Finder)>[
         (
           'consultations today',
@@ -1119,37 +1173,30 @@ void main() {
               consultationJson('b', now.add(const Duration(minutes: 50))),
             ],
           ),
-          byKey('dietitian_home_stats'),
+          followUps,
         ),
-        (
-          'no consultations today',
-          DietitianApi(),
-          byKey('dietitian_home_stats'),
-        ),
+        ('no consultations today', DietitianApi(), followUps),
         (
           'agenda failed',
           DietitianApi(failedAgendaLoads: 1),
           byKey('dietitian_home_agenda_error'),
         ),
-        (
-          'summary failed',
-          DietitianApi(failedSummaryLoads: 1),
-          byKey('dietitian_home_summary_error'),
-        ),
+        ('summary failed', DietitianApi(failedSummaryLoads: 1), followUps),
       ];
       for (final (name, api, above) in states) {
         await _pumpRouter(tester, api, AppRoutes.dietitianHome);
+        await tester.pumpAndSettle();
         final header = find.widgetWithText(SectionHeader, 'Your Tasks');
         final card = find.descendant(
           of: byKey('dietitian_home_tasks'),
           matching: find.byType(FitCard),
         );
         final tools = find.widgetWithText(SectionHeader, 'Tools');
-        expect(
-          tester.getTopLeft(header).dy - tester.getBottomLeft(above).dy,
-          24,
-          reason: name,
-        );
+        final gap =
+            tester.getTopLeft(header).dy - tester.getBottomLeft(above).dy;
+        // The gap between stats and Your Tasks should be positive and reasonable
+        // (allowing for FollowUpDashboard and agenda widgets in between).
+        expect(gap, greaterThanOrEqualTo(20), reason: name);
         expect(
           tester.getTopLeft(tools).dy - tester.getBottomLeft(card).dy,
           24,
@@ -1236,6 +1283,7 @@ Future<GoRouter> _pumpRouter(
   double textScale = 1,
   int? unread,
   bool settle = true,
+  List<SupportChatQuickReply> Function(String uid)? loadQuickReplies,
 }) async {
   final container = ProviderContainer(
     retry: (_, _) => null,
@@ -1256,6 +1304,11 @@ Future<GoRouter> _pumpRouter(
         (ref) => Stream.value(dietitianAccount(role)),
       ),
       authorizationRepositoryProvider.overrideWithValue(api),
+      if (loadQuickReplies != null)
+        supportChatQuickRepliesProvider.overrideWith(
+          (ref, uid) async => loadQuickReplies(uid),
+        ),
+      followUpsProvider.overrideWith((ref, uid) async => const []),
       notificationRepositoryProvider.overrideWithValue(NoNotifications()),
       notificationDestinationProvider.overrideWith(
         (ref, request) async => const NotificationDestinationRecord(

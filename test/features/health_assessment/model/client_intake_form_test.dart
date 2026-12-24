@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
 
 void main() {
-  test('derives age from date of birth at the guardian threshold', () {
+  test("Given a date of birth, when age is derived, then it derives age at the guardian threshold", () {
     final today = DateTime.utc(2026, 11, 26);
 
     expect(ageFromBirthDate('2008-11-27', today), 17);
@@ -14,7 +14,7 @@ void main() {
     expect(ageFromBirthDate('2027-01-01', today), isNull);
   });
 
-  test('calculates BMI to one decimal from valid height and weight', () {
+  test("Given a valid height and weight, when BMI is calculated, then it is calculated to one decimal", () {
     expect(intakeBmi('175', '70'), 22.9);
     expect(intakeBmi('175', ''), isNull);
     expect(intakeBmi('301', '70'), isNull);
@@ -23,35 +23,29 @@ void main() {
     expect(IntakeField.waist.measurement('501'), isNull);
   });
 
-  test(
-    'explains adult BMI categories and withholds them for children and teens',
-    () {
-      final underweight = assessBmi('164', '42', age: 30)!;
-      expect(underweight.bmi, 15.6);
-      expect(underweight.category, BmiCategory.underweight);
-      expect(underweight.headline, 'Underweight');
-      expect(underweight.explanation, isNotEmpty);
+  test("Given adult, child, or teen BMI data, when the category is explained, then adult categories show and child and teen categories are withheld", () {
+    final underweight = assessBmi('164', '42', age: 30)!;
+    expect(underweight.bmi, 15.6);
+    expect(underweight.category, BmiCategory.underweight);
+    expect(underweight.headline, 'Underweight');
+    expect(underweight.explanation, isNotEmpty);
 
-      expect(
-        assessBmi('175', '70', age: 20)!.category,
-        BmiCategory.normalWeight,
-      );
-      expect(assessBmi('170', '80', age: 30)!.category, BmiCategory.overweight);
-      expect(assessBmi('170', '95', age: 30)!.category, BmiCategory.obesity);
+    expect(assessBmi('175', '70', age: 20)!.category, BmiCategory.normalWeight);
+    expect(assessBmi('170', '80', age: 30)!.category, BmiCategory.overweight);
+    expect(assessBmi('170', '95', age: 30)!.category, BmiCategory.obesity);
 
-      final minor = assessBmi('164', '42', age: 15)!;
-      expect(minor.category, isNull);
-      expect(minor.adultCategories, isFalse);
-      expect(minor.explanation, contains('growth charts'));
-      expect(assessBmi('164', '42', age: 19)!.category, isNull);
-      expect(assessBmi('164', '42')!.category, isNull);
+    final minor = assessBmi('164', '42', age: 15)!;
+    expect(minor.category, isNull);
+    expect(minor.adultCategories, isFalse);
+    expect(minor.explanation, contains('growth charts'));
+    expect(assessBmi('164', '42', age: 19)!.category, isNull);
+    expect(assessBmi('164', '42')!.category, isNull);
 
-      expect(assessBmi('', '42'), isNull);
-      expect(assessBmi('164', '0'), isNull);
-    },
-  );
+    expect(assessBmi('', '42'), isNull);
+    expect(assessBmi('164', '0'), isNull);
+  });
 
-  test('converts whole feet and fractional inches into centimeters', () {
+  test("Given whole feet and fractional inches, when they are converted, then they convert into centimeters", () {
     expect(heightInCentimeters('5', '7'), '170.18');
     expect(heightInCentimeters('5', '7.5'), '171.45');
     expect(heightInCentimeters('5', ''), '152.40');
@@ -60,7 +54,7 @@ void main() {
     expect(heightInCentimeters('', '7'), isNull);
   });
 
-  test('organizes the company intake questions into the four steps', () {
+  test("Given the company intake questions, when they are organized, then they form the four steps", () {
     expect(IntakeStep.values.map((step) => step.label), [
       'Personal details and measurements',
       'Goals, training and health',
@@ -123,7 +117,7 @@ void main() {
     ]);
   });
 
-  test('validates the new choice, phone, email and meal type fields', () {
+  test("Given new choice, phone, email, and meal type fields, when the form validates, then each field is validated", () {
     expect(
       validateIntakeField(IntakeField.gender, 'Male', complete: true),
       isNull,
@@ -166,7 +160,7 @@ void main() {
     );
   });
 
-  test('requires measurements and health screening answers only', () {
+  test("Given required measurements and health screening answers, when the form validates, then only those are required", () {
     expect(IntakeField.values.where((field) => field.required), [
       IntakeField.height,
       IntakeField.weight,
@@ -190,7 +184,7 @@ void main() {
     );
   });
 
-  test('every required field is shown in an intake step', () {
+  test("Given every required intake field, when the form is built, then each field shows in an intake step", () {
     // Submission checks only the fields inside steps, so a required field
     // missing from every step could never be answered and the server would
     // reject the form.
@@ -220,7 +214,7 @@ void main() {
     );
   });
 
-  test('diabetes-specific questions are optional and only visible when diabetes is Yes', () {
+  test("Given the diabetes question, when diabetes is answered, then diabetes-specific questions are optional and visible only when diabetes is Yes", () {
     final controllers = <IntakeField, TextEditingController>{
       for (final field in IntakeField.values) field: TextEditingController(),
     };

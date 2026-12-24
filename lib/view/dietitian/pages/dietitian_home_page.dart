@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../follow_up_dashboard.dart';
+import '../../../repo/follow_ups.dart';
+
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/account/own_profile_controller.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
@@ -9,8 +12,10 @@ import '../../../viewmodel/dietitian/dietitian_dashboard_summary.dart';
 import '../../../viewmodel/dietitian/dietitian_dashboard_summary_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../../routes/route_access_gate.dart';
 import '../../shared/role_dashboard_app_bar.dart';
 import '../../shared/role_home.dart';
+import '../../support_chat/widgets/support_chat_quick_replies_sheet.dart';
 import '../widgets/dietitian_bottom_navigation.dart';
 
 /// The dietitian's home screen. It uses only the consultation agenda and the
@@ -22,7 +27,8 @@ import '../widgets/dietitian_bottom_navigation.dart';
 /// consultations from the agenda, and New messages as a "Coming soon"
 /// placeholder with no count); Your Tasks (Meal Plans to Prepare and Plans
 /// to Revise, from the dashboard summary); Tools (Meal library, Exchange
-/// lists, Plan templates). Clients and Agenda are reached from the bottom tabs.
+/// lists, Plan templates, Quick replies). Clients and Agenda are reached from
+/// the bottom tabs.
 /// Plans and Chat have no backend source and are absent.
 class DietitianHomePage extends ConsumerStatefulWidget {
   const DietitianHomePage({super.key});
@@ -69,6 +75,7 @@ class _DietitianHomePageState extends ConsumerState<DietitianHomePage> {
       tabBar: (scrollToTop) =>
           DietitianBottomNavigation(onReselect: scrollToTop),
       onRefresh: () async {
+        ref.invalidate(followUpsProvider);
         ref.invalidate(dietitianConsultationsProvider);
         await Future.wait([
           ref
@@ -88,6 +95,7 @@ class _DietitianHomePageState extends ConsumerState<DietitianHomePage> {
         ),
         const SizedBox(height: AppSpacing.lg),
         _DashboardStats(agenda: summary, agendaLoading: agenda.isLoading),
+        const FollowUpDashboard(),
         // The agenda feeds Today's consultations only; its card shows the
         // loading spinner, and a failure adds Try again.
         ...agenda.maybeWhen(
@@ -378,33 +386,52 @@ class _DashboardStatsState extends ConsumerState<_DashboardStats> {
 }
 
 /// The dietitian's own working tools.
-class _Tools extends StatelessWidget {
+class _Tools extends ConsumerWidget {
   const _Tools();
 
   @override
-  Widget build(BuildContext context) => FitCardColumn(
-    children: [
-      FitActionCard(
-        key: const Key('dietitian_home_meal_library_shortcut'),
-        icon: Icons.menu_book_outlined,
-        title: 'Meal library',
-        subtitle: 'Your saved, reusable meals',
-        onTap: () => context.push(AppRoutes.dietitianMealLibrary),
-      ),
-      FitActionCard(
-        key: const Key('dietitian_home_exchange_lists_shortcut'),
-        icon: Icons.swap_horiz_rounded,
-        title: 'Exchange lists',
-        subtitle: 'Food alternatives you choose',
-        onTap: () => context.push(AppRoutes.dietitianExchangeLists),
-      ),
-      FitActionCard(
-        key: const Key('dietitian_home_plan_templates_shortcut'),
-        icon: Icons.library_books_outlined,
-        title: 'Plan templates',
-        subtitle: 'Shared diet plan templates',
-        onTap: () => context.push(AppRoutes.dietitianPlanTemplates),
-      ),
-    ],
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(routeSessionProvider).asData?.value;
+    return FitCardColumn(
+      children: [
+        FitActionCard(
+          key: const Key('dietitian_home_meal_library_shortcut'),
+          icon: Icons.menu_book_outlined,
+          title: 'Meal library',
+          subtitle: 'Your saved, reusable meals',
+          onTap: () => context.push(AppRoutes.dietitianMealLibrary),
+        ),
+        FitActionCard(
+          key: const Key('dietitian_home_exchange_lists_shortcut'),
+          icon: Icons.swap_horiz_rounded,
+          title: 'Exchange lists',
+          subtitle: 'Food alternatives you choose',
+          onTap: () => context.push(AppRoutes.dietitianExchangeLists),
+        ),
+        FitActionCard(
+          key: const Key('dietitian_home_plan_templates_shortcut'),
+          icon: Icons.library_books_outlined,
+          title: 'Plan templates',
+          subtitle: 'Shared diet plan templates',
+          onTap: () => context.push(AppRoutes.dietitianPlanTemplates),
+        ),
+        FitActionCard(
+          key: const Key('dietitian_home_escalated_requests_shortcut'),
+          icon: Icons.forum_outlined,
+          title: 'Escalated requests',
+          subtitle: 'Concerns referred by support staff',
+          onTap: () => context.push(AppRoutes.dietitianEscalatedRequests),
+        ),
+        if (account?.authorization.hasPermission('manage_own_quick_replies') ==
+            true)
+          FitActionCard(
+            key: const Key('dietitian_home_quick_replies_shortcut'),
+            icon: Icons.quickreply_outlined,
+            title: 'Quick replies',
+            subtitle: 'Manage your saved replies',
+            onTap: () => showSupportChatQuickReplies(context, account!.uid),
+          ),
+      ],
+    );
+  }
 }

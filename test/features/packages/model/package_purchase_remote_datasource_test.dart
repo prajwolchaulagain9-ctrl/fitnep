@@ -5,50 +5,44 @@ import 'package:fitnep/repo/packages/package_purchase_remote_datasource.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test(
-    'creates a purchase and sends only package and idempotency ids',
-    () async {
-      late RequestOptions capturedRequest;
-      final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
-      dio.interceptors.add(
-        InterceptorsWrapper(
-          onRequest: (options, handler) {
-            capturedRequest = options;
-            handler.resolve(
-              Response<Object?>(
-                requestOptions: options,
-                statusCode: 201,
-                data: {
-                  'data': {'purchase': _purchaseJson},
-                },
-              ),
-            );
-          },
-        ),
-      );
-      final datasource = PackagePurchaseRemoteDatasourceImpl(
-        ApiClient(tokenStorage: const TokenStorage(), dio: dio),
-      );
+  test("Given a package purchase, when it is created, then only package and idempotency IDs are sent", () async {
+    late RequestOptions capturedRequest;
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          capturedRequest = options;
+          handler.resolve(
+            Response<Object?>(
+              requestOptions: options,
+              statusCode: 201,
+              data: {
+                'data': {'purchase': _purchaseJson},
+              },
+            ),
+          );
+        },
+      ),
+    );
+    final datasource = PackagePurchaseRemoteDatasourceImpl(
+      ApiClient(tokenStorage: const TokenStorage(), dio: dio),
+    );
 
-      final purchase = await datasource.purchasePackage(
-        packageId: 'premium',
-        requestId: 'purchase-request-1',
-      );
+    final purchase = await datasource.purchasePackage(
+      packageId: 'premium',
+      requestId: 'purchase-request-1',
+    );
 
-      expect(capturedRequest.method, 'POST');
-      expect(
-        capturedRequest.uri.toString(),
-        'https://api.fitnep.test/purchases',
-      );
-      expect(capturedRequest.data, {
-        'package_id': 'premium',
-        'request_id': 'purchase-request-1',
-      });
-      expect(purchase.pricePaid, 5000);
-    },
-  );
+    expect(capturedRequest.method, 'POST');
+    expect(capturedRequest.uri.toString(), 'https://api.fitnep.test/purchases');
+    expect(capturedRequest.data, {
+      'package_id': 'premium',
+      'request_id': 'purchase-request-1',
+    });
+    expect(purchase.pricePaid, 5000);
+  });
 
-  test('loads membership terms from the purchase snapshot endpoint', () async {
+  test("Given a purchase snapshot endpoint, when membership terms load, then they load from the endpoint", () async {
     late RequestOptions capturedRequest;
     final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
     dio.interceptors.add(

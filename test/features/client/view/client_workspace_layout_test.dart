@@ -14,171 +14,175 @@ import 'package:intl/intl.dart';
 /// dark mode.
 void main() {
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('plan card tabs fit at 320px and 2x text ($mode)', (
-      tester,
-    ) async {
-      _narrow(tester);
-      await tester.pumpWidget(
-        _app(
-          mode,
-          SingleChildScrollView(
-            child: Column(
-              children: [
-                const PlanReadyHero(),
-                ClientPlanCard(plan: PublishedDietPlan.fromJson(_plan)!),
-              ],
+    testWidgets(
+      "Given plan card tabs in $mode at 320px and 2x text, when they open, then they fit the screen",
+      (tester) async {
+        _narrow(tester);
+        await tester.pumpWidget(
+          _app(
+            mode,
+            SingleChildScrollView(
+              child: Column(
+                children: [
+                  const PlanReadyHero(),
+                  ClientPlanCard(plan: PublishedDietPlan.fromJson(_plan)!),
+                ],
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(find.text('Your meal plan is ready'), findsOneWidget);
-      expect(find.text('Simple plan'), findsOneWidget);
-      final published = DateTime.parse(_plan['published_at'] as String);
-      final date = DateFormat.yMMMd().format(published.toLocal());
-      expect(find.text('Version 3 • Published $date'), findsOneWidget);
-      expect(find.text('Light dinners.'), findsOneWidget);
-
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Meals'));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(find.text('Plan day'), findsOneWidget);
-      expect(find.text('Breakfast'), findsOneWidget);
-      expect(find.text('150 g'), findsOneWidget);
-      expect(find.text('Daily nutrition'), findsOneWidget);
-      expect(find.text('Meal nutrition'), findsNWidgets(2));
-      expect(find.text('240 kcal'), findsOneWidget);
-      expect(find.text('8 g protein'), findsOneWidget);
-      expect(find.text('36 g carbs'), findsOneWidget);
-      expect(find.text('4 g fat'), findsOneWidget);
-      expect(find.text('180 kcal'), findsOneWidget);
-      expect(find.text('60 kcal'), findsOneWidget);
-      expect(find.text('1 portion excluded'), findsNWidgets(2));
-      expect(find.text('Light dinners.'), findsNothing);
-
-      final daySelector = find.byKey(const Key('client_plan_day_selector'));
-      await tester.ensureVisible(daySelector);
-      await tester.tap(daySelector);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Day 2').last);
-      await tester.pumpAndSettle();
-      expect(find.text('Dinner'), findsOneWidget);
-      expect(find.text('Breakfast'), findsNothing);
-      expect(find.text('Nutrition totals unavailable'), findsNWidgets(2));
-      expect(find.text('240 kcal'), findsNothing);
-      expect(find.text('180 kcal'), findsNothing);
-      expect(tester.takeException(), isNull);
-
-      final tips = find.widgetWithText(ChoiceChip, 'Tips');
-      await tester.ensureVisible(tips);
-      await tester.tap(tips);
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(find.textContaining('Follow the portions'), findsOneWidget);
-    });
-
-    testWidgets('consultations page fits at 320px and 2x text ($mode)', (
-      tester,
-    ) async {
-      _narrow(tester);
-      await tester.pumpWidget(
-        ProviderScope(
-          retry: (_, _) => null,
-          overrides: [
-            authorizationRepositoryProvider.overrideWithValue(_Api()),
-          ],
-          child: _app(
-            mode,
-            const ClientConsultationsPage(clientId: 'layout-client'),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(find.text('Payment verified'), findsOneWidget);
-      expect(find.text('No consultations yet'), findsOneWidget);
-    });
-
-    testWidgets('bottom navigation fits four tabs at 320px ($mode)', (
-      tester,
-    ) async {
-      _narrow(tester);
-      await tester.pumpWidget(
-        ProviderScope(
-          // Unread notifications show on the Home bell, never on the bar.
-          overrides: [unreadNotificationCountProvider.overrideWithValue(120)],
-          child: _app(
-            mode,
-            const ClientTabScaffold(
-              current: ClientTab.consultations,
-              child: SizedBox.expand(),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      for (final tab in ClientTab.values) {
-        final rect = tester.getRect(
-          find.byKey(ValueKey('client_tab_${tab.name}')),
         );
-        expect(rect.width, greaterThan(48), reason: tab.label);
-        expect(rect.right, lessThanOrEqualTo(320));
-      }
-      expect(ClientTab.values.map((tab) => tab.label), [
-        'Home',
-        'My Plan',
-        'Support Chat',
-        'Consultation',
-      ]);
-      expect(
-        find.byKey(const ValueKey('client_tab_notifications')),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('client_tab_profile')), findsNothing);
-      expect(find.text('99+'), findsNothing);
-    });
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Your meal plan is ready'), findsOneWidget);
+        expect(find.text('Simple plan'), findsOneWidget);
+        final published = DateTime.parse(_plan['published_at'] as String);
+        final date = DateFormat.yMMMd().format(published.toLocal());
+        expect(find.text('Version 3 • Published $date'), findsOneWidget);
+        expect(find.text('Light dinners.'), findsOneWidget);
+
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Meals'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Plan day'), findsOneWidget);
+        expect(find.text('Breakfast'), findsOneWidget);
+        expect(find.text('150 g'), findsOneWidget);
+        expect(find.text('Daily nutrition'), findsOneWidget);
+        expect(find.text('Meal nutrition'), findsNWidgets(2));
+        expect(find.text('240 kcal'), findsOneWidget);
+        expect(find.text('8 g protein'), findsOneWidget);
+        expect(find.text('36 g carbs'), findsOneWidget);
+        expect(find.text('4 g fat'), findsOneWidget);
+        expect(find.text('180 kcal'), findsOneWidget);
+        expect(find.text('60 kcal'), findsOneWidget);
+        expect(find.text('1 portion excluded'), findsNWidgets(2));
+        expect(find.text('Light dinners.'), findsNothing);
+
+        final daySelector = find.byKey(const Key('client_plan_day_selector'));
+        await tester.ensureVisible(daySelector);
+        await tester.tap(daySelector);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Day 2').last);
+        await tester.pumpAndSettle();
+        expect(find.text('Dinner'), findsOneWidget);
+        expect(find.text('Breakfast'), findsNothing);
+        expect(find.text('Nutrition totals unavailable'), findsNWidgets(2));
+        expect(find.text('240 kcal'), findsNothing);
+        expect(find.text('180 kcal'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        final tips = find.widgetWithText(ChoiceChip, 'Tips');
+        await tester.ensureVisible(tips);
+        await tester.tap(tips);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.textContaining('Follow the portions'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      "Given the consultations page in $mode at 320px and 2x text, when it opens, then it fits the screen",
+      (tester) async {
+        _narrow(tester);
+        await tester.pumpWidget(
+          ProviderScope(
+            retry: (_, _) => null,
+            overrides: [
+              authorizationRepositoryProvider.overrideWithValue(_Api()),
+            ],
+            child: _app(
+              mode,
+              const ClientConsultationsPage(clientId: 'layout-client'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Payment verified'), findsOneWidget);
+        expect(find.text('No consultations yet'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      "Given the bottom navigation in $mode at 320px, when it opens, then it fits four tabs",
+      (tester) async {
+        _narrow(tester);
+        await tester.pumpWidget(
+          ProviderScope(
+            // Unread notifications show on the Home bell, never on the bar.
+            overrides: [unreadNotificationCountProvider.overrideWithValue(120)],
+            child: _app(
+              mode,
+              const ClientTabScaffold(
+                current: ClientTab.consultations,
+                child: SizedBox.expand(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        for (final tab in ClientTab.values) {
+          final rect = tester.getRect(
+            find.byKey(ValueKey('client_tab_${tab.name}')),
+          );
+          expect(rect.width, greaterThan(48), reason: tab.label);
+          expect(rect.right, lessThanOrEqualTo(320));
+        }
+        expect(ClientTab.values.map((tab) => tab.label), [
+          'Home',
+          'My Plan',
+          'Support Chat',
+          'Consultation',
+        ]);
+        expect(
+          find.byKey(const ValueKey('client_tab_notifications')),
+          findsNothing,
+        );
+        expect(find.byKey(const ValueKey('client_tab_profile')), findsNothing);
+        expect(find.text('99+'), findsNothing);
+      },
+    );
   }
 
-  testWidgets('My Plan separates scheduled and unscheduled legacy portions', (
-    tester,
-  ) async {
-    final plan = PublishedDietPlan.fromJson({
-      'id': 'older-plan',
-      'food_items': [
-        {
-          ..._rice,
-          'amount': 100,
-          'slot': {'day': 1, 'meal': 'breakfast'},
-        },
-        {
-          ..._rice,
-          'amount': 50,
-          'slot': {'day': 1, 'meal': 'lunch'},
-        },
-        {..._rice, 'name': 'Extra rice', 'amount': 100},
-      ],
-    })!;
-    await tester.pumpWidget(
-      _app(
-        ThemeMode.light,
-        SingleChildScrollView(child: ClientPlanCard(plan: plan)),
-      ),
-    );
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Meals'));
-    await tester.pumpAndSettle();
+  testWidgets(
+    "Given My Plan with scheduled and unscheduled legacy portions, when it opens, then it separates them",
+    (tester) async {
+      final plan = PublishedDietPlan.fromJson({
+        'id': 'older-plan',
+        'food_items': [
+          {
+            ..._rice,
+            'amount': 100,
+            'slot': {'day': 1, 'meal': 'breakfast'},
+          },
+          {
+            ..._rice,
+            'amount': 50,
+            'slot': {'day': 1, 'meal': 'lunch'},
+          },
+          {..._rice, 'name': 'Extra rice', 'amount': 100},
+        ],
+      })!;
+      await tester.pumpWidget(
+        _app(
+          ThemeMode.light,
+          SingleChildScrollView(child: ClientPlanCard(plan: plan)),
+        ),
+      );
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Meals'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Daily nutrition'), findsOneWidget);
-    expect(find.text('180 kcal'), findsOneWidget);
-    expect(find.text('120 kcal'), findsOneWidget);
-    expect(find.text('60 kcal'), findsOneWidget);
-    expect(find.text('Extra rice'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      expect(find.text('Daily nutrition'), findsOneWidget);
+      expect(find.text('180 kcal'), findsOneWidget);
+      expect(find.text('120 kcal'), findsOneWidget);
+      expect(find.text('60 kcal'), findsOneWidget);
+      expect(find.text('Extra rice'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
-    'My Plan keeps older text-only meals and marks totals unavailable',
+    "Given My Plan with older text-only meals, when it opens, then it keeps them and marks totals unavailable",
     (tester) async {
       final plan = PublishedDietPlan.fromJson({
         'id': 'text-plan',
@@ -282,6 +286,7 @@ class _Api extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async => switch (path) {
     'consultations/me' => {'consultations': const []},
     'onboarding/me' => {

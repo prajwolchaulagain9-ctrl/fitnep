@@ -44,6 +44,7 @@ export const notificationTypes = [
   "consultation",
   "meal_reminder",
   "weight_reminder",
+  "support_chat_escalation",
 ] as const;
 export type NotificationType = (typeof notificationTypes)[number];
 

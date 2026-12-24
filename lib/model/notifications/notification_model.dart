@@ -41,6 +41,7 @@ class NotificationModel extends NotificationEntity {
       NotificationType.consultation => 'consultation',
       NotificationType.mealReminder => 'meal_reminder',
       NotificationType.weightReminder => 'weight_reminder',
+      NotificationType.supportChatEscalation => 'support_chat_escalation',
       NotificationType.other => 'other',
     },
     'reference_id': referenceId,
@@ -102,6 +103,7 @@ class NotificationModel extends NotificationEntity {
       'consultation' || 'appointment' => NotificationType.consultation,
       'meal_reminder' => NotificationType.mealReminder,
       'weight_reminder' => NotificationType.weightReminder,
+      'support_chat_escalation' => NotificationType.supportChatEscalation,
       _ => NotificationType.other,
     };
   }

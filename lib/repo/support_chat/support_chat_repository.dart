@@ -1,8 +1,15 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/shared/support_chat_text.dart';
+import '../../model/support_chat/staff_chat_summary.dart';
+import '../../model/support_chat/support_chat_attachment_draft.dart';
 import '../../model/support_chat/support_chat_message.dart';
+import '../../model/support_chat/support_chat_escalation.dart';
+import '../../model/support_chat/support_chat_escalation_audit.dart';
 import '../shared/api_client.dart';
 import '../shared/api_client_provider.dart';
 import '../shared/connection_failure.dart';
@@ -13,8 +20,7 @@ final supportChatRepositoryProvider = Provider<SupportChatRepository>(
 
 /// The Support Chat API, for the client and their assigned staff. The server
 /// checks the reader, the care team, the client's consent and the unlock on
-/// every request, and records each read, so a chat is loaded only when someone
-/// opens it.
+/// every request and audits reads of message content.
 class SupportChatRepository {
   SupportChatRepository(this._dio);
 
@@ -47,13 +53,20 @@ class SupportChatRepository {
   }) => _request(clientId, viewerId, () async {
     final response = await _dio.get<Object?>(
       '${_path(clientId)}/messages',
-      queryParameters: {'limit': '50', 'before': ?before},
+      queryParameters: {
+        'limit': '50',
+        'include_attachments': 'true',
+        'before': ?before,
+      },
       options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
     );
     final data = _data(response.data);
     final messages = data['messages'];
     final next = data['next_before'];
+    final revision = data['visibility_revision'] ?? 0;
     if (messages is! List ||
+        revision is! int ||
+        revision < 0 ||
         (next != null && (next is! String || next == before))) {
       throw const FormatException('Invalid Support Chat page.');
     }
@@ -62,6 +75,7 @@ class SupportChatRepository {
         messages.map(SupportChatMessage.fromJson),
       ),
       nextBefore: next as String?,
+      visibilityRevision: revision,
     );
   }, action: 'load this chat');
 
@@ -71,14 +85,235 @@ class SupportChatRepository {
     required String viewerId,
     required String text,
     required String requestId,
+    String? replyToMessageId,
   }) => _request(clientId, viewerId, () async {
     final response = await _dio.post<Object?>(
       '${_path(clientId)}/messages',
-      data: {'text': text, 'request_id': requestId},
+      data: {
+        'text': text,
+        'request_id': requestId,
+        'reply_to_message_id': ?replyToMessageId,
+      },
       options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
     );
     return SupportChatMessage.fromJson(_data(response.data)['message']);
   }, action: 'send your message');
+
+  Future<SupportChatMessage> sendAttachment(
+    String clientId, {
+    required String viewerId,
+    required SupportChatAttachmentDraft draft,
+    void Function(double)? onProgress,
+  }) => _request(clientId, viewerId, () async {
+    final response = await _dio.post<Object?>(
+      '${_path(clientId)}/attachments',
+      data: draft.bytes,
+      options: Options(
+        contentType: draft.details.contentType,
+        extra: {ApiClient.expectedAccountUid: viewerId},
+        headers: {
+          'X-FitNep-Upload-Id': draft.requestId,
+          'X-FitNep-File-Name': Uri.encodeComponent(draft.details.fileName),
+        },
+      ),
+      onSendProgress: (sent, total) {
+        if (total > 0) onProgress?.call((sent / total).clamp(0.0, 1.0));
+      },
+    );
+    final message = SupportChatMessage.fromJson(
+      _data(response.data)['message'],
+    );
+    if (message.senderId != viewerId ||
+        message.attachment?.fileName != draft.details.fileName ||
+        message.attachment?.contentType != draft.details.contentType) {
+      throw const FormatException('Chat attachment does not match the upload.');
+    }
+    return message;
+  }, action: 'send the attachment');
+
+  Future<Map<String, StaffChatSummary>> staffInbox({
+    required String viewerId,
+    required List<String> clientIds,
+  }) => _request(viewerId, viewerId, () async {
+    final result = <String, StaffChatSummary>{};
+    for (var i = 0; i < clientIds.length; i += 25) {
+      final batch = clientIds.skip(i).take(25).toList(growable: false);
+      final response = await _dio.post<Object?>(
+        'support-chat/unread',
+        data: {'client_ids': batch, 'include_summaries': true},
+        options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+      );
+      final data = _data(response.data);
+      if (!data.containsKey('summaries')) {
+        // An older backend can still provide an unread dot during rollout.
+        final ids = data['unread_client_ids'];
+        if (ids is! List ||
+            ids.any((id) => id is! String || !batch.contains(id))) {
+          throw const FormatException('Invalid Support Chat unread status.');
+        }
+        for (final id in ids.cast<String>()) {
+          result[id] = const StaffChatSummary(unreadCount: null);
+        }
+        continue;
+      }
+      final summaries = data['summaries'];
+      if (summaries is! List) {
+        throw const FormatException('Invalid Support Chat inbox.');
+      }
+      for (final summary in summaries) {
+        if (summary is! Map ||
+            summary['client_id'] is! String ||
+            !batch.contains(summary['client_id'])) {
+          throw const FormatException('Invalid Support Chat inbox client.');
+        }
+        result[summary['client_id'] as String] = StaffChatSummary.fromJson(
+          summary,
+        );
+      }
+    }
+    return result;
+  }, action: 'load the chat inbox');
+
+  Future<SupportChatReceipts> syncReceipts(
+    String clientId, {
+    required String viewerId,
+    required List<String> read,
+    required List<String> outgoing,
+    bool checkForNewMessages = false,
+    String? latestMessageId,
+    int? visibilityRevision,
+  }) => _request(clientId, viewerId, () async {
+    final response = await _dio.post<Object?>(
+      '${_path(clientId)}/receipts',
+      data: {
+        'read_ids': read,
+        'outgoing_ids': outgoing,
+        if (checkForNewMessages) 'after_message_id': latestMessageId,
+        'visibility_revision': ?visibilityRevision,
+      },
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+    final data = _data(response.data);
+    Set<String> ids(String key, List<String> requested) {
+      final values = data[key];
+      if (values is! List ||
+          values.any((id) => id is! String || !requested.contains(id))) {
+        throw const FormatException('Invalid Support Chat receipts.');
+      }
+      return values.cast<String>().toSet();
+    }
+
+    return (
+      seen: ids('seen_ids', outgoing),
+      read: ids('read_ids', read),
+      hasNewMessages: data['has_new_messages'] == true,
+      historyChanged: data['history_changed'] == true,
+    );
+  }, action: 'update message status');
+
+  Future<void> deleteMessage(
+    String clientId, {
+    required String viewerId,
+    required String messageId,
+    required bool forEveryone,
+  }) => _request(clientId, viewerId, () async {
+    final response = await _dio.post<Object?>(
+      '${_path(clientId)}/messages/${Uri.encodeComponent(messageId)}/delete',
+      data: {'scope': forEveryone ? 'everyone' : 'me'},
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+    if (_data(response.data)['deleted'] != true) {
+      throw const FormatException('Chat deletion was not confirmed.');
+    }
+  }, action: 'delete this message');
+
+  Future<Uint8List> downloadAttachment(
+    String clientId, {
+    required String viewerId,
+    required String messageId,
+    required SupportChatAttachment attachment,
+  }) => _request(clientId, viewerId, () async {
+    final response = await _dio.get<Uint8List>(
+      '${_path(clientId)}/attachments/${Uri.encodeComponent(messageId)}',
+      options: Options(
+        responseType: ResponseType.bytes,
+        extra: {ApiClient.expectedAccountUid: viewerId},
+      ),
+    );
+    final bytes = response.data;
+    final type = response.headers
+        .value(Headers.contentTypeHeader)
+        ?.split(';')
+        .first
+        .trim()
+        .toLowerCase();
+    if (bytes == null ||
+        bytes.length != attachment.sizeBytes ||
+        bytes.length > maxSupportChatAttachmentBytes ||
+        type != attachment.contentType) {
+      throw const FormatException('Invalid chat attachment download.');
+    }
+    return bytes;
+  }, action: 'open the attachment');
+
+  Future<List<SupportChatEscalation>> escalatedRequests({
+    required String viewerId,
+  }) => _request('', viewerId, () async {
+    final response = await _dio.get<Object?>(
+      'support-chat-escalations',
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+    final items = _data(response.data)['escalations'] as List;
+    return items
+        .cast<Map<String, dynamic>>()
+        .map(SupportChatEscalation.fromJson)
+        .toList();
+  }, action: 'load escalated requests');
+
+  Future<SupportChatEscalation?> escalation(
+    String clientId, {
+    required String viewerId,
+  }) => _request(clientId, viewerId, () async {
+    final response = await _dio.get<Object?>(
+      '${_path(clientId)}/escalation',
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+    final data = _data(response.data)['escalation'] as Map<String, dynamic>?;
+    return data == null ? null : SupportChatEscalation.fromJson(data);
+  }, action: 'load the escalation');
+
+  Future<void> changeEscalation(
+    String clientId, {
+    required String viewerId,
+    required bool resolve,
+    required String text,
+  }) => _request(clientId, viewerId, () async {
+    final action = resolve ? 'resolve' : 'escalate';
+    final field = resolve ? 'summary' : 'reason';
+    await _dio.post<Object?>(
+      '${_path(clientId)}/escalation/$action',
+      data: {field: text},
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+  }, action: resolve ? 'resolve the escalation' : 'escalate the concern');
+
+  Future<List<SupportChatEscalationAudit>> escalationAudit(
+    String clientId, {
+    required String viewerId,
+  }) => _request(clientId, viewerId, () async {
+    final response = await _dio.get<Object?>(
+      '${_path(clientId)}/escalation/audit',
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+    final records = _data(response.data)['records'] as List;
+    return records
+        .cast<Map<String, dynamic>>()
+        .map(
+          (item) =>
+              SupportChatEscalationAudit.fromMap(item['id'] as String, item),
+        )
+        .toList();
+  }, action: 'load escalation history');
 
   String _path(String clientId) =>
       'support-chat/${Uri.encodeComponent(clientId)}';
@@ -134,16 +369,25 @@ SupportChatFailure _failure(
       'Your session has ended. Please sign in again.',
     );
   }
-  final payload = response?.data;
+  var payload = response?.data;
+  if (payload is List<int>) {
+    try {
+      payload = jsonDecode(utf8.decode(payload));
+    } on FormatException {
+      payload = null;
+    }
+  }
   final code = payload is Map ? payload['code'] : null;
   final detail = payload is Map && payload['error'] is String
       ? payload['error'] as String
       : null;
   return switch (status) {
     403 when ownChat && code == 'support-chat-sharing-required' =>
-      const SupportChatFailure(
+      SupportChatFailure(
         SupportChatFailureKind.sharingOff,
-        SupportChatScreenText.sharingOff,
+        action == 'open the attachment'
+            ? 'Turn on Support Chat in Privacy preferences to open attachments.'
+            : SupportChatScreenText.sharingOff,
       ),
     403 => SupportChatFailure(
       SupportChatFailureKind.accessDenied,
@@ -154,9 +398,17 @@ SupportChatFailure _failure(
     409 when code == 'support-chat-locked' => supportChatLocked(
       ownChat: ownChat,
     ),
-    400 || 409 || 429 => SupportChatFailure(
+    409 when code == 'message-already-seen' => const SupportChatFailure(
+      SupportChatFailureKind.messageAlreadySeen,
+      'This message was seen. You can still delete it for yourself.',
+    ),
+    409 when code == 'message-removed' => const SupportChatFailure(
+      SupportChatFailureKind.messageRemoved,
+      'This message was already deleted.',
+    ),
+    400 || 404 || 409 || 413 || 429 => SupportChatFailure(
       SupportChatFailureKind.other,
-      detail ?? 'Check your message and try again.',
+      detail ?? 'Could not $action. Please try again.',
     ),
     503 when code == 'support-chat-busy' => const SupportChatFailure(
       SupportChatFailureKind.other,
@@ -165,6 +417,10 @@ SupportChatFailure _failure(
     _ => SupportChatFailure(
       SupportChatFailureKind.other,
       connectionFailureMessage(error, action: action),
+      canQueueOffline: switch (connectionFailureKind(error)) {
+        ConnectionFailureKind.offline || ConnectionFailureKind.timeout => true,
+        _ => false,
+      },
     ),
   };
 }

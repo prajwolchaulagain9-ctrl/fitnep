@@ -25,7 +25,7 @@ void main() {
   });
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets(
-    'the intake birthday rolls in both calendars and verifies guardian consent',
+    "Given an intake birthday, when the editor shows and verifies it, then the birthday rolls in both calendars and guardian consent is verified",
     (tester) async {
       final api = _IntakeApi()..profileReady = false;
       await _open(tester, api, theme: AppTheme.dark);
@@ -116,88 +116,94 @@ void main() {
     },
   );
 
-  testWidgets('a partial draft cannot be submitted with allergies blank', (
-    tester,
-  ) async {
-    final api = _IntakeApi()..prepareRequestedRevision();
-    await _open(tester, api);
-    // The draft already answers "None", which collapses the free-text field
-    // behind the chip, so clearing the chip is what makes the answer blank.
-    await _advanceTo(tester, find.text('No allergies'));
-    await _tap(tester, 'No allergies');
-    final allergies = find.byKey(const ValueKey('allergies'));
-    await tester.ensureVisible(allergies);
-    await tester.enterText(allergies, '');
-    await tester.pumpAndSettle();
+  testWidgets(
+    "Given a partial draft with allergies blank, when the user submits, then it cannot be submitted",
+    (tester) async {
+      final api = _IntakeApi()..prepareRequestedRevision();
+      await _open(tester, api);
+      // The draft already answers "None", which collapses the free-text field
+      // behind the chip, so clearing the chip is what makes the answer blank.
+      await _advanceTo(tester, find.text('No allergies'));
+      await _tap(tester, 'No allergies');
+      final allergies = find.byKey(const ValueKey('allergies'));
+      await tester.ensureVisible(allergies);
+      await tester.enterText(allergies, '');
+      await tester.pumpAndSettle();
 
-    await _tap(tester, 'Submit updated intake');
-    expect(find.text('Food allergies is required.'), findsOneWidget);
-    expect(api.submissions, isEmpty);
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    expect(api.lastDraft?['answers'], isNot(contains('allergies')));
-  });
-
-  testWidgets('a due BMI check-in can confirm unchanged measurements', (
-    tester,
-  ) async {
-    final api = _IntakeApi()..prepareRequestedRevision();
-    await _open(tester, api, bmiCheckIn: true);
-    expect(find.text('BMI check-in'), findsOneWidget);
-    expect(find.text('Step 1 of 4'), findsOneWidget);
-    await _advanceTo(tester, find.text('Save check-in'));
-    expect(api.lastDraft, isNull);
-    await _tap(tester, 'Save check-in');
-    expect(api.submissions.single['expected_version'], 1);
-    expect(api.submissions.single['answers']['height_cm'], '175');
-    expect(api.submissions.single['answers']['weight_kg'], '70');
-  });
-
-  testWidgets('feet and inches survive an intake draft and submit as cm', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(360, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final api = _IntakeApi()..prepareRequestedRevision();
-    await _open(tester, api, theme: AppTheme.dark, textScale: 1.6);
-    await _tap(tester, 'ft and in');
-    final feet = find.byKey(const ValueKey('height_feet'));
-    final inches = find.byKey(const ValueKey('height_inches'));
-    await tester.ensureVisible(feet);
-    expect(tester.widget<TextFormField>(feet).controller!.text, '5');
-    expect(
-      tester.getTopLeft(inches).dy,
-      greaterThan(tester.getTopLeft(feet).dy),
-    );
-    await tester.ensureVisible(inches);
-    await tester.enterText(inches, '12');
-    await _tap(tester, 'Next');
-    expect(find.text('Use whole feet and inches under 12.'), findsOneWidget);
-    expect(api.lastDraft, isNull);
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await _open(tester, api, theme: AppTheme.dark, textScale: 1.6);
-    expect(tester.widget<TextFormField>(inches).controller!.text, '12');
-    await tester.ensureVisible(inches);
-    await tester.enterText(inches, '7');
-    await tester.pumpAndSettle();
-    expect(find.text('24.2 kg/m²'), findsOneWidget);
-    await _tap(tester, 'cm');
-    expect(find.text('170.18'), findsOneWidget);
-    await _tap(tester, 'ft and in');
-    expect(tester.widget<TextFormField>(inches).controller!.text, '7');
-
-    await _advanceTo(tester, find.text('Submit updated intake'));
-    await _tap(tester, 'Submit updated intake');
-    expect(api.submissions.single['answers']['height_cm'], '170.18');
-    expect(api.submissions.single['answers'], isNot(contains('height_feet')));
-    expect(api.submissions.single['answers'], isNot(contains('height_inches')));
-  });
+      await _tap(tester, 'Submit updated intake');
+      expect(find.text('Food allergies is required.'), findsOneWidget);
+      expect(api.submissions, isEmpty);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(api.lastDraft?['answers'], isNot(contains('allergies')));
+    },
+  );
 
   testWidgets(
-    'dietary restrictions is shown, required and can be answered with None',
+    "Given a due BMI check-in, when the user confirms unchanged measurements, then the check-in is confirmed",
+    (tester) async {
+      final api = _IntakeApi()..prepareRequestedRevision();
+      await _open(tester, api, bmiCheckIn: true);
+      expect(find.text('BMI check-in'), findsOneWidget);
+      expect(find.text('Step 1 of 4'), findsOneWidget);
+      await _advanceTo(tester, find.text('Save check-in'));
+      expect(api.lastDraft, isNull);
+      await _tap(tester, 'Save check-in');
+      expect(api.submissions.single['expected_version'], 1);
+      expect(api.submissions.single['answers']['height_cm'], '175');
+      expect(api.submissions.single['answers']['weight_kg'], '70');
+    },
+  );
+
+  testWidgets(
+    "Given feet and inches, when an intake draft is saved and submitted, then they survive the draft and submit as cm",
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final api = _IntakeApi()..prepareRequestedRevision();
+      await _open(tester, api, theme: AppTheme.dark, textScale: 1.6);
+      await _tap(tester, 'ft and in');
+      final feet = find.byKey(const ValueKey('height_feet'));
+      final inches = find.byKey(const ValueKey('height_inches'));
+      await tester.ensureVisible(feet);
+      expect(tester.widget<TextFormField>(feet).controller!.text, '5');
+      expect(
+        tester.getTopLeft(inches).dy,
+        greaterThan(tester.getTopLeft(feet).dy),
+      );
+      await tester.ensureVisible(inches);
+      await tester.enterText(inches, '12');
+      await _tap(tester, 'Next');
+      expect(find.text('Use whole feet and inches under 12.'), findsOneWidget);
+      expect(api.lastDraft, isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _open(tester, api, theme: AppTheme.dark, textScale: 1.6);
+      expect(tester.widget<TextFormField>(inches).controller!.text, '12');
+      await tester.ensureVisible(inches);
+      await tester.enterText(inches, '7');
+      await tester.pumpAndSettle();
+      expect(find.text('24.2 kg/m²'), findsOneWidget);
+      await _tap(tester, 'cm');
+      expect(find.text('170.18'), findsOneWidget);
+      await _tap(tester, 'ft and in');
+      expect(tester.widget<TextFormField>(inches).controller!.text, '7');
+
+      await _advanceTo(tester, find.text('Submit updated intake'));
+      await _tap(tester, 'Submit updated intake');
+      expect(api.submissions.single['answers']['height_cm'], '170.18');
+      expect(api.submissions.single['answers'], isNot(contains('height_feet')));
+      expect(
+        api.submissions.single['answers'],
+        isNot(contains('height_inches')),
+      );
+    },
+  );
+
+  testWidgets(
+    "Given the dietary restrictions field, when it shows, then it is required and can be answered with None",
     (tester) async {
       // A saved draft from before the question was shown has no answer.
       final api = _IntakeApi()
@@ -233,47 +239,48 @@ void main() {
     },
   );
 
-  testWidgets('a saved draft shows its dietary restrictions answer', (
-    tester,
-  ) async {
-    final api = _IntakeApi()..prepareRequestedRevision();
-    api._answers['dietary_restrictions'] = 'Gluten-free';
-    await _open(tester, api);
-    await _advanceTo(tester, find.text('No restrictions'));
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('dietary_restrictions')),
-        matching: find.text('Gluten-free'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      tester
-          .widget<FilterChip>(
-            find.widgetWithText(FilterChip, 'No restrictions'),
-          )
-          .selected,
-      isFalse,
-    );
+  testWidgets(
+    "Given a saved draft, when it reopens, then it shows its dietary restrictions answer",
+    (tester) async {
+      final api = _IntakeApi()..prepareRequestedRevision();
+      api._answers['dietary_restrictions'] = 'Gluten-free';
+      await _open(tester, api);
+      await _advanceTo(tester, find.text('No restrictions'));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('dietary_restrictions')),
+          matching: find.text('Gluten-free'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.widgetWithText(FilterChip, 'No restrictions'),
+            )
+            .selected,
+        isFalse,
+      );
 
-    // A saved "None" answer shows as the selected chip.
-    await tester.pumpWidget(const SizedBox.shrink());
-    api._answers['dietary_restrictions'] = 'None';
-    await _open(tester, api);
-    await _advanceTo(tester, find.text('No restrictions'));
-    expect(find.byKey(const ValueKey('dietary_restrictions')), findsNothing);
-    expect(
-      tester
-          .widget<FilterChip>(
-            find.widgetWithText(FilterChip, 'No restrictions'),
-          )
-          .selected,
-      isTrue,
-    );
-  });
+      // A saved "None" answer shows as the selected chip.
+      await tester.pumpWidget(const SizedBox.shrink());
+      api._answers['dietary_restrictions'] = 'None';
+      await _open(tester, api);
+      await _advanceTo(tester, find.text('No restrictions'));
+      expect(find.byKey(const ValueKey('dietary_restrictions')), findsNothing);
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.widgetWithText(FilterChip, 'No restrictions'),
+            )
+            .selected,
+        isTrue,
+      );
+    },
+  );
 
   testWidgets(
-    'retries resubmission with the same request ID after a lost response',
+    "Given a lost resubmission response, when the user retries, then it resubmits with the same request ID",
     (tester) async {
       final api = _IntakeApi()..prepareRequestedRevision();
       await _open(tester, api);
@@ -312,7 +319,7 @@ void main() {
   );
 
   testWidgets(
-    'an unpaid client can complete steps and resume the saved draft',
+    "Given an unpaid client, when they complete steps and resume a saved draft, then they can do both",
     (tester) async {
       final api = _IntakeApi()..membershipActive = false;
       await _open(tester, api);
@@ -376,172 +383,179 @@ void main() {
     },
   );
 
-  testWidgets('back and reopen restore the exact step and unfinished answers', (
-    tester,
-  ) async {
-    final api = _IntakeApi();
-    await _open(tester, api, fromDashboard: true);
-    await _tap(tester, 'Open intake');
-    expect(find.text('* Required fields'), findsOneWidget);
-    expect(find.widgetWithText(TextFormField, 'Height (cm) *'), findsOneWidget);
-    final email = find.byKey(const ValueKey('contact_email'));
-    expect(
-      find.widgetWithText(TextFormField, 'Alternate email'),
-      findsOneWidget,
-    );
-    expect(tester.widget<TextFormField>(email).controller!.text, isEmpty);
-    expect(
-      find.widgetWithText(TextFormField, 'Emergency contact phone number'),
-      findsOneWidget,
-    );
-
-    await tester.enterText(find.byKey(const ValueKey('height_cm')), '175');
-    await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
-    await _tap(tester, 'Next');
-    expect(find.text('Medical history *'), findsOneWidget);
-    expect(find.text('Medications *'), findsOneWidget);
-    await _tap(tester, 'No medical history');
-    await _tap(tester, 'Next');
-    expect(find.text('Medications is required.'), findsOneWidget);
-    await _tap(tester, 'No medications or supplements');
-    await _tap(tester, 'Next');
-    expect(find.text('Step 3 of 4'), findsOneWidget);
-    expect(find.text('Diabetes *'), findsOneWidget);
-    await _tap(tester, 'Next');
-    expect(find.text('Diabetes is required.'), findsOneWidget);
-    await _tap(tester, 'No');
-
-    final water = find.byKey(const ValueKey('daily_water_intake'));
-    await tester.enterText(water, '2.');
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.text('Open intake'), findsOneWidget);
-    await _tap(tester, 'Open intake');
-    expect(find.text('Step 3 of 4'), findsOneWidget);
-    expect(tester.widget<TextFormField>(water).controller!.text, '2.');
-    expect(find.text('Save draft'), findsNothing);
-
-    await tester.enterText(water, '');
-    await _tap(tester, 'Next');
-    expect(find.text('Step 4 of 4'), findsOneWidget);
-    expect(find.text('Food allergies *'), findsOneWidget);
-    expect(find.text('Dietary restrictions *'), findsOneWidget);
-    await _tap(tester, 'No allergies');
-    await _tap(tester, 'No restrictions');
-    await _tap(tester, 'Submit intake');
-    expect(api.submissions.single['answers'], {
-      'full_name': 'Saved Name',
-      'height_cm': '175',
-      'weight_kg': '70',
-      'medical_history': 'None',
-      'medications': 'None',
-      'diabetes': 'No',
-      'allergies': 'None',
-      'dietary_restrictions': 'None',
-    });
-    await _tap(tester, 'Submit intake');
-    expect(find.text('Client dashboard'), findsOneWidget);
-  });
-
-  for (final theme in [AppTheme.light, AppTheme.dark]) {
-    testWidgets('compact intake is readable in ${theme.brightness.name} mode', (
-      tester,
-    ) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 640);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-
+  testWidgets(
+    "Given an intake in progress, when the user goes back and reopens it, then the exact step and unfinished answers are restored",
+    (tester) async {
       final api = _IntakeApi();
-      await _open(tester, api, theme: theme, textScale: 2);
-
-      void expectReadableLabel(String label) {
-        final paragraph = tester.renderObject<RenderParagraph>(
-          find.text(label),
-        );
-        expect(paragraph.didExceedMaxLines, isFalse, reason: label);
-      }
-
+      await _open(tester, api, fromDashboard: true);
+      await _tap(tester, 'Open intake');
+      expect(find.text('* Required fields'), findsOneWidget);
+      expect(
+        find.widgetWithText(TextFormField, 'Height (cm) *'),
+        findsOneWidget,
+      );
       final email = find.byKey(const ValueKey('contact_email'));
-      final decoration = tester
-          .widget<InputDecorator>(
-            find.descendant(of: email, matching: find.byType(InputDecorator)),
-          )
-          .decoration;
-      expect(decoration.fillColor, theme.inputDecorationTheme.fillColor);
-      expectReadableLabel('Alternate email');
-      expectReadableLabel('Height (cm) *');
-      expectReadableLabel('Weight (kg) *');
+      expect(
+        find.widgetWithText(TextFormField, 'Alternate email'),
+        findsOneWidget,
+      );
+      expect(tester.widget<TextFormField>(email).controller!.text, isEmpty);
+      expect(
+        find.widgetWithText(TextFormField, 'Emergency contact phone number'),
+        findsOneWidget,
+      );
+
       await tester.enterText(find.byKey(const ValueKey('height_cm')), '175');
       await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
       await _tap(tester, 'Next');
-
-      expectReadableLabel('Medical history *');
-      expectReadableLabel('Medications *');
+      expect(find.text('Medical history *'), findsOneWidget);
+      expect(find.text('Medications *'), findsOneWidget);
       await _tap(tester, 'No medical history');
+      await _tap(tester, 'Next');
+      expect(find.text('Medications is required.'), findsOneWidget);
       await _tap(tester, 'No medications or supplements');
       await _tap(tester, 'Next');
-
-      expectReadableLabel('Diabetes *');
-      await _tap(tester, 'No');
+      expect(find.text('Step 3 of 4'), findsOneWidget);
+      expect(find.text('Diabetes *'), findsOneWidget);
       await _tap(tester, 'Next');
-      expectReadableLabel('Food allergies *');
-      expectReadableLabel('Dietary restrictions *');
-      expect(tester.takeException(), isNull);
-    });
+      expect(find.text('Diabetes is required.'), findsOneWidget);
+      await _tap(tester, 'No');
+
+      final water = find.byKey(const ValueKey('daily_water_intake'));
+      await tester.enterText(water, '2.');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Open intake'), findsOneWidget);
+      await _tap(tester, 'Open intake');
+      expect(find.text('Step 3 of 4'), findsOneWidget);
+      expect(tester.widget<TextFormField>(water).controller!.text, '2.');
+      expect(find.text('Save draft'), findsNothing);
+
+      await tester.enterText(water, '');
+      await _tap(tester, 'Next');
+      expect(find.text('Step 4 of 4'), findsOneWidget);
+      expect(find.text('Food allergies *'), findsOneWidget);
+      expect(find.text('Dietary restrictions *'), findsOneWidget);
+      await _tap(tester, 'No allergies');
+      await _tap(tester, 'No restrictions');
+      await _tap(tester, 'Submit intake');
+      expect(api.submissions.single['answers'], {
+        'full_name': 'Saved Name',
+        'height_cm': '175',
+        'weight_kg': '70',
+        'medical_history': 'None',
+        'medications': 'None',
+        'diabetes': 'No',
+        'allergies': 'None',
+        'dietary_restrictions': 'None',
+      });
+      await _tap(tester, 'Submit intake');
+      expect(find.text('Client dashboard'), findsOneWidget);
+    },
+  );
+
+  for (final theme in [AppTheme.light, AppTheme.dark]) {
+    testWidgets(
+      "Given the compact intake in ${theme.brightness.name} mode, when it opens, then it is readable",
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 640);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final api = _IntakeApi();
+        await _open(tester, api, theme: theme, textScale: 2);
+
+        void expectReadableLabel(String label) {
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.text(label),
+          );
+          expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+        }
+
+        final email = find.byKey(const ValueKey('contact_email'));
+        final decoration = tester
+            .widget<InputDecorator>(
+              find.descendant(of: email, matching: find.byType(InputDecorator)),
+            )
+            .decoration;
+        expect(decoration.fillColor, theme.inputDecorationTheme.fillColor);
+        expectReadableLabel('Alternate email');
+        expectReadableLabel('Height (cm) *');
+        expectReadableLabel('Weight (kg) *');
+        await tester.enterText(find.byKey(const ValueKey('height_cm')), '175');
+        await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
+        await _tap(tester, 'Next');
+
+        expectReadableLabel('Medical history *');
+        expectReadableLabel('Medications *');
+        await _tap(tester, 'No medical history');
+        await _tap(tester, 'No medications or supplements');
+        await _tap(tester, 'Next');
+
+        expectReadableLabel('Diabetes *');
+        await _tap(tester, 'No');
+        await _tap(tester, 'Next');
+        expectReadableLabel('Food allergies *');
+        expectReadableLabel('Dietary restrictions *');
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
-  testWidgets('reopening keeps an edit made during cloud autosave', (
-    tester,
-  ) async {
-    final api = _IntakeApi()
-      .._draftRevision = 0
-      .._answers['height_cm'] = '175'
-      .._answers['weight_kg'] = '70';
-    await _open(tester, api, fromDashboard: true);
-    await _tap(tester, 'Open intake');
-    final weight = find.byKey(const ValueKey('weight_kg'));
-    api.draftGate = Completer<void>();
-    await tester.enterText(weight, '72');
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    expect(api.lastDraft?['answers']['weight_kg'], '72');
+  testWidgets(
+    "Given an edit made during cloud autosave, when the intake reopens, then the edit is kept",
+    (tester) async {
+      final api = _IntakeApi()
+        .._draftRevision = 0
+        .._answers['height_cm'] = '175'
+        .._answers['weight_kg'] = '70';
+      await _open(tester, api, fromDashboard: true);
+      await _tap(tester, 'Open intake');
+      final weight = find.byKey(const ValueKey('weight_kg'));
+      api.draftGate = Completer<void>();
+      await tester.enterText(weight, '72');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(api.lastDraft?['answers']['weight_kg'], '72');
 
-    await tester.enterText(weight, '70');
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Open intake'));
-    await tester.pump();
-    api.draftGate!.complete();
-    await tester.pumpAndSettle();
+      await tester.enterText(weight, '70');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open intake'));
+      await tester.pump();
+      api.draftGate!.complete();
+      await tester.pumpAndSettle();
 
-    expect(tester.widget<TextFormField>(weight).controller!.text, '70');
-    expect(
-      find.text('The saved intake changed while you were editing.'),
-      findsNothing,
-    );
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    expect(api.lastDraft?['answers']['weight_kg'], '70');
-  });
+      expect(tester.widget<TextFormField>(weight).controller!.text, '70');
+      expect(
+        find.text('The saved intake changed while you were editing.'),
+        findsNothing,
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(api.lastDraft?['answers']['weight_kg'], '70');
+    },
+  );
 
-  testWidgets('prefills onboarding values only for an untouched intake', (
-    tester,
-  ) async {
-    final api = _IntakeApi()
-      .._draftRevision = 0
-      ..onboarding = {'status': 'completed', 'heightCm': 175, 'weightKg': 70};
-    await _open(tester, api);
-    expect(find.text('22.9 kg/m²'), findsOneWidget);
-    await tester.enterText(find.byKey(const ValueKey('weight_kg')), '75');
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
+  testWidgets(
+    "Given an untouched intake, when onboarding values are checked, then prefills apply only to an untouched intake",
+    (tester) async {
+      final api = _IntakeApi()
+        .._draftRevision = 0
+        ..onboarding = {'status': 'completed', 'heightCm': 175, 'weightKg': 70};
+      await _open(tester, api);
+      expect(find.text('22.9 kg/m²'), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('weight_kg')), '75');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await _open(tester, api);
-    expect(find.text('75'), findsOneWidget);
-    expect(find.text('24.5 kg/m²'), findsOneWidget);
-  });
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _open(tester, api);
+      expect(find.text('75'), findsOneWidget);
+      expect(find.text('24.5 kg/m²'), findsOneWidget);
+    },
+  );
 }
 
 Future<void> _open(
@@ -618,6 +632,7 @@ class _ProfileApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     if (path == 'clients/client-1/bmi-check-in-schedule') {
       final today = nepalWallClock(DateTime.now())

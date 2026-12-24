@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('an older mark-all completion cannot update the next account', () async {
+  test("Given an older mark-all completion, when the next account is active, then the older completion cannot update it", () async {
     final pending = Completer<void>();
     final first = _FakeNotificationRepository([
       _notification(
@@ -45,78 +45,68 @@ void main() {
     expect(next.markAllCalls, 0);
     expect(container.read(notificationMarkAllReadInProgressProvider), isFalse);
   });
-  test(
-    'sorts notifications newest first and calculates unread count',
-    () async {
-      final repository = _FakeNotificationRepository([
-        _notification(
-          id: 'older',
-          isRead: false,
-          createdAt: DateTime.utc(2026, 11, 17),
-        ),
-        _notification(
-          id: 'newest',
-          isRead: true,
-          createdAt: DateTime.utc(2026, 11, 18),
-        ),
-        _notification(
-          id: 'oldest',
-          isRead: false,
-          createdAt: DateTime.utc(2026, 11, 16),
-        ),
-      ]);
-      final container = ProviderContainer(
-        overrides: [
-          notificationRepositoryProvider.overrideWithValue(repository),
-        ],
-      );
-      addTearDown(container.dispose);
+  test("Given notifications, when the controller sorts them, then it sorts newest first and calculates the unread count", () async {
+    final repository = _FakeNotificationRepository([
+      _notification(
+        id: 'older',
+        isRead: false,
+        createdAt: DateTime.utc(2026, 11, 17),
+      ),
+      _notification(
+        id: 'newest',
+        isRead: true,
+        createdAt: DateTime.utc(2026, 11, 18),
+      ),
+      _notification(
+        id: 'oldest',
+        isRead: false,
+        createdAt: DateTime.utc(2026, 11, 16),
+      ),
+    ]);
+    final container = ProviderContainer(
+      overrides: [notificationRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
 
-      final notifications = await container.read(
-        notificationControllerProvider.future,
-      );
+    final notifications = await container.read(
+      notificationControllerProvider.future,
+    );
 
-      expect(notifications.map((notification) => notification.id), [
-        'newest',
-        'older',
-        'oldest',
-      ]);
-      expect(container.read(unreadNotificationCountProvider), 2);
-    },
-  );
+    expect(notifications.map((notification) => notification.id), [
+      'newest',
+      'older',
+      'oldest',
+    ]);
+    expect(container.read(unreadNotificationCountProvider), 2);
+  });
 
-  test(
-    'marks a notification read optimistically and updates the count',
-    () async {
-      final markCompleter = Completer<void>();
-      final repository = _FakeNotificationRepository([
-        _notification(
-          id: 'unread',
-          isRead: false,
-          createdAt: DateTime.utc(2026, 11, 18),
-        ),
-      ], markCompleter: markCompleter);
-      final container = ProviderContainer(
-        overrides: [
-          notificationRepositoryProvider.overrideWithValue(repository),
-        ],
-      );
-      addTearDown(container.dispose);
-      await container.read(notificationControllerProvider.future);
+  test("Given an unread notification, when the user marks it read, then it is marked optimistically and the count updates", () async {
+    final markCompleter = Completer<void>();
+    final repository = _FakeNotificationRepository([
+      _notification(
+        id: 'unread',
+        isRead: false,
+        createdAt: DateTime.utc(2026, 11, 18),
+      ),
+    ], markCompleter: markCompleter);
+    final container = ProviderContainer(
+      overrides: [notificationRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+    await container.read(notificationControllerProvider.future);
 
-      final markFuture = container
-          .read(notificationControllerProvider.notifier)
-          .markAsRead('unread');
+    final markFuture = container
+        .read(notificationControllerProvider.notifier)
+        .markAsRead('unread');
 
-      expect(container.read(unreadNotificationCountProvider), 0);
-      expect(repository.markedIds, ['unread']);
+    expect(container.read(unreadNotificationCountProvider), 0);
+    expect(repository.markedIds, ['unread']);
 
-      markCompleter.complete();
-      await markFuture;
-    },
-  );
+    markCompleter.complete();
+    await markFuture;
+  });
 
-  test('restores unread state when the read API fails', () async {
+  test("Given the read API fails, when the notification is marked read, then unread state is restored", () async {
     final repository = _FakeNotificationRepository([
       _notification(
         id: 'unread',
@@ -140,7 +130,7 @@ void main() {
     expect(container.read(unreadNotificationCountProvider), 1);
   });
 
-  test('marks every unread notification read and refreshes the list', () async {
+  test("Given unread notifications, when mark-all runs, then every unread notification is marked read and the list refreshes", () async {
     final alreadyRead = _notification(
       id: 'already-read',
       isRead: true,
@@ -187,7 +177,7 @@ void main() {
     );
   });
 
-  test('prevents repeated mark-all requests while processing', () async {
+  test("Given mark-all is processing, when more mark-all requests arrive, then repeated requests are prevented", () async {
     final markAllCompleter = Completer<void>();
     final repository = _FakeNotificationRepository([
       _notification(
@@ -216,31 +206,39 @@ void main() {
     expect(container.read(unreadNotificationCountProvider), 0);
   });
 
-  test('keeps unread state when mark-all fails', () async {
-    final repository = _FakeNotificationRepository([
-      _notification(
-        id: 'unread',
-        isRead: false,
-        createdAt: DateTime.utc(2026, 11, 18),
-      ),
-    ], markAllError: Exception('Offline'));
-    final container = ProviderContainer(
-      overrides: [notificationRepositoryProvider.overrideWithValue(repository)],
-    );
-    addTearDown(container.dispose);
-    await container.read(notificationControllerProvider.future);
+  test(
+    "Given mark-all fails, when the failure returns, then unread state stays",
+    () async {
+      final repository = _FakeNotificationRepository([
+        _notification(
+          id: 'unread',
+          isRead: false,
+          createdAt: DateTime.utc(2026, 11, 18),
+        ),
+      ], markAllError: Exception('Offline'));
+      final container = ProviderContainer(
+        overrides: [
+          notificationRepositoryProvider.overrideWithValue(repository),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(notificationControllerProvider.future);
 
-    await expectLater(
-      container.read(notificationControllerProvider.notifier).markAllAsRead(),
-      throwsException,
-    );
+      await expectLater(
+        container.read(notificationControllerProvider.notifier).markAllAsRead(),
+        throwsException,
+      );
 
-    expect(container.read(unreadNotificationCountProvider), 1);
-    expect(container.read(notificationMarkAllReadInProgressProvider), isFalse);
-    expect(repository.fetchCalls, 1);
-  });
+      expect(container.read(unreadNotificationCountProvider), 1);
+      expect(
+        container.read(notificationMarkAllReadInProgressProvider),
+        isFalse,
+      );
+      expect(repository.fetchCalls, 1);
+    },
+  );
 
-  test('read-all state persists when the controller is recreated', () async {
+  test("Given all notifications are read, when the controller is recreated, then the read-all state persists", () async {
     final repository = _FakeNotificationRepository([
       _notification(
         id: 'unread',

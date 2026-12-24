@@ -101,6 +101,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     NotificationType.consultation ||
     NotificationType.mealReminder ||
     NotificationType.weightReminder ||
+    NotificationType.supportChatEscalation ||
     NotificationType.other => const ['title', 'name'],
   };
 
@@ -120,6 +121,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     NotificationType.consultation ||
     NotificationType.mealReminder ||
     NotificationType.weightReminder ||
+    NotificationType.supportChatEscalation ||
     NotificationType.other => const ['description', 'message'],
   };
 
@@ -285,6 +287,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
       case NotificationType.consultation:
       case NotificationType.mealReminder:
       case NotificationType.weightReminder:
+      case NotificationType.supportChatEscalation:
       case NotificationType.other:
         add('Status', const ['status']);
     }
@@ -313,6 +316,7 @@ class NotificationDestinationRecordModel extends NotificationDestinationRecord {
     NotificationType.consultation ||
     NotificationType.mealReminder ||
     NotificationType.weightReminder ||
+    NotificationType.supportChatEscalation ||
     NotificationType.other => 'Record',
   };
 }

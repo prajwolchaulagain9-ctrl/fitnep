@@ -125,60 +125,63 @@ Future<void> _close(WidgetTester tester, _Auth auth) async {
 }
 
 void main() {
-  testWidgets('revocation clears notifications cached for the old account', (
-    tester,
-  ) async {
-    final user = _User();
-    final auth = _Auth(user);
-    final notifications = _Notifications(auth);
-    final container = await _open(tester, auth, notifications: notifications);
-    expect(
-      await container.read(notificationControllerProvider.future),
-      hasLength(1),
-    );
-    user.error = FirebaseAuthException(code: 'user-token-expired');
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpAndSettle();
-    expect(auth.currentUser == null, isTrue);
-    expect(
-      await container.read(notificationControllerProvider.future),
-      isEmpty,
-    );
-    expect(notifications.loads, 2);
-    await _close(tester, auth);
-  });
-  testWidgets('revoked session is cleared on resume and returns to login', (
-    tester,
-  ) async {
-    final user = _User();
-    final auth = _Auth(user);
-    await _open(tester, auth);
-    user.error = FirebaseAuthException(code: 'user-token-expired');
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpAndSettle();
-    expect(auth.currentUser == null, isTrue);
-    expect(find.text('Welcome back'), findsOneWidget);
-    await _close(tester, auth);
-  });
-
-  testWidgets('foreground refresh detects revocation without leaving the app', (
-    tester,
-  ) async {
-    final user = _User();
-    final auth = _Auth(user);
-    await _open(tester, auth);
-    user.error = FirebaseAuthException(code: 'user-token-expired');
-    await tester.pump(const Duration(seconds: 31));
-    await tester.pumpAndSettle();
-    expect(auth.currentUser == null, isTrue);
-    expect(find.text('Welcome back'), findsOneWidget);
-    await _close(tester, auth);
-  });
+  testWidgets(
+    "Given a revoked session, when revocation runs, then notifications cached for the old account are cleared",
+    (tester) async {
+      final user = _User();
+      final auth = _Auth(user);
+      final notifications = _Notifications(auth);
+      final container = await _open(tester, auth, notifications: notifications);
+      expect(
+        await container.read(notificationControllerProvider.future),
+        hasLength(1),
+      );
+      user.error = FirebaseAuthException(code: 'user-token-expired');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(auth.currentUser == null, isTrue);
+      expect(
+        await container.read(notificationControllerProvider.future),
+        isEmpty,
+      );
+      expect(notifications.loads, 2);
+      await _close(tester, auth);
+    },
+  );
+  testWidgets(
+    "Given a revoked session, when the app resumes, then the session is cleared and login shows",
+    (tester) async {
+      final user = _User();
+      final auth = _Auth(user);
+      await _open(tester, auth);
+      user.error = FirebaseAuthException(code: 'user-token-expired');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(auth.currentUser == null, isTrue);
+      expect(find.text('Welcome back'), findsOneWidget);
+      await _close(tester, auth);
+    },
+  );
 
   testWidgets(
-    'background pauses refresh and network failure preserves the session',
+    "Given a revoked session, when a foreground refresh runs, then revocation is detected without leaving the app",
+    (tester) async {
+      final user = _User();
+      final auth = _Auth(user);
+      await _open(tester, auth);
+      user.error = FirebaseAuthException(code: 'user-token-expired');
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pumpAndSettle();
+      expect(auth.currentUser == null, isTrue);
+      expect(find.text('Welcome back'), findsOneWidget);
+      await _close(tester, auth);
+    },
+  );
+
+  testWidgets(
+    "Given the app is in the background or the network fails, when refresh runs, then background pauses refresh and network failure preserves the session",
     (tester) async {
       final user = _User();
       final auth = _Auth(user);

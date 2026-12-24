@@ -24,6 +24,7 @@ class _SummaryApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     requests.add('$method $path');
     final next = responses.length > 1 ? responses.removeAt(0) : responses.first;
@@ -43,6 +44,7 @@ class _PendingApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) {
     expect('$method $path', 'GET dietitian/dashboard-summary');
     final response = Completer<Map<String, dynamic>>();
@@ -90,7 +92,7 @@ ProviderContainer _container(
 
 void main() {
   group('DietitianDashboardSummary.fromJson', () {
-    test('reads the four counts and ignores other fields', () {
+    test("Given a dietitian summary response, when it is parsed, then the four counts are read and other fields are ignored", () {
       final summary = DietitianDashboardSummary.fromJson({
         ..._counts,
         'unexpected': 'ignored',
@@ -115,7 +117,7 @@ void main() {
       );
     });
 
-    test('rejects missing, invalid and negative counts', () {
+    test("Given missing, invalid, or negative summary counts, when the response is parsed, then it is rejected", () {
       final invalid = <Object?>[
         null,
         'not a map',
@@ -173,7 +175,7 @@ void main() {
       }
     });
 
-    test('a malformed response is shown as a generic message', () {
+    test("Given a malformed summary response, when the page shows it, then a generic message is shown", () {
       Object? error;
       try {
         DietitianDashboardSummary.fromJson({'assigned_clients': 'x'});
@@ -188,7 +190,7 @@ void main() {
   });
 
   group('DietitianDashboardRepository', () {
-    test('sends one GET to the summary route through the API client', () async {
+    test("Given the summary route, when it loads, then it sends one GET through the API client", () async {
       final api = _SummaryApi([_counts]);
       final summary = await DefaultDietitianDashboardRepository(api).summary();
       expect(api.requests, ['GET dietitian/dashboard-summary']);
@@ -203,7 +205,7 @@ void main() {
       );
     });
 
-    test('passes request failures to the caller unchanged', () async {
+    test("Given a summary request fails, when the failure returns, then it passes to the caller unchanged", () async {
       final failure = Exception('offline');
       final api = _SummaryApi([failure]);
       await expectLater(
@@ -214,7 +216,7 @@ void main() {
   });
 
   group('dietitianDashboardSummaryProvider', () {
-    test('loads once for a dietitian and shares the result', () async {
+    test("Given a dietitian, when the summary loads, then it loads once and shares the result", () async {
       final api = _SummaryApi([_counts]);
       final container = _container(
         api,
@@ -232,7 +234,7 @@ void main() {
       expect(api.requests, ['GET dietitian/dashboard-summary']);
     });
 
-    test('other roles and signed-out people never send the request', () async {
+    test("Given another role or a signed-out person, when the summary loads, then the request is never sent", () async {
       for (final account in <FitNepAccount?>[
         null,
         _account('client-1', 'client'),
@@ -250,7 +252,7 @@ void main() {
       }
     });
 
-    test('a failure is an error state and is not retried', () async {
+    test("Given the summary load fails, when the error state shows, then it is not retried", () async {
       final api = _SummaryApi([Exception('offline')]);
       final container = _container(
         api,
@@ -265,7 +267,7 @@ void main() {
       expect(api.requests, hasLength(1));
     });
 
-    test('refresh fetches again; a failed refresh keeps the counts', () async {
+    test("Given loaded summary counts, when the user refreshes and the refresh fails, then the summary fetches again and keeps the counts", () async {
       final api = _SummaryApi([
         _counts,
         {
@@ -303,7 +305,7 @@ void main() {
       expect(api.requests, hasLength(3));
     });
 
-    test('refresh during the first load shares that request', () async {
+    test("Given the first summary load is in progress, when refresh runs, then it shares that request", () async {
       final api = _SummaryApi([_counts]);
       final container = _container(
         api,
@@ -317,7 +319,7 @@ void main() {
       expect(api.requests, hasLength(1));
     });
 
-    test('a new signed-in account starts over', () async {
+    test("Given a new signed-in account, when the summary loads, then it starts over", () async {
       final session = StreamController<FitNepAccount?>();
       addTearDown(session.close);
       final api = _SummaryApi([
@@ -356,8 +358,7 @@ void main() {
       expect(api.requests, hasLength(2));
     });
 
-    test('a late answer for the previous account never replaces the '
-        'current one', () async {
+    test("Given a late answer for the previous account, when it arrives, then it never replaces the current account's answer", () async {
       final session = StreamController<FitNepAccount?>();
       addTearDown(session.close);
       final api = _PendingApi();

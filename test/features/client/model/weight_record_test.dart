@@ -57,7 +57,7 @@ void main() {
     'previous_weight_kg': ?previousWeightKg,
   };
 
-  test('toJson and fromJson round-trip', () {
+  test("Given a weight record, when toJson and fromJson run, then the record round-trips", () {
     final record = buildRecord();
     final json = record.toJson();
     expect(json['id'], '2026-12-17');
@@ -88,7 +88,7 @@ void main() {
     expect(fromJson.previousWeightKg, record.previousWeightKg);
   });
 
-  test('toJson includes optional replacement fields when set', () {
+  test("Given optional replacement fields, when toJson runs, then the fields are included when set", () {
     final record = buildRecord(
       permissionGranted: true,
       syncStatus: WeightRecordSyncStatus.pending,
@@ -107,7 +107,7 @@ void main() {
     expect(fromJson.previousWeightKg, 68.0);
   });
 
-  test('toFirestore omits id and optional null fields', () {
+  test("Given a weight record, when toFirestore runs, then id and optional null fields are omitted", () {
     final record = buildRecord();
     final firestore = record.toFirestore();
     expect(firestore.containsKey('id'), isFalse);
@@ -124,14 +124,14 @@ void main() {
     expect(firestore.containsKey('previous_weight_kg'), isFalse);
   });
 
-  test('toFirestore includes replacement fields when set', () {
+  test("Given replacement fields, when toFirestore runs, then the fields are included when set", () {
     final record = buildRecord(replacedAt: replacedAt, previousWeightKg: 68.0);
     final firestore = record.toFirestore();
     expect(firestore['replaced_at'], replacedAt);
     expect(firestore['previous_weight_kg'], 68.0);
   });
 
-  test('fromJson parses string timestamps', () {
+  test("Given string timestamps, when fromJson parses them, then they are accepted", () {
     final json = jsonRecord();
     final record = WeightRecord.fromJson(json);
     expect(record.id, '2026-12-17');
@@ -144,7 +144,7 @@ void main() {
     expect(record.enteredBy, 'client-1');
   });
 
-  test('fromJson parses staff source with permission', () {
+  test("Given a staff source with permission, when fromJson parses it, then it is accepted", () {
     final json = jsonRecord(source: 'staff', permissionGranted: true);
     final record = WeightRecord.fromJson(json);
     expect(record.source, WeightRecordSource.staff);
@@ -152,13 +152,16 @@ void main() {
     expect(record.permissionGranted, true);
   });
 
-  test('fromJson parses pending sync status', () {
-    final json = jsonRecord(syncStatus: 'pending');
-    final record = WeightRecord.fromJson(json);
-    expect(record.syncStatus, WeightRecordSyncStatus.pending);
-  });
+  test(
+    "Given a pending sync status, when fromJson parses it, then it is accepted",
+    () {
+      final json = jsonRecord(syncStatus: 'pending');
+      final record = WeightRecord.fromJson(json);
+      expect(record.syncStatus, WeightRecordSyncStatus.pending);
+    },
+  );
 
-  test('fromJson parses replacement fields', () {
+  test("Given replacement fields, when fromJson parses them, then they are accepted", () {
     final json = jsonRecord(
       replacedAt: replacedAt.toIso8601String(),
       previousWeightKg: 68.0,
@@ -168,14 +171,17 @@ void main() {
     expect(record.previousWeightKg, 68.0);
   });
 
-  test('fromJson rejects invalid source', () {
-    expect(
-      () => WeightRecord.fromJson(jsonRecord(source: 'unknown')),
-      throwsFormatException,
-    );
-  });
+  test(
+    "Given an invalid source, when fromJson parses it, then it is rejected",
+    () {
+      expect(
+        () => WeightRecord.fromJson(jsonRecord(source: 'unknown')),
+        throwsFormatException,
+      );
+    },
+  );
 
-  test('copyWith creates a modified copy', () {
+  test("Given a weight record, when copyWith runs, then it creates a modified copy", () {
     final original = buildRecord();
     final copy = original.copyWith(
       weightKg: 72.0,
@@ -191,32 +197,35 @@ void main() {
     expect(copy.enteredBy, original.enteredBy);
   });
 
-  test('copyWith clearPermissionGranted sets null', () {
+  test("Given clearPermissionGranted, when copyWith runs, then permissionGranted is null", () {
     final original = buildRecord(permissionGranted: true);
     final copy = original.copyWith(clearPermissionGranted: true);
     expect(copy.permissionGranted, isNull);
   });
 
-  test('copyWith clearReplacedAt sets null', () {
-    final original = buildRecord(replacedAt: replacedAt);
-    final copy = original.copyWith(clearReplacedAt: true);
-    expect(copy.replacedAt, isNull);
-  });
+  test(
+    "Given clearReplacedAt, when copyWith runs, then replacedAt is null",
+    () {
+      final original = buildRecord(replacedAt: replacedAt);
+      final copy = original.copyWith(clearReplacedAt: true);
+      expect(copy.replacedAt, isNull);
+    },
+  );
 
-  test('copyWith clearPreviousWeightKg sets null', () {
+  test("Given clearPreviousWeightKg, when copyWith runs, then previousWeightKg is null", () {
     final original = buildRecord(previousWeightKg: 68.0);
     final copy = original.copyWith(clearPreviousWeightKg: true);
     expect(copy.previousWeightKg, isNull);
   });
 
-  test('weightRecordDateId formats Nepal calendar date', () {
+  test("Given a date, when weightRecordDateId runs, then it formats the Nepal calendar date", () {
     // 2026-12-17 08:30 UTC is still 2026-12-17 in Nepal (UTC+5:45)
     expect(weightRecordDateId(now), '2026-12-17');
     // Midnight UTC is early morning same day in Nepal
     expect(weightRecordDateId(DateTime.utc(2026, 12, 17, 0, 0)), '2026-12-17');
   });
 
-  test('WeightRecordSource values map correctly', () {
+  test("Given each WeightRecordSource value, when it is mapped, then it maps correctly", () {
     expect(WeightRecordSource.intake.value, 'intake');
     expect(WeightRecordSource.client.value, 'client');
     expect(WeightRecordSource.staff.value, 'staff');

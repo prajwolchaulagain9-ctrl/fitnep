@@ -51,6 +51,7 @@ abstract final class FitNepPermissions {
       'view_own_diet_plans',
       'discuss_diet_plans',
       'use_support_chat',
+      'manage_own_quick_replies',
     },
     FitNepRole.dietitian: {
       ...own,
@@ -68,6 +69,8 @@ abstract final class FitNepPermissions {
       'manage_exchange_lists',
       'manage_plan_templates',
       'discuss_diet_plans',
+      'use_support_chat',
+      'manage_own_quick_replies',
     },
     FitNepRole.admin: {
       ...own,
@@ -124,6 +127,7 @@ String? permissionForRoute(String path) {
       // The client's own chat page. Staff hold use_support_chat too, so this
       // stays client only; the server checks use_support_chat on each call.
       path == '/client/support-chat' ||
+      path == '/client/staff-support' ||
       path.startsWith('/client/explore/')) {
     return 'view_client_dashboard';
   }
@@ -146,6 +150,11 @@ String? permissionForRoute(String path) {
   if (path == '/dietitian/meal-library') return 'manage_meal_library';
   if (path == '/dietitian/exchange-lists') return 'manage_exchange_lists';
   if (path == '/dietitian/plan-templates') return 'manage_plan_templates';
+  if (path == '/dietitian/escalated-requests' ||
+      path.startsWith('/dietitian/escalation-audit/') ||
+      path.startsWith('/dietitian/chat/')) {
+    return 'view_dietitian_dashboard';
+  }
   if (path.startsWith('/dietitian/assigned-clients/')) {
     return 'view_assigned_client_records';
   }

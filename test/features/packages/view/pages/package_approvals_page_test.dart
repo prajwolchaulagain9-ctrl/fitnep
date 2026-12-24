@@ -244,190 +244,201 @@ Future<void> _tap(WidgetTester tester, String label) async {
 }
 
 void main() {
-  testWidgets('old payment notifications retain their receipt details', (
-    tester,
-  ) async {
-    await _open(
-      tester,
-      _Repository()..legacy = true,
-      role: FitNepRole.client,
-      initialLocation: '/payments/legacy-id',
-    );
-    expect(find.text('Legacy receipt'), findsOneWidget);
-    expect(find.text('Reference: legacy-id'), findsOneWidget);
-  });
-
-  testWidgets('checkout validates proof and submits without typed fields', (
-    tester,
-  ) async {
-    final repository = _Repository();
-    final picker = _Picker();
-    await _open(
-      tester,
-      repository,
-      role: FitNepRole.client,
-      initialLocation: '/client/checkout/membership-1',
-      picker: picker,
-    );
-    expect(find.byType(TextField), findsNothing);
-    expect(find.text('Test QR · non-payable'), findsOneWidget);
-    expect(find.byType(QrImageView), findsOneWidget);
-    expect(find.text('TEST-1'), findsOneWidget);
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Submit proof for review'),
-          )
-          .onPressed,
-      isNull,
-    );
-    await _tap(tester, 'Choose proof image');
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Choose a JPEG, PNG or WebP'), findsOneWidget);
-    picker.bytes = png;
-    await _tap(tester, 'Choose proof image');
-    await tester.pumpAndSettle();
-    await _tap(tester, 'Submit proof for review');
-    await _tap(tester, 'Submit proof for review');
-    expect(repository.submissions, 1);
-    repository.submission.complete();
-    await tester.pumpAndSettle();
-    expect(find.text('Payment details'), findsOneWidget);
-    expect(find.text('Pending'), findsOneWidget);
-    expect(find.text('Verify payment'), findsNothing);
-  });
-
-  testWidgets('returning from the gallery keeps the selected checkout proof', (
-    tester,
-  ) async {
-    final repository = _Repository();
-    final selection = Completer<XFile?>();
-    final recheck = Completer<String?>();
-    var sessionChecks = 0;
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await _open(
-      tester,
-      repository,
-      role: FitNepRole.client,
-      initialLocation: '/client/checkout/membership-1',
-      picker: _Picker()..selection = selection.future,
-      checkSession: () async =>
-          ++sessionChecks == 1 ? 'session-1' : recheck.future,
-    );
-
-    await _tap(tester, 'Choose proof image');
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump();
-    await tester.pump();
-    expect(sessionChecks, 2);
-    expect(find.text('Checkout'), findsOneWidget);
-
-    selection.complete(XFile.fromData(png, name: 'proof.png'));
-    await tester.pump();
-    expect(find.text('Change proof image'), findsOneWidget);
-
-    recheck.complete('session-1');
-    await tester.pumpAndSettle();
-    await _tap(tester, 'Submit proof for review');
-    expect(repository.submissions, 1);
-    repository.submission.complete();
-    await tester.pumpAndSettle();
-    expect(find.text('Payment details'), findsOneWidget);
-  });
-
-  testWidgets('a rejected session hides checkout during revalidation', (
-    tester,
-  ) async {
-    final recheck = Completer<String?>();
-    var sessionChecks = 0;
-    await _open(
-      tester,
-      _Repository(),
-      role: FitNepRole.client,
-      initialLocation: '/client/checkout/membership-1',
-      checkSession: () async =>
-          ++sessionChecks == 1 ? 'session-1' : recheck.future,
-    );
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(CheckoutPage)),
-    );
-
-    container.invalidate(hostedSessionReadyProvider, asReload: true);
-    await tester.pump();
-    await tester.pump();
-    expect(sessionChecks, 2);
-    expect(find.byType(CheckoutPage), findsNothing);
-
-    recheck.completeError(StateError('Session ended.'));
-    await tester.pumpAndSettle();
-    expect(find.byType(CheckoutPage), findsNothing);
-    expect(find.text('Try again'), findsOneWidget);
-  });
-
-  testWidgets('reviewer checks displayed proof before verifying once', (
-    tester,
-  ) async {
-    final repository = _Repository();
-    await _open(tester, repository, role: FitNepRole.staff);
-    expect(find.textContaining('Client A'), findsOneWidget);
-    expect(find.textContaining('TEST-1'), findsOneWidget);
-    await _openRecord(tester);
-    expect(find.text('Test QR · non-payable'), findsOneWidget);
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Verify payment'),
-          )
-          .onPressed,
-      isNull,
-    );
-
-    final proof = tester.widget<Image>(find.byType(Image));
-    final proofContext = tester.element(find.byType(Image));
-    await tester.runAsync(() async => precacheImage(proof.image, proofContext));
-    await tester.pumpAndSettle();
-    await _tap(
-      tester,
-      'I checked the QR, submitted proof and selected package.',
-    );
-    await _tap(tester, 'Verify payment');
-    await _tap(tester, 'Verify payment');
-    expect(repository.decisions, 1);
-    repository.decision.complete();
-    await tester.pumpAndSettle();
-    expect(find.text('Verified'), findsOneWidget);
-    expect(find.text('Reviewed by Reviewer A'), findsOneWidget);
-    expect(find.text('Log adjustment'), findsNothing);
-    GoRouter.of(tester.element(find.byType(PaymentDetailsPage))).pop();
-    await tester.pumpAndSettle();
-    expect(find.text('No payments are awaiting verification.'), findsOneWidget);
-  });
-
-  testWidgets('reject requires a reason and shows the saved decision', (
-    tester,
-  ) async {
-    final repository = _Repository()..decision.complete();
-    await _open(tester, repository);
-    await _openRecord(tester);
-    await _tap(tester, 'Reject payment');
-    await tester.pumpAndSettle();
-    await _tap(tester, 'Confirm rejection');
-    expect(find.text('Enter a reason.'), findsOneWidget);
-    expect(repository.decisions, 0);
-    await tester.enterText(
-      find.byType(TextFormField),
-      'Upload a clear screenshot.',
-    );
-    await _tap(tester, 'Confirm rejection');
-    await tester.pumpAndSettle();
-    expect(repository.rejectionReason, 'Upload a clear screenshot.');
-    expect(find.text('Rejected'), findsOneWidget);
-    expect(find.text(repository.rejectionReason!), findsOneWidget);
-  });
+  testWidgets(
+    "Given old payment notifications, when they show, then their receipt details stay",
+    (tester) async {
+      await _open(
+        tester,
+        _Repository()..legacy = true,
+        role: FitNepRole.client,
+        initialLocation: '/payments/legacy-id',
+      );
+      expect(find.text('Legacy receipt'), findsOneWidget);
+      expect(find.text('Reference: legacy-id'), findsOneWidget);
+    },
+  );
 
   testWidgets(
-    'administrator appends a logged adjustment to a verified payment',
+    "Given checkout proof, when it validates and submits, then it submits without typed fields",
+    (tester) async {
+      final repository = _Repository();
+      final picker = _Picker();
+      await _open(
+        tester,
+        repository,
+        role: FitNepRole.client,
+        initialLocation: '/client/checkout/membership-1',
+        picker: picker,
+      );
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Test QR · non-payable'), findsOneWidget);
+      expect(find.byType(QrImageView), findsOneWidget);
+      expect(find.text('TEST-1'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Submit proof for review'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await _tap(tester, 'Choose proof image');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Choose a JPEG, PNG or WebP'), findsOneWidget);
+      picker.bytes = png;
+      await _tap(tester, 'Choose proof image');
+      await tester.pumpAndSettle();
+      await _tap(tester, 'Submit proof for review');
+      await _tap(tester, 'Submit proof for review');
+      expect(repository.submissions, 1);
+      repository.submission.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Payment details'), findsOneWidget);
+      expect(find.text('Pending'), findsOneWidget);
+      expect(find.text('Verify payment'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    "Given checkout with selected proof, when the user returns from the gallery, then the selected proof stays",
+    (tester) async {
+      final repository = _Repository();
+      final selection = Completer<XFile?>();
+      final recheck = Completer<String?>();
+      var sessionChecks = 0;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await _open(
+        tester,
+        repository,
+        role: FitNepRole.client,
+        initialLocation: '/client/checkout/membership-1',
+        picker: _Picker()..selection = selection.future,
+        checkSession: () async =>
+            ++sessionChecks == 1 ? 'session-1' : recheck.future,
+      );
+
+      await _tap(tester, 'Choose proof image');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump();
+      expect(sessionChecks, 2);
+      expect(find.text('Checkout'), findsOneWidget);
+
+      selection.complete(XFile.fromData(png, name: 'proof.png'));
+      await tester.pump();
+      expect(find.text('Change proof image'), findsOneWidget);
+
+      recheck.complete('session-1');
+      await tester.pumpAndSettle();
+      await _tap(tester, 'Submit proof for review');
+      expect(repository.submissions, 1);
+      repository.submission.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Payment details'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given a rejected session during revalidation, when checkout renders, then checkout is hidden",
+    (tester) async {
+      final recheck = Completer<String?>();
+      var sessionChecks = 0;
+      await _open(
+        tester,
+        _Repository(),
+        role: FitNepRole.client,
+        initialLocation: '/client/checkout/membership-1',
+        checkSession: () async =>
+            ++sessionChecks == 1 ? 'session-1' : recheck.future,
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(CheckoutPage)),
+      );
+
+      container.invalidate(hostedSessionReadyProvider, asReload: true);
+      await tester.pump();
+      await tester.pump();
+      expect(sessionChecks, 2);
+      expect(find.byType(CheckoutPage), findsNothing);
+
+      recheck.completeError(StateError('Session ended.'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CheckoutPage), findsNothing);
+      expect(find.text('Try again'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given a reviewer checks displayed proof, when they verify it once, then verification runs once",
+    (tester) async {
+      final repository = _Repository();
+      await _open(tester, repository, role: FitNepRole.staff);
+      expect(find.textContaining('Client A'), findsOneWidget);
+      expect(find.textContaining('TEST-1'), findsOneWidget);
+      await _openRecord(tester);
+      expect(find.text('Test QR · non-payable'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Verify payment'),
+            )
+            .onPressed,
+        isNull,
+      );
+
+      final proof = tester.widget<Image>(find.byType(Image));
+      final proofContext = tester.element(find.byType(Image));
+      await tester.runAsync(
+        () async => precacheImage(proof.image, proofContext),
+      );
+      await tester.pumpAndSettle();
+      await _tap(
+        tester,
+        'I checked the QR, submitted proof and selected package.',
+      );
+      await _tap(tester, 'Verify payment');
+      await _tap(tester, 'Verify payment');
+      expect(repository.decisions, 1);
+      repository.decision.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Verified'), findsOneWidget);
+      expect(find.text('Reviewed by Reviewer A'), findsOneWidget);
+      expect(find.text('Log adjustment'), findsNothing);
+      GoRouter.of(tester.element(find.byType(PaymentDetailsPage))).pop();
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No payments are awaiting verification.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    "Given a reviewer rejects a payment, when they enter a reason, then the saved decision shows",
+    (tester) async {
+      final repository = _Repository()..decision.complete();
+      await _open(tester, repository);
+      await _openRecord(tester);
+      await _tap(tester, 'Reject payment');
+      await tester.pumpAndSettle();
+      await _tap(tester, 'Confirm rejection');
+      expect(find.text('Enter a reason.'), findsOneWidget);
+      expect(repository.decisions, 0);
+      await tester.enterText(
+        find.byType(TextFormField),
+        'Upload a clear screenshot.',
+      );
+      await _tap(tester, 'Confirm rejection');
+      await tester.pumpAndSettle();
+      expect(repository.rejectionReason, 'Upload a clear screenshot.');
+      expect(find.text('Rejected'), findsOneWidget);
+      expect(find.text(repository.rejectionReason!), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given a verified payment, when an administrator appends a logged adjustment, then the adjustment is added",
     (tester) async {
       final repository = _Repository()..status = PaymentStatus.verified;
       await _open(tester, repository, initialLocation: '/payments/payment-1');

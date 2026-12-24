@@ -13,46 +13,50 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('reloads consent when a withdrawal response is lost', (
-    tester,
-  ) async {
-    final repository = _LostResponseRepository();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          privacyPreferencesRepositoryProvider.overrideWithValue(repository),
-        ],
-        child: const MaterialApp(home: PrivacyPreferencesPage()),
-      ),
-    );
-    await tester.pumpAndSettle();
+  testWidgets(
+    "Given a withdrawal response is lost, when consent reloads, then the current consent is loaded again",
+    (tester) async {
+      final repository = _LostResponseRepository();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            privacyPreferencesRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: const MaterialApp(home: PrivacyPreferencesPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    final option = find.widgetWithText(SwitchListTile, 'Share progress photos');
-    final toggle = find.descendant(of: option, matching: find.byType(Switch));
-    // The list is built lazily; scroll the row into view before using it.
-    await tester.scrollUntilVisible(
-      option,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    expect(tester.widget<SwitchListTile>(option).value, isTrue);
-    await tester.tap(toggle.hitTestable());
-    await tester.pump();
-    await tester.pump();
-    expect(option, findsNothing);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      final option = find.widgetWithText(
+        SwitchListTile,
+        'Share progress photos',
+      );
+      final toggle = find.descendant(of: option, matching: find.byType(Switch));
+      // The list is built lazily; scroll the row into view before using it.
+      await tester.scrollUntilVisible(
+        option,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(option).value, isTrue);
+      await tester.tap(toggle.hitTestable());
+      await tester.pump();
+      await tester.pump();
+      expect(option, findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
-    repository.reload.complete(repository.saved);
-    await tester.pumpAndSettle();
-    // The reloaded list starts at the top again.
-    await tester.scrollUntilVisible(
-      option,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(tester.widget<SwitchListTile>(option).value, isFalse);
-  });
+      repository.reload.complete(repository.saved);
+      await tester.pumpAndSettle();
+      // The reloaded list starts at the top again.
+      await tester.scrollUntilVisible(
+        option,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(tester.widget<SwitchListTile>(option).value, isFalse);
+    },
+  );
 
   group('Support Chat consent (Phase C step 1)', () {
     Finder chatOption() =>
@@ -97,146 +101,163 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('is off by default, listed first, with the approved wording', (
-      tester,
-    ) async {
-      await pumpPage(tester);
-      expect(tester.widget<SwitchListTile>(chatOption()).value, isFalse);
-      expect(find.text(SupportChatConsentText.offDescription), findsOneWidget);
-      expect(find.text(SupportChatConsentText.onDescription), findsNothing);
-      expect(find.text(SupportChatConsentText.explanation), findsOneWidget);
-      // First switch on the page, above the existing sharing choices. The
-      // list is built lazily, so collect titles top to bottom while scrolling.
-      final titles = <String>[];
-      final scrollable = find.byType(Scrollable).first;
-      for (var step = 0; step < 20; step++) {
-        final visible =
-            tester
-                .widgetList<SwitchListTile>(find.byType(SwitchListTile))
-                .map(
-                  (tile) => (
-                    (tile.title as Text).data!,
-                    tester.getTopLeft(find.byWidget(tile)).dy,
-                  ),
-                )
-                .toList()
-              ..sort((a, b) => a.$2.compareTo(b.$2));
-        for (final (title, _) in visible) {
-          if (!titles.contains(title)) titles.add(title);
+    testWidgets(
+      "Given the Support Chat consent setting, when it loads, then it is off by default, listed first, and uses the approved wording",
+      (tester) async {
+        await pumpPage(tester);
+        expect(tester.widget<SwitchListTile>(chatOption()).value, isFalse);
+        expect(
+          find.text(SupportChatConsentText.offDescription),
+          findsOneWidget,
+        );
+        expect(find.text(SupportChatConsentText.onDescription), findsNothing);
+        expect(find.text(SupportChatConsentText.explanation), findsOneWidget);
+        // First switch on the page, above the existing sharing choices. The
+        // list is built lazily, so collect titles top to bottom while scrolling.
+        final titles = <String>[];
+        final scrollable = find.byType(Scrollable).first;
+        for (var step = 0; step < 20; step++) {
+          final visible =
+              tester
+                  .widgetList<SwitchListTile>(find.byType(SwitchListTile))
+                  .map(
+                    (tile) => (
+                      (tile.title as Text).data!,
+                      tester.getTopLeft(find.byWidget(tile)).dy,
+                    ),
+                  )
+                  .toList()
+                ..sort((a, b) => a.$2.compareTo(b.$2));
+          for (final (title, _) in visible) {
+            if (!titles.contains(title)) titles.add(title);
+          }
+          final position = tester.state<ScrollableState>(scrollable).position;
+          if (position.pixels >= position.maxScrollExtent) break;
+          await tester.drag(scrollable, const Offset(0, -150));
+          await tester.pumpAndSettle();
         }
-        final position = tester.state<ScrollableState>(scrollable).position;
-        if (position.pixels >= position.maxScrollExtent) break;
-        await tester.drag(scrollable, const Offset(0, -150));
-        await tester.pumpAndSettle();
-      }
-      expect(titles, [
-        'Share Support Chat',
-        'Share nutrition records',
-        'Share meal adherence',
-        'Share meal photos',
-        'Share progress photos',
-        'Share device activity',
-      ]);
-      // The withdrawal notes: the existing one, then the approved addition.
-      await tester.scrollUntilVisible(
-        find.text(SupportChatConsentText.withdrawal),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text(PrivacyPolicyText.withdrawal), findsOneWidget);
-      expect(find.text(SupportChatConsentText.withdrawal), findsOneWidget);
-    });
-
-    testWidgets('turning it on sends only share_support_chat, with no dialog', (
-      tester,
-    ) async {
-      final repository = await pumpPage(
-        tester,
-        initial: const PrivacyPreferences(
-          shareMealPhotos: true,
-          shareNutritionRecords: true,
-        ),
-      );
-      await tapChatSwitch(tester);
-      expect(
-        find.byKey(const ValueKey('support_chat_turn_off_dialog')),
-        findsNothing,
-      );
-      expect(repository.calls, [(PrivacySharingCategory.supportChat, true)]);
-      expect(tester.widget<SwitchListTile>(chatOption()).value, isTrue);
-      expect(find.text(SupportChatConsentText.onDescription), findsOneWidget);
-      // The other choices are unchanged.
-      expect(
-        repository.saved,
-        const PrivacyPreferences(
-          shareMealPhotos: true,
-          shareNutritionRecords: true,
-          shareSupportChat: true,
-        ),
-      );
-      expect(
-        tester
-            .widget<SwitchListTile>(
-              find.widgetWithText(SwitchListTile, 'Share meal photos'),
-            )
-            .value,
-        isTrue,
-      );
-    });
-
-    testWidgets('turning it off asks first; Keep on changes nothing', (
-      tester,
-    ) async {
-      final repository = await pumpPage(
-        tester,
-        initial: const PrivacyPreferences(shareSupportChat: true),
-      );
-      await tapChatSwitch(tester);
-      final dialog = find.byKey(const ValueKey('support_chat_turn_off_dialog'));
-      expect(dialog, findsOneWidget);
-      expect(
-        find.descendant(
-          of: dialog,
-          matching: find.text(SupportChatConsentText.turnOffTitle),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: dialog,
-          matching: find.text(SupportChatConsentText.turnOffMessage),
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('Keep on'), findsOneWidget);
-      expect(find.text('Turn off'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('support_chat_keep_on')));
-      await tester.pumpAndSettle();
-      expect(dialog, findsNothing);
-      expect(repository.calls, isEmpty);
-      expect(tester.widget<SwitchListTile>(chatOption()).value, isTrue);
-    });
-
-    testWidgets('Turn off sends one change and keeps the rest', (tester) async {
-      final repository = await pumpPage(
-        tester,
-        initial: const PrivacyPreferences(
-          shareSupportChat: true,
-          shareMealPhotos: true,
-        ),
-      );
-      await tapChatSwitch(tester);
-      await tester.tap(find.byKey(const ValueKey('support_chat_turn_off')));
-      await tester.pumpAndSettle();
-      expect(repository.calls, [(PrivacySharingCategory.supportChat, false)]);
-      expect(repository.saved, const PrivacyPreferences(shareMealPhotos: true));
-      expect(tester.widget<SwitchListTile>(chatOption()).value, isFalse);
-      expect(find.text(SupportChatConsentText.offDescription), findsOneWidget);
-    });
+        expect(titles, [
+          'Share Support Chat',
+          'Share nutrition records',
+          'Share meal adherence',
+          'Share meal photos',
+          'Share progress photos',
+          'Share device activity',
+        ]);
+        // The withdrawal notes: the existing one, then the approved addition.
+        await tester.scrollUntilVisible(
+          find.text(SupportChatConsentText.withdrawal),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text(PrivacyPolicyText.withdrawal), findsOneWidget);
+        expect(find.text(SupportChatConsentText.withdrawal), findsOneWidget);
+      },
+    );
 
     testWidgets(
-      'tapping outside the dialog dismisses it without changing consent',
+      "Given Support Chat consent is off, when the user turns it on, then only share_support_chat is sent and no dialog appears",
+      (tester) async {
+        final repository = await pumpPage(
+          tester,
+          initial: const PrivacyPreferences(
+            shareMealPhotos: true,
+            shareNutritionRecords: true,
+          ),
+        );
+        await tapChatSwitch(tester);
+        expect(
+          find.byKey(const ValueKey('support_chat_turn_off_dialog')),
+          findsNothing,
+        );
+        expect(repository.calls, [(PrivacySharingCategory.supportChat, true)]);
+        expect(tester.widget<SwitchListTile>(chatOption()).value, isTrue);
+        expect(find.text(SupportChatConsentText.onDescription), findsOneWidget);
+        // The other choices are unchanged.
+        expect(
+          repository.saved,
+          const PrivacyPreferences(
+            shareMealPhotos: true,
+            shareNutritionRecords: true,
+            shareSupportChat: true,
+          ),
+        );
+        expect(
+          tester
+              .widget<SwitchListTile>(
+                find.widgetWithText(SwitchListTile, 'Share meal photos'),
+              )
+              .value,
+          isTrue,
+        );
+      },
+    );
+
+    testWidgets(
+      "Given Support Chat consent is on, when the user turns it off, then a confirmation asks first and Keep on changes nothing",
+      (tester) async {
+        final repository = await pumpPage(
+          tester,
+          initial: const PrivacyPreferences(shareSupportChat: true),
+        );
+        await tapChatSwitch(tester);
+        final dialog = find.byKey(
+          const ValueKey('support_chat_turn_off_dialog'),
+        );
+        expect(dialog, findsOneWidget);
+        expect(
+          find.descendant(
+            of: dialog,
+            matching: find.text(SupportChatConsentText.turnOffTitle),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: dialog,
+            matching: find.text(SupportChatConsentText.turnOffMessage),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Keep on'), findsOneWidget);
+        expect(find.text('Turn off'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('support_chat_keep_on')));
+        await tester.pumpAndSettle();
+        expect(dialog, findsNothing);
+        expect(repository.calls, isEmpty);
+        expect(tester.widget<SwitchListTile>(chatOption()).value, isTrue);
+      },
+    );
+
+    testWidgets(
+      "Given the turn-off confirmation, when the user chooses Turn off, then one change is sent and the rest are kept",
+      (tester) async {
+        final repository = await pumpPage(
+          tester,
+          initial: const PrivacyPreferences(
+            shareSupportChat: true,
+            shareMealPhotos: true,
+          ),
+        );
+        await tapChatSwitch(tester);
+        await tester.tap(find.byKey(const ValueKey('support_chat_turn_off')));
+        await tester.pumpAndSettle();
+        expect(repository.calls, [(PrivacySharingCategory.supportChat, false)]);
+        expect(
+          repository.saved,
+          const PrivacyPreferences(shareMealPhotos: true),
+        );
+        expect(tester.widget<SwitchListTile>(chatOption()).value, isFalse);
+        expect(
+          find.text(SupportChatConsentText.offDescription),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      "Given the turn-off confirmation, when the user taps outside it, then the dialog closes without changing consent",
       (tester) async {
         final repository = await pumpPage(
           tester,
@@ -278,55 +299,56 @@ void main() {
     );
 
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('fits 320 px at 2x text in ${mode.name} mode', (
-        tester,
-      ) async {
-        tester.view.physicalSize = const Size(320, 900);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        await pumpPage(
-          tester,
-          initial: const PrivacyPreferences(shareSupportChat: true),
-          mode: mode,
-          textScale: 2,
-        );
-        expect(tester.takeException(), isNull);
-        // At 2x text the header fills the screen; scroll to the card first.
-        await tester.scrollUntilVisible(
-          chatOption(),
-          100,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(tester.takeException(), isNull);
-        expect(
-          Theme.of(tester.element(chatOption())).brightness,
-          mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
-        );
-        for (final text in [
-          SupportChatConsentText.onDescription,
-          SupportChatConsentText.explanation,
-          SupportChatConsentText.withdrawal,
-        ]) {
+      testWidgets(
+        "Given the privacy preferences page at 320 px and 2x text in ${mode.name} mode, when it opens, then it fits the screen",
+        (tester) async {
+          tester.view.physicalSize = const Size(320, 900);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          await pumpPage(
+            tester,
+            initial: const PrivacyPreferences(shareSupportChat: true),
+            mode: mode,
+            textScale: 2,
+          );
+          expect(tester.takeException(), isNull);
+          // At 2x text the header fills the screen; scroll to the card first.
           await tester.scrollUntilVisible(
-            find.text(text),
+            chatOption(),
             100,
             scrollable: find.byType(Scrollable).first,
           );
           expect(tester.takeException(), isNull);
-        }
-        // The confirmation dialog fits too.
-        await tester.scrollUntilVisible(
-          chatToggle(),
-          -100,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tapChatSwitch(tester);
-        expect(tester.takeException(), isNull);
-        expect(
-          find.text(SupportChatConsentText.turnOffMessage),
-          findsOneWidget,
-        );
-      });
+          expect(
+            Theme.of(tester.element(chatOption())).brightness,
+            mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+          );
+          for (final text in [
+            SupportChatConsentText.onDescription,
+            SupportChatConsentText.explanation,
+            SupportChatConsentText.withdrawal,
+          ]) {
+            await tester.scrollUntilVisible(
+              find.text(text),
+              100,
+              scrollable: find.byType(Scrollable).first,
+            );
+            expect(tester.takeException(), isNull);
+          }
+          // The confirmation dialog fits too.
+          await tester.scrollUntilVisible(
+            chatToggle(),
+            -100,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tapChatSwitch(tester);
+          expect(tester.takeException(), isNull);
+          expect(
+            find.text(SupportChatConsentText.turnOffMessage),
+            findsOneWidget,
+          );
+        },
+      );
     }
   });
 }

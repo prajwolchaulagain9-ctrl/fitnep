@@ -35,32 +35,33 @@ void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('opens uploaded meal photos and a protected preview ($mode)', (
-      tester,
-    ) async {
-      final repository = _Photos();
-      await _open(tester, repository, mode);
+    testWidgets(
+      "Given uploaded meal photos in $mode, when the page opens, then the photos open with a protected preview",
+      (tester) async {
+        final repository = _Photos();
+        await _open(tester, repository, mode);
 
-      await _tap(tester, find.text('Uploaded meal photos'));
-      expect(find.text('Meal 2'), findsOneWidget);
-      expect(find.textContaining('Scheduled '), findsOneWidget);
-      expect(repository.previewRequests, isEmpty);
-      expect(repository.listRequests, [(_uid, null, _uid)]);
+        await _tap(tester, find.text('Uploaded meal photos'));
+        expect(find.text('Meal 2'), findsOneWidget);
+        expect(find.textContaining('Scheduled '), findsOneWidget);
+        expect(repository.previewRequests, isEmpty);
+        expect(repository.listRequests, [(_uid, null, _uid)]);
 
-      await _tap(tester, find.text('Meal 2'));
-      expect(repository.previewRequests, [(_uid, 'photo-1', _uid)]);
-      expect(find.bySemanticsLabel('Uploaded meal photo'), findsOneWidget);
-      expect(find.byType(InteractiveViewer), findsOneWidget);
+        await _tap(tester, find.text('Meal 2'));
+        expect(repository.previewRequests, [(_uid, 'photo-1', _uid)]);
+        expect(find.bySemanticsLabel('Uploaded meal photo'), findsOneWidget);
+        expect(find.byType(InteractiveViewer), findsOneWidget);
 
-      await _tap(tester, find.byTooltip('Back'));
-      expect(find.text('Meal 2'), findsOneWidget);
-      expect(find.bySemanticsLabel('Uploaded meal photo'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
+        await _tap(tester, find.byTooltip('Back'));
+        expect(find.text('Meal 2'), findsOneWidget);
+        expect(find.bySemanticsLabel('Uploaded meal photo'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets(
-    'retries failed pages and previews without losing loaded photos',
+    "Given meal photos are loaded, when a page or preview fails, then it retries without losing loaded photos",
     (tester) async {
       final repository = _Photos()
         ..failNextPage = true
@@ -97,218 +98,231 @@ void main() {
     },
   );
 
-  testWidgets('a direct preview route requires the client permission', (
-    tester,
-  ) async {
-    final repository = _Photos();
-    await _open(
-      tester,
-      repository,
-      ThemeMode.dark,
-      path: AppRoutes.clientMealPhotoPreview('photo-1'),
-      role: FitNepRole.staff,
-    );
-    expect(find.text('Access denied'), findsOneWidget);
-    expect(repository.listRequests, isEmpty);
-    expect(repository.previewRequests, isEmpty);
-  });
-
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('dietitians can show and hide all record categories ($mode)', (
-      tester,
-    ) async {
+  testWidgets(
+    "Given a client without permission, when a direct preview route opens, then it requires the client permission",
+    (tester) async {
       final repository = _Photos();
       await _open(
         tester,
         repository,
-        mode,
-        path: _assignedRecords,
-        role: FitNepRole.dietitian,
-        viewerId: 'dietitian-1',
+        ThemeMode.dark,
+        path: AppRoutes.clientMealPhotoPreview('photo-1'),
+        role: FitNepRole.staff,
       );
-      final toggle = find.byTooltip('Show records');
-      final category = find.byType(DropdownButtonFormField<String>);
-      expect(toggle.hitTestable(), findsOneWidget);
-      expect(category, findsNothing);
-      await _tap(tester, toggle);
-      expect(category.hitTestable(), findsOneWidget);
-      await _tap(tester, category);
-      for (final other in [
-        'Nutrition records',
-        'Progress photos',
-        'Device activity',
-        'Measurement history',
-      ]) {
-        expect(find.text(other), findsWidgets);
-      }
-      expect(find.text('Meal photos'), findsNothing);
-      await _tap(tester, find.text('Progress photos').last);
-      final history = find.text('View photo history');
-      expect(history.hitTestable(), findsOneWidget);
-      await _tap(tester, find.byTooltip('Hide records'));
-      expect(category, findsNothing);
-      expect(history, findsNothing);
-      await _tap(tester, toggle);
-      expect(history.hitTestable(), findsOneWidget);
-      expect(find.byType(MealPhotoHistorySection), findsNothing);
+      expect(find.text('Access denied'), findsOneWidget);
       expect(repository.listRequests, isEmpty);
-      expect(tester.takeException(), isNull);
-    });
-  }
-
-  testWidgets('admins viewing client plans are not shown meal photos', (
-    tester,
-  ) async {
-    final repository = _Photos();
-    await _open(
-      tester,
-      repository,
-      ThemeMode.dark,
-      path: '/admin/clients/$_uid/plans',
-      role: FitNepRole.admin,
-      viewerId: 'admin-1',
-    );
-    expect(find.text('Meal photos'), findsNothing);
-    expect(find.byType(MealPhotoHistorySection), findsNothing);
-    expect(repository.listRequests, isEmpty);
-    expect(tester.takeException(), isNull);
-  });
+      expect(repository.previewRequests, isEmpty);
+    },
+  );
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('staff view an assigned client’s photos only with sharing '
-        '($mode)', (tester) async {
-      const role = FitNepRole.staff;
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      final repository = _Photos()..sharingEnabled = false;
-      final viewer = '${role.name}-1';
-      await _open(
-        tester,
-        repository,
-        mode,
-        path: _assignedRecords,
-        role: role,
-        viewerId: viewer,
-      );
-
-      final category = find.byType(DropdownButtonFormField<String>);
-      await tester.scrollUntilVisible(category, 160);
-      await _tap(tester, category);
-      expect(find.text('Progress photos'), findsNothing);
-      expect(find.text('Measurement history'), findsNothing);
-      await _tap(tester, find.text('Meal photos').last);
-      final history = find.byType(MealPhotoHistorySection);
-      final sharingMessage = find.textContaining('Share meal photos enabled');
-      await tester.scrollUntilVisible(
-        sharingMessage,
-        140,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(repository.listRequests, [(_uid, null, viewer)]);
-      expect(sharingMessage, findsOneWidget);
-      expect(find.text('Meal 2'), findsNothing);
-
-      repository.sharingEnabled = true;
-      await _tap(
-        tester,
-        find.descendant(of: history, matching: find.text('Try again')),
-      );
-      expect(repository.previewRequests, isEmpty);
-      await _tap(tester, find.text('Meal 2'));
-      expect(repository.previewRequests, [(_uid, 'photo-1', viewer)]);
-      expect(find.bySemanticsLabel('Uploaded meal photo'), findsOneWidget);
-
-      repository.sharingEnabled = false;
-      await tester.pump(const Duration(seconds: 30));
-      await tester.pumpAndSettle();
-      expect(repository.detailRequests, [(_uid, 'photo-1', viewer)]);
-      expect(repository.previewRequests, hasLength(1));
-      expect(find.bySemanticsLabel('Uploaded meal photo'), findsNothing);
-      expect(sharingMessage, findsOneWidget);
-
-      await _tap(tester, find.byTooltip('Back'));
-      await tester.scrollUntilVisible(
-        sharingMessage,
-        140,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Meal 2'), findsNothing);
-      expect(sharingMessage, findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-  }
-
-  testWidgets('staff photo history is newest first, hides on revocation and '
-      'returns no stale list', (tester) async {
-    final repository = _Photos()..oldestFirst = true;
-    await _open(
-      tester,
-      repository,
-      ThemeMode.light,
-      path: AppRoutes.staffClientMealPhotos(_uid),
-      role: FitNepRole.staff,
-      viewerId: 'staff-1',
-    );
-    expect(repository.listRequests, [(_uid, null, 'staff-1')]);
-    expect(find.textContaining('a newer one may be missing'), findsOneWidget);
-    expect(find.text('Meal 2'), findsNothing);
-    await _tap(tester, find.text('Load more photos'));
-    expect(find.textContaining('a newer one may be missing'), findsNothing);
-    expect(
-      tester.getTopLeft(find.text('Meal 2')).dy,
-      lessThan(tester.getTopLeft(find.text('Meal photo')).dy),
-    );
-
-    // Consent is withdrawn while the app is in the background.
-    repository.sharingEnabled = false;
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpAndSettle();
-    expect(find.text('Meal 2'), findsNothing);
-    expect(find.textContaining('Share meal photos enabled'), findsOneWidget);
-    expect(repository.previewRequests, isEmpty);
-  });
-
-  for (final role in [FitNepRole.dietitian, FitNepRole.admin]) {
-    testWidgets('a ${role.name} cannot open the staff photo or chat pages', (
-      tester,
-    ) async {
-      for (final path in [
-        AppRoutes.staffMealPhotos,
-        AppRoutes.staffClientMealPhotos(_uid),
-        AppRoutes.staffClientChat(_uid),
-      ]) {
+    testWidgets(
+      "Given a dietitian in $mode, when they show or hide record categories, then all categories follow the choice",
+      (tester) async {
         final repository = _Photos();
         await _open(
           tester,
           repository,
-          ThemeMode.light,
-          path: path,
-          role: role,
-          viewerId: '${role.name}-1',
+          mode,
+          path: _assignedRecords,
+          role: FitNepRole.dietitian,
+          viewerId: 'dietitian-1',
         );
-        expect(find.text('Access denied'), findsOneWidget, reason: path);
+        final toggle = find.byTooltip('Show records');
+        final category = find.byType(DropdownButtonFormField<String>);
+        expect(toggle.hitTestable(), findsOneWidget);
+        expect(category, findsNothing);
+        await _tap(tester, toggle);
+        expect(category.hitTestable(), findsOneWidget);
+        await _tap(tester, category);
+        for (final other in [
+          'Nutrition records',
+          'Progress photos',
+          'Device activity',
+          'Measurement history',
+        ]) {
+          expect(find.text(other), findsWidgets);
+        }
+        expect(find.text('Meal photos'), findsNothing);
+        await _tap(tester, find.text('Progress photos').last);
+        final history = find.text('View photo history');
+        expect(history.hitTestable(), findsOneWidget);
+        await _tap(tester, find.byTooltip('Hide records'));
+        expect(category, findsNothing);
+        expect(history, findsNothing);
+        await _tap(tester, toggle);
+        expect(history.hitTestable(), findsOneWidget);
+        expect(find.byType(MealPhotoHistorySection), findsNothing);
         expect(repository.listRequests, isEmpty);
-        await tester.pumpWidget(const SizedBox());
-      }
-    });
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
-  testWidgets('an unassigned staff member cannot open a direct photo link', (
-    tester,
-  ) async {
-    final repository = _Photos()..assigned = false;
-    await _open(
-      tester,
-      repository,
-      ThemeMode.dark,
-      path: '$_assignedRecords/meal-photos/photo-1',
-      role: FitNepRole.staff,
-      viewerId: 'unassigned-staff',
+  testWidgets(
+    "Given an admin viewing client plans, when the plan opens, then meal photos are not shown",
+    (tester) async {
+      final repository = _Photos();
+      await _open(
+        tester,
+        repository,
+        ThemeMode.dark,
+        path: '/admin/clients/$_uid/plans',
+        role: FitNepRole.admin,
+        viewerId: 'admin-1',
+      );
+      expect(find.text('Meal photos'), findsNothing);
+      expect(find.byType(MealPhotoHistorySection), findsNothing);
+      expect(repository.listRequests, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets(
+      "Given staff in $mode viewing an assigned client's photos, when sharing is on, then the photos show only with sharing",
+      (tester) async {
+        const role = FitNepRole.staff;
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        final repository = _Photos()..sharingEnabled = false;
+        final viewer = '${role.name}-1';
+        await _open(
+          tester,
+          repository,
+          mode,
+          path: _assignedRecords,
+          role: role,
+          viewerId: viewer,
+        );
+
+        final category = find.byType(DropdownButtonFormField<String>);
+        await tester.scrollUntilVisible(category, 160);
+        await _tap(tester, category);
+        expect(find.text('Progress photos'), findsNothing);
+        expect(find.text('Measurement history'), findsNothing);
+        await _tap(tester, find.text('Meal photos').last);
+        final history = find.byType(MealPhotoHistorySection);
+        final sharingMessage = find.textContaining('Share meal photos enabled');
+        await tester.scrollUntilVisible(
+          sharingMessage,
+          140,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(repository.listRequests, [(_uid, null, viewer)]);
+        expect(sharingMessage, findsOneWidget);
+        expect(find.text('Meal 2'), findsNothing);
+
+        repository.sharingEnabled = true;
+        await _tap(
+          tester,
+          find.descendant(of: history, matching: find.text('Try again')),
+        );
+        expect(repository.previewRequests, isEmpty);
+        await _tap(tester, find.text('Meal 2'));
+        expect(repository.previewRequests, [(_uid, 'photo-1', viewer)]);
+        expect(find.bySemanticsLabel('Uploaded meal photo'), findsOneWidget);
+
+        repository.sharingEnabled = false;
+        await tester.pump(const Duration(seconds: 30));
+        await tester.pumpAndSettle();
+        expect(repository.detailRequests, [(_uid, 'photo-1', viewer)]);
+        expect(repository.previewRequests, hasLength(1));
+        expect(find.bySemanticsLabel('Uploaded meal photo'), findsNothing);
+        expect(sharingMessage, findsOneWidget);
+
+        await _tap(tester, find.byTooltip('Back'));
+        await tester.scrollUntilVisible(
+          sharingMessage,
+          140,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Meal 2'), findsNothing);
+        expect(sharingMessage, findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
     );
-    expect(repository.previewRequests, [(_uid, 'photo-1', 'unassigned-staff')]);
-    expect(find.bySemanticsLabel('Uploaded meal photo'), findsNothing);
-    expect(find.textContaining('assigned care team'), findsOneWidget);
-  });
+  }
+
+  testWidgets(
+    "Given staff photo history, when it loads, then it is newest first, hides on revocation, and returns no stale list",
+    (tester) async {
+      final repository = _Photos()..oldestFirst = true;
+      await _open(
+        tester,
+        repository,
+        ThemeMode.light,
+        path: AppRoutes.staffClientMealPhotos(_uid),
+        role: FitNepRole.staff,
+        viewerId: 'staff-1',
+      );
+      expect(repository.listRequests, [(_uid, null, 'staff-1')]);
+      expect(find.textContaining('a newer one may be missing'), findsOneWidget);
+      expect(find.text('Meal 2'), findsNothing);
+      await _tap(tester, find.text('Load more photos'));
+      expect(find.textContaining('a newer one may be missing'), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('Meal 2')).dy,
+        lessThan(tester.getTopLeft(find.text('Meal photo')).dy),
+      );
+
+      // Consent is withdrawn while the app is in the background.
+      repository.sharingEnabled = false;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('Meal 2'), findsNothing);
+      expect(find.textContaining('Share meal photos enabled'), findsOneWidget);
+      expect(repository.previewRequests, isEmpty);
+    },
+  );
+
+  for (final role in [FitNepRole.dietitian, FitNepRole.admin]) {
+    testWidgets(
+      "Given the ${role.name} role, when it tries to open staff photo or chat pages, then it cannot open them",
+      (tester) async {
+        for (final path in [
+          AppRoutes.staffMealPhotos,
+          AppRoutes.staffClientMealPhotos(_uid),
+          AppRoutes.staffClientChat(_uid),
+        ]) {
+          final repository = _Photos();
+          await _open(
+            tester,
+            repository,
+            ThemeMode.light,
+            path: path,
+            role: role,
+            viewerId: '${role.name}-1',
+          );
+          expect(find.text('Access denied'), findsOneWidget, reason: path);
+          expect(repository.listRequests, isEmpty);
+          await tester.pumpWidget(const SizedBox());
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    "Given an unassigned staff member, when they open a direct photo link, then they cannot open it",
+    (tester) async {
+      final repository = _Photos()..assigned = false;
+      await _open(
+        tester,
+        repository,
+        ThemeMode.dark,
+        path: '$_assignedRecords/meal-photos/photo-1',
+        role: FitNepRole.staff,
+        viewerId: 'unassigned-staff',
+      );
+      expect(repository.previewRequests, [
+        (_uid, 'photo-1', 'unassigned-staff'),
+      ]);
+      expect(find.bySemanticsLabel('Uploaded meal photo'), findsNothing);
+      expect(find.textContaining('assigned care team'), findsOneWidget);
+    },
+  );
 }
 
 Future<void> _open(

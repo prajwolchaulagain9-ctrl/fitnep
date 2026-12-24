@@ -35,9 +35,11 @@ class _WellnessPainter extends CustomPainter {
     canvas.scale(size.width / 160, size.height / 160);
     final ink = const Color(0xFF25343A);
     final orange = const Color(0xFFFF923F);
-    final green = const Color(0xFF79A987);
+    const leaf = Color(0xFF79A987);
+    final dark = colors.brightness == Brightness.dark;
+    final green = dark ? Color.lerp(leaf, colors.onSurfaceVariant, .65)! : leaf;
     final backdrop = Color.alphaBlend(
-      colors.primary.withValues(alpha: .10),
+      colors.primary.withValues(alpha: dark ? .07 : .10),
       colors.primaryContainer,
     );
     void oval(Rect rect, Color color) =>

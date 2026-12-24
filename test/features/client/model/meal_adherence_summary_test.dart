@@ -46,7 +46,7 @@ MealAdherenceReport _parse(Map<String, dynamic> json) =>
     MealAdherenceReport.fromJson(json, from: '2026-12-16', to: '2026-12-18');
 
 void main() {
-  test('reads the server counts and percentages without changing them', () {
+  test("Given a meal adherence response, when the summary is parsed, then server counts and percentages are kept unchanged", () {
     final report = _parse(
       _report([
         _day('2026-12-16', logged: 2, skipped: 1, notRecorded: 0, percent: 67),
@@ -89,7 +89,7 @@ void main() {
     expect(() => report.days.add(report.days.first), throwsUnsupportedError);
   });
 
-  test('keeps a null percentage for today when nothing is due', () {
+  test("Given nothing is due today, when the adherence summary is parsed, then today keeps a null percentage", () {
     final today = _parse(
       _report([
         _none('2026-12-16'),
@@ -109,7 +109,7 @@ void main() {
     expect(today.upcoming, 3);
   });
 
-  test('a range with no plan at all has no plan days', () {
+  test("Given a range with no plan, when the adherence summary is parsed, then it has no plan days", () {
     final report = _parse(
       _report([
         _none('2026-12-16'),
@@ -121,7 +121,7 @@ void main() {
     expect(report.todayEntry!.hasPlan, isFalse);
   });
 
-  test('refuses responses that break the contract', () {
+  test("Given a response that breaks the contract, when the adherence summary is parsed, then it is refused", () {
     final valid = [
       _day('2026-12-16'),
       _none('2026-12-17'),
@@ -174,7 +174,7 @@ void main() {
     }
   });
 
-  test('asks for the last seven Nepal days, today included', () {
+  test("Given the adherence summary, when it asks for a range, then it requests the last seven Nepal days, today included", () {
     // 10:00 in Nepal on Dec 18.
     expect(mealAdherenceRange(DateTime.parse('2026-12-18T04:15:00Z')), (
       from: '2026-12-12',

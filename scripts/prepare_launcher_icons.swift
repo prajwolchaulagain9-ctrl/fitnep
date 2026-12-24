@@ -9,8 +9,8 @@ enum IconError: Error {
 }
 
 let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
-let pine = CGColor(colorSpace: colorSpace, components: [38.0 / 255, 59.0 / 255, 49.0 / 255, 1])!
-let mint = (red: 171, green: 230, blue: 194)
+let graphite = CGColor(colorSpace: colorSpace, components: [52.0 / 255, 59.0 / 255, 54.0 / 255, 1])!
+let sage = (red: 215, green: 226, blue: 217)
 
 let linen = CGColor(colorSpace: colorSpace, components: [231.0 / 255, 235.0 / 255, 215.0 / 255, 1])!
 let olive = (red: 59, green: 76, blue: 45)
@@ -49,7 +49,7 @@ func launcherMark(ink: (red: Int, green: Int, blue: Int)) throws -> CGImage {
 }
 
 func writeIcon(_ mark: CGImage, to path: String, size: Int, fill: CGFloat,
-               background: CGColor = pine, opaque: Bool = true, cornerRadius: CGFloat = 0) throws {
+               background: CGColor = graphite, opaque: Bool = true, cornerRadius: CGFloat = 0) throws {
     let alpha = opaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast
     guard let canvas = CGContext(
         data: nil, width: size, height: size, bitsPerComponent: 8,
@@ -93,7 +93,7 @@ struct AppIconCatalog: Decodable {
     let images: [Entry]
 }
 
-let darkMark = try launcherMark(ink: mint)
+let darkMark = try launcherMark(ink: sage)
 let lightMark = try launcherMark(ink: olive)
 let android = "android/app/src/main/res"
 let ios = "ios/Runner/Assets.xcassets/AppIcon.appiconset"
@@ -115,7 +115,7 @@ for icon in Set(catalog.images) {
           let scale = Double((icon.scale ?? "1x").dropLast()) else { throw IconError.invalidAssetSize(icon.size) }
     let dark = icon.filename == "Icon-App-Dark.png"
     try writeIcon(dark ? darkMark : lightMark, to: "\(ios)/\(icon.filename)",
-                  size: Int((points * scale).rounded()), fill: 0.73, background: dark ? pine : linen)
+                  size: Int((points * scale).rounded()), fill: 0.73, background: dark ? graphite : linen)
 }
 let appleAssets = "ios/Runner/Assets.xcassets"
 try writeIcon(darkMark, to: "\(appleAssets)/AppIcon-Dark.appiconset/Icon.png", size: 1024, fill: 0.73)
