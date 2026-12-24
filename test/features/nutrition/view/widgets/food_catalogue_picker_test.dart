@@ -16,6 +16,7 @@ class _CatalogueApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async => {
     'foods': [
       {
@@ -77,48 +78,54 @@ Future<void> _openPicker(WidgetTester tester, {bool? hideNutrition}) async {
 }
 
 void main() {
-  testWidgets('shows catalogue nutrition by default, as before', (
-    tester,
-  ) async {
-    await _openPicker(tester);
-    expect(find.text('Test roasted peanuts'), findsOneWidget);
-    expect(find.text('Per 100 g'), findsOneWidget);
-    expect(find.text('570 kcal'), findsOneWidget);
-    expect(find.text('26.2 g protein'), findsOneWidget);
-    expect(find.text('26.7 g carbs'), findsOneWidget);
-    expect(find.text('39.8 g fat'), findsOneWidget);
-    expect(find.text('Per 30 g'), findsOneWidget);
-    expect(find.text('110 kcal'), findsOneWidget);
-    expect(find.text('Custom'), findsOneWidget);
-    expect(find.text('Allergens: peanut'), findsOneWidget);
-    expect(find.textContaining('Measured in'), findsNothing);
-  });
+  testWidgets(
+    "Given the food catalogue picker, when it opens, then catalogue nutrition shows by default, as before",
+    (tester) async {
+      await _openPicker(tester);
+      expect(find.text('Test roasted peanuts'), findsOneWidget);
+      expect(find.text('Per 100 g'), findsOneWidget);
+      expect(find.text('570 kcal'), findsOneWidget);
+      expect(find.text('26.2 g protein'), findsOneWidget);
+      expect(find.text('26.7 g carbs'), findsOneWidget);
+      expect(find.text('39.8 g fat'), findsOneWidget);
+      expect(find.text('Per 30 g'), findsOneWidget);
+      expect(find.text('110 kcal'), findsOneWidget);
+      expect(find.text('Custom'), findsOneWidget);
+      expect(find.text('Allergens: peanut'), findsOneWidget);
+      expect(find.textContaining('Measured in'), findsNothing);
+    },
+  );
 
-  testWidgets('an explicit false matches the default', (tester) async {
-    await _openPicker(tester, hideNutrition: false);
-    expect(find.text('570 kcal'), findsOneWidget);
-    expect(find.text('Per 100 g'), findsOneWidget);
-  });
+  testWidgets(
+    "Given an explicit false value, when the picker opens, then it matches the default",
+    (tester) async {
+      await _openPicker(tester, hideNutrition: false);
+      expect(find.text('570 kcal'), findsOneWidget);
+      expect(find.text('Per 100 g'), findsOneWidget);
+    },
+  );
 
-  testWidgets('hides calories and macros but keeps name, unit, Custom and '
-      'allergens when hideNutrition is on', (tester) async {
-    await _openPicker(tester, hideNutrition: true);
-    expect(find.text('Test roasted peanuts'), findsOneWidget);
-    expect(find.text('Test millet flakes'), findsOneWidget);
-    expect(find.text('Measured in g'), findsNWidgets(2));
-    expect(find.text('Custom'), findsOneWidget);
-    expect(find.text('Allergens: peanut'), findsOneWidget);
-    for (final hidden in [
-      'kcal',
-      'protein',
-      'carbs',
-      ' fat',
-      'Calories',
-      'Per ',
-    ]) {
-      expect(find.textContaining(hidden), findsNothing, reason: hidden);
-    }
-    // The custom-food entry stays available.
-    expect(find.byTooltip('Add a custom food'), findsOneWidget);
-  });
+  testWidgets(
+    "Given hideNutrition is on, when the picker shows, then calories and macros are hidden but name, unit, Custom, and allergens stay",
+    (tester) async {
+      await _openPicker(tester, hideNutrition: true);
+      expect(find.text('Test roasted peanuts'), findsOneWidget);
+      expect(find.text('Test millet flakes'), findsOneWidget);
+      expect(find.text('Measured in g'), findsNWidgets(2));
+      expect(find.text('Custom'), findsOneWidget);
+      expect(find.text('Allergens: peanut'), findsOneWidget);
+      for (final hidden in [
+        'kcal',
+        'protein',
+        'carbs',
+        ' fat',
+        'Calories',
+        'Per ',
+      ]) {
+        expect(find.textContaining(hidden), findsNothing, reason: hidden);
+      }
+      // The custom-food entry stays available.
+      expect(find.byTooltip('Add a custom food'), findsOneWidget);
+    },
+  );
 }

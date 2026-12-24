@@ -58,7 +58,7 @@ void main() {
       _intake(allergies: ['Peanuts', 'Strawberry']),
     );
 
-    test('match typed names, tags and preparation notes', () {
+    test("Given typed food names, tags, and preparation notes, when day plan checks run, then checks match typed names, tags, and notes", () {
       expect(checks.allergyConflict(_typed('Peanut butter toast')), isTrue);
       expect(
         checks.allergyConflict(_typed('Toast', tags: ['Groundnut'])),
@@ -79,7 +79,7 @@ void main() {
       );
     });
 
-    test('leave safe foods and catalogue names alone', () {
+    test("Given safe foods and catalogue names, when day plan checks run, then they are left alone", () {
       expect(
         checks.allergyConflict(_typed('Plain toast', tags: ['Wheat'])),
         isFalse,
@@ -103,7 +103,7 @@ void main() {
   });
 
   group('DayPlanFoodChecks dietary restrictions (advisory)', () {
-    test('warn for meat in a vegetarian restriction or food preference', () {
+    test("Given meat in a vegetarian restriction or food preference, when day plan checks run, then a warning shows", () {
       final restricted = DayPlanFoodChecks(_intake(restrictions: 'Vegetarian'));
       expect(
         restricted.restrictionWarnings(_catalogue('Chicken breast (roasted)')),
@@ -122,7 +122,7 @@ void main() {
       );
     });
 
-    test('warn for animal products in a vegan diet and named avoidances', () {
+    test("Given animal products in a vegan diet or named avoidances, when day plan checks run, then a warning shows", () {
       final vegan = DayPlanFoodChecks(_intake(restrictions: 'Vegan'));
       expect(vegan.restrictionWarnings(_typed('Paneer curry')), [
         "Conflicts with the client's vegan diet",
@@ -145,49 +145,52 @@ void main() {
     ) as Map<String, dynamic>;
     final cases = (fixture['cases'] as List).cast<Map<String, dynamic>>();
 
-    test('the fixture covers Nepali, romanised and English cases', () {
+    test("Given the food check fixture, when it runs, then it covers Nepali, romanised, and English cases", () {
       expect(cases.length, greaterThanOrEqualTo(10));
     });
 
     for (final entry in cases) {
-      test(entry['name'] as String, () {
-        final raw = entry['food'] as Map<String, dynamic>;
-        final tags = [...?(raw['allergen_tags'] as List?)?.cast<String>()];
-        final food = raw['source'] == 'manual'
-            ? DietPlanFood.manual(
-                foodId: raw['food_id'] as String,
-                name: raw['name'] as String,
-                unit: raw['unit'] as String,
-                amount: (raw['amount'] as num).toDouble(),
-                preparation: raw['preparation'] as String?,
-                allergenTags: tags,
-              )
-            : DietPlanFood(
-                foodId: raw['food_id'] as String,
-                name: raw['name'] as String,
-                unit: raw['unit'] as String,
-                amount: (raw['amount'] as num).toDouble(),
-                preparation: raw['preparation'] as String?,
-                allergenTags: tags,
-              );
-        final checks = DayPlanFoodChecks(
-          ClientIntake(
-            clientId: 'client',
-            allergies: (entry['allergies'] as List).cast<String>(),
-            medicalConditions: const [],
-            sections: const [],
-            submittedAt: null,
-            updatedAt: null,
-          ),
-        );
-        expect(
-          checks.conflicts(food).keys.toSet(),
-          (entry['conflicts'] as List).cast<String>().toSet(),
-        );
-      });
+      test(
+        "Given the ${entry['name']} food case, when conflict checks run, then the result matches the shared fixture",
+        () {
+          final raw = entry['food'] as Map<String, dynamic>;
+          final tags = [...?(raw['allergen_tags'] as List?)?.cast<String>()];
+          final food = raw['source'] == 'manual'
+              ? DietPlanFood.manual(
+                  foodId: raw['food_id'] as String,
+                  name: raw['name'] as String,
+                  unit: raw['unit'] as String,
+                  amount: (raw['amount'] as num).toDouble(),
+                  preparation: raw['preparation'] as String?,
+                  allergenTags: tags,
+                )
+              : DietPlanFood(
+                  foodId: raw['food_id'] as String,
+                  name: raw['name'] as String,
+                  unit: raw['unit'] as String,
+                  amount: (raw['amount'] as num).toDouble(),
+                  preparation: raw['preparation'] as String?,
+                  allergenTags: tags,
+                );
+          final checks = DayPlanFoodChecks(
+            ClientIntake(
+              clientId: 'client',
+              allergies: (entry['allergies'] as List).cast<String>(),
+              medicalConditions: const [],
+              sections: const [],
+              submittedAt: null,
+              updatedAt: null,
+            ),
+          );
+          expect(
+            checks.conflicts(food).keys.toSet(),
+            (entry['conflicts'] as List).cast<String>().toSet(),
+          );
+        },
+      );
     }
 
-    test('catalogue tags stand in for a saved food without tags', () {
+    test("Given a saved food without tags, when day plan checks run, then catalogue tags stand in", () {
       final checks = DayPlanFoodChecks(_intake(allergies: ['दूध']));
       const saved = DietPlanFood(
         foodId: 'paneer-plain',
@@ -201,7 +204,7 @@ void main() {
       ]);
     });
 
-    test('allergy:reported is only a fallback', () {
+    test("Given an allergy is reported, when day plan checks run, then allergy:reported is only a fallback", () {
       final checks = DayPlanFoodChecks(_intake(allergies: ['milk']));
       // A known allergen name gives its own ID, never the fallback.
       expect(checks.conflicts(_typed('दूध चिया')).keys, ['allergy:दूध']);

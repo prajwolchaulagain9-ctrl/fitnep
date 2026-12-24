@@ -31,53 +31,56 @@ Widget _page({required Future<Consultation> Function() load}) => ProviderScope(
 );
 
 void main() {
-  testWidgets('shows the consultation opened from a notification', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_page(load: () async => _consultation()));
-    await tester.pumpAndSettle();
+  testWidgets(
+    "Given a consultation notification, when the details page opens, then it shows the consultation",
+    (tester) async {
+      await tester.pumpWidget(_page(load: () async => _consultation()));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Consultation'), findsWidgets);
-    expect(find.text('Upcoming'), findsOneWidget);
-    expect(find.text('Dr. Sita Sharma'), findsOneWidget);
-    expect(find.textContaining('January 5, 2027'), findsOneWidget);
-    expect(find.textContaining('12:15 AM'), findsOneWidget);
-    expect(find.textContaining('45 min NPT'), findsOneWidget);
-    expect(find.byType(SelectableText), findsOneWidget);
-    expect(find.text('Schedule consultation'), findsNothing);
-    expect(find.text('Reschedule'), findsNothing);
-  });
+      expect(find.text('Consultation'), findsWidgets);
+      expect(find.text('Upcoming'), findsOneWidget);
+      expect(find.text('Dr. Sita Sharma'), findsOneWidget);
+      expect(find.textContaining('January 5, 2027'), findsOneWidget);
+      expect(find.textContaining('12:15 AM'), findsOneWidget);
+      expect(find.textContaining('45 min NPT'), findsOneWidget);
+      expect(find.byType(SelectableText), findsOneWidget);
+      expect(find.text('Schedule consultation'), findsNothing);
+      expect(find.text('Reschedule'), findsNothing);
+    },
+  );
 
-  testWidgets('shows an unavailable state for an inaccessible consultation', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _page(
-        load: () async => throw const AuthorizationFailure(
-          'You do not have permission to access this feature.',
+  testWidgets(
+    "Given an inaccessible consultation, when the details page opens, then it shows an unavailable state",
+    (tester) async {
+      await tester.pumpWidget(
+        _page(
+          load: () async => throw const AuthorizationFailure(
+            'You do not have permission to access this feature.',
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Consultation unavailable'), findsOneWidget);
-    expect(
-      find.text('You do not have permission to access this feature.'),
-      findsOneWidget,
-    );
-    expect(find.text('Try again'), findsOneWidget);
-    expect(find.text('Go back'), findsOneWidget);
-  });
+      expect(find.text('Consultation unavailable'), findsOneWidget);
+      expect(
+        find.text('You do not have permission to access this feature.'),
+        findsOneWidget,
+      );
+      expect(find.text('Try again'), findsOneWidget);
+      expect(find.text('Go back'), findsOneWidget);
+    },
+  );
 
-  testWidgets('shows a loading state while the consultation is fetched', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _page(load: () => Completer<Consultation>().future),
-    );
-    await tester.pump();
+  testWidgets(
+    "Given a consultation being fetched, when the details page loads, then it shows a loading state",
+    (tester) async {
+      await tester.pumpWidget(
+        _page(load: () => Completer<Consultation>().future),
+      );
+      await tester.pump();
 
-    expect(find.text('Loading consultation...'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-  });
+      expect(find.text('Loading consultation...'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    },
+  );
 }

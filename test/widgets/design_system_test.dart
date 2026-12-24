@@ -16,36 +16,42 @@ void main() {
         if (file is File && file.path.endsWith('.dart')) _Source(file),
   ];
 
-  test('the source files are found', () {
+  test("Given the design system check, when source files are searched, then the source files are found", () {
     expect(sources.length, greaterThan(100));
   });
 
   for (final rule in _rules) {
-    test(rule.name, () {
-      final found = [
-        for (final source in sources)
-          if (!rule.allowed.any(source.path.endsWith))
-            for (final match in rule.pattern.allMatches(source.code))
-              if (rule.breaks(match))
-                '${source.path}:${source.lineOf(match.start)}  '
-                    '${match.group(0)!.replaceAll(RegExp(r'\s+'), ' ')}',
-      ];
-      expect(found, isEmpty, reason: '${rule.use}\n${found.join('\n')}');
-    });
+    test(
+      'Given the rule named ${rule.name}, when the sources are checked, then the rule has no violation',
+      () {
+        final found = [
+          for (final source in sources)
+            if (!rule.allowed.any(source.path.endsWith))
+              for (final match in rule.pattern.allMatches(source.code))
+                if (rule.breaks(match))
+                  '${source.path}:${source.lineOf(match.start)}  '
+                      '${match.group(0)!.replaceAll(RegExp(r'\s+'), ' ')}',
+        ];
+        expect(found, isEmpty, reason: '${rule.use}\n${found.join('\n')}');
+      },
+    );
 
-    test('${rule.name}: no exception is out of date', () {
-      for (final allowed in rule.allowed) {
-        final source = sources
-            .where((source) => source.path.endsWith(allowed))
-            .firstOrNull;
-        expect(source, isNotNull, reason: '$allowed no longer exists.');
-        expect(
-          rule.pattern.allMatches(source!.code).any(rule.breaks),
-          isTrue,
-          reason: '$allowed no longer needs this exception. Remove it.',
-        );
-      }
-    });
+    test(
+      "Given the ${rule.name} rule, when its exception is checked, then no exception is out of date",
+      () {
+        for (final allowed in rule.allowed) {
+          final source = sources
+              .where((source) => source.path.endsWith(allowed))
+              .firstOrNull;
+          expect(source, isNotNull, reason: '$allowed no longer exists.');
+          expect(
+            rule.pattern.allMatches(source!.code).any(rule.breaks),
+            isTrue,
+            reason: '$allowed no longer needs this exception. Remove it.',
+          );
+        }
+      },
+    );
   }
 }
 
@@ -64,8 +70,6 @@ final _rules = [
     allowed: [
       'theme/app_theme.dart',
       ..._artwork,
-      // Shifts a status colour towards white or black until it is readable.
-      'ui/fit_tone.dart',
       // A QR code needs a white background to scan, also in dark mode.
       'packages/widgets/payment_widgets.dart',
     ],

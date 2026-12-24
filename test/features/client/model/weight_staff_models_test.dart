@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('WeightUpdateRequest', () {
-    test('toJson and fromJson round-trip', () {
+    test("Given a staff weight model, when toJson and fromJson run, then the model round-trips", () {
       final request = WeightUpdateRequest(
         id: 'req-001',
         clientId: 'client-1',
@@ -28,7 +28,7 @@ void main() {
       expect(parsed.updatedAt, request.updatedAt);
     });
 
-    test('toFirestore omits id and optional null fields', () {
+    test("Given a staff weight model, when toFirestore runs, then id and optional null fields are omitted", () {
       final request = WeightUpdateRequest(
         id: 'req-001',
         clientId: 'client-1',
@@ -47,7 +47,7 @@ void main() {
       expect(firestore['status'], 'pending');
     });
 
-    test('copyWith creates a modified copy', () {
+    test("Given a staff weight model, when copyWith runs, then it creates a modified copy", () {
       final request = WeightUpdateRequest(
         id: 'req-001',
         clientId: 'client-1',
@@ -71,13 +71,13 @@ void main() {
       ); // original unchanged
     });
 
-    test('status label returns correct label', () {
+    test("Given a weight status, when its label is read, then it returns the correct label", () {
       expect(WeightUpdateRequestStatus.pending.label, 'Pending');
       expect(WeightUpdateRequestStatus.completed.label, 'Completed');
       expect(WeightUpdateRequestStatus.cancelled.label, 'Cancelled');
     });
 
-    test('fromValue parses all statuses', () {
+    test("Given each weight status value, when fromValue parses it, then all statuses are parsed", () {
       expect(
         WeightUpdateRequestStatusExtension.fromValue('pending'),
         WeightUpdateRequestStatus.pending,
@@ -92,7 +92,7 @@ void main() {
       );
     });
 
-    test('fromValue throws for invalid status', () {
+    test("Given an invalid weight status value, when fromValue parses it, then it throws", () {
       expect(
         () => WeightUpdateRequestStatusExtension.fromValue('invalid'),
         throwsA(isA<FormatException>()),
@@ -101,7 +101,7 @@ void main() {
   });
 
   group('WeightEntryPermission', () {
-    test('toJson and fromJson round-trip', () {
+    test("Given a staff permission model, when toJson and fromJson run, then the model round-trips", () {
       final permission = WeightEntryPermission(
         id: 'perm-001',
         clientId: 'client-1',
@@ -122,7 +122,7 @@ void main() {
       expect(parsed.isActive, permission.isActive);
     });
 
-    test('toFirestore omits id and optional null fields', () {
+    test("Given a staff permission model, when toFirestore runs, then id and optional null fields are omitted", () {
       final permission = WeightEntryPermission(
         id: 'perm-001',
         clientId: 'client-1',
@@ -141,7 +141,7 @@ void main() {
       expect(firestore['is_active'], true);
     });
 
-    test('isValid returns true for active non-expired permission', () {
+    test("Given an active non-expired permission, when isValid is checked, then it returns true", () {
       final permission = WeightEntryPermission(
         id: 'perm-001',
         clientId: 'client-1',
@@ -154,7 +154,7 @@ void main() {
       expect(permission.isValid, isTrue);
     });
 
-    test('isValid returns false for inactive permission', () {
+    test("Given an inactive permission, when isValid is checked, then it returns false", () {
       final permission = WeightEntryPermission(
         id: 'perm-001',
         clientId: 'client-1',
@@ -166,7 +166,7 @@ void main() {
       expect(permission.isValid, isFalse);
     });
 
-    test('isValid returns false for revoked permission', () {
+    test("Given a revoked permission, when isValid is checked, then it returns false", () {
       final permission = WeightEntryPermission(
         id: 'perm-001',
         clientId: 'client-1',
@@ -179,7 +179,7 @@ void main() {
       expect(permission.isValid, isFalse);
     });
 
-    test('isValid returns false for expired permission', () {
+    test("Given an expired permission, when isValid is checked, then it returns false", () {
       final now = DateTime.utc(2026, 12, 18);
       final expired = WeightEntryPermission(
         id: 'perm-001',
@@ -192,7 +192,7 @@ void main() {
       expect(expired.isValid, isFalse);
     });
 
-    test('copyWith clears expires_at and revoked_at', () {
+    test("Given a staff permission, when copyWith clears expires_at and revoked_at, then both are null", () {
       final permission = WeightEntryPermission(
         id: 'perm-001',
         clientId: 'client-1',

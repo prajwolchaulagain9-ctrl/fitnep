@@ -15,7 +15,7 @@ const _catalogueEntry = {
 };
 
 void main() {
-  test('round-trips a standard portion and its nutrition and allergens', () {
+  test("Given a standard portion with nutrition and allergens, when a food catalogue item round-trips, then the portion and its data round-trip", () {
     final food = FoodCatalogueItem.fromJson(_catalogueEntry);
 
     expect(food.standardPortionSize, 100);
@@ -26,7 +26,7 @@ void main() {
     expect(food.toJson(), _catalogueEntry);
   });
 
-  test('keeps missing nutrition distinct from a measured zero', () {
+  test("Given missing nutrition and a measured zero, when a catalogue item is built, then they stay distinct", () {
     final json = {..._catalogueEntry, 'fat_g': 0, 'is_custom': true}
       ..remove('protein_g');
     final food = FoodCatalogueItem.fromJson(json);
@@ -37,7 +37,7 @@ void main() {
     expect(FoodCatalogueItem.fromJson(food.toJson()).proteinGrams, isNull);
   });
 
-  test('rejects invalid portions, nutrition, and allergen data', () {
+  test("Given invalid portions, nutrition, or allergen data, when a catalogue item is built, then the data is rejected", () {
     const invalidFields = <String, Object>{
       'standard_portion_size': 0,
       'standard_portion_unit': ' ',

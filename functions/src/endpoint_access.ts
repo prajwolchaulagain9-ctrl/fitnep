@@ -17,12 +17,14 @@ const resources: Partial<Record<Permission, string>> = {
   view_consultation_agenda: "dietitian_consultations", review_plans: "plan_review_queue",
   discuss_diet_plans: "plan_comments", manage_meal_library: "own_meal_library",
   manage_exchange_lists: "own_exchange_lists", manage_plan_templates: "shared_plan_templates",
-  use_support_chat: "support_chat", manage_staff_shifts: "staff_shift_schedule",
+  use_support_chat: "support_chat", manage_own_quick_replies: "own_quick_replies",
+  manage_staff_shifts: "staff_shift_schedule",
   view_staff_dashboard: "staff_team_schedule",
   record_own_attendance: "own_staff_attendance", review_staff_attendance: "staff_attendance_review",
   log_own_water_intake: "own_water_intake", view_own_water_intake: "own_water_intake",
 };
 const endpoints: [string, RegExp, Permission][] = [
+  ["GET", /^\/staff\/client-flags$/, "view_staff_dashboard"],
   ["GET", /^\/session$/, "view_dashboard"],
   ["POST", /^\/authorization\/check$/, "view_dashboard"],
   ["POST", /^\/auth\/staff\/change-temporary-password$/, "edit_own_profile"],
@@ -141,9 +143,21 @@ const endpoints: [string, RegExp, Permission][] = [
   ["POST", /^\/follow-ups\/([^/]+)\/complete$/, "view_assigned_clients"],
   ["GET", /^\/follow-ups\/([^/]+)\/options$/, "view_assigned_clients"],
   ["POST", /^\/follow-ups\/([^/]+)$/, "view_assigned_clients"],
+  ["POST", /^\/support-chat\/unread$/, "use_support_chat"],
+  ["GET", /^\/support-chat-escalations$/, "use_support_chat"],
+  ["GET", /^\/support-chat\/([^/]+)\/escalation(?:\/audit)?$/, "use_support_chat"],
+  ["POST", /^\/support-chat\/([^/]+)\/escalation\/(?:escalate|resolve)$/, "use_support_chat"],
   ["GET", /^\/support-chat\/([^/]+)$/, "use_support_chat"],
   ["GET", /^\/support-chat\/([^/]+)\/messages$/, "use_support_chat"],
   ["POST", /^\/support-chat\/([^/]+)\/messages$/, "use_support_chat"],
+  ["POST", /^\/support-chat\/([^/]+)\/messages\/([^/]+)\/delete$/, "use_support_chat"],
+  ["POST", /^\/support-chat\/([^/]+)\/receipts$/, "use_support_chat"],
+  ["POST", /^\/support-chat\/([^/]+)\/attachments$/, "use_support_chat"],
+  ["GET", /^\/support-chat\/([^/]+)\/attachments\/[^/]+$/, "use_support_chat"],
+  ["GET", /^\/support-chat-quick-replies$/, "manage_own_quick_replies"],
+  ["POST", /^\/support-chat-quick-replies$/, "manage_own_quick_replies"],
+  ["PATCH", /^\/support-chat-quick-replies\/([^/]+)$/, "manage_own_quick_replies"],
+  ["POST", /^\/support-chat-quick-replies\/([^/]+)\/delete$/, "manage_own_quick_replies"],
 ];
 // Express routes are case-insensitive, accept one trailing slash, and use GET
 // handlers for HEAD. Match those semantics without changing record-ID casing.

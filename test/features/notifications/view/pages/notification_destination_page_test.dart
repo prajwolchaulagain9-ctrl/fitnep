@@ -13,204 +13,214 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('published diet plan shows portions and totals', (tester) async {
-    tester.view.physicalSize = const Size(360, 680);
-    tester.view.devicePixelRatio = 1;
-    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    final record = NotificationDestinationRecordModel.fromJson(
-      {
-        'id': 'plan-17',
-        'title': 'Lunch plan',
-        'status': 'published',
-        'food_items': [
-          {
-            'food_id': 'bhat-cooked',
-            'name': 'Cooked rice',
-            'amount': 150,
-            'unit': 'g',
-            'slot': {'day': 1, 'meal': 'lunch'},
-            'nutrition': {
-              'standard_portion_size': 100,
-              'calories_kcal': 129,
-              'protein_g': 2.5,
-              'carbohydrates_g': 29.4,
-              'fat_g': 0.17,
+  testWidgets(
+    "Given a published diet plan notification, when it opens, then portions and totals show",
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 680);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final record = NotificationDestinationRecordModel.fromJson(
+        {
+          'id': 'plan-17',
+          'title': 'Lunch plan',
+          'status': 'published',
+          'food_items': [
+            {
+              'food_id': 'bhat-cooked',
+              'name': 'Cooked rice',
+              'amount': 150,
+              'unit': 'g',
+              'slot': {'day': 1, 'meal': 'lunch'},
+              'nutrition': {
+                'standard_portion_size': 100,
+                'calories_kcal': 129,
+                'protein_g': 2.5,
+                'carbohydrates_g': 29.4,
+                'fat_g': 0.17,
+              },
             },
-          },
-          {
-            'food_id': 'custom-${'a' * 64}',
-            'name': 'Lentil soup',
-            'amount': 125.5,
-            'unit': 'ml',
-            'slot': {'day': 1, 'meal': 'lunch'},
-          },
-        ],
-      },
-      type: NotificationType.dietPlan,
-      referenceId: 'plan-17',
-    );
+            {
+              'food_id': 'custom-${'a' * 64}',
+              'name': 'Lentil soup',
+              'amount': 125.5,
+              'unit': 'ml',
+              'slot': {'day': 1, 'meal': 'lunch'},
+            },
+          ],
+        },
+        type: NotificationType.dietPlan,
+        referenceId: 'plan-17',
+      );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          routeSessionProvider.overrideWith((ref) async => null),
-          notificationDestinationRepositoryProvider.overrideWithValue(
-            _FakeDestinationRepository(record),
-          ),
-        ],
-        child: MaterialApp(
-          theme: AppTheme.dark,
-          home: const NotificationDestinationPage(
-            type: NotificationType.dietPlan,
-            referenceId: 'plan-17',
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Food portions'), findsOneWidget);
-    expect(find.widgetWithText(ListTile, 'Cooked rice'), findsOneWidget);
-    expect(find.widgetWithText(ListTile, '150 g'), findsOneWidget);
-    expect(find.widgetWithText(ListTile, 'Lentil soup'), findsOneWidget);
-    expect(find.widgetWithText(ListTile, '125.5 ml · Custom'), findsOneWidget);
-    expect(find.text('193.5 kcal'), findsNWidgets(2));
-    expect(find.text('0.26 g fat'), findsNWidgets(2));
-    expect(find.text('1 portion excluded'), findsNWidgets(2));
-    expect(find.text('Nutrition unavailable'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('diet-plan notifications show ordered days and quantities', (
-    tester,
-  ) async {
-    final record = NotificationDestinationRecordModel.fromJson(
-      {
-        'id': 'plan-18',
-        'title': '15-day plan',
-        'status': 'published',
-        'days': [
-          {
-            'meals': [
-              {
-                'title': 'Early morning',
-                'note': 'Warm water first',
-                'items': [
-                  {
-                    'food_id': 'chiura-taichin',
-                    'name': 'Chiura',
-                    'amount_text': '50–60 gms',
-                    'unit': 'g',
-                  },
-                ],
-              },
-              {
-                'title': 'Breakfast',
-                'items': [
-                  {
-                    'food_id': 'bhat-cooked',
-                    'name': 'Bhat',
-                    'amount': 150,
-                    'unit': 'g',
-                  },
-                ],
-              },
-            ],
-          },
-          {
-            'meals': [
-              {
-                'title': 'Lunch',
-                'items': [
-                  {
-                    'food_id': 'dudh-cow',
-                    'name': 'Dudh',
-                    'amount_text': '1 glass',
-                    'unit': 'g',
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-      type: NotificationType.dietPlan,
-      referenceId: 'plan-18',
-    );
-
-    expect(record.catalogueDays, hasLength(2));
-    expect(record.planFoods, isEmpty);
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          routeSessionProvider.overrideWith((ref) async => null),
-          notificationDestinationRepositoryProvider.overrideWithValue(
-            _FakeDestinationRepository(record),
-          ),
-        ],
-        child: const MaterialApp(
-          home: NotificationDestinationPage(
-            type: NotificationType.dietPlan,
-            referenceId: 'plan-18',
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            routeSessionProvider.overrideWith((ref) async => null),
+            notificationDestinationRepositoryProvider.overrideWithValue(
+              _FakeDestinationRepository(record),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: const NotificationDestinationPage(
+              type: NotificationType.dietPlan,
+              referenceId: 'plan-17',
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Day 1'), findsOneWidget);
-    expect(find.text('Day 2'), findsOneWidget);
-    expect(find.text('Early morning'), findsOneWidget);
-    expect(find.text('Warm water first'), findsOneWidget);
-    expect(find.text('Chiura'), findsOneWidget);
-    expect(find.text('50–60 gms'), findsOneWidget);
-    expect(find.text('Bhat'), findsOneWidget);
-    expect(find.text('150 g'), findsOneWidget);
-    expect(find.text('Lunch'), findsOneWidget);
-    expect(find.text('1 glass'), findsOneWidget);
-    expect(find.text('Food portions'), findsNothing);
-  });
+      expect(find.text('Food portions'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Cooked rice'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, '150 g'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Lentil soup'), findsOneWidget);
+      expect(
+        find.widgetWithText(ListTile, '125.5 ml · Custom'),
+        findsOneWidget,
+      );
+      expect(find.text('193.5 kcal'), findsNWidgets(2));
+      expect(find.text('0.26 g fat'), findsNWidgets(2));
+      expect(find.text('1 portion excluded'), findsNWidgets(2));
+      expect(find.text('Nutrition unavailable'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets('loads and displays the referenced record', (tester) async {
-    final repository = _FakeDestinationRepository(
-      const NotificationDestinationRecord(
-        id: 'task-17',
-        title: 'Record weekly weight',
-        description: 'Add the latest measurement before Friday.',
-        fields: [
-          NotificationDestinationField(label: 'Status', value: 'Pending'),
-        ],
-      ),
-    );
+  testWidgets(
+    "Given a diet-plan notification, when it opens, then ordered days and quantities show",
+    (tester) async {
+      final record = NotificationDestinationRecordModel.fromJson(
+        {
+          'id': 'plan-18',
+          'title': '15-day plan',
+          'status': 'published',
+          'days': [
+            {
+              'meals': [
+                {
+                  'title': 'Early morning',
+                  'note': 'Warm water first',
+                  'items': [
+                    {
+                      'food_id': 'chiura-taichin',
+                      'name': 'Chiura',
+                      'amount_text': '50–60 gms',
+                      'unit': 'g',
+                    },
+                  ],
+                },
+                {
+                  'title': 'Breakfast',
+                  'items': [
+                    {
+                      'food_id': 'bhat-cooked',
+                      'name': 'Bhat',
+                      'amount': 150,
+                      'unit': 'g',
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              'meals': [
+                {
+                  'title': 'Lunch',
+                  'items': [
+                    {
+                      'food_id': 'dudh-cow',
+                      'name': 'Dudh',
+                      'amount_text': '1 glass',
+                      'unit': 'g',
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        type: NotificationType.dietPlan,
+        referenceId: 'plan-18',
+      );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          notificationDestinationRepositoryProvider.overrideWithValue(
-            repository,
-          ),
-        ],
-        child: const MaterialApp(
-          home: NotificationDestinationPage(
-            type: NotificationType.task,
-            referenceId: 'task-17',
+      expect(record.catalogueDays, hasLength(2));
+      expect(record.planFoods, isEmpty);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            routeSessionProvider.overrideWith((ref) async => null),
+            notificationDestinationRepositoryProvider.overrideWithValue(
+              _FakeDestinationRepository(record),
+            ),
+          ],
+          child: const MaterialApp(
+            home: NotificationDestinationPage(
+              type: NotificationType.dietPlan,
+              referenceId: 'plan-18',
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Task details'), findsOneWidget);
-    expect(find.text('Record weekly weight'), findsOneWidget);
-    expect(find.text('Reference: task-17'), findsOneWidget);
-    expect(find.text('Pending'), findsOneWidget);
-    expect(repository.lastType, NotificationType.task);
-    expect(repository.lastReferenceId, 'task-17');
-  });
+      expect(find.text('Day 1'), findsOneWidget);
+      expect(find.text('Day 2'), findsOneWidget);
+      expect(find.text('Early morning'), findsOneWidget);
+      expect(find.text('Warm water first'), findsOneWidget);
+      expect(find.text('Chiura'), findsOneWidget);
+      expect(find.text('50–60 gms'), findsOneWidget);
+      expect(find.text('Bhat'), findsOneWidget);
+      expect(find.text('150 g'), findsOneWidget);
+      expect(find.text('Lunch'), findsOneWidget);
+      expect(find.text('1 glass'), findsOneWidget);
+      expect(find.text('Food portions'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    "Given a notification with a referenced record, when the destination page opens, then the record loads and shows",
+    (tester) async {
+      final repository = _FakeDestinationRepository(
+        const NotificationDestinationRecord(
+          id: 'task-17',
+          title: 'Record weekly weight',
+          description: 'Add the latest measurement before Friday.',
+          fields: [
+            NotificationDestinationField(label: 'Status', value: 'Pending'),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            notificationDestinationRepositoryProvider.overrideWithValue(
+              repository,
+            ),
+          ],
+          child: const MaterialApp(
+            home: NotificationDestinationPage(
+              type: NotificationType.task,
+              referenceId: 'task-17',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Task details'), findsOneWidget);
+      expect(find.text('Record weekly weight'), findsOneWidget);
+      expect(find.text('Reference: task-17'), findsOneWidget);
+      expect(find.text('Pending'), findsOneWidget);
+      expect(repository.lastType, NotificationType.task);
+      expect(repository.lastReferenceId, 'task-17');
+    },
+  );
 
   final errors = <(NotificationDestinationFailure, String, String)>[
     (
@@ -231,34 +241,35 @@ void main() {
   ];
 
   for (final testCase in errors) {
-    testWidgets('shows ${testCase.$1.name} errors without crashing', (
-      tester,
-    ) async {
-      final repository = _FakeDestinationRepository.error(
-        NotificationDestinationException(testCase.$1, testCase.$2),
-      );
+    testWidgets(
+      "Given ${testCase.$1.name} errors, when the destination page opens, then the errors show without a crash",
+      (tester) async {
+        final repository = _FakeDestinationRepository.error(
+          NotificationDestinationException(testCase.$1, testCase.$2),
+        );
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            notificationDestinationRepositoryProvider.overrideWithValue(
-              repository,
-            ),
-          ],
-          child: const MaterialApp(
-            home: NotificationDestinationPage(
-              type: NotificationType.task,
-              referenceId: 'task-17',
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              notificationDestinationRepositoryProvider.overrideWithValue(
+                repository,
+              ),
+            ],
+            child: const MaterialApp(
+              home: NotificationDestinationPage(
+                type: NotificationType.task,
+                referenceId: 'task-17',
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text(testCase.$3), findsOneWidget);
-      expect(find.text(testCase.$2), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+        expect(find.text(testCase.$3), findsOneWidget);
+        expect(find.text(testCase.$2), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 }
 

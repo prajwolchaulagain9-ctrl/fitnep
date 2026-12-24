@@ -45,6 +45,7 @@ import '../consultations/pages/consultation_details_page.dart';
 import '../consultations/pages/dietitian_consultation_agenda_page.dart';
 import '../client/pages/client_explore_page.dart';
 import '../client/pages/client_support_chat_page.dart';
+import '../client/pages/client_staff_support_page.dart';
 import '../client/pages/client_wellness_essentials_page.dart';
 import '../client/pages/client_workout_routine_page.dart';
 import '../client/pages/client_home_page.dart';
@@ -52,12 +53,16 @@ import '../client/pages/client_meals_page.dart';
 import '../client/pages/client_meal_photos_page.dart';
 import '../client/pages/client_meal_photo_preview_page.dart';
 import '../dietitian/pages/dietitian_client_page.dart';
+import '../dietitian/pages/dietitian_escalated_requests_page.dart';
+import '../dietitian/pages/dietitian_escalation_audit_page.dart';
+import '../dietitian/pages/dietitian_conversation_page.dart';
 import '../dietitian/pages/dietitian_home_page.dart';
 import '../dietitian/widgets/dietitian_bottom_navigation.dart';
 import '../nutrition/pages/exchange_lists_page.dart';
 import '../nutrition/pages/plan_templates_page.dart';
 import '../nutrition/pages/meal_library_page.dart';
 import '../staff/pages/staff_attendance_page.dart';
+import '../staff/pages/staff_client_flags_page.dart';
 import '../staff/pages/staff_home_page.dart';
 import '../staff/pages/plan_review_queue_page.dart';
 import '../staff/pages/plan_review_page.dart';
@@ -449,6 +454,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: AppRoutes.staffClientFlags,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => StaffClientFlagsPage(
+            viewerId: ref.read(routeSessionProvider).requireValue!.uid,
+          ),
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.staffMealPhotos,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
@@ -645,6 +659,37 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: AppRoutes.dietitianEscalatedRequests,
+        name: AppRoutes.dietitianEscalatedRequestsName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const DietitianTabScaffold(
+            current: DietitianTab.home,
+            child: DietitianEscalatedRequestsPage(),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '${AppRoutes.dietitianChat}/:clientId',
+        name: AppRoutes.dietitianClientChatName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => DietitianConversationPage(
+            clientId: state.pathParameters['clientId']!,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '${AppRoutes.dietitianEscalationAudit}/:conversationId',
+        name: AppRoutes.dietitianEscalationAuditName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => DietitianEscalationAuditPage(
+            conversationId: state.pathParameters['conversationId']!,
+          ),
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.adminPackageApprovals,
         name: 'admin-package-approvals',
         builder: (context, state) => RouteAccessGate(
@@ -794,6 +839,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           builder: (_) => ClientTabScaffold(
             current: ClientTab.supportChat,
             child: ClientSupportChatPage(
+              clientId: ref.read(routeSessionProvider).requireValue!.uid,
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
+        name: AppRoutes.clientStaffSupportName,
+        path: AppRoutes.clientStaffSupport,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => ClientTabScaffold(
+            current: ClientTab.supportChat,
+            child: ClientStaffSupportPage(
               clientId: ref.read(routeSessionProvider).requireValue!.uid,
             ),
           ),

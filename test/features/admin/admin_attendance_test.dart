@@ -971,6 +971,7 @@ class _Server extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     final range = query == null ? '' : ' ${query['from']}..${query['to']}';
     requests.add('$method $path$range');

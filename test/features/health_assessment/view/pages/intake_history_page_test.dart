@@ -18,37 +18,40 @@ class _History extends Fake implements IntakeHistoryRepository {
 }
 
 void main() {
-  testWidgets('history ignores a delayed result after switching clients', (
-    tester,
-  ) async {
-    final history = _History();
-    final client = ValueNotifier('first');
-    addTearDown(client.dispose);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [intakeHistoryRepositoryProvider.overrideWithValue(history)],
-        child: MaterialApp(
-          home: ValueListenableBuilder<String>(
-            valueListenable: client,
-            builder: (_, id, _) =>
-                IntakeHistoryPage(clientId: id, openVersion: (_, _) async {}),
+  testWidgets(
+    "Given the user switches clients, when a delayed intake history result arrives, then history ignores it",
+    (tester) async {
+      final history = _History();
+      final client = ValueNotifier('first');
+      addTearDown(client.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            intakeHistoryRepositoryProvider.overrideWithValue(history),
+          ],
+          child: MaterialApp(
+            home: ValueListenableBuilder<String>(
+              valueListenable: client,
+              builder: (_, id, _) =>
+                  IntakeHistoryPage(clientId: id, openVersion: (_, _) async {}),
+            ),
           ),
         ),
-      ),
-    );
-    client.value = 'second';
-    await tester.pump();
-    history.pending['second']!.complete((
-      versions: [(version: 2, submittedAt: null)],
-      nextBefore: null,
-    ));
-    await tester.pumpAndSettle();
-    history.pending['first']!.complete((
-      versions: [(version: 1, submittedAt: null)],
-      nextBefore: null,
-    ));
-    await tester.pumpAndSettle();
-    expect(find.text('Version 2'), findsOneWidget);
-    expect(find.text('Version 1'), findsNothing);
-  });
+      );
+      client.value = 'second';
+      await tester.pump();
+      history.pending['second']!.complete((
+        versions: [(version: 2, submittedAt: null)],
+        nextBefore: null,
+      ));
+      await tester.pumpAndSettle();
+      history.pending['first']!.complete((
+        versions: [(version: 1, submittedAt: null)],
+        nextBefore: null,
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Version 2'), findsOneWidget);
+      expect(find.text('Version 1'), findsNothing);
+    },
+  );
 }

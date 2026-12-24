@@ -5,7 +5,7 @@ List<DietPlanChange> _compare(String older, String newer) =>
     compareDietPlanVersions({'description': older}, {'description': newer});
 
 void main() {
-  test('identifies a food added to a meal', () {
+  test("Given a meal with a food added, when two plan versions are compared, then the added food is identified", () {
     final result = _compare(
       'Lunch: Rice and chicken',
       'Lunch: Rice, chicken and fruit',
@@ -16,13 +16,13 @@ void main() {
     expect(change.after, 'fruit');
   });
 
-  test('identifies a food removed from a meal', () {
+  test("Given a meal with a food removed, when two plan versions are compared, then the removed food is identified", () {
     final change = _compare('Dinner: Salad and bread', 'Dinner: Salad').single;
     expect(change.kind, DietPlanChangeKind.removed);
     expect(change.before, 'bread');
   });
 
-  test('reports a matched meal replacement once, with both values', () {
+  test("Given a matched meal replacement, when two plan versions are compared, then the replacement is reported once with both values", () {
     final change = _compare(
       'Breakfast: 2 boiled eggs',
       'Breakfast: Oatmeal',
@@ -32,26 +32,23 @@ void main() {
     expect(change.after, 'Oatmeal');
   });
 
-  test(
-    'matches item names while comparing quantities, calories and meal time',
-    () {
-      final changes = _compare(
-        'Breakfast (8:00 AM): 2 eggs, Oats (150 kcal, 1 cup)',
-        'Breakfast (9:00 AM): Oats (200 kcal, 2 cups), 3 eggs, Banana',
-      );
-      expect(
-        changes.map((change) => (change.label, change.before, change.after)),
-        [
-          ('Breakfast details', '8:00 AM', '9:00 AM'),
-          ('Breakfast', '2 eggs', '3 eggs'),
-          ('Breakfast', 'Oats (150 kcal, 1 cup)', 'Oats (200 kcal, 2 cups)'),
-          ('Breakfast', null, 'Banana'),
-        ],
-      );
-    },
-  );
+  test("Given meals with matching item names, when versions are compared, then quantities, calories, and meal time are compared", () {
+    final changes = _compare(
+      'Breakfast (8:00 AM): 2 eggs, Oats (150 kcal, 1 cup)',
+      'Breakfast (9:00 AM): Oats (200 kcal, 2 cups), 3 eggs, Banana',
+    );
+    expect(
+      changes.map((change) => (change.label, change.before, change.after)),
+      [
+        ('Breakfast details', '8:00 AM', '9:00 AM'),
+        ('Breakfast', '2 eggs', '3 eggs'),
+        ('Breakfast', 'Oats (150 kcal, 1 cup)', 'Oats (200 kcal, 2 cups)'),
+        ('Breakfast', null, 'Banana'),
+      ],
+    );
+  });
 
-  test('reports added, removed, and changed items together', () {
+  test("Given a meal with added, removed, and changed items, when versions are compared, then all three changes are reported together", () {
     final changes = _compare(
       'Breakfast: 2 boiled eggs\nLunch: Rice and chicken\nDinner: Salad and bread',
       'Breakfast: Oatmeal\nLunch: Rice, chicken and fruit\nDinner: Salad',
@@ -63,7 +60,7 @@ void main() {
     ]);
   });
 
-  test('ignores version metadata and food order when content is identical', () {
+  test("Given two versions with identical content, when they are compared, then version metadata and food order are ignored", () {
     const rice = {'id': 'rice', 'name': 'Rice'};
     const eggs = {'id': 'eggs', 'name': 'Eggs'};
     expect(
@@ -87,7 +84,7 @@ void main() {
     );
   });
 
-  test('handles different meal structures and multiline items', () {
+  test("Given plans with different meal structures and multiline items, when they are compared, then the comparison handles them", () {
     final changes = _compare(
       'Breakfast:\n- Oatmeal\n- Banana\nDinner: Salad',
       'Breakfast: Oatmeal and Banana\nSnack: Yogurt',
@@ -98,54 +95,46 @@ void main() {
     );
   });
 
-  test(
-    'checks catalog food details by saved ID and preserves unstructured notes',
-    () {
-      final changes = compareDietPlanVersions(
-        {
-          'title': 'Week one',
-          'description': 'Drink water with meals.',
-          'foods': [
-            {
-              'id': 'rice',
-              'name': 'Rice',
-              'quantity': '1 cup',
-              'calories': 200,
-            },
-            {'id': 'eggs', 'name': 'Eggs'},
-          ],
-        },
-        {
-          'title': 'Week two',
-          'description': 'Drink water after meals.',
-          'foods': [
-            {
-              'id': 'rice',
-              'name': 'Brown rice',
-              'quantity': '2 cups',
-              'calories': 400,
-            },
-            {'id': 'fruit', 'name': 'Fruit'},
-          ],
-        },
-      );
-      expect(changes.map((change) => change.label), [
-        'Plan title',
-        'Plan notes',
-        'Catalog food: Brown rice',
-        'Catalog food: Eggs',
-        'Catalog food: Fruit',
-      ]);
-      final rice = changes[2];
-      expect(rice.kind, DietPlanChangeKind.changed);
-      expect(rice.before, 'Rice\nCalories: 200\nQuantity: 1 cup');
-      expect(rice.after, 'Brown rice\nCalories: 400\nQuantity: 2 cups');
-      expect(changes[3].kind, DietPlanChangeKind.removed);
-      expect(changes[4].kind, DietPlanChangeKind.added);
-    },
-  );
+  test("Given catalog food details and unstructured notes, when versions are compared, then food details are checked by saved ID and notes are preserved", () {
+    final changes = compareDietPlanVersions(
+      {
+        'title': 'Week one',
+        'description': 'Drink water with meals.',
+        'foods': [
+          {'id': 'rice', 'name': 'Rice', 'quantity': '1 cup', 'calories': 200},
+          {'id': 'eggs', 'name': 'Eggs'},
+        ],
+      },
+      {
+        'title': 'Week two',
+        'description': 'Drink water after meals.',
+        'foods': [
+          {
+            'id': 'rice',
+            'name': 'Brown rice',
+            'quantity': '2 cups',
+            'calories': 400,
+          },
+          {'id': 'fruit', 'name': 'Fruit'},
+        ],
+      },
+    );
+    expect(changes.map((change) => change.label), [
+      'Plan title',
+      'Plan notes',
+      'Catalog food: Brown rice',
+      'Catalog food: Eggs',
+      'Catalog food: Fruit',
+    ]);
+    final rice = changes[2];
+    expect(rice.kind, DietPlanChangeKind.changed);
+    expect(rice.before, 'Rice\nCalories: 200\nQuantity: 1 cup');
+    expect(rice.after, 'Brown rice\nCalories: 400\nQuantity: 2 cups');
+    expect(changes[3].kind, DietPlanChangeKind.removed);
+    expect(changes[4].kind, DietPlanChangeKind.added);
+  });
 
-  test('labels added, removed, modified and unchanged structured meals', () {
+  test("Given structured meals across versions, when they are compared, then meals are labeled added, removed, modified, or unchanged", () {
     expect(DietPlanChangeKind.added.label, 'Added');
     expect(DietPlanChangeKind.removed.label, 'Removed');
     expect(DietPlanChangeKind.changed.label, 'Modified');
@@ -287,7 +276,7 @@ void main() {
     expect(comparison.unchanged.single.statusLabel, 'Unchanged');
   });
 
-  test('refuses to compare versions from different plans or clients', () {
+  test("Given versions from different plans or clients, when they are compared, then the comparison is refused", () {
     expect(
       () => compareDietPlanVersions(
         {'id': 'plan-a', 'plan_id': 'plan-a', 'client_id': 'client-a'},

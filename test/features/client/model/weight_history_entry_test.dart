@@ -43,7 +43,7 @@ void main() {
     heightCm: 170.0,
   );
 
-  test('fromRecord creates entry with correct fields', () {
+  test("Given a weight record, when fromRecord creates a history entry, then the entry has the correct fields", () {
     final record = buildRecord(
       weightKg: 72.0,
       syncStatus: WeightRecordSyncStatus.pending,
@@ -63,7 +63,7 @@ void main() {
     expect(entry.previousWeightKg, 70.0);
   });
 
-  test('fromIntakeEntry creates entry with intake source', () {
+  test("Given an intake entry, when fromIntakeEntry creates a history entry, then the entry has the intake source", () {
     final entry = WeightHistoryEntry.fromIntakeEntry(
       buildIntakeEntry(weightKg: 68.0),
       clientId: 'client-1',
@@ -80,7 +80,7 @@ void main() {
     expect(entry.syncStatus, isNull);
   });
 
-  test('sourceLabel returns correct label for each source', () {
+  test("Given each weight source, when sourceLabel is called, then it returns the correct label", () {
     final intakeEntry = WeightHistoryEntry.fromIntakeEntry(
       buildIntakeEntry(),
       clientId: 'client-1',
@@ -98,7 +98,7 @@ void main() {
     expect(staffEntry.sourceLabel, 'Staff');
   });
 
-  test('isPending is true only for pending sync status', () {
+  test("Given a weight history entry, when isPending is checked, then it is true only for a pending sync status", () {
     final pending = WeightHistoryEntry.fromRecord(
       buildRecord(syncStatus: WeightRecordSyncStatus.pending),
     );
@@ -113,7 +113,7 @@ void main() {
     expect(nullStatus.isPending, isFalse);
   });
 
-  test('intake entry has null sync status', () {
+  test("Given an intake weight entry, when its sync status is read, then the status is null", () {
     final entry = WeightHistoryEntry.fromIntakeEntry(
       buildIntakeEntry(),
       clientId: 'client-1',

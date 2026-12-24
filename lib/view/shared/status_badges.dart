@@ -11,6 +11,7 @@ import '../../model/packages/package_models.dart';
 import '../../model/packages/payment_models.dart' as packages;
 import '../../model/staff/admin_attendance.dart';
 import '../../model/staff/staff_attendance.dart';
+import '../../model/support_chat/support_chat_escalation_status.dart';
 import '../../widgets/ui/fitnep_ui.dart';
 
 /// One place that decides how each FitNEP status looks, so the same status
@@ -109,6 +110,34 @@ FitTone libraryMealStatusTone(LibraryMealStatus status) => switch (status) {
 
 /// Every role chip uses the brand tone.
 const FitTone roleTone = FitTone.brand;
+
+/// Support chat escalation status tone.
+FitTone supportChatEscalationStatusTone(SupportChatEscalationStatus status) =>
+    switch (status) {
+      SupportChatEscalationStatus.notEscalated => FitTone.neutral,
+      SupportChatEscalationStatus.escalated => FitTone.warning,
+      SupportChatEscalationStatus.inProgress => FitTone.info,
+      SupportChatEscalationStatus.resolved => FitTone.success,
+    };
+
+/// Support chat escalation status label.
+String supportChatEscalationStatusLabel(SupportChatEscalationStatus status) =>
+    switch (status) {
+      SupportChatEscalationStatus.notEscalated => 'Not escalated',
+      SupportChatEscalationStatus.escalated => 'Escalated',
+      SupportChatEscalationStatus.inProgress => 'In progress',
+      SupportChatEscalationStatus.resolved => 'Resolved',
+    };
+
+/// Support chat escalation status icon.
+IconData supportChatEscalationStatusIcon(SupportChatEscalationStatus status) =>
+    switch (status) {
+      SupportChatEscalationStatus.notEscalated => Icons.schedule_rounded,
+      SupportChatEscalationStatus.escalated =>
+        Icons.notification_important_rounded,
+      SupportChatEscalationStatus.inProgress => Icons.person_rounded,
+      SupportChatEscalationStatus.resolved => Icons.check_circle_rounded,
+    };
 
 /// An account's Active / Inactive status.
 class AccountStatusChip extends StatelessWidget {

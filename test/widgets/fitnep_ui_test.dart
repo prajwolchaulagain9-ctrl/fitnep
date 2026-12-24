@@ -146,7 +146,7 @@ final _pageParts = Column(
 
 void main() {
   testWidgets(
-    'components render in light and dark mode at 2x text on a small phone',
+    "Given the FitNep UI components on a small phone with 2x text, when they render in light and dark mode, then they fit",
     (tester) async {
       tester.view.physicalSize = const Size(320, 2400);
       tester.view.devicePixelRatio = 1;
@@ -164,225 +164,240 @@ void main() {
     },
   );
 
-  testWidgets('metrics expose meaningful screen-reader labels', (tester) async {
-    final semantics = tester.ensureSemantics();
-    await tester.pumpWidget(_host(_gallery()));
-    await tester.pumpAndSettle();
+  testWidgets(
+    "Given the FitNep UI metrics, when screen readers read them, then they expose meaningful labels",
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(_host(_gallery()));
+      await tester.pumpAndSettle();
 
-    expect(find.bySemanticsLabel('Steps, 6,240, / 10,000'), findsOneWidget);
-    expect(find.bySemanticsLabel('BMI 22.5, normal range'), findsOneWidget);
-    expect(
-      find.bySemanticsLabel(
-        'Weight history. Jan 1 64 kg, Jan 7 63.5 kg, Jan 14 62.8 kg, Jan 21 62 kg',
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.bySemanticsLabel('BMI 22.5 on the healthy part of the scale'),
-      findsOneWidget,
-    );
-    semantics.dispose();
-  });
-
-  testWidgets('a tappable stat tile reports taps', (tester) async {
-    var taps = 0;
-    await tester.pumpWidget(_host(_gallery(onTap: () => taps++)));
-    await tester.tap(find.text('6,240'));
-    expect(taps, 1);
-  });
-
-  testWidgets('ring and chart handle edge values without errors', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _host(
-        const Column(
-          children: [
-            RingMetric(progress: 3, semanticLabel: 'over'),
-            RingMetric(progress: double.nan, semanticLabel: 'invalid'),
-            RangeScaleBar(bands: _bmiBands, value: 99, semanticLabel: 'high'),
-            TrendLineChart(points: [], semanticLabel: 'empty'),
-            TrendLineChart(
-              points: [TrendPoint('Today', 70)],
-              semanticLabel: 'one',
-            ),
-            TrendLineChart(
-              points: [TrendPoint('A', 70), TrendPoint('B', 70)],
-              semanticLabel: 'flat',
-            ),
-          ],
+      expect(find.bySemanticsLabel('Steps, 6,240, / 10,000'), findsOneWidget);
+      expect(find.bySemanticsLabel('BMI 22.5, normal range'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(
+          'Weight history. Jan 1 64 kg, Jan 7 63.5 kg, Jan 14 62.8 kg, Jan 21 62 kg',
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(find.text('No data yet'), findsOneWidget);
-  });
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel('BMI 22.5 on the healthy part of the scale'),
+        findsOneWidget,
+      );
+      semantics.dispose();
+    },
+  );
 
-  testWidgets('tones keep readable contrast in both modes', (tester) async {
-    double contrast(Color a, Color b) {
-      final x = a.computeLuminance(), y = b.computeLuminance();
-      return x > y ? (x + .05) / (y + .05) : (y + .05) / (x + .05);
-    }
+  testWidgets(
+    "Given a tappable stat tile, when the user taps it, then it reports taps",
+    (tester) async {
+      var taps = 0;
+      await tester.pumpWidget(_host(_gallery(onTap: () => taps++)));
+      await tester.tap(find.text('6,240'));
+      expect(taps, 1);
+    },
+  );
 
-    for (final theme in [AppTheme.light, AppTheme.dark]) {
-      late BuildContext context;
+  testWidgets(
+    "Given ring and chart edge values, when they render, then they handle edge values without errors",
+    (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          theme: theme,
-          home: Builder(
-            builder: (value) {
-              context = value;
-              return const SizedBox();
-            },
+        _host(
+          const Column(
+            children: [
+              RingMetric(progress: 3, semanticLabel: 'over'),
+              RingMetric(progress: double.nan, semanticLabel: 'invalid'),
+              RangeScaleBar(bands: _bmiBands, value: 99, semanticLabel: 'high'),
+              TrendLineChart(points: [], semanticLabel: 'empty'),
+              TrendLineChart(
+                points: [TrendPoint('Today', 70)],
+                semanticLabel: 'one',
+              ),
+              TrendLineChart(
+                points: [TrendPoint('A', 70), TrendPoint('B', 70)],
+                semanticLabel: 'flat',
+              ),
+            ],
           ),
         ),
       );
-      for (final tone in FitTone.values) {
-        final colors = fitToneColors(context, tone);
-        expect(
-          contrast(colors.foreground, colors.background),
-          greaterThanOrEqualTo(4.5),
-          reason: '$tone in ${theme.brightness}',
-        );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('No data yet'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given the FitNep UI tones, when they render in both modes, then they keep readable contrast",
+    (tester) async {
+      double contrast(Color a, Color b) {
+        final x = a.computeLuminance(), y = b.computeLuminance();
+        return x > y ? (x + .05) / (y + .05) : (y + .05) / (x + .05);
       }
-    }
-  });
+
+      for (final theme in [AppTheme.light, AppTheme.dark]) {
+        late BuildContext context;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Builder(
+              builder: (value) {
+                context = value;
+                return const SizedBox();
+              },
+            ),
+          ),
+        );
+        for (final tone in FitTone.values) {
+          final colors = fitToneColors(context, tone);
+          expect(
+            contrast(colors.foreground, colors.background),
+            greaterThanOrEqualTo(4.5),
+            reason: '$tone in ${theme.brightness}',
+          );
+        }
+      }
+    },
+  );
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('page parts fit a small phone at 2x text (${mode.name})', (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(320, 4000);
+    testWidgets(
+      "Given FitNep page parts in ${mode.name} on a small phone with 2x text, when they render, then they fit the screen",
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 4000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(_host(_pageParts, mode: mode));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Assigned clients'), findsOneWidget);
+        expect(find.text('Could not load the meals.'), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets(
+    "Given confirmAction, when it is checked, then it is true only for the confirm button",
+    (tester) async {
+      final answers = <bool>[];
+      await tester.pumpWidget(
+        _host(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => answers.add(
+                await confirmAction(
+                  context,
+                  title: 'Delete this template?',
+                  message: 'It cannot be restored.',
+                  confirmLabel: 'Delete',
+                  destructive: true,
+                ),
+              ),
+              child: const Text('Ask'),
+            ),
+          ),
+        ),
+      );
+
+      Future<void> ask() async {
+        await tester.tap(find.text('Ask'));
+        await tester.pumpAndSettle();
+      }
+
+      await ask();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await ask();
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      await ask();
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+      expect(answers, [false, false, true]);
+    },
+  );
+
+  testWidgets(
+    "Given a bottom sheet with the keyboard open, when it shows, then its button stays above the keyboard",
+    (tester) async {
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showFitSheet<void>(
+                  context,
+                  builder: (_) => FitSheetBody(
+                    title: 'Add a note',
+                    footer: FilledButton(
+                      onPressed: () {},
+                      child: const Text('Save'),
+                    ),
+                    children: const [TextField()],
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 300 * tester.view.devicePixelRatio,
+      );
+      await tester.pumpAndSettle();
+
+      final screen =
+          tester.view.physicalSize.height / tester.view.devicePixelRatio;
+      expect(
+        tester.getBottomLeft(find.text('Save')).dy,
+        lessThanOrEqualTo(screen - 300),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    "Given a tablet, when a page list renders, then it is centred at the content width",
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(_host(_pageParts, mode: mode));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(find.text('Assigned clients'), findsOneWidget);
-      expect(find.text('Could not load the meals.'), findsOneWidget);
-    });
-  }
-
-  testWidgets('confirmAction is true only for the confirm button', (
-    tester,
-  ) async {
-    final answers = <bool>[];
-    await tester.pumpWidget(
-      _host(
-        Builder(
-          builder: (context) => TextButton(
-            onPressed: () async => answers.add(
-              await confirmAction(
-                context,
-                title: 'Delete this template?',
-                message: 'It cannot be restored.',
-                confirmLabel: 'Delete',
-                destructive: true,
-              ),
-            ),
-            child: const Text('Ask'),
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(
+            body: FitPageList(children: [FitCard(child: Text('Card'))]),
           ),
         ),
-      ),
-    );
+      );
+      final card = tester.getRect(find.byType(FitCard));
+      expect(card.width, lessThanOrEqualTo(AppLayout.contentWidth));
+      expect(card.center.dx, 640);
+    },
+  );
 
-    Future<void> ask() async {
-      await tester.tap(find.text('Ask'));
-      await tester.pumpAndSettle();
-    }
-
-    await ask();
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    await ask();
-    await tester.tapAt(const Offset(5, 5));
-    await tester.pumpAndSettle();
-    await ask();
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
-    await tester.pumpAndSettle();
-    expect(answers, [false, false, true]);
-  });
-
-  testWidgets('a bottom sheet keeps its button above the keyboard', (
-    tester,
-  ) async {
-    addTearDown(tester.view.resetViewInsets);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light,
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showFitSheet<void>(
-                context,
-                builder: (_) => FitSheetBody(
-                  title: 'Add a note',
-                  footer: FilledButton(
-                    onPressed: () {},
-                    child: const Text('Save'),
-                  ),
-                  children: const [TextField()],
-                ),
-              ),
-              child: const Text('Open'),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
-    tester.view.viewInsets = FakeViewPadding(
-      bottom: 300 * tester.view.devicePixelRatio,
-    );
-    await tester.pumpAndSettle();
-
-    final screen =
-        tester.view.physicalSize.height / tester.view.devicePixelRatio;
-    expect(
-      tester.getBottomLeft(find.text('Save')).dy,
-      lessThanOrEqualTo(screen - 300),
-    );
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('a page list is centred at the content width on a tablet', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1280, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light,
-        home: const Scaffold(
-          body: FitPageList(children: [FitCard(child: Text('Card'))]),
-        ),
-      ),
-    );
-    final card = tester.getRect(find.byType(FitCard));
-    expect(card.width, lessThanOrEqualTo(AppLayout.contentWidth));
-    expect(card.center.dx, 640);
-  });
-
-  testWidgets('the search field clears its text and tells the caller', (
-    tester,
-  ) async {
-    var cleared = 0;
-    await tester.pumpWidget(
-      _host(FitSearchField(label: 'Search foods', onClear: () => cleared++)),
-    );
-    expect(find.byTooltip('Clear search'), findsNothing);
-    await tester.enterText(find.byType(TextField), 'dal');
-    await tester.pump();
-    await tester.tap(find.byTooltip('Clear search'));
-    await tester.pump();
-    expect(find.text('dal'), findsNothing);
-    expect(cleared, 1);
-  });
+  testWidgets(
+    "Given the search field, when its text is cleared, then it clears its text and tells the caller",
+    (tester) async {
+      var cleared = 0;
+      await tester.pumpWidget(
+        _host(FitSearchField(label: 'Search foods', onClear: () => cleared++)),
+      );
+      expect(find.byTooltip('Clear search'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'dal');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pump();
+      expect(find.text('dal'), findsNothing);
+      expect(cleared, 1);
+    },
+  );
 }

@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('NotificationModel', () {
-    test('parses the backend notification contract', () {
+    test("Given a backend notification payload, when it is parsed, then it parses the backend contract", () {
       final model = NotificationModel.fromJson({
         'id': 'notification-1',
         'recipient_id': 'user-1',
@@ -24,7 +24,7 @@ void main() {
       expect(model.createdAt, DateTime.utc(2026, 11, 18, 8, 30));
     });
 
-    test('supports numeric read flags and unknown notification types', () {
+    test("Given numeric read flags and unknown notification types, when notifications are parsed, then both are supported", () {
       final model = NotificationModel.fromJson({
         'id': 'notification-2',
         'recipient_id': 'user-1',
@@ -41,7 +41,7 @@ void main() {
       expect(model.isRead, isTrue);
     });
 
-    test('round-trips both delivered reminder types', () {
+    test("Given both delivered reminder types, when they are serialized and parsed, then they round-trip", () {
       for (final (wireType, type, referenceId) in [
         ('meal_reminder', NotificationType.mealReminder, '2026-12-10'),
         ('weight_reminder', NotificationType.weightReminder, '1796868900000'),
@@ -62,7 +62,7 @@ void main() {
       }
     });
 
-    test('parses assignment notification for dietitians', () {
+    test("Given a dietitian assignment notification, when it is parsed, then it parses for dietitians", () {
       final model = NotificationModel.fromJson({
         'id': 'notification-assign-1',
         'recipient_id': 'dietitian-1',

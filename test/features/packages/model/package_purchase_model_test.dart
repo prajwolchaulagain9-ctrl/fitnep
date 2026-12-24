@@ -2,7 +2,7 @@ import 'package:fitnep/model/packages/package_purchase_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('parses every immutable purchased term', () {
+  test("Given package purchase data, when it is parsed, then every immutable purchased term is parsed", () {
     final purchase = PackagePurchaseModel.fromJson({
       'id': 'purchase-1',
       'package_id': 'premium',
@@ -25,7 +25,7 @@ void main() {
     expect(purchase.expiresAt, DateTime.utc(2026, 4, 30, 12));
   });
 
-  test('Pending selections have no membership dates', () {
+  test("Given a pending selection, when its membership is checked, then it has no membership dates", () {
     final json = {
       'id': 'pending-1',
       'package_id': 'premium',

@@ -13,7 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('loads current client counts from the assignment API', () async {
+  test("Given the assignment API, when the assignment page opens, then current client counts load", () async {
     late RequestOptions captured;
     final dio = Dio(BaseOptions(baseUrl: 'https://fitnep.test/'));
     addTearDown(dio.close);
@@ -46,93 +46,99 @@ void main() {
     ('client_001', true),
     ('client_005', false),
   ]) {
-    testWidgets('assigns $clientId on a narrow screen without a package', (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(320, 680);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final api = _AssignmentApi();
-      addTearDown(api.dio.close);
+    testWidgets(
+      "Given a narrow screen without a package, when the admin assigns $clientId, then the assignment succeeds",
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 680);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final api = _AssignmentApi();
+        addTearDown(api.dio.close);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            adminDatasourceProvider.overrideWithValue(_AssignmentDatasource()),
-            clientAssignmentRepositoryProvider.overrideWithValue(
-              ClientAssignmentRepository(api.dio),
-            ),
-            activeDietitiansProvider.overrideWith(
-              (ref) async => [
-                DietitianAssignmentOption(
-                  dietitian: const StaffAccount(
-                    uid: 'dietitian-new',
-                    name: 'Dr. Alexandrina Long Dietitian Name',
-                    email: 'dietitian@fitnep.test',
-                    role: StaffRole.dietitian,
-                    isActive: true,
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              adminDatasourceProvider.overrideWithValue(
+                _AssignmentDatasource(),
+              ),
+              clientAssignmentRepositoryProvider.overrideWithValue(
+                ClientAssignmentRepository(api.dio),
+              ),
+              activeDietitiansProvider.overrideWith(
+                (ref) async => [
+                  DietitianAssignmentOption(
+                    dietitian: const StaffAccount(
+                      uid: 'dietitian-new',
+                      name: 'Dr. Alexandrina Long Dietitian Name',
+                      email: 'dietitian@fitnep.test',
+                      role: StaffRole.dietitian,
+                      isActive: true,
+                    ),
+                    currentClientCount: api.assignedDietitianId == null ? 7 : 8,
                   ),
-                  currentClientCount: api.assignedDietitianId == null ? 7 : 8,
-                ),
-              ],
-            ),
-          ],
-          child: MaterialApp(home: ClientProfilePage(clientId: clientId)),
-        ),
-      );
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
-      final viewPlans = find.widgetWithText(FilledButton, 'View diet plans');
-      expect(viewPlans.hitTestable(), findsOneWidget);
-      expect(tester.widget<FilledButton>(viewPlans).onPressed, isNull);
-      final button = find.widgetWithText(OutlinedButton, 'Assign dietitian');
+                ],
+              ),
+            ],
+            child: MaterialApp(home: ClientProfilePage(clientId: clientId)),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        final viewPlans = find.widgetWithText(FilledButton, 'View diet plans');
+        expect(viewPlans.hitTestable(), findsOneWidget);
+        expect(tester.widget<FilledButton>(viewPlans).onPressed, isNull);
+        final button = find.widgetWithText(OutlinedButton, 'Assign dietitian');
 
-      await tester.scrollUntilVisible(
-        button,
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Unassigned'), findsOneWidget);
-      expect(
-        find.textContaining('when the account is reactivated'),
-        isActive ? findsNothing : findsOneWidget,
-      );
-      await tester.tap(button);
-      await tester.pumpAndSettle();
-      expect(find.text('7 active clients'), findsOneWidget);
-      await tester.tap(find.text('Dr. Alexandrina Long Dietitian Name'));
-      await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          button,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Unassigned'), findsOneWidget);
+        expect(
+          find.textContaining('when the account is reactivated'),
+          isActive ? findsNothing : findsOneWidget,
+        );
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(find.text('7 active clients'), findsOneWidget);
+        await tester.tap(find.text('Dr. Alexandrina Long Dietitian Name'));
+        await tester.pumpAndSettle();
 
-      expect(api.assignedDietitianId, 'dietitian-new');
-      expect(api.assignedClientPath, 'admin/client-assignments/$clientId');
-      expect(find.text('Dietitian assignment saved.'), findsOneWidget);
-      expect(find.text('Dr. Alexandrina Long Dietitian Name'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        viewPlans,
-        -150,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(
-        tester.widget<FilledButton>(viewPlans).onPressed,
-        isActive ? isNotNull : isNull,
-      );
+        expect(api.assignedDietitianId, 'dietitian-new');
+        expect(api.assignedClientPath, 'admin/client-assignments/$clientId');
+        expect(find.text('Dietitian assignment saved.'), findsOneWidget);
+        expect(
+          find.text('Dr. Alexandrina Long Dietitian Name'),
+          findsOneWidget,
+        );
+        await tester.scrollUntilVisible(
+          viewPlans,
+          -150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(
+          tester.widget<FilledButton>(viewPlans).onPressed,
+          isActive ? isNotNull : isNull,
+        );
 
-      await tester.pump(const Duration(seconds: 4));
-      final changeDietitian = find.widgetWithText(
-        OutlinedButton,
-        'Change dietitian',
-      );
-      await tester.scrollUntilVisible(
-        changeDietitian,
-        150,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(changeDietitian);
-      await tester.pumpAndSettle();
-      expect(find.text('8 active clients'), findsOneWidget);
-    });
+        await tester.pump(const Duration(seconds: 4));
+        final changeDietitian = find.widgetWithText(
+          OutlinedButton,
+          'Change dietitian',
+        );
+        await tester.scrollUntilVisible(
+          changeDietitian,
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(changeDietitian);
+        await tester.pumpAndSettle();
+        expect(find.text('8 active clients'), findsOneWidget);
+      },
+    );
   }
 }
 

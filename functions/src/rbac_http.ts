@@ -1,9 +1,10 @@
+import { raw, Router, Request, Response, NextFunction } from "express";
 import { checkIn, checkOut, createAttendanceException, decideExtraHours, listAttendanceExceptions,
   listAttendanceReview, listOwnAttendance, listStaffAttendance, readAttendanceHistory, resolveCheckout,
   revokeAttendanceException,
 } from "./staff_attendance";
 import { FollowUps } from "./follow_ups";
-import { Router, Request, Response, NextFunction } from "express";
+import { listClientFlags } from "./client_flags";
 import { FieldPath, Timestamp, Transaction } from "firebase-admin/firestore";
 import { PrivateRecordsError, PrivateRecordsStore } from "./private_records";
 import { HealthReadTarget, healthAuditTarget } from "./audited_health_reads";
@@ -45,15 +46,22 @@ import { createPlanTemplate, deletePlanTemplate, duplicatePlanTemplate, getPlanT
   parseTemplateId, updatePlanTemplate } from "./plan_templates";
 import { cancelStaffShift, createStaffShift, listStaffShifts, listTeamSchedule, updateStaffShift } from "./staff_shifts";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
+import { SupportChatEscalationService } from "./support_chat_escalation";
 import { isSupportChatRecord } from "./support_chat";
-import { publicSupportChatMessage, SupportChatMessageService } from "./support_chat_messages";
+import { publicSupportChatMessage, supportChatAttachmentExtensions, SupportChatMessageService } from "./support_chat_messages";
+import { createQuickReply, deleteQuickReply, listQuickReplies, parseQuickReplyId, updateQuickReply } from "./support_chat_quick_replies";
+import {
+  SupportChatAttachmentDownloadService, supportChatAttachmentFilePath,
+} from "./support_chat_attachment_download";
+import { SupportChatAttachmentSendService } from "./support_chat_attachment_send";
+import { maxSupportChatAttachmentBytes, type SupportChatAttachmentStorage } from "./support_chat_attachment_storage";
 import { FirestoreAuditWriter } from "./audit";
 import type { CheckoutPayments } from "./checkout_payments";
 
 export class BackendUnavailableError extends Error {}
 export function createRbacRouter(accounts?: FirestoreAccountService, audit?: FirestoreAuditStore,
   healthReads?: PrivateRecordsStore, payments?: Pick<CheckoutPayments, "listClientPayments">,
-  notifications?: NotificationRepository): Router {
+  notifications?: NotificationRepository, chatAttachmentStorage?: SupportChatAttachmentStorage): Router {
   const router = Router();
   const store = () => { if (!accounts) throw new BackendUnavailableError(); return accounts; };
   const actor = (response: Response) => response.locals.user as AuthenticatedUser;
@@ -335,6 +343,10 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     const food = await createCustomFood(store().firestore, actor(response), body(request));
     response.status(201).json({ data: { food } });
   }));
+  router.get("/staff/client-flags", wrap(async (_request, response) => {
+    const data = await listClientFlags(store().firestore, actor(response), response.locals.correlationId);
+    response.json({ data });
+  }));
   router.get("/follow-ups", wrap(async (_request, response) => {
     response.json({ data: { tasks: await new FollowUps(store()).list(actor(response)) } });
   }));
@@ -354,6 +366,47 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }));
   // Support Chat (Phase B4): the client and assigned staff; the service checks every request.
   const supportChat = () => { const db = store().firestore; return new SupportChatMessageService(db, new FirestoreAuditWriter(db)); };
+  router.post("/support-chat/unread", wrap(async (request, response) => {
+    const data = await supportChat().inboxForStaff(actor(response), request.body, response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.get("/support-chat-quick-replies", wrap(async (_request, response) => {
+    const quickReplies = await listQuickReplies(store().firestore, actor(response));
+    response.json({ data: { quick_replies: quickReplies } });
+  }));
+  router.post("/support-chat-quick-replies", wrap(async (request, response) => {
+    const { reply, created } = await createQuickReply(store().firestore, actor(response), body(request));
+    response.status(created ? 201 : 200).json({ data: { quick_reply: reply } });
+  }));
+  router.patch("/support-chat-quick-replies/:id", wrap(async (request, response) => {
+    const reply = await updateQuickReply(store().firestore, actor(response), parseQuickReplyId(request.params.id), body(request));
+    response.json({ data: { quick_reply: reply } });
+  }));
+  router.post("/support-chat-quick-replies/:id/delete", wrap(async (request, response) => {
+    await deleteQuickReply(store().firestore, actor(response), parseQuickReplyId(request.params.id), body(request));
+    response.json({ data: { deleted: true } });
+  }));
+  const escalations = () => {
+    const db = store().firestore;
+    return new SupportChatEscalationService(db, new FirestoreAuditWriter(db));
+  };
+  router.get("/support-chat-escalations", wrap(async (_request, response) => {
+    response.set("Cache-Control", "no-store").json({ data: { escalations: await escalations().inbox(actor(response)) } });
+  }));
+  router.get("/support-chat/:clientId/escalation", wrap(async (request, response) => {
+    const escalation = await escalations().state(actor(response), identifier(request.params.clientId));
+    response.set("Cache-Control", "no-store").json({ data: { escalation } });
+  }));
+  router.get("/support-chat/:clientId/escalation/audit", wrap(async (request, response) => {
+    const records = await escalations().audit(actor(response), identifier(request.params.clientId));
+    response.set("Cache-Control", "no-store").json({ data: { records } });
+  }));
+  for (const action of ["escalate", "resolve"] as const) {
+    router.post(`/support-chat/:clientId/escalation/${action}`, wrap(async (request, response) => {
+      await escalations().change(actor(response), identifier(request.params.clientId), action, request.body);
+      response.json({ data: { updated: true } });
+    }));
+  }
   router.get("/support-chat/:clientId", wrap(async (request, response) => {
     const state = await supportChat().state(actor(response), identifier(request.params.clientId),
       response.locals.correlationId);
@@ -362,13 +415,53 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   router.get("/support-chat/:clientId/messages", wrap(async (request, response) => {
     const page = await supportChat().history(actor(response), identifier(request.params.clientId), request.query,
       response.locals.correlationId);
-    response.json({ data: page });
+    response.set("Cache-Control", "no-store").json({ data: page });
   }));
   router.post("/support-chat/:clientId/messages", wrap(async (request, response) => {
     const { message, created } = await supportChat()
       .send(actor(response), identifier(request.params.clientId), request.body, response.locals.correlationId);
     response.status(created ? 201 : 200).json({ data: { message: publicSupportChatMessage(message) } });
   }));
+  router.post("/support-chat/:clientId/messages/:messageId/delete", wrap(async (request, response) => {
+    await supportChat().remove(actor(response), identifier(request.params.clientId), request.params.messageId!,
+      body(request), response.locals.correlationId);
+    response.json({ data: { deleted: true } });
+  }));
+  router.post("/support-chat/:clientId/receipts", wrap(async (request, response) => {
+    const data = await supportChat().receipts(actor(response), identifier(request.params.clientId), request.body);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.get(supportChatAttachmentFilePath, wrap(async (request, response) => {
+    const db = store().firestore;
+    const { bytes, details } = await new SupportChatAttachmentDownloadService(db, new FirestoreAuditWriter(db),
+      chatAttachmentStorage).download(actor(response), identifier(request.params.clientId),
+      request.params.messageId!, response.locals.correlationId);
+    response.attachment(details.file_name).type(details.content_type).set({
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Length": String(bytes.length),
+    }).end(request.method === "HEAD" ? undefined : bytes);
+  }));
+  // Send raw bytes with the file's MIME type and an encodeURIComponent file name.
+  // Keep the upload ID and payload identical when retrying.
+  const attachmentTypes = Object.keys(supportChatAttachmentExtensions);
+  router.post("/support-chat/:clientId/attachments",
+    raw({ type: attachmentTypes, limit: maxSupportChatAttachmentBytes, inflate: false }),
+    wrap(async (request, response) => {
+      let fileName: string;
+      try {
+        fileName = decodeURIComponent(request.header("X-FitNep-File-Name") ?? "");
+      } catch {
+        throw new AccountInputError("Supply a valid attachment file name.");
+      }
+      const db = store().firestore;
+      const { message, created } = await new SupportChatAttachmentSendService(db, new FirestoreAuditWriter(db),
+        chatAttachmentStorage).send(actor(response), identifier(request.params.clientId), {
+        requestId: request.header("X-FitNep-Upload-Id"), fileName,
+        contentType: request.is(attachmentTypes), body: request.body,
+      }, response.locals.correlationId);
+      response.status(created ? 201 : 200).json({ data: { message: publicSupportChatMessage(message) } });
+    }));
   // A dietitian's own reusable meals. Every path is scoped to the caller.
   router.get("/meal-library", wrap(async (request, response) => {
     const data = await listLibraryMeals(store().firestore, actor(response), request.query);

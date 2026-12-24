@@ -3,27 +3,24 @@ import 'package:fitnep/model/client/client_meals.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test(
-    'uses the server-selected day and keeps the saved status by meal key',
-    () {
-      final plan = {
-        'days': [
-          DietPlanDay(1, [_breakfast('Oats')]).toJson(),
-          DietPlanDay(2, [_breakfast('Chiura')]).toJson(),
-          const DietPlanDay(3).toJson(),
-        ],
-      };
-      final today = _readPlan(plan, 2, statuses: {'meal-0': 'logged'});
-      final meal = today.meals.single;
-      expect(meal.foods.single.name, 'Chiura');
-      expect(today.statuses[meal.key], ClientMealStatus.logged);
-      expect(_readPlan(plan, 3).meals, isEmpty);
-      expect(_readPlan(plan, 20).meals, isEmpty);
-      expect(clientMealDayFromJson({'plan': null}), isNull);
-    },
-  );
+  test("Given daily meals, when they load, then they use the server-selected day and keep the saved status by meal key", () {
+    final plan = {
+      'days': [
+        DietPlanDay(1, [_breakfast('Oats')]).toJson(),
+        DietPlanDay(2, [_breakfast('Chiura')]).toJson(),
+        const DietPlanDay(3).toJson(),
+      ],
+    };
+    final today = _readPlan(plan, 2, statuses: {'meal-0': 'logged'});
+    final meal = today.meals.single;
+    expect(meal.foods.single.name, 'Chiura');
+    expect(today.statuses[meal.key], ClientMealStatus.logged);
+    expect(_readPlan(plan, 3).meals, isEmpty);
+    expect(_readPlan(plan, 20).meals, isEmpty);
+    expect(clientMealDayFromJson({'plan': null}), isNull);
+  });
 
-  test('keeps today’s meals when the older API omits the plan period', () {
+  test("Given the older API omits the plan period, when today's meals load, then today's meals are kept", () {
     const date = '2026-12-07';
     final schedule = clientMealScheduleFromJson({
       'plan': {
@@ -45,7 +42,7 @@ void main() {
     expect(clientMealScheduleFromJson({'plan': null}).day, isNull);
   });
 
-  test('rejects incomplete responses and invalid calendar dates', () {
+  test("Given an incomplete response or invalid calendar date, when meals load, then the response is rejected", () {
     for (final response in <Map<String, dynamic>>[
       {},
       {'plan': null, 'scheduled_date': '2026-02-29'},
@@ -67,7 +64,7 @@ void main() {
     expect(empty.day, isNull);
   });
 
-  test('keeps catalogue quantities without inventing a scheduled time', () {
+  test("Given catalog foods without a scheduled time, when meals load, then quantities are kept without inventing a time", () {
     final plan = {
       'status': 'published',
       'created_at': '2026-12-01T00:00:00Z',
@@ -100,7 +97,7 @@ void main() {
     ]);
   });
 
-  test('only uses legacy foods assigned to the selected day', () {
+  test("Given legacy foods, when the selected day is loaded, then only foods assigned to that day are used", () {
     final plan = {
       'status': 'published',
       'created_at': '2026-12-01T00:00:00Z',

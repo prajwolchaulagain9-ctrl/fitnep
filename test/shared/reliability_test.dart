@@ -65,7 +65,7 @@ DioException _dio({int? status, DioExceptionType? type, Object? cause}) {
 
 void main() {
   group('friendly error messages', () {
-    test('app failures keep their own wording', () {
+    test("Given an app failure, when its message shows, then it keeps its own wording", () {
       expect(
         friendlyErrorMessage(const AuthorizationFailure('Plan not found.')),
         'Plan not found.',
@@ -80,7 +80,7 @@ void main() {
       );
     });
 
-    test('technical text is never shown', () {
+    test("Given technical error text, when an error shows, then technical text is never shown", () {
       const generic = 'FitNep could not load clients. Please try again.';
       for (final error in <Object>[
         Exception('Client not found: 42'),
@@ -94,7 +94,7 @@ void main() {
       }
     });
 
-    test('transport errors explain the connection problem', () {
+    test("Given a transport error, when its message shows, then it explains the connection problem", () {
       expect(
         friendlyErrorMessage(
           _dio(type: DioExceptionType.connectionError),
@@ -171,36 +171,36 @@ void main() {
       return adapter;
     }
 
-    test('reads are retried at most twice, then fail', () async {
+    test("Given a read keeps failing, when it is retried, then it is retried at most twice and then fails", () async {
       final adapter = await run('GET');
       expect(adapter.methods, ['GET', 'GET', 'GET']);
     });
 
-    test('a read that recovers on the second retry succeeds', () async {
+    test("Given a read recovers on the second retry, when it is retried, then it succeeds", () async {
       final adapter = await run('GET', succeedOnAttempt: 3);
       expect(adapter.methods, hasLength(3));
     });
 
-    test('server-unavailable reads are retried too', () async {
+    test("Given the server is unavailable, when a read runs, then it is retried too", () async {
       final adapter = await run('GET', status: 503);
       expect(adapter.methods, hasLength(3));
     });
 
-    test('writes are never retried automatically', () async {
+    test("Given a write fails, when it runs, then it is never retried automatically", () async {
       for (final method in ['POST', 'PUT', 'PATCH', 'DELETE']) {
         final adapter = await run(method);
         expect(adapter.methods, [method], reason: method);
       }
     });
 
-    test('rejections from the server are not retried', () async {
+    test("Given the server rejects a request, when it runs, then it is not retried", () async {
       for (final status in [400, 403, 404, 409]) {
         final adapter = await run('GET', status: status);
         expect(adapter.methods, ['GET'], reason: '$status');
       }
     });
 
-    test('the worst-case wait is bounded', () {
+    test("Given repeated retries, when the worst-case wait is measured, then the wait is bounded", () {
       final total = readRetryDelays.fold(Duration.zero, (a, b) => a + b);
       expect(readRetryDelays, hasLength(2));
       expect(total, lessThan(const Duration(seconds: 3)));
@@ -240,18 +240,18 @@ void main() {
       return events;
     }
 
-    test('a read that keeps failing is reported once, after retries', () async {
+    test("Given a read keeps failing, when retries finish, then the failure is reported once", () async {
       final adapter = _FailingAdapter();
       expect(await outcomes(adapter, [('GET', null)]), ['failed']);
       expect(adapter.methods, hasLength(3));
     });
 
-    test('a read that recovers is reported only as a success', () async {
+    test("Given a read recovers, when retries finish, then it is reported only as a success", () async {
       final adapter = _FailingAdapter(succeedOnAttempt: 3);
       expect(await outcomes(adapter, [('GET', null)]), ['ok']);
     });
 
-    test('server answers count as reachable; gateway errors do not', () async {
+    test("Given server answers and gateway errors, when reachability is checked, then server answers count as reachable and gateway errors do not", () async {
       expect(await outcomes(_FailingAdapter(status: 409), [('GET', null)]), [
         'ok',
       ]);
@@ -261,7 +261,7 @@ void main() {
       expect(await outcomes(_FailingAdapter(), [('POST', null)]), ['failed']);
     });
 
-    test('requests stopped before sending are not reported', () async {
+    test("Given requests stopped before sending, when reporting runs, then they are not reported", () async {
       final events = <String>[];
       final interceptor = ConnectionStatusInterceptor(
         onSuccess: () => events.add('ok'),
@@ -289,7 +289,7 @@ void main() {
       expect(events, isEmpty);
     });
 
-    test('a manual check is bounded and updates the status', () async {
+    test("Given a manual check, when it runs, then it is bounded and updates the status", () async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
       final notifier = container.read(connectionStatusProvider.notifier);
@@ -317,159 +317,166 @@ void main() {
     });
   });
 
-  testWidgets('connection banner appears, retries and clears', (tester) async {
-    final messenger = GlobalKey<ScaffoldMessengerState>();
-    var serverUp = false;
-    var probes = 0;
-    final container = ProviderContainer(
-      overrides: [
-        connectionProbeProvider.overrideWithValue(() async {
-          probes++;
-          return serverUp;
-        }),
-      ],
-    );
-    addTearDown(container.dispose);
-    container.listen(connectionStatusProvider, (previous, next) {
-      showConnectionBanner(messenger.currentState, previous, next);
-    });
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          theme: AppTheme.light,
-          scaffoldMessengerKey: messenger,
-          home: const Scaffold(body: Text('Home')),
+  testWidgets(
+    "Given the connection is lost, when the connection banner shows, then it retries and clears",
+    (tester) async {
+      final messenger = GlobalKey<ScaffoldMessengerState>();
+      var serverUp = false;
+      var probes = 0;
+      final container = ProviderContainer(
+        overrides: [
+          connectionProbeProvider.overrideWithValue(() async {
+            probes++;
+            return serverUp;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(connectionStatusProvider, (previous, next) {
+        showConnectionBanner(messenger.currentState, previous, next);
+      });
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            scaffoldMessengerKey: messenger,
+            home: const Scaffold(body: Text('Home')),
+          ),
         ),
-      ),
-    );
-    final notifier = container.read(connectionStatusProvider.notifier);
-    final banner = find.byKey(const Key('connection_banner'));
-    final retry = find.byKey(const Key('connection_banner_retry'));
-    final connectedAgain = find.textContaining('Connected to FitNep again');
+      );
+      final notifier = container.read(connectionStatusProvider.notifier);
+      final banner = find.byKey(const Key('connection_banner'));
+      final retry = find.byKey(const Key('connection_banner_retry'));
+      final connectedAgain = find.textContaining('Connected to FitNep again');
 
-    // A transport failure shows one banner; a second failure adds nothing.
-    notifier.reportFailure();
-    await tester.pumpAndSettle();
-    expect(banner, findsOneWidget);
-    expect(find.textContaining('can’t be reached'), findsOneWidget);
-    notifier.reportFailure();
-    await tester.pumpAndSettle();
-    expect(banner, findsOneWidget);
+      // A transport failure shows one banner; a second failure adds nothing.
+      notifier.reportFailure();
+      await tester.pumpAndSettle();
+      expect(banner, findsOneWidget);
+      expect(find.textContaining('can’t be reached'), findsOneWidget);
+      notifier.reportFailure();
+      await tester.pumpAndSettle();
+      expect(banner, findsOneWidget);
 
-    // Try again while the server is still down keeps the banner and does
-    // not claim the connection is back.
-    await tester.tap(retry);
-    await tester.pumpAndSettle();
-    expect(probes, 1);
-    expect(banner, findsOneWidget);
-    expect(connectedAgain, findsNothing);
-    expect(
-      container.read(connectionStatusProvider),
-      ConnectionStatus.unreachable,
-    );
+      // Try again while the server is still down keeps the banner and does
+      // not claim the connection is back.
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(probes, 1);
+      expect(banner, findsOneWidget);
+      expect(connectedAgain, findsNothing);
+      expect(
+        container.read(connectionStatusProvider),
+        ConnectionStatus.unreachable,
+      );
 
-    // Try again once the server is back hides the banner and confirms it.
-    serverUp = true;
-    await tester.tap(retry);
-    await tester.pumpAndSettle();
-    expect(probes, 2);
-    expect(banner, findsNothing);
-    expect(connectedAgain, findsOneWidget);
-    expect(container.read(connectionStatusProvider), ConnectionStatus.online);
+      // Try again once the server is back hides the banner and confirms it.
+      serverUp = true;
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(probes, 2);
+      expect(banner, findsNothing);
+      expect(connectedAgain, findsOneWidget);
+      expect(container.read(connectionStatusProvider), ConnectionStatus.online);
 
-    // The confirmation is a normal snack bar that closes by itself.
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
-    expect(connectedAgain, findsNothing);
+      // The confirmation is a normal snack bar that closes by itself.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(connectedAgain, findsNothing);
 
-    // A request that succeeds on its own clears the banner silently.
-    notifier.reportFailure();
-    await tester.pumpAndSettle();
-    expect(banner, findsOneWidget);
-    notifier.reportSuccess();
-    await tester.pumpAndSettle();
-    expect(banner, findsNothing);
-    expect(connectedAgain, findsNothing);
+      // A request that succeeds on its own clears the banner silently.
+      notifier.reportFailure();
+      await tester.pumpAndSettle();
+      expect(banner, findsOneWidget);
+      notifier.reportSuccess();
+      await tester.pumpAndSettle();
+      expect(banner, findsNothing);
+      expect(connectedAgain, findsNothing);
 
-    // Dismiss hides the banner without pretending the server is back.
-    notifier.reportFailure();
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('connection_banner_dismiss')));
-    await tester.pumpAndSettle();
-    expect(banner, findsNothing);
-    expect(
-      container.read(connectionStatusProvider),
-      ConnectionStatus.unreachable,
-    );
-  });
+      // Dismiss hides the banner without pretending the server is back.
+      notifier.reportFailure();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('connection_banner_dismiss')));
+      await tester.pumpAndSettle();
+      expect(banner, findsNothing);
+      expect(
+        container.read(connectionStatusProvider),
+        ConnectionStatus.unreachable,
+      );
+    },
+  );
 
-  testWidgets('startup explains a slow server after eight seconds', (
-    tester,
-  ) async {
-    await tester.pumpWidget(MaterialApp(home: const AppStartupView()));
-    expect(find.byKey(const Key('startup_slow_hint')), findsNothing);
-    await tester.pump(AppStartupView.slowStartAfter);
-    expect(find.byKey(const Key('startup_slow_hint')), findsOneWidget);
-  });
+  testWidgets(
+    "Given startup is slow, when eight seconds pass, then startup explains the slow server",
+    (tester) async {
+      await tester.pumpWidget(MaterialApp(home: const AppStartupView()));
+      expect(find.byKey(const Key('startup_slow_hint')), findsNothing);
+      await tester.pump(AppStartupView.slowStartAfter);
+      expect(find.byKey(const Key('startup_slow_hint')), findsOneWidget);
+    },
+  );
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('shared states fit 320px at 2x text ($mode)', (tester) async {
-      tester.view.physicalSize = const Size(320, 640);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      var retries = 0;
-      Future<void> show(Widget child) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.light,
-            darkTheme: AppTheme.dark,
-            themeMode: mode,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: const TextScaler.linear(2)),
-              child: child!,
+    testWidgets(
+      "Given shared states in $mode at 320px and 2x text, when they show, then they fit the screen",
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        var retries = 0;
+        Future<void> show(Widget child) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.light,
+              darkTheme: AppTheme.dark,
+              themeMode: mode,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(2)),
+                child: child!,
+              ),
+              home: Scaffold(body: child),
             ),
-            home: Scaffold(body: child),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+        }
+
+        await show(
+          FitErrorState(
+            title: 'Notifications unavailable',
+            message: friendlyErrorMessage(
+              _dio(type: DioExceptionType.connectionError),
+              action: 'load your notifications',
+            ),
+            onRetry: () => retries++,
           ),
         );
+        // At 2x text the message pushes the button below the fold; the state
+        // scrolls, so the button must be reachable and work once scrolled to.
+        final retry = find.byKey(const Key('fit_error_retry'));
+        expect(retry, findsOneWidget);
+        await tester.ensureVisible(retry);
+        await tester.pumpAndSettle();
+        final button = tester.getRect(retry);
+        expect(button.top, greaterThanOrEqualTo(0));
+        expect(button.bottom, lessThanOrEqualTo(640));
+        expect(button.width, lessThanOrEqualTo(320));
+        await tester.tap(retry);
         await tester.pump();
+        expect(retries, 1);
         expect(tester.takeException(), isNull);
-      }
-
-      await show(
-        FitErrorState(
-          title: 'Notifications unavailable',
-          message: friendlyErrorMessage(
-            _dio(type: DioExceptionType.connectionError),
-            action: 'load your notifications',
+        await show(
+          const FitEmptyState(
+            title: 'No notifications yet',
+            message: 'Updates about your plan and consultations appear here.',
           ),
-          onRetry: () => retries++,
-        ),
-      );
-      // At 2x text the message pushes the button below the fold; the state
-      // scrolls, so the button must be reachable and work once scrolled to.
-      final retry = find.byKey(const Key('fit_error_retry'));
-      expect(retry, findsOneWidget);
-      await tester.ensureVisible(retry);
-      await tester.pumpAndSettle();
-      final button = tester.getRect(retry);
-      expect(button.top, greaterThanOrEqualTo(0));
-      expect(button.bottom, lessThanOrEqualTo(640));
-      expect(button.width, lessThanOrEqualTo(320));
-      await tester.tap(retry);
-      await tester.pump();
-      expect(retries, 1);
-      expect(tester.takeException(), isNull);
-      await show(
-        const FitEmptyState(
-          title: 'No notifications yet',
-          message: 'Updates about your plan and consultations appear here.',
-        ),
-      );
-      await show(const FitLoadingState(label: 'Loading your plan'));
-    });
+        );
+        await show(const FitLoadingState(label: 'Loading your plan'));
+      },
+    );
   }
 }
 

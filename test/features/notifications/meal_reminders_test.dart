@@ -17,57 +17,47 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test(
-    'uses Nepal plan dates and keeps a stable identity when the lead changes',
-    () {
-      final plan = _plan('2026-12-10', '2026-12-11', [
-        {
-          'meals': [
-            {'title': 'Late snack', 'time': '00:10'},
-            {'title': 'Breakfast', 'time': '08:30'},
-            {'title': 'Untimed meal'},
-          ],
-        },
-        {
-          'meals': [
-            {'title': 'Dinner', 'time': '18:30'},
-          ],
-        },
-      ]);
-      final now = DateTime.utc(2026, 12, 9, 17);
-      final reminders = upcomingMealReminders(
+  test("Given Nepal plan dates and a changed lead, when meal reminders are built, then they use Nepal plan dates and keep a stable identity", () {
+    final plan = _plan('2026-12-10', '2026-12-11', [
+      {
+        'meals': [
+          {'title': 'Late snack', 'time': '00:10'},
+          {'title': 'Breakfast', 'time': '08:30'},
+          {'title': 'Untimed meal'},
+        ],
+      },
+      {
+        'meals': [
+          {'title': 'Dinner', 'time': '18:30'},
+        ],
+      },
+    ]);
+    final now = DateTime.utc(2026, 12, 9, 17);
+    final reminders = upcomingMealReminders(plan, now: now, minutesBefore: 30);
+    expect(reminders.map((meal) => meal.name), [
+      'Late snack',
+      'Breakfast',
+      'Dinner',
+    ]);
+    expect(reminders.first.mealAt, DateTime.utc(2026, 12, 9, 18, 25));
+    expect(reminders.first.notifyAt, DateTime.utc(2026, 12, 9, 17, 55));
+    expect(reminders.first.date, '2026-12-10');
+    expect(reminders.first.planVersion, 2);
+    expect(reminders.first.mealKey, 'meal-0');
+    expect(reminders.last.notifyAt, DateTime.utc(2026, 12, 11, 12, 15));
+    final refreshed = upcomingMealReminders(plan, now: now, minutesBefore: 5);
+    expect(refreshed.map((meal) => meal.id), reminders.map((meal) => meal.id));
+    expect(
+      upcomingMealReminders(
         plan,
-        now: now,
+        now: reminders.first.mealAt,
         minutesBefore: 30,
-      );
-      expect(reminders.map((meal) => meal.name), [
-        'Late snack',
-        'Breakfast',
-        'Dinner',
-      ]);
-      expect(reminders.first.mealAt, DateTime.utc(2026, 12, 9, 18, 25));
-      expect(reminders.first.notifyAt, DateTime.utc(2026, 12, 9, 17, 55));
-      expect(reminders.first.date, '2026-12-10');
-      expect(reminders.first.planVersion, 2);
-      expect(reminders.first.mealKey, 'meal-0');
-      expect(reminders.last.notifyAt, DateTime.utc(2026, 12, 11, 12, 15));
-      final refreshed = upcomingMealReminders(plan, now: now, minutesBefore: 5);
-      expect(
-        refreshed.map((meal) => meal.id),
-        reminders.map((meal) => meal.id),
-      );
-      expect(
-        upcomingMealReminders(
-          plan,
-          now: reminders.first.mealAt,
-          minutesBefore: 30,
-        ),
-        reminders.skip(1).toList(),
-      );
-    },
-  );
+      ),
+      reminders.skip(1).toList(),
+    );
+  });
 
-  test('a moved meal keeps its ID when another meal is removed', () {
+  test("Given a meal is removed, when another meal is moved, then the moved meal keeps its ID", () {
     const date = '2026-12-10';
     final original = _plan(date, date, [
       {
@@ -104,7 +94,7 @@ void main() {
     expect(queue(revised), [after]);
   });
 
-  test('logged status removes only that meal on the recorded date', () {
+  test("Given a meal is logged, when reminders update, then only that meal is removed on the recorded date", () {
     const today = '2026-12-10';
     const tomorrow = '2026-12-11';
     final plan = _plan(today, tomorrow, [
@@ -135,28 +125,25 @@ void main() {
     ]);
   });
 
-  test(
-    'uses the saved day number and optional times in legacy structured plans',
-    () {
-      final reminders = upcomingMealReminders(
-        _plan('2026-12-10', '2026-12-11', [
-          {
-            'day': 2,
-            'meals': [
-              {'type': 'lunch', 'time': '12:00', 'foods': []},
-              {'type': 'early_morning', 'foods': []},
-            ],
-          },
-        ]),
-        now: DateTime.utc(2026, 12, 9),
-        minutesBefore: 15,
-      );
-      expect(reminders.single.name, 'Lunch');
-      expect(reminders.single.notifyAt, DateTime.utc(2026, 12, 11, 6));
-    },
-  );
+  test("Given legacy structured plans, when reminders are built, then they use the saved day number and optional times", () {
+    final reminders = upcomingMealReminders(
+      _plan('2026-12-10', '2026-12-11', [
+        {
+          'day': 2,
+          'meals': [
+            {'type': 'lunch', 'time': '12:00', 'foods': []},
+            {'type': 'early_morning', 'foods': []},
+          ],
+        },
+      ]),
+      now: DateTime.utc(2026, 12, 9),
+      minutesBefore: 15,
+    );
+    expect(reminders.single.name, 'Lunch');
+    expect(reminders.single.notifyAt, DateTime.utc(2026, 12, 11, 6));
+  });
 
-  test('meal delivery rechecks preferences and the exact occurrence', () async {
+  test("Given a meal reminder delivery, when it runs, then it rechecks preferences and the exact occurrence", () async {
     const today = '2026-12-10';
     const tomorrow = '2026-12-11';
     final plan = _plan(today, tomorrow, [
@@ -260,112 +247,104 @@ void main() {
     );
   });
 
-  test(
-    'weight delivery checks opt-in and completion for this schedule and period',
-    () {
-      final due = DateTime.utc(2026, 12, 10, 2);
-      final period = DateTime.utc(2026, 12, 9, 18, 15);
-      final schedule = (everyDays: 7, firstDueAt: due);
-      final reminder = {
-        'firstDueAt': due.millisecondsSinceEpoch,
-        'periodAt': period.millisecondsSinceEpoch,
-        'everyDays': 7,
-      };
-      bool allowed({
-        bool enabled = true,
-        WeightReminderSchedule? plan,
-        DateTime? completed,
-      }) => shouldDeliverWeightReminder(
-        reminder,
-        _preferences(
-          enabled: false,
-          minutes: 15,
-          weightEnabled: enabled,
-          schedule: plan,
-          completedPeriod: completed,
-        ),
-      );
+  test("Given weight reminders, when delivery runs for this schedule and period, then it checks opt-in and completion", () {
+    final due = DateTime.utc(2026, 12, 10, 2);
+    final period = DateTime.utc(2026, 12, 9, 18, 15);
+    final schedule = (everyDays: 7, firstDueAt: due);
+    final reminder = {
+      'firstDueAt': due.millisecondsSinceEpoch,
+      'periodAt': period.millisecondsSinceEpoch,
+      'everyDays': 7,
+    };
+    bool allowed({
+      bool enabled = true,
+      WeightReminderSchedule? plan,
+      DateTime? completed,
+    }) => shouldDeliverWeightReminder(
+      reminder,
+      _preferences(
+        enabled: false,
+        minutes: 15,
+        weightEnabled: enabled,
+        schedule: plan,
+        completedPeriod: completed,
+      ),
+    );
 
-      expect(allowed(), isFalse);
-      expect(allowed(enabled: false, plan: schedule), isFalse);
-      expect(allowed(plan: schedule), isTrue);
-      expect(allowed(plan: schedule, completed: period), isFalse);
-      expect(
-        allowed(
-          plan: schedule,
-          completed: period.subtract(const Duration(days: 7)),
-        ),
-        isTrue,
-      );
-      expect(allowed(plan: (everyDays: 30, firstDueAt: due)), isFalse);
-    },
-  );
+    expect(allowed(), isFalse);
+    expect(allowed(enabled: false, plan: schedule), isFalse);
+    expect(allowed(plan: schedule), isTrue);
+    expect(allowed(plan: schedule, completed: period), isFalse);
+    expect(
+      allowed(
+        plan: schedule,
+        completed: period.subtract(const Duration(days: 7)),
+      ),
+      isTrue,
+    );
+    expect(allowed(plan: (everyDays: 30, firstDueAt: due)), isFalse);
+  });
 
-  test(
-    'snoozes keep the saved lead and are skipped if logged or out of date',
-    () async {
-      const date = '2026-12-10';
-      const nextDate = '2026-12-11';
-      final plan = _plan(date, date, [
-        {
-          'meals': [
-            {'title': 'Breakfast', 'time': '08:00'},
-          ],
-        },
-      ]);
-      final now = DateTime.utc(2026, 12, 9);
-      final reminder = upcomingMealReminders(
-        plan,
+  test("Given a snoozed reminder, when it runs, then it keeps the saved lead and is skipped if the meal is logged or out of date", () async {
+    const date = '2026-12-10';
+    const nextDate = '2026-12-11';
+    final plan = _plan(date, date, [
+      {
+        'meals': [
+          {'title': 'Breakfast', 'time': '08:00'},
+        ],
+      },
+    ]);
+    final now = DateTime.utc(2026, 12, 9);
+    final reminder = upcomingMealReminders(
+      plan,
+      now: now,
+      minutesBefore: 15,
+    ).single;
+    expect(
+      upcomingMealReminders(
+        {...plan, 'today': nextDate},
         now: now,
         minutesBefore: 15,
-      ).single;
-      expect(
-        upcomingMealReminders(
-          {...plan, 'today': nextDate},
-          now: now,
-          minutesBefore: 15,
-        ),
-        isEmpty,
-      );
-      final settings = _preferences(enabled: true, minutes: 15);
+      ),
+      isEmpty,
+    );
+    final settings = _preferences(enabled: true, minutes: 15);
 
-      Future<Iterable<String>> check(
-        int minutes, {
-        bool logged = false,
-        String today = date,
-      }) async => _allowed(
-        await mealReminderDecisions(
-          [
-            {
-              ..._occurrence(reminder),
-              'scheduledAt': reminder.notifyAt
-                  .add(Duration(minutes: minutes))
-                  .millisecondsSinceEpoch,
-            },
-          ],
-          settings,
-          (requestedDate) async => {
-            'plan': plan['plan'],
-            'scheduled_date': requestedDate,
-            'today': today,
-            'day': 1,
-            'statuses': <String, dynamic>{
-              if (logged) reminder.mealKey: 'logged',
-            },
+    Future<Iterable<String>> check(
+      int minutes, {
+      bool logged = false,
+      String today = date,
+    }) async => _allowed(
+      await mealReminderDecisions(
+        [
+          {
+            ..._occurrence(reminder),
+            'scheduledAt': reminder.notifyAt
+                .add(Duration(minutes: minutes))
+                .millisecondsSinceEpoch,
           },
-        ),
-      );
+        ],
+        settings,
+        (requestedDate) async => {
+          'plan': plan['plan'],
+          'scheduled_date': requestedDate,
+          'today': today,
+          'day': 1,
+          'statuses': <String, dynamic>{if (logged) reminder.mealKey: 'logged'},
+        },
+      ),
+    );
 
-      expect(await check(5), [reminder.id]);
-      expect(await check(10), [reminder.id]);
-      expect(await check(15), isEmpty);
-      expect(await check(5, logged: true), isEmpty);
-      expect(await check(10, today: nextDate), isEmpty);
-    },
-  );
+    expect(await check(5), [reminder.id]);
+    expect(await check(10), [reminder.id]);
+    expect(await check(15), isEmpty);
+    expect(await check(5, logged: true), isEmpty);
+    expect(await check(10, today: nextDate), isEmpty);
+  });
 
   testWidgets(
-    'sync replaces refreshed meals and cancels only the opted-out type',
+    "Given refreshed meals, when sync runs, then it replaces refreshed meals and cancels only the opted-out type",
     (tester) async {
       final auth = StreamController<User?>();
       final preferences = StreamController<ReminderPreferences>();
@@ -630,6 +609,7 @@ class _MealsApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     loads++;
     expectSync(path, 'clients/client/daily-meals');

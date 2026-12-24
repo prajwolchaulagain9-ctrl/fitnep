@@ -29,6 +29,7 @@ abstract final class AppRoutes {
       '$staffChat/${Uri.encodeComponent(clientId)}';
   static const staffShifts = '/staff/shifts';
   static const staffAttendance = '/staff/attendance';
+  static const staffClientFlags = '/staff/client-flags';
   static const staffMealPhotos = '/staff/meal-photos';
   static String staffClientMealPhotos(String clientId) =>
       '$staffMealPhotos/${Uri.encodeComponent(clientId)}';
@@ -79,6 +80,16 @@ abstract final class AppRoutes {
   static const dietitianExchangeListsName = 'dietitian-exchange-lists';
   static const dietitianPlanTemplates = '/dietitian/plan-templates';
   static const dietitianPlanTemplatesName = 'dietitian-plan-templates';
+  static const dietitianEscalatedRequests = '/dietitian/escalated-requests';
+  static const dietitianEscalatedRequestsName = 'dietitian-escalated-requests';
+  static const dietitianEscalationAudit = '/dietitian/escalation-audit';
+  static const dietitianEscalationAuditName = 'dietitian-escalation-audit';
+  static String dietitianEscalationAuditPath(String conversationId) =>
+      '$dietitianEscalationAudit/${Uri.encodeComponent(conversationId)}';
+  static const dietitianChat = '/dietitian/chat';
+  static String dietitianClientChat(String clientId) =>
+      '$dietitianChat/${Uri.encodeComponent(clientId)}';
+  static const dietitianClientChatName = 'dietitian-client-chat';
 
   // Client
   static const clientHome = '/client/home';
@@ -97,8 +108,13 @@ abstract final class AppRoutes {
   static const clientRecordWeight = '/client/record-weight';
   static const clientRecordWeightName = 'client-record-weight';
 
-  /// Client Support Chat tab: a UI-only placeholder until Phase C.
+  /// The client's Support Chat tab.
   static const clientSupportChat = '/client/support-chat';
+
+  /// Staff Support: the client's one-to-one conversation with FitNep support
+  /// staff, reachable from the client dashboard.
+  static const clientStaffSupport = '/client/staff-support';
+  static const clientStaffSupportName = 'client-staff-support';
   static const clientConsultationsName = 'client-consultations';
   static const clientWellness = '/client/wellness';
   static const clientWellnessName = 'client-wellness';

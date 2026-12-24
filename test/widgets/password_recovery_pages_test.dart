@@ -82,34 +82,35 @@ Future<ProviderContainer> _open(
 }
 
 void main() {
-  testWidgets('cold recovery link opens without waiting for Firebase', (
-    tester,
-  ) async {
-    tester.binding.platformDispatcher.defaultRouteNameTestValue =
-        'fitnep://auth/forgot-password';
-    addTearDown(
-      tester.binding.platformDispatcher.clearDefaultRouteNameTestValue,
-    );
-    final ready = Completer<void>();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          offlineHostedSessionOverride,
-          registrationAcceptedProvider.overrideWith((ref, uid) async => true),
-          firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
-          firebaseInitializationProvider.overrideWith((ref) => ready.future),
-        ],
-        child: const FitNepApp(),
-      ),
-    );
-    await tester.pump();
-    expect(find.text('Send reset link'), findsOneWidget);
-    ready.complete();
-    await tester.pumpAndSettle();
-    expect(find.text('Send reset link'), findsOneWidget);
-  });
   testWidgets(
-    'cleanup failure retries sign-out without replaying successful reset',
+    "Given a cold recovery link, when it opens before Firebase is ready, then it opens without waiting for Firebase",
+    (tester) async {
+      tester.binding.platformDispatcher.defaultRouteNameTestValue =
+          'fitnep://auth/forgot-password';
+      addTearDown(
+        tester.binding.platformDispatcher.clearDefaultRouteNameTestValue,
+      );
+      final ready = Completer<void>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            offlineHostedSessionOverride,
+            registrationAcceptedProvider.overrideWith((ref, uid) async => true),
+            firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
+            firebaseInitializationProvider.overrideWith((ref) => ready.future),
+          ],
+          child: const FitNepApp(),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Send reset link'), findsOneWidget);
+      ready.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Send reset link'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    "Given a successful password reset, when cleanup fails, then sign-out is retried without replaying the reset",
     (tester) async {
       final recovery = _Recovery();
       await _open(
@@ -136,7 +137,7 @@ void main() {
     },
   );
   testWidgets(
-    'recovery routes open for signed-out visitors before Firebase is ready',
+    "Given a signed-out visitor, when recovery routes open before Firebase is ready, then they open",
     (tester) async {
       final ready = Completer<void>();
       await tester.pumpWidget(
@@ -162,45 +163,47 @@ void main() {
     },
   );
 
-  testWidgets('invalid email blocks submission and repeated taps send once', (
-    tester,
-  ) async {
-    final recovery = _Recovery()..pending = Completer<void>();
-    await _open(tester, recovery, AppRoutes.forgotPasswordPath);
-    await tester.tap(find.text('Send reset link'));
-    await tester.pump();
-    expect(recovery.requests, 0);
-    await tester.enterText(find.byType(TextFormField), 'client@example.com');
-    await tester.tap(find.text('Send reset link'));
-    await tester.pump();
-    await tester.tap(find.text('Sending…'));
-    expect(recovery.requests, 1);
-    recovery.pending!.complete();
-    await tester.pumpAndSettle();
-    expect(
-      find.text(PasswordRecoveryService.requestConfirmation),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('delivery failure shows retry and successful retry confirms', (
-    tester,
-  ) async {
-    final recovery = _Recovery()
-      ..error = const RecoveryFailure('Check your connection and try again.');
-    await _open(tester, recovery, AppRoutes.forgotPasswordPath);
-    await tester.enterText(find.byType(TextFormField), 'client@example.com');
-    await tester.tap(find.text('Send reset link'));
-    await tester.pumpAndSettle();
-    expect(find.text('Check your connection and try again.'), findsOneWidget);
-    recovery.error = null;
-    await tester.tap(find.text('Send reset link'));
-    await tester.pumpAndSettle();
-    expect(find.text('Check your email'), findsOneWidget);
-  });
+  testWidgets(
+    "Given an invalid email, when the user submits and taps repeatedly, then submission is blocked and only one request is sent",
+    (tester) async {
+      final recovery = _Recovery()..pending = Completer<void>();
+      await _open(tester, recovery, AppRoutes.forgotPasswordPath);
+      await tester.tap(find.text('Send reset link'));
+      await tester.pump();
+      expect(recovery.requests, 0);
+      await tester.enterText(find.byType(TextFormField), 'client@example.com');
+      await tester.tap(find.text('Send reset link'));
+      await tester.pump();
+      await tester.tap(find.text('Sending…'));
+      expect(recovery.requests, 1);
+      recovery.pending!.complete();
+      await tester.pumpAndSettle();
+      expect(
+        find.text(PasswordRecoveryService.requestConfirmation),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets(
-    'reset validates matching passwords, clears secrets, and returns to login',
+    "Given delivery fails, when the error shows, then retry is offered and a successful retry confirms",
+    (tester) async {
+      final recovery = _Recovery()
+        ..error = const RecoveryFailure('Check your connection and try again.');
+      await _open(tester, recovery, AppRoutes.forgotPasswordPath);
+      await tester.enterText(find.byType(TextFormField), 'client@example.com');
+      await tester.tap(find.text('Send reset link'));
+      await tester.pumpAndSettle();
+      expect(find.text('Check your connection and try again.'), findsOneWidget);
+      recovery.error = null;
+      await tester.tap(find.text('Send reset link'));
+      await tester.pumpAndSettle();
+      expect(find.text('Check your email'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given the reset form, when the passwords match, then it validates them, clears secrets, and returns to login",
     (tester) async {
       final recovery = _Recovery();
       await _open(
@@ -229,50 +232,52 @@ void main() {
     },
   );
 
-  testWidgets('expired link offers a fresh request and no password form', (
-    tester,
-  ) async {
-    final recovery = _Recovery()
-      ..error = const RecoveryFailure('Link expired.', invalidLink: true);
-    await _open(
-      tester,
-      recovery,
-      '/reset-password?mode=resetPassword&oobCode=valid_code',
-    );
-    expect(find.byType(PasswordFormField), findsNothing);
-    await tester.tap(find.text('Request a new reset link'));
-    await tester.pumpAndSettle();
-    expect(find.text('Send reset link'), findsOneWidget);
-  });
-
-  testWidgets('password visibility resets after leaving and returning', (
-    tester,
-  ) async {
-    final container = await _open(
-      tester,
-      _Recovery(),
-      '/reset-password?mode=resetPassword&oobCode=valid_code',
-    );
-    await tester.tap(find.byTooltip('Show new password'));
-    await tester.pump();
-    expect(
-      tester.widget<TextField>(find.byType(TextField).first).obscureText,
-      isFalse,
-    );
-    container.read(appRouterProvider).go(AppRoutes.forgotPasswordPath);
-    await tester.pumpAndSettle();
-    container
-        .read(appRouterProvider)
-        .go('/reset-password?mode=resetPassword&oobCode=valid_code');
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<TextField>(find.byType(TextField).first).obscureText,
-      isTrue,
-    );
-  });
+  testWidgets(
+    "Given an expired recovery link, when it opens, then a fresh request is offered and no password form shows",
+    (tester) async {
+      final recovery = _Recovery()
+        ..error = const RecoveryFailure('Link expired.', invalidLink: true);
+      await _open(
+        tester,
+        recovery,
+        '/reset-password?mode=resetPassword&oobCode=valid_code',
+      );
+      expect(find.byType(PasswordFormField), findsNothing);
+      await tester.tap(find.text('Request a new reset link'));
+      await tester.pumpAndSettle();
+      expect(find.text('Send reset link'), findsOneWidget);
+    },
+  );
 
   testWidgets(
-    'recovery remains usable on a small screen with keyboard and larger text',
+    "Given the password field, when the user leaves and returns, then password visibility resets",
+    (tester) async {
+      final container = await _open(
+        tester,
+        _Recovery(),
+        '/reset-password?mode=resetPassword&oobCode=valid_code',
+      );
+      await tester.tap(find.byTooltip('Show new password'));
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).obscureText,
+        isFalse,
+      );
+      container.read(appRouterProvider).go(AppRoutes.forgotPasswordPath);
+      await tester.pumpAndSettle();
+      container
+          .read(appRouterProvider)
+          .go('/reset-password?mode=resetPassword&oobCode=valid_code');
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).obscureText,
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    "Given password recovery on a small screen with keyboard and larger text, when it opens, then it stays usable",
     (tester) async {
       tester.view.physicalSize = const Size(320, 568);
       tester.view.devicePixelRatio = 1;

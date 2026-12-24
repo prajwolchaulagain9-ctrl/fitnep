@@ -15,40 +15,41 @@ void main() {
     ('dietitian', FitNepRole.admin),
     ('dietitian', FitNepRole.client),
   ]) {
-    testWidgets('${role.name} "$uid" cannot start a plan from Previous Plans', (
-      tester,
-    ) async {
-      var saves = 0;
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            routeSessionProvider.overrideWith(
-              (ref) async => (
-                uid: uid,
-                role: role,
-                auditRead: false,
-                paymentsVerify: false,
-                plansReview: false,
+    testWidgets(
+      "Given ${role.name} \\\"$uid\\\", when they open Previous Plans, then they cannot start a plan from it",
+      (tester) async {
+        var saves = 0;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              routeSessionProvider.overrideWith(
+                (ref) async => (
+                  uid: uid,
+                  role: role,
+                  auditRead: false,
+                  paymentsVerify: false,
+                  plansReview: false,
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              home: NewFifteenDayPlanPage(
+                initialClientId: 'client',
+                viewerId: 'dietitian',
+                onSave: (_, _) async => saves++,
               ),
             ),
-          ],
-          child: MaterialApp(
-            home: NewFifteenDayPlanPage(
-              initialClientId: 'client',
-              viewerId: 'dietitian',
-              onSave: (_, _) async => saves++,
-            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.text('You do not have permission to create diet plans.'),
-        findsOneWidget,
-      );
-      expect(find.text('Continue to editor'), findsNothing);
-      expect(find.byType(DietPlanBuilderPage), findsNothing);
-      expect(saves, 0);
-    });
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('You do not have permission to create diet plans.'),
+          findsOneWidget,
+        );
+        expect(find.text('Continue to editor'), findsNothing);
+        expect(find.byType(DietPlanBuilderPage), findsNothing);
+        expect(saves, 0);
+      },
+    );
   }
 }

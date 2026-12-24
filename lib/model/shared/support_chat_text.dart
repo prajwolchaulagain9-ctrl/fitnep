@@ -35,6 +35,31 @@ abstract final class SupportChatScreenText {
       'severe allergic reaction or any other urgent symptoms, call your local '
       'emergency number or go to the nearest hospital immediately.';
   static const emergencyConfirm = 'I understand';
+
+  /// E1: shown on the staff escalation button in the appbar.
+  static const escalateButton = 'Escalate to Dietitian';
+
+  /// E2: title of the escalation confirmation dialog.
+  static const escalateTitle = 'Escalate to Dietitian';
+
+  /// E3: body of the escalation confirmation dialog, personalized with the
+  /// client's name. Never exposes private client information.
+  static String escalateMessage(String clientName) =>
+      'Send this concern to $clientName\u2019s assigned dietitian? '
+      'They will receive a notification and can join this conversation.';
+
+  /// E4: label of the reason text field in the escalation dialog.
+  static const escalateReasonLabel = 'Reason';
+
+  /// E5: hint of the reason text field in the escalation dialog.
+  static const escalateReasonHint = 'Why does this client need a dietitian?';
+
+  /// E6: label of the escalation confirmation button.
+  static const escalateConfirm = 'Escalate';
+
+  /// E7: shown when the server confirms the escalation.
+  static const escalationSuccess =
+      'Escalated to the dietitian. They have been notified.';
 }
 
 /// Owner-approved Support Chat consent wording (Phase C, 2026-12-13).

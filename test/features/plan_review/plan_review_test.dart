@@ -12,83 +12,85 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('plan review queue', () {
-    testWidgets('lists submitted plans oldest first with the empty state', (
-      tester,
-    ) async {
-      _useTallSurface(tester);
-      final api = _ReviewApi(
-        reviews: [
-          PlanReviewSummary(
-            planId: 'p1',
-            title: 'Strength plan',
-            clientId: 'c1',
-            clientName: 'Ananya Jaiswal',
-            dietitianName: 'Anjana Gautam',
-            submittedAt: DateTime.utc(2026, 12, 1, 8),
-            waitingSeconds: 2 * 3600,
-            version: 1,
+    testWidgets(
+      "Given submitted plans, when the review queue opens, then it lists them oldest first with the empty state",
+      (tester) async {
+        _useTallSurface(tester);
+        final api = _ReviewApi(
+          reviews: [
+            PlanReviewSummary(
+              planId: 'p1',
+              title: 'Strength plan',
+              clientId: 'c1',
+              clientName: 'Ananya Jaiswal',
+              dietitianName: 'Anjana Gautam',
+              submittedAt: DateTime.utc(2026, 12, 1, 8),
+              waitingSeconds: 2 * 3600,
+              version: 1,
+            ),
+            PlanReviewSummary(
+              planId: 'p2',
+              title: 'Sports plan',
+              clientId: 'c2',
+              clientName: 'Shubhagya Agrawal',
+              dietitianName: 'Pratik Ojha',
+              submittedAt: DateTime.utc(2026, 12, 2, 8),
+              waitingSeconds: 3600,
+              version: 2,
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          _app(api, const PlanReviewQueuePage(), plansReview: true),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Ananya Jaiswal'), findsOneWidget);
+        expect(find.text('Dietitian: Anjana Gautam'), findsOneWidget);
+        expect(find.text('2 hours ago'), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.byKey(const ValueKey('plan_review_p1'))).dy,
+          lessThan(
+            tester.getTopLeft(find.byKey(const ValueKey('plan_review_p2'))).dy,
           ),
-          PlanReviewSummary(
-            planId: 'p2',
-            title: 'Sports plan',
-            clientId: 'c2',
-            clientName: 'Shubhagya Agrawal',
-            dietitianName: 'Pratik Ojha',
-            submittedAt: DateTime.utc(2026, 12, 2, 8),
-            waitingSeconds: 3600,
-            version: 2,
+        );
+
+        api.reviews.clear();
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(PlanReviewQueuePage)),
+        );
+        container.invalidate(planReviewQueueProvider);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('plan_reviews_empty')), findsOneWidget);
+        expect(
+          find.text('No plans are waiting for review right now.'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      "Given a user without review permission, when the review queue opens, then it is denied",
+      (tester) async {
+        await tester.pumpWidget(
+          _app(
+            _ReviewApi(),
+            const PlanReviewQueuePage(),
+            plansReview: false,
+            staff: true,
           ),
-        ],
-      );
-      await tester.pumpWidget(
-        _app(api, const PlanReviewQueuePage(), plansReview: true),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Ananya Jaiswal'), findsOneWidget);
-      expect(find.text('Dietitian: Anjana Gautam'), findsOneWidget);
-      expect(find.text('2 hours ago'), findsOneWidget);
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('plan_review_p1'))).dy,
-        lessThan(
-          tester.getTopLeft(find.byKey(const ValueKey('plan_review_p2'))).dy,
-        ),
-      );
-
-      api.reviews.clear();
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(PlanReviewQueuePage)),
-      );
-      container.invalidate(planReviewQueueProvider);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('plan_reviews_empty')), findsOneWidget);
-      expect(
-        find.text('No plans are waiting for review right now.'),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('queue is denied without the review permission', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _app(
-          _ReviewApi(),
-          const PlanReviewQueuePage(),
-          plansReview: false,
-          staff: true,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.text('You do not have permission to access this feature.'),
-        findsOneWidget,
-      );
-    });
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('You do not have permission to access this feature.'),
+          findsOneWidget,
+        );
+      },
+    );
   });
 
   group('plan review detail', () {
     testWidgets(
-      'shows days, nutrition, allergies and warnings, then publishes',
+      "Given a submitted plan, when the reviewer views days, nutrition, allergies, and warnings and then publishes, then the plan is published",
       (tester) async {
         _useTallSurface(tester);
         final api = _ReviewApi(
@@ -160,155 +162,168 @@ void main() {
       },
     );
 
-    testWidgets('return requires a written reason', (tester) async {
-      _useTallSurface(tester);
-      final api = _ReviewApi(detail: _detail('submitted'));
-      await tester.pumpWidget(
-        _app(api, const PlanReviewPage(planId: 'p1'), plansReview: true),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('return_plan')));
-      await tester.pumpAndSettle();
-      final confirm = find.byKey(const Key('confirm_return_plan'));
-      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
-      await tester.enterText(
-        find.byKey(const Key('return_plan_reason')),
-        'Add a lunch option on day 2.',
-      );
-      await tester.pump();
-      expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
-      await tester.tap(confirm);
-      await tester.pumpAndSettle();
-      expect(api.lastAction, 'return');
-      expect(api.lastReason, 'Add a lunch option on day 2.');
-    });
+    testWidgets(
+      "Given the review return form, when staff return a plan, then a written reason is required",
+      (tester) async {
+        _useTallSurface(tester);
+        final api = _ReviewApi(detail: _detail('submitted'));
+        await tester.pumpWidget(
+          _app(api, const PlanReviewPage(planId: 'p1'), plansReview: true),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('return_plan')));
+        await tester.pumpAndSettle();
+        final confirm = find.byKey(const Key('confirm_return_plan'));
+        expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+        await tester.enterText(
+          find.byKey(const Key('return_plan_reason')),
+          'Add a lunch option on day 2.',
+        );
+        await tester.pump();
+        expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+        await tester.tap(confirm);
+        await tester.pumpAndSettle();
+        expect(api.lastAction, 'return');
+        expect(api.lastReason, 'Add a lunch option on day 2.');
+      },
+    );
 
-    testWidgets('a catalogue decision sends the current revision', (
-      tester,
-    ) async {
-      _useTallSurface(tester);
-      final detail = _detail('submitted');
-      detail.plan.remove('days');
-      detail.plan['revision'] = 4;
-      final api = _ReviewApi(detail: detail);
-      await tester.pumpWidget(
-        _app(api, const PlanReviewPage(planId: 'p1'), plansReview: true),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('publish_plan')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('confirm_publish_plan')));
-      await tester.pumpAndSettle();
-      expect(api.lastAction, 'publish');
-      expect(api.lastRevision, 4);
-      expect(api.lastVersion, isNull);
-    });
+    testWidgets(
+      "Given a catalogue decision, when it is sent, then it sends the current revision",
+      (tester) async {
+        _useTallSurface(tester);
+        final detail = _detail('submitted');
+        detail.plan.remove('days');
+        detail.plan['revision'] = 4;
+        final api = _ReviewApi(detail: detail);
+        await tester.pumpWidget(
+          _app(api, const PlanReviewPage(planId: 'p1'), plansReview: true),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('publish_plan')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirm_publish_plan')));
+        await tester.pumpAndSettle();
+        expect(api.lastAction, 'publish');
+        expect(api.lastRevision, 4);
+        expect(api.lastVersion, isNull);
+      },
+    );
 
-    testWidgets('shows the dietitian reason for revising a plan', (
-      tester,
-    ) async {
-      _useTallSurface(tester);
-      final detail = _detail('submitted');
-      detail.plan['revision_reason'] = 'Client asked for a larger lunch.';
-      await tester.pumpWidget(
-        _app(
-          _ReviewApi(detail: detail),
-          const PlanReviewPage(planId: 'p1'),
-          plansReview: true,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('review_revision_reason')), findsOneWidget);
-      expect(
-        find.text('Reason for revision: Client asked for a larger lunch.'),
-        findsOneWidget,
-      );
-    });
+    testWidgets(
+      "Given a plan being revised, when the dietitian opens it, then the dietitian reason is shown",
+      (tester) async {
+        _useTallSurface(tester);
+        final detail = _detail('submitted');
+        detail.plan['revision_reason'] = 'Client asked for a larger lunch.';
+        await tester.pumpWidget(
+          _app(
+            _ReviewApi(detail: detail),
+            const PlanReviewPage(planId: 'p1'),
+            plansReview: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('review_revision_reason')), findsOneWidget);
+        expect(
+          find.text('Reason for revision: Client asked for a larger lunch.'),
+          findsOneWidget,
+        );
+      },
+    );
 
-    testWidgets('staff can publish an already approved plan', (tester) async {
-      _useTallSurface(tester);
-      final api = _ReviewApi(detail: _detail('approved'));
-      await tester.pumpWidget(
-        _app(api, const PlanReviewPage(planId: 'p1'), plansReview: true),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('return_plan')), findsNothing);
-      await tester.tap(find.text('Publish plan'));
-      await tester.pumpAndSettle();
-      expect(find.text('Publish this plan?'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('confirm_publish_plan')));
-      await tester.pumpAndSettle();
-      expect(api.lastAction, 'publish');
-    });
+    testWidgets(
+      "Given an already approved plan, when staff open it, then they can publish it",
+      (tester) async {
+        _useTallSurface(tester);
+        final api = _ReviewApi(detail: _detail('approved'));
+        await tester.pumpWidget(
+          _app(api, const PlanReviewPage(planId: 'p1'), plansReview: true),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('return_plan')), findsNothing);
+        await tester.tap(find.text('Publish plan'));
+        await tester.pumpAndSettle();
+        expect(find.text('Publish this plan?'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('confirm_publish_plan')));
+        await tester.pumpAndSettle();
+        expect(api.lastAction, 'publish');
+      },
+    );
 
-    testWidgets('admins can read a submitted plan without decision buttons', (
-      tester,
-    ) async {
-      _useTallSurface(tester);
-      await tester.pumpWidget(
-        _app(
-          _ReviewApi(detail: _detail('submitted')),
-          const PlanReviewPage(planId: 'p1'),
-          plansReview: true,
-          staff: false,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('publish_plan')), findsNothing);
-      expect(find.byKey(const Key('return_plan')), findsNothing);
-    });
+    testWidgets(
+      "Given an admin, when they open a submitted plan, then they can read it without decision buttons",
+      (tester) async {
+        _useTallSurface(tester);
+        await tester.pumpWidget(
+          _app(
+            _ReviewApi(detail: _detail('submitted')),
+            const PlanReviewPage(planId: 'p1'),
+            plansReview: true,
+            staff: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('publish_plan')), findsNothing);
+        expect(find.byKey(const Key('return_plan')), findsNothing);
+      },
+    );
   });
 
   group('plan comments', () {
-    testWidgets('lists, adds and resolves comments with author and time', (
-      tester,
-    ) async {
-      _useTallSurface(tester);
-      final api = _ReviewApi(
-        comments: [
-          PlanComment(
-            id: 'c1',
-            day: 2,
-            meal: 'Lunch',
-            body: 'Is the portion right for this client?',
-            authorName: 'Anjana Gautam',
-            authorRole: 'dietitian',
-            resolved: false,
-            createdAt: DateTime.utc(2026, 12, 1, 9),
-          ),
-        ],
-      );
-      await tester.pumpWidget(
-        _app(api, const PlanCommentsPage(planId: 'p1'), plansReview: true),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Day 2 · Lunch'), findsOneWidget);
-      expect(find.textContaining('Anjana Gautam'), findsOneWidget);
-      expect(find.text('Open'), findsOneWidget);
+    testWidgets(
+      "Given a submitted plan, when comments are listed, added, and resolved, then each comment shows with author and time",
+      (tester) async {
+        _useTallSurface(tester);
+        final api = _ReviewApi(
+          comments: [
+            PlanComment(
+              id: 'c1',
+              day: 2,
+              meal: 'Lunch',
+              body: 'Is the portion right for this client?',
+              authorName: 'Anjana Gautam',
+              authorRole: 'dietitian',
+              resolved: false,
+              createdAt: DateTime.utc(2026, 12, 1, 9),
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          _app(api, const PlanCommentsPage(planId: 'p1'), plansReview: true),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Day 2 · Lunch'), findsOneWidget);
+        expect(find.textContaining('Anjana Gautam'), findsOneWidget);
+        expect(find.text('Open'), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('plan_comment_meal_1')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Breakfast').last);
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const Key('plan_comment_field')),
-        'Please add a vegetarian alternative.',
-      );
-      await tester.tap(find.byKey(const Key('plan_comment_send')));
-      await tester.pumpAndSettle();
-      expect(find.text('Please add a vegetarian alternative.'), findsOneWidget);
-      expect(api.comments, hasLength(2));
-      expect(api.comments.last.meal, 'Breakfast');
+        await tester.tap(find.byKey(const Key('plan_comment_meal_1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Breakfast').last);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('plan_comment_field')),
+          'Please add a vegetarian alternative.',
+        );
+        await tester.tap(find.byKey(const Key('plan_comment_send')));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Please add a vegetarian alternative.'),
+          findsOneWidget,
+        );
+        expect(api.comments, hasLength(2));
+        expect(api.comments.last.meal, 'Breakfast');
 
-      final resolve = find.byKey(const ValueKey('resolve_plan_comment_c1'));
-      await tester.ensureVisible(resolve);
-      await tester.tap(resolve);
-      await tester.pumpAndSettle();
-      expect(api.comments.first.resolved, isTrue);
-      expect(find.text('Resolved'), findsWidgets);
-    });
+        final resolve = find.byKey(const ValueKey('resolve_plan_comment_c1'));
+        await tester.ensureVisible(resolve);
+        await tester.tap(resolve);
+        await tester.pumpAndSettle();
+        expect(api.comments.first.resolved, isTrue);
+        expect(find.text('Resolved'), findsWidgets);
+      },
+    );
 
-    test('comments are hidden from clients by the route permission', () {
+    test("Given a client, when comments are checked, then comments are hidden from clients by the route permission", () {
       final client = AuthorizationService(FitNepRole.client);
       expect(client.hasPermission('discuss_diet_plans'), isFalse);
       final reviewer = AuthorizationService(
@@ -455,6 +470,7 @@ class _ReviewApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     lastAction = data?['action'] as String?;
     lastReason = data?['reason'] as String?;

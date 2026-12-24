@@ -134,6 +134,7 @@ class _ListsApi extends Fake implements AuthorizationRepository {
     String method = 'GET',
     Map<String, dynamic>? data,
     Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
   }) async {
     calls.add((method: method, path: path, query: query, data: data));
     if (path == 'profile/me') {
@@ -325,7 +326,7 @@ void _expectNoNutrition() {
 
 void main() {
   group('exchange list model', () {
-    test('reads lists, alternatives, allergens, groups and counts', () {
+    test("Given exchange list data, when it is read, then lists, alternatives, allergens, groups, and counts are read", () {
       final collection = ExchangeListCollection.fromJson({
         'lists': [
           _listJson('l1'),
@@ -364,7 +365,7 @@ void main() {
       }
     });
 
-    test('a draft sends only list fields and food portions', () {
+    test("Given an exchange list draft, when it is sent, then only list fields and food portions are sent", () {
       final list = ExchangeList.fromJson(_listJson('l1'));
       final draft = ExchangeListDraft(
         name: '  Test cereals ',
@@ -390,39 +391,36 @@ void main() {
       );
     });
 
-    test(
-      'a plan portion uses the plan food details and refuses unit clashes',
-      () {
-        final alternative = ExchangeList.fromJson(_listJson('l1'))
-            .alternatives
-            .first;
-        expect(alternative.toPlanFood().name, _rice);
-        const planFood = DietPlanFood(
-          foodId: 'bhat-cooked',
-          name: 'Plan rice snapshot',
-          unit: 'g',
-          amount: 80,
-        );
-        expect(
-          alternative.toPlanFood(planFoods: {'bhat-cooked': planFood}).name,
-          _rice,
-          reason: 'the plan snapshot has no nutrition and the same unit',
-        );
-        const cups = DietPlanFood(
-          foodId: 'bhat-cooked',
-          name: _rice,
-          unit: 'cup',
-          amount: 1,
-        );
-        expect(
-          () => alternative.toPlanFood(planFoods: {'bhat-cooked': cups}),
-          throwsA(isA<ExchangeUnitConflict>()),
-        );
-      },
-    );
+    test("Given a plan portion, when it uses plan food details, then the details are used and unit clashes are refused", () {
+      final alternative = ExchangeList.fromJson(_listJson('l1'))
+          .alternatives
+          .first;
+      expect(alternative.toPlanFood().name, _rice);
+      const planFood = DietPlanFood(
+        foodId: 'bhat-cooked',
+        name: 'Plan rice snapshot',
+        unit: 'g',
+        amount: 80,
+      );
+      expect(
+        alternative.toPlanFood(planFoods: {'bhat-cooked': planFood}).name,
+        _rice,
+        reason: 'the plan snapshot has no nutrition and the same unit',
+      );
+      const cups = DietPlanFood(
+        foodId: 'bhat-cooked',
+        name: _rice,
+        unit: 'cup',
+        amount: 1,
+      );
+      expect(
+        () => alternative.toPlanFood(planFoods: {'bhat-cooked': cups}),
+        throwsA(isA<ExchangeUnitConflict>()),
+      );
+    });
   });
 
-  test('the repository uses the Phase 4 endpoints', () async {
+  test("Given the exchange list repository, when it makes requests, then it uses the Phase 4 endpoints", () async {
     final api = _ListsApi(lists: [_listJson('l1')]);
     final repository = ExchangeListRepository(api);
     await repository.list(
@@ -461,319 +459,347 @@ void main() {
     expect(api.calls[5].data, {'revision': 3});
   });
 
-  testWidgets('lists, filters and counts the dietitian\'s lists', (
-    tester,
-  ) async {
-    final api = _ListsApi(
-      lists: [
-        _listJson('l1'),
-        _listJson(
-          'l2',
-          name: 'Test nut alternatives',
-          group: null,
-          items: [
-            _item('peanuts-roasted', amount: 20),
-            _item('bhat-cooked', amount: 100),
-          ],
-        ),
-        _listJson('l3', name: 'Test old list', status: 'archived'),
-      ],
-    );
-    // Tall enough that both cards are built by the lazy list.
-    await _pumpRouter(tester, api, size: const Size(800, 1600));
-    expect(find.text('Active: 2 of 100'), findsOneWidget);
-    expect(find.text('Archived: 1 of 100'), findsOneWidget);
-    expect(find.byKey(const Key('exchange_list_l1')), findsOneWidget);
-    expect(find.byKey(const Key('exchange_list_l2')), findsOneWidget);
-    expect(find.text('2 alternatives'), findsNWidgets(2));
-    expect(find.text('Cereals and grains'), findsWidgets);
-    _expectNoNutrition();
-
-    await _tap(tester, find.byKey(const Key('exchange_lists_group_none')));
-    expect(find.byKey(const Key('exchange_list_l1')), findsNothing);
-    expect(find.byKey(const Key('exchange_list_l2')), findsOneWidget);
-
-    await _tap(tester, find.byKey(const Key('exchange_lists_group_fruits')));
-    expect(api.listCalls('GET').last.query, {
-      'status': 'active',
-      'food_group': 'fruits',
-    });
-    expect(find.text('No lists in this group'), findsOneWidget);
-    await _tap(tester, find.byKey(const Key('exchange_lists_group_all')));
-
-    await _tap(tester, find.byKey(const Key('exchange_lists_status_archived')));
-    expect(find.byKey(const Key('exchange_list_l3')), findsOneWidget);
-    expect(find.byKey(const Key('exchange_lists_new')), findsNothing);
-  });
-
-  testWidgets('shows details without nutrition and archives and restores', (
-    tester,
-  ) async {
-    final api = _ListsApi(
-      lists: [
-        _listJson(
-          'l1',
-          items: [
-            _item('bhat-cooked', amount: 150),
-            _item('peanuts-roasted', text: '1 handful'),
-          ],
-        ),
-      ],
-    );
-    await _pumpRouter(tester, api);
-    await _tap(tester, find.byKey(const Key('exchange_list_l1')));
-    expect(find.byType(ExchangeListDetailsPage), findsOneWidget);
-    expect(find.text('Dietitian-chosen cereal portions.'), findsOneWidget);
-    expect(find.text(_rice), findsOneWidget);
-    expect(find.text('150 g'), findsOneWidget);
-    expect(find.text('1 handful'), findsOneWidget);
-    expect(find.text('Contains: peanut'), findsOneWidget);
-    expect(find.text(exchangeListDisclaimer), findsOneWidget);
-    _expectNoNutrition();
-
-    await _tap(tester, find.byKey(const Key('exchange_list_archive')));
-    expect(find.text('Archive this list?'), findsOneWidget);
-    await _tap(tester, find.text('Cancel'));
-    expect(api.listCalls('POST'), isEmpty);
-
-    await _tap(tester, find.byKey(const Key('exchange_list_archive')));
-    await _tap(tester, find.byKey(const Key('exchange_list_status_confirm')));
-    expect(api.listCalls('POST').single.path, 'exchange-lists/l1/archive');
-    expect(find.text('List archived.'), findsOneWidget);
-    expect(find.byKey(const Key('exchange_list_edit')), findsNothing);
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
-
-    await _tap(tester, find.byKey(const Key('exchange_list_restore')));
-    await _tap(tester, find.byKey(const Key('exchange_list_status_confirm')));
-    expect(api.listCalls('POST').last.path, 'exchange-lists/l1/restore');
-    expect(api.listCalls('POST').last.data, {'revision': 2});
-    expect(find.text('List restored.'), findsOneWidget);
-  });
-
-  testWidgets('creates a list after validation with nutrition hidden', (
-    tester,
-  ) async {
-    final api = _ListsApi();
-    await _pumpRouter(tester, api);
-    expect(find.text('No exchange lists yet'), findsOneWidget);
-    await _tap(tester, find.byKey(const Key('exchange_lists_new')));
-    expect(find.byType(ExchangeListFormPage), findsOneWidget);
-    expect(find.byKey(const Key('exchange_list_privacy_hint')), findsOneWidget);
-
-    await _tap(tester, find.byKey(const Key('exchange_list_save')));
-    expect(find.text('Add at least 2 alternatives.'), findsOneWidget);
-
-    await tester.enterText(
-      find.byKey(const Key('exchange_list_name')),
-      '  Test cereals ',
-    );
-    // The picker hides nutrition here (F2).
-    await _tap(tester, find.byKey(const Key('exchange_list_add_food')));
-    expect(find.text('Measured in g'), findsWidgets);
-    expect(find.text('Allergens: peanut'), findsOneWidget);
-    _expectNoNutrition();
-    await _tap(tester, find.text(_rice).last);
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Assigned amount'),
-      '150',
-    );
-    await _tap(tester, find.text('Use amount'));
-    await _addAlternative(tester, _rice, '100');
-    expect(find.text('This food is already in the list.'), findsOneWidget);
-    await _addAlternative(tester, _chiura, '40');
-    _expectNoNutrition();
-
-    await _tap(tester, find.byKey(const Key('exchange_list_save')));
-    expect(find.text('Enter a description.'), findsOneWidget);
-    expect(api.listCalls('POST'), isEmpty);
-    await tester.enterText(
-      find.byKey(const Key('exchange_list_description_field')),
-      'Pick one portion.',
-    );
-    await _tap(tester, find.byKey(const Key('exchange_list_group')));
-    await tester.tap(find.text('Cereals and grains').last);
-    await tester.pumpAndSettle();
-    await _tap(tester, find.byKey(const Key('exchange_list_save')));
-
-    final post = api.listCalls('POST').single;
-    expect(post.data!.keys.toSet(), {
-      'name',
-      'description',
-      'food_group',
-      'items',
-      'request_id',
-    });
-    expect(post.data!['name'], 'Test cereals');
-    expect(post.data!['food_group'], 'cereals_grains');
-    expect(post.data!['items'], [
-      {'food_id': 'bhat-cooked', 'amount': 150.0},
-      {'food_id': 'chiura-taichin', 'amount': 40.0},
-    ]);
-    expect(find.byType(ExchangeListFormPage), findsNothing);
-    expect(find.text('List saved.'), findsOneWidget);
-    expect(find.text('Active: 1 of 100'), findsOneWidget);
-  });
-
-  testWidgets('a retried create reuses its request ID', (tester) async {
-    final api = _ListsApi()
-      ..saveFailure = AuthorizationRequestFailure(
-        'Connection failed',
-        host: 'api.example.test',
-        type: DioExceptionType.connectionError,
+  testWidgets(
+    "Given a dietitian has exchange lists, when the page opens, then it lists, filters, and counts the dietitian's lists",
+    (tester) async {
+      final api = _ListsApi(
+        lists: [
+          _listJson('l1'),
+          _listJson(
+            'l2',
+            name: 'Test nut alternatives',
+            group: null,
+            items: [
+              _item('peanuts-roasted', amount: 20),
+              _item('bhat-cooked', amount: 100),
+            ],
+          ),
+          _listJson('l3', name: 'Test old list', status: 'archived'),
+        ],
       );
-    await _pumpRouter(tester, api);
-    await _tap(tester, find.byKey(const Key('exchange_lists_new')));
-    await tester.enterText(find.byKey(const Key('exchange_list_name')), 'Test');
-    await tester.enterText(
-      find.byKey(const Key('exchange_list_description_field')),
-      'Test description',
-    );
-    await _addAlternative(tester, _rice, '150');
-    await _addAlternative(tester, _chiura, '40');
-    await _tap(tester, find.byKey(const Key('exchange_list_save')));
-    expect(find.byKey(const Key('exchange_list_form_error')), findsOneWidget);
-    expect(find.byType(ExchangeListFormPage), findsOneWidget);
-    api.saveFailure = null;
-    await _tap(tester, find.byKey(const Key('exchange_list_save')));
-    final posts = api.listCalls('POST').toList();
-    expect(posts, hasLength(2));
-    expect(posts.first.data!['request_id'], posts.last.data!['request_id']);
-    expect(api.lists, hasLength(1));
-  });
+      // Tall enough that both cards are built by the lazy list.
+      await _pumpRouter(tester, api, size: const Size(800, 1600));
+      expect(find.text('Active: 2 of 100'), findsOneWidget);
+      expect(find.text('Archived: 1 of 100'), findsOneWidget);
+      expect(find.byKey(const Key('exchange_list_l1')), findsOneWidget);
+      expect(find.byKey(const Key('exchange_list_l2')), findsOneWidget);
+      expect(find.text('2 alternatives'), findsNWidgets(2));
+      expect(find.text('Cereals and grains'), findsWidgets);
+      _expectNoNutrition();
 
-  testWidgets('edits with the revision and shows backend validation errors', (
-    tester,
-  ) async {
-    final api = _ListsApi(lists: [_listJson('l1')]);
-    await _pumpRouter(tester, api);
-    await _tap(tester, find.byKey(const Key('exchange_list_l1')));
-    await _tap(tester, find.byKey(const Key('exchange_list_edit')));
-    expect(find.text('Edit exchange list'), findsOneWidget);
-    api.saveFailure = _failure(
-      'Remove e-mail addresses and phone numbers from the description.',
-      400,
-    );
-    await tester.enterText(
-      find.byKey(const Key('exchange_list_description_field')),
-      'Call 980-000-0000',
-    );
-    await _tap(tester, find.byKey(const Key('exchange_list_save')));
-    expect(
-      find.text(
-        'Remove e-mail addresses and phone numbers from the description.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.byType(ExchangeListFormPage), findsOneWidget);
+      await _tap(tester, find.byKey(const Key('exchange_lists_group_none')));
+      expect(find.byKey(const Key('exchange_list_l1')), findsNothing);
+      expect(find.byKey(const Key('exchange_list_l2')), findsOneWidget);
 
-    api.saveFailure = null;
-    await tester.enterText(
-      find.byKey(const Key('exchange_list_description_field')),
-      'Pick one, 2-3 times a week.',
-    );
-    await _tap(tester, find.byKey(const Key('exchange_list_save')));
-    final patch = api.listCalls('PATCH').last;
-    expect(patch.path, 'exchange-lists/l1');
-    expect(patch.data!['revision'], 1);
-    expect(patch.data!['items'], [
-      {'food_id': 'bhat-cooked', 'amount': 150.0},
-      {'food_id': 'chiura-taichin', 'amount_text': '1 cup / 40 g'},
-    ]);
-    expect(find.text('List updated.'), findsOneWidget);
-    expect(find.text('Pick one, 2-3 times a week.'), findsOneWidget);
-  });
+      await _tap(tester, find.byKey(const Key('exchange_lists_group_fruits')));
+      expect(api.listCalls('GET').last.query, {
+        'status': 'active',
+        'food_group': 'fruits',
+      });
+      expect(find.text('No lists in this group'), findsOneWidget);
+      await _tap(tester, find.byKey(const Key('exchange_lists_group_all')));
 
-  testWidgets('shows load errors with Try again and a full library', (
-    tester,
-  ) async {
-    final api = _ListsApi(lists: [_listJson('l1')], activeMax: 1)
-      ..listFailure = AuthorizationRequestFailure(
-        'Connection failed',
-        host: 'api.example.test',
-        type: DioExceptionType.connectionError,
+      await _tap(
+        tester,
+        find.byKey(const Key('exchange_lists_status_archived')),
       );
-    await _pumpRouter(tester, api);
-    expect(find.byKey(const Key('exchange_lists_error')), findsOneWidget);
-    api.listFailure = null;
-    await _tap(tester, find.byKey(const Key('fit_error_retry')));
-    expect(find.byKey(const Key('exchange_list_l1')), findsOneWidget);
-    expect(
-      find.textContaining('You have the most active lists allowed'),
-      findsOneWidget,
-    );
-    expect(find.byKey(const Key('exchange_lists_new')), findsNothing);
-  });
+      expect(find.byKey(const Key('exchange_list_l3')), findsOneWidget);
+      expect(find.byKey(const Key('exchange_lists_new')), findsNothing);
+    },
+  );
 
-  testWidgets('only dietitians can open exchange lists', (tester) async {
-    for (final role in [
-      FitNepRole.staff,
-      FitNepRole.admin,
-      FitNepRole.client,
-    ]) {
-      final api = _ListsApi(lists: [_listJson('l1')]);
-      await _pumpRouter(tester, api, role: role);
-      expect(find.byType(AccessDeniedPage), findsOneWidget, reason: role.name);
-      expect(find.byType(ExchangeListsPage), findsNothing);
-      expect(api.listCalls(), isEmpty, reason: role.name);
-    }
-    expect(
-      permissionForRoute(AppRoutes.dietitianExchangeLists),
-      'manage_exchange_lists',
-    );
-    for (final role in FitNepRole.values) {
-      expect(
-        AuthorizationService(role).hasPermission('manage_exchange_lists'),
-        role == FitNepRole.dietitian,
-      );
-    }
-  });
-
-  testWidgets('the dietitian Home shortcut opens exchange lists', (
-    tester,
-  ) async {
-    final api = _ListsApi();
-    await _pumpRouter(tester, api, location: AppRoutes.dietitianHome);
-    expect(api.listCalls(), isEmpty, reason: 'Home does not load lists');
-    await _tap(
-      tester,
-      find.byKey(const Key('dietitian_home_exchange_lists_shortcut')),
-    );
-    expect(find.byType(ExchangeListsPage), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.byType(DietitianHomePage), findsOneWidget);
-  });
-
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('fits 320 px at 2× text in ${mode.name} mode', (tester) async {
+  testWidgets(
+    "Given an exchange list, when the user views it and archives or restores it, then details show without nutrition and archive and restore work",
+    (tester) async {
       final api = _ListsApi(
         lists: [
           _listJson(
             'l1',
-            name: 'Test very long breakfast cereal alternatives list',
             items: [
               _item('bhat-cooked', amount: 150),
-              _item('peanuts-roasted', text: '1 small handful'),
+              _item('peanuts-roasted', text: '1 handful'),
             ],
           ),
         ],
       );
-      await _pumpRouter(
-        tester,
-        api,
-        mode: mode,
-        textScale: 2,
-        size: const Size(320, 640),
-      );
-      expect(tester.takeException(), isNull);
+      await _pumpRouter(tester, api);
       await _tap(tester, find.byKey(const Key('exchange_list_l1')));
-      expect(tester.takeException(), isNull);
-      await _tap(tester, find.byKey(const Key('exchange_list_edit')));
-      expect(tester.takeException(), isNull);
-      await _tap(tester, find.byKey(const Key('exchange_list_save')));
-      expect(tester.takeException(), isNull);
       expect(find.byType(ExchangeListDetailsPage), findsOneWidget);
-    });
+      expect(find.text('Dietitian-chosen cereal portions.'), findsOneWidget);
+      expect(find.text(_rice), findsOneWidget);
+      expect(find.text('150 g'), findsOneWidget);
+      expect(find.text('1 handful'), findsOneWidget);
+      expect(find.text('Contains: peanut'), findsOneWidget);
+      expect(find.text(exchangeListDisclaimer), findsOneWidget);
+      _expectNoNutrition();
+
+      await _tap(tester, find.byKey(const Key('exchange_list_archive')));
+      expect(find.text('Archive this list?'), findsOneWidget);
+      await _tap(tester, find.text('Cancel'));
+      expect(api.listCalls('POST'), isEmpty);
+
+      await _tap(tester, find.byKey(const Key('exchange_list_archive')));
+      await _tap(tester, find.byKey(const Key('exchange_list_status_confirm')));
+      expect(api.listCalls('POST').single.path, 'exchange-lists/l1/archive');
+      expect(find.text('List archived.'), findsOneWidget);
+      expect(find.byKey(const Key('exchange_list_edit')), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      await _tap(tester, find.byKey(const Key('exchange_list_restore')));
+      await _tap(tester, find.byKey(const Key('exchange_list_status_confirm')));
+      expect(api.listCalls('POST').last.path, 'exchange-lists/l1/restore');
+      expect(api.listCalls('POST').last.data, {'revision': 2});
+      expect(find.text('List restored.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given a valid exchange list draft, when it is created, then nutrition stays hidden",
+    (tester) async {
+      final api = _ListsApi();
+      await _pumpRouter(tester, api);
+      expect(find.text('No exchange lists yet'), findsOneWidget);
+      await _tap(tester, find.byKey(const Key('exchange_lists_new')));
+      expect(find.byType(ExchangeListFormPage), findsOneWidget);
+      expect(
+        find.byKey(const Key('exchange_list_privacy_hint')),
+        findsOneWidget,
+      );
+
+      await _tap(tester, find.byKey(const Key('exchange_list_save')));
+      expect(find.text('Add at least 2 alternatives.'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('exchange_list_name')),
+        '  Test cereals ',
+      );
+      // The picker hides nutrition here (F2).
+      await _tap(tester, find.byKey(const Key('exchange_list_add_food')));
+      expect(find.text('Measured in g'), findsWidgets);
+      expect(find.text('Allergens: peanut'), findsOneWidget);
+      _expectNoNutrition();
+      await _tap(tester, find.text(_rice).last);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Assigned amount'),
+        '150',
+      );
+      await _tap(tester, find.text('Use amount'));
+      await _addAlternative(tester, _rice, '100');
+      expect(find.text('This food is already in the list.'), findsOneWidget);
+      await _addAlternative(tester, _chiura, '40');
+      _expectNoNutrition();
+
+      await _tap(tester, find.byKey(const Key('exchange_list_save')));
+      expect(find.text('Enter a description.'), findsOneWidget);
+      expect(api.listCalls('POST'), isEmpty);
+      await tester.enterText(
+        find.byKey(const Key('exchange_list_description_field')),
+        'Pick one portion.',
+      );
+      await _tap(tester, find.byKey(const Key('exchange_list_group')));
+      await tester.tap(find.text('Cereals and grains').last);
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byKey(const Key('exchange_list_save')));
+
+      final post = api.listCalls('POST').single;
+      expect(post.data!.keys.toSet(), {
+        'name',
+        'description',
+        'food_group',
+        'items',
+        'request_id',
+      });
+      expect(post.data!['name'], 'Test cereals');
+      expect(post.data!['food_group'], 'cereals_grains');
+      expect(post.data!['items'], [
+        {'food_id': 'bhat-cooked', 'amount': 150.0},
+        {'food_id': 'chiura-taichin', 'amount': 40.0},
+      ]);
+      expect(find.byType(ExchangeListFormPage), findsNothing);
+      expect(find.text('List saved.'), findsOneWidget);
+      expect(find.text('Active: 1 of 100'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given a create request is retried, when the retry runs, then it reuses its request ID",
+    (tester) async {
+      final api = _ListsApi()
+        ..saveFailure = AuthorizationRequestFailure(
+          'Connection failed',
+          host: 'api.example.test',
+          type: DioExceptionType.connectionError,
+        );
+      await _pumpRouter(tester, api);
+      await _tap(tester, find.byKey(const Key('exchange_lists_new')));
+      await tester.enterText(
+        find.byKey(const Key('exchange_list_name')),
+        'Test',
+      );
+      await tester.enterText(
+        find.byKey(const Key('exchange_list_description_field')),
+        'Test description',
+      );
+      await _addAlternative(tester, _rice, '150');
+      await _addAlternative(tester, _chiura, '40');
+      await _tap(tester, find.byKey(const Key('exchange_list_save')));
+      expect(find.byKey(const Key('exchange_list_form_error')), findsOneWidget);
+      expect(find.byType(ExchangeListFormPage), findsOneWidget);
+      api.saveFailure = null;
+      await _tap(tester, find.byKey(const Key('exchange_list_save')));
+      final posts = api.listCalls('POST').toList();
+      expect(posts, hasLength(2));
+      expect(posts.first.data!['request_id'], posts.last.data!['request_id']);
+      expect(api.lists, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    "Given an exchange list edit, when it is sent with the revision, then backend validation errors show",
+    (tester) async {
+      final api = _ListsApi(lists: [_listJson('l1')]);
+      await _pumpRouter(tester, api);
+      await _tap(tester, find.byKey(const Key('exchange_list_l1')));
+      await _tap(tester, find.byKey(const Key('exchange_list_edit')));
+      expect(find.text('Edit exchange list'), findsOneWidget);
+      api.saveFailure = _failure(
+        'Remove e-mail addresses and phone numbers from the description.',
+        400,
+      );
+      await tester.enterText(
+        find.byKey(const Key('exchange_list_description_field')),
+        'Call 980-000-0000',
+      );
+      await _tap(tester, find.byKey(const Key('exchange_list_save')));
+      expect(
+        find.text(
+          'Remove e-mail addresses and phone numbers from the description.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(ExchangeListFormPage), findsOneWidget);
+
+      api.saveFailure = null;
+      await tester.enterText(
+        find.byKey(const Key('exchange_list_description_field')),
+        'Pick one, 2-3 times a week.',
+      );
+      await _tap(tester, find.byKey(const Key('exchange_list_save')));
+      final patch = api.listCalls('PATCH').last;
+      expect(patch.path, 'exchange-lists/l1');
+      expect(patch.data!['revision'], 1);
+      expect(patch.data!['items'], [
+        {'food_id': 'bhat-cooked', 'amount': 150.0},
+        {'food_id': 'chiura-taichin', 'amount_text': '1 cup / 40 g'},
+      ]);
+      expect(find.text('List updated.'), findsOneWidget);
+      expect(find.text('Pick one, 2-3 times a week.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given exchange lists fail to load, when the error shows, then Try again and a full library are shown",
+    (tester) async {
+      final api = _ListsApi(lists: [_listJson('l1')], activeMax: 1)
+        ..listFailure = AuthorizationRequestFailure(
+          'Connection failed',
+          host: 'api.example.test',
+          type: DioExceptionType.connectionError,
+        );
+      await _pumpRouter(tester, api);
+      expect(find.byKey(const Key('exchange_lists_error')), findsOneWidget);
+      api.listFailure = null;
+      await _tap(tester, find.byKey(const Key('fit_error_retry')));
+      expect(find.byKey(const Key('exchange_list_l1')), findsOneWidget);
+      expect(
+        find.textContaining('You have the most active lists allowed'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('exchange_lists_new')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    "Given a non-dietitian, when they try to open exchange lists, then only dietitians can open them",
+    (tester) async {
+      for (final role in [
+        FitNepRole.staff,
+        FitNepRole.admin,
+        FitNepRole.client,
+      ]) {
+        final api = _ListsApi(lists: [_listJson('l1')]);
+        await _pumpRouter(tester, api, role: role);
+        expect(
+          find.byType(AccessDeniedPage),
+          findsOneWidget,
+          reason: role.name,
+        );
+        expect(find.byType(ExchangeListsPage), findsNothing);
+        expect(api.listCalls(), isEmpty, reason: role.name);
+      }
+      expect(
+        permissionForRoute(AppRoutes.dietitianExchangeLists),
+        'manage_exchange_lists',
+      );
+      for (final role in FitNepRole.values) {
+        expect(
+          AuthorizationService(role).hasPermission('manage_exchange_lists'),
+          role == FitNepRole.dietitian,
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    "Given the dietitian Home shortcut, when it is tapped, then exchange lists open",
+    (tester) async {
+      final api = _ListsApi();
+      await _pumpRouter(tester, api, location: AppRoutes.dietitianHome);
+      expect(api.listCalls(), isEmpty, reason: 'Home does not load lists');
+      await _tap(
+        tester,
+        find.byKey(const Key('dietitian_home_exchange_lists_shortcut')),
+      );
+      expect(find.byType(ExchangeListsPage), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(DietitianHomePage), findsOneWidget);
+    },
+  );
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets(
+      "Given exchange lists in ${mode.name} mode at 320 px and 2x text, when they open, then they fit the screen",
+      (tester) async {
+        final api = _ListsApi(
+          lists: [
+            _listJson(
+              'l1',
+              name: 'Test very long breakfast cereal alternatives list',
+              items: [
+                _item('bhat-cooked', amount: 150),
+                _item('peanuts-roasted', text: '1 small handful'),
+              ],
+            ),
+          ],
+        );
+        await _pumpRouter(
+          tester,
+          api,
+          mode: mode,
+          textScale: 2,
+          size: const Size(320, 640),
+        );
+        expect(tester.takeException(), isNull);
+        await _tap(tester, find.byKey(const Key('exchange_list_l1')));
+        expect(tester.takeException(), isNull);
+        await _tap(tester, find.byKey(const Key('exchange_list_edit')));
+        expect(tester.takeException(), isNull);
+        await _tap(tester, find.byKey(const Key('exchange_list_save')));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(ExchangeListDetailsPage), findsOneWidget);
+      },
+    );
   }
 }

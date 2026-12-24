@@ -93,14 +93,18 @@ Future<T?> showFitSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
   bool dismissible = true,
+  bool? showDragHandle,
+  double maxWidth = AppLayout.sheetWidth,
+  ShapeBorder? shape,
 }) => showModalBottomSheet<T>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
   isDismissible: dismissible,
   enableDrag: dismissible,
-  showDragHandle: dismissible,
-  constraints: const BoxConstraints(maxWidth: AppLayout.sheetWidth),
+  showDragHandle: showDragHandle ?? dismissible,
+  shape: shape,
+  constraints: BoxConstraints(maxWidth: maxWidth),
   builder: dismissible
       ? builder
       // The room the drag handle would take.
@@ -209,7 +213,9 @@ extension FitMessages on ScaffoldMessengerState {
     final icon = switch (tone) {
       FitTone.success => Icons.check_circle_outline_rounded,
       FitTone.danger || FitTone.warning => Icons.error_outline_rounded,
-      FitTone.info || FitTone.brand => Icons.info_outline_rounded,
+      FitTone.info ||
+      FitTone.brand ||
+      FitTone.review => Icons.info_outline_rounded,
       FitTone.neutral || null => null,
     };
     hideCurrentSnackBar();

@@ -29,6 +29,7 @@ it("each of the four roles has a distinct dashboard and least-privilege permissi
     assert(hasPermission(role, "view_own_profile"));
     assert.equal(hasPermission(role, "manage_user_roles"), role === "admin");
     assert.equal(hasPermission(role, "manage_diet_plans"), role === "dietitian");
+    assert.equal(hasPermission(role, "manage_own_quick_replies"), role === "staff" || role === "dietitian");
     assert.equal(hasPermission(role, "view_own_water_intake"), role === "client");
     assert.equal(hasPermission(role, "log_own_water_intake"), role === "client");
     assert.equal(hasPermission(role, "unknown_permission"), false);
@@ -303,7 +304,8 @@ it("admin payment history marks only real payment records as openable", () => {
 
 describe("Support Chat permission and error plumbing (B4 step 1)", () => {
   const chatRoutes = [["get", "/support-chat/client"], ["get", "/support-chat/client/messages"],
-    ["post", "/support-chat/client/messages"]] as const;
+    ["post", "/support-chat/client/messages"], ["post", "/support-chat/client/attachments"],
+    ["get", `/support-chat/client/attachments/${"a".repeat(64)}`]] as const;
   const tokenApp = (privacyPreferencesRepository?: PrivacyPreferencesRepository) => createNotificationApp({
     authVerifier: {
       async verifyIdToken(token) {
@@ -317,15 +319,17 @@ describe("Support Chat permission and error plumbing (B4 step 1)", () => {
     ...(privacyPreferencesRepository ? { privacyPreferencesRepository } : {}),
   });
 
-  it("grants use_support_chat to clients and staff only, on the three Support Chat routes", () => {
+  it("grants Support Chat to clients, staff and dietitians, with record-level checks in the service", () => {
     for (const role of userRoles) {
-      assert.equal(hasPermission(role, "use_support_chat"), role === "client" || role === "staff", role);
+      assert.equal(hasPermission(role, "use_support_chat"), role === "client" || role === "staff" || role === "dietitian", role);
     }
     // Staff grants never add or remove it.
-    assert.equal(hasPermission("dietitian", "use_support_chat", true, true, true), false);
+    assert.equal(hasPermission("dietitian", "use_support_chat", true, true, true), true);
     assert.equal(hasPermission("admin", "use_support_chat", true, true, true), false);
     for (const [method, path] of [["GET", "/support-chat/Client_1"], ["GET", "/support-chat/Client_1/messages"],
-      ["POST", "/support-chat/Client_1/messages"], ["HEAD", "/support-chat/Client_1/messages/"]]) {
+      ["POST", "/support-chat/Client_1/messages"], ["POST", "/support-chat/Client_1/attachments/"],
+      ["GET", "/support-chat/Client_1/attachments/file"], ["HEAD", "/support-chat/Client_1/attachments/file/"],
+      ["HEAD", "/support-chat/Client_1/messages/"]]) {
       assert.deepEqual(endpointAccess(method!, path!),
         { permission: "use_support_chat", resource: "support_chat", recordId: "Client_1" }, `${method} ${path}`);
     }
@@ -339,11 +343,11 @@ describe("Support Chat permission and error plumbing (B4 step 1)", () => {
     assert.equal(endpointAccess("GET", "/messages/message-1")?.permission, "view_own_workflow");
   });
 
-  it("refuses signed-out, dietitian, admin and unverified callers before any Support Chat route", async () => {
+  it("refuses signed-out, admin and unverified callers before any Support Chat route", async () => {
     const app = tokenApp();
     for (const [method, path] of chatRoutes) {
       await request(app)[method](path).send({}).expect(401);
-      for (const token of ["dietitian", "admin", "unverified-client", "unverified-staff"]) {
+      for (const token of ["admin", "unverified-client", "unverified-staff"]) {
         const denied = await request(app)[method](path).set("Authorization", `Bearer ${token}`).send({}).expect(403);
         assert.equal(denied.body.code, "permission-denied", `${token} ${method} ${path}`);
       }

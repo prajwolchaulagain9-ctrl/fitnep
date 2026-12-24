@@ -6,7 +6,7 @@ import 'package:fitnep/model/notifications/notification_entity.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('fetches notifications from the authenticated-user endpoint', () async {
+  test("Given an authenticated user, when notifications load, then they load from the authenticated-user endpoint", () async {
     late RequestOptions capturedRequest;
     final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
     dio.interceptors.add(
@@ -54,7 +54,7 @@ void main() {
     expect(notifications.single.type, NotificationType.message);
   });
 
-  test('marks one notification as read through the API', () async {
+  test("Given one notification, when it is marked read, then the API marks it read", () async {
     late RequestOptions capturedRequest;
     final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
     dio.interceptors.add(
@@ -80,7 +80,7 @@ void main() {
     );
   });
 
-  test('marks all authenticated-user notifications as read', () async {
+  test("Given authenticated-user notifications, when mark-all runs, then all are marked read", () async {
     late RequestOptions capturedRequest;
     final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'));
     dio.interceptors.add(

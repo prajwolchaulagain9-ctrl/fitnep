@@ -45,6 +45,7 @@ class FitNotice extends StatelessWidget {
     FitTone.danger => Icons.error_outline_rounded,
     FitTone.brand ||
     FitTone.info ||
+    FitTone.review ||
     FitTone.neutral => Icons.info_outline_rounded,
   };
 

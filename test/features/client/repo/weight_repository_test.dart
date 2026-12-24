@@ -216,7 +216,7 @@ void main() {
     return record;
   }
 
-  test('weightRecordExists returns false when no record exists', () async {
+  test("Given no weight record for a date, when weightRecordExists runs, then it returns false", () async {
     final exists = await repository.weightRecordExists(
       'client-1',
       '2026-12-17',
@@ -224,7 +224,7 @@ void main() {
     expect(exists, isFalse);
   });
 
-  test('weightRecordExists returns true after a record is saved', () async {
+  test("Given a saved weight record, when weightRecordExists runs, then it returns true", () async {
     await saveInitialRecord();
     final exists = await repository.weightRecordExists(
       'client-1',
@@ -233,12 +233,12 @@ void main() {
     expect(exists, isTrue);
   });
 
-  test('getWeightForDate returns null when no record exists', () async {
+  test("Given no weight record for a date, when getWeightForDate runs, then it returns null", () async {
     final result = await repository.getWeightForDate('client-1', '2026-12-17');
     expect(result, isNull);
   });
 
-  test('getWeightForDate returns the saved record', () async {
+  test("Given a saved weight record, when getWeightForDate runs, then it returns the record", () async {
     final saved = await saveInitialRecord();
     final result = await repository.getWeightForDate('client-1', '2026-12-17');
     expect(result, isNotNull);
@@ -246,7 +246,7 @@ void main() {
     expect(result.createdAt.toUtc(), saved.createdAt);
   });
 
-  test('addWeightRecord saves a first entry for a date', () async {
+  test("Given a date with no weight record, when addWeightRecord runs, then it saves the first entry for that date", () async {
     await saveInitialRecord();
     final fullPath = 'clients/client-1/weight_records/2026-12-17';
     final doc = firestore._store._docs[fullPath];
@@ -259,45 +259,42 @@ void main() {
     expect(doc.containsKey('previous_weight_kg'), isFalse);
   });
 
-  test(
-    'replaceWeightRecord preserves createdAt and updates updatedAt',
-    () async {
-      final saved = await saveInitialRecord();
-      final originalCreatedAt = saved.createdAt;
+  test("Given an existing weight record, when replaceWeightRecord runs, then createdAt is preserved and updatedAt changes", () async {
+    final saved = await saveInitialRecord();
+    final originalCreatedAt = saved.createdAt;
 
-      final replacement = WeightRecord(
-        id: '2026-12-17',
-        clientId: 'client-1',
-        weightKg: 72.0,
-        measurementDate: '2026-12-17',
-        source: WeightRecordSource.client,
-        createdAt: DateTime.utc(2026, 12, 17, 10, 0),
-        updatedAt: DateTime.utc(2026, 12, 17, 10, 0),
-        enteredBy: 'client-1',
-        syncStatus: WeightRecordSyncStatus.synced,
-      );
-      await repository.replaceWeightRecord(replacement);
+    final replacement = WeightRecord(
+      id: '2026-12-17',
+      clientId: 'client-1',
+      weightKg: 72.0,
+      measurementDate: '2026-12-17',
+      source: WeightRecordSource.client,
+      createdAt: DateTime.utc(2026, 12, 17, 10, 0),
+      updatedAt: DateTime.utc(2026, 12, 17, 10, 0),
+      enteredBy: 'client-1',
+      syncStatus: WeightRecordSyncStatus.synced,
+    );
+    await repository.replaceWeightRecord(replacement);
 
-      final fullPath = 'clients/client-1/weight_records/2026-12-17';
-      final doc = firestore._store._docs[fullPath];
-      expect(doc, isNotNull);
-      expect(doc!['weight_kg'], 72.0);
-      // createdAt preserved from original
-      expect(
-        (doc['created_at'] as Timestamp).toDate().toUtc(),
-        originalCreatedAt,
-      );
-      // updatedAt and replacedAt are set to the replacement time (approximately now)
-      final updatedAt = (doc['updated_at'] as Timestamp).toDate().toUtc();
-      final replacedAt = (doc['replaced_at'] as Timestamp).toDate().toUtc();
-      expect(updatedAt.isAfter(originalCreatedAt), isTrue);
-      expect(replacedAt, updatedAt);
-      // previousWeightKg recorded
-      expect(doc['previous_weight_kg'], 70.0);
-    },
-  );
+    final fullPath = 'clients/client-1/weight_records/2026-12-17';
+    final doc = firestore._store._docs[fullPath];
+    expect(doc, isNotNull);
+    expect(doc!['weight_kg'], 72.0);
+    // createdAt preserved from original
+    expect(
+      (doc['created_at'] as Timestamp).toDate().toUtc(),
+      originalCreatedAt,
+    );
+    // updatedAt and replacedAt are set to the replacement time (approximately now)
+    final updatedAt = (doc['updated_at'] as Timestamp).toDate().toUtc();
+    final replacedAt = (doc['replaced_at'] as Timestamp).toDate().toUtc();
+    expect(updatedAt.isAfter(originalCreatedAt), isTrue);
+    expect(replacedAt, updatedAt);
+    // previousWeightKg recorded
+    expect(doc['previous_weight_kg'], 70.0);
+  });
 
-  test('replaceWeightRecord throws when no record exists', () async {
+  test("Given no weight record exists, when replaceWeightRecord runs, then it throws", () async {
     final now = DateTime.utc(2026, 12, 17, 8, 30);
     final record = WeightRecord(
       id: '2026-12-17',
@@ -315,7 +312,7 @@ void main() {
     );
   });
 
-  test('getWeightHistory returns records newest first', () async {
+  test("Given saved weight records, when getWeightHistory runs, then records are newest first", () async {
     await saveInitialRecord(date: '2026-12-17', weightKg: 70.0);
     await saveInitialRecord(date: '2026-12-16', weightKg: 69.0);
     final history = await repository.getWeightHistory('client-1');
@@ -326,7 +323,7 @@ void main() {
     expect(history[1].weightKg, 69.0);
   });
 
-  test('records for different dates are independent', () async {
+  test("Given weight records for different dates, when one is updated, then the others stay independent", () async {
     await saveInitialRecord(date: '2026-12-17', weightKg: 70.0);
     await saveInitialRecord(date: '2026-12-18', weightKg: 71.0);
     final exists17 = await repository.weightRecordExists(
@@ -343,7 +340,7 @@ void main() {
     expect(history.length, 2);
   });
 
-  test('runTransaction is used for atomic replacement', () async {
+  test("Given a weight replacement, when it runs, then it uses runTransaction for atomic replacement", () async {
     await saveInitialRecord();
     final now = DateTime.utc(2026, 12, 17, 10, 0);
     final replacement = WeightRecord(

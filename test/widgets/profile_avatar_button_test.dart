@@ -1,6 +1,7 @@
 import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/view/authentication/widgets/dashboard_sign_out_button.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -79,6 +80,35 @@ final _profileItem = find.byKey(ProfileAvatarButton.profileItemKey);
 final _signOut = find.byTooltip('Sign out');
 
 void main() {
+  for (final theme in [AppTheme.light, AppTheme.dark]) {
+    testWidgets(
+      'opens Profile from the menu in ${theme.brightness.name} mode',
+      (tester) async {
+        var opened = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              appBar: AppBar(
+                actions: [
+                  ProfileAvatarButton(name: 'Test', onPressed: () => opened++),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        expect(find.text('T'), findsOneWidget);
+        await tester.tap(_avatar);
+        await tester.pumpAndSettle();
+        expect(opened, 0);
+        await tester.tap(_profileItem);
+        await tester.pumpAndSettle();
+        expect(opened, 1);
+      },
+    );
+  }
+
   group('account menu', () {
     testWidgets('tapping the avatar opens the menu and tapping again closes '
         'it', (tester) async {

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="launch_background">#F7F7F0</color>
-    <color name="launcher_background">#263B31</color>
+    <color name="launch_background">#F5F5EC</color>
+    <color name="launcher_background">#343B36</color>
     <color name="launcher_linen_background">#E7EBD7</color>
     <item type="mipmap" name="ic_launcher_system">@mipmap/ic_launcher_linen</item>
 </resources>

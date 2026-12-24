@@ -322,7 +322,7 @@ class BmiPreviewCard extends StatelessWidget {
                     ? 'Adult BMI categories are a general screening guide, not a medical diagnosis.'
                     : 'BMI is a general screening guide, not a medical diagnosis.',
                 style: theme.textTheme.labelSmall?.copyWith(
-                  color: colors.onSecondaryContainer.withValues(alpha: 0.8),
+                  color: colors.onSecondaryContainer,
                   fontStyle: FontStyle.italic,
                 ),
               ),

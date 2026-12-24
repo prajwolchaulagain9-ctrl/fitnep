@@ -30,6 +30,13 @@ class NotificationNavigationTarget {
       );
     }
 
+    if (notification.type == NotificationType.supportChatEscalation) {
+      final location = isClient
+          ? AppRoutes.clientSupportChat
+          : AppRoutes.dietitianClientChat(referenceId);
+      return NotificationNavigationTarget._location(location, referenceId);
+    }
+
     if (isClient) {
       final location = switch (notification.type) {
         NotificationType.mealReminder => AppRoutes.clientMeals,
@@ -55,6 +62,7 @@ class NotificationNavigationTarget {
       NotificationType.consultation => AppRoutes.consultationDetailsName,
       NotificationType.mealReminder ||
       NotificationType.weightReminder ||
+      NotificationType.supportChatEscalation ||
       NotificationType.other => throw const NotificationNavigationException(
         'This notification type does not have a destination yet.',
       ),

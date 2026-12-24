@@ -19,10 +19,7 @@ class ProfileAvatarButton extends StatefulWidget {
     super.key,
   });
 
-  /// The account's full name, or null while it is loading.
   final String? name;
-
-  /// Opens Profile.
   final VoidCallback onPressed;
 
   static const menuKey = Key('account_menu');

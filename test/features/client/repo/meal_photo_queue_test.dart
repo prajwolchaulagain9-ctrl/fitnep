@@ -19,54 +19,49 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  test(
-    'restores an offline upload after restart with the same ID and bytes',
-    () async {
-      final repository = _Uploads();
-      final firstRun = _container(repository);
-      firstRun.read(connectionStatusProvider.notifier).reportFailure();
-      final upload = _photo();
-      final firstQueue = firstRun.read(_provider.notifier);
-      await Future.wait([
-        firstQueue.submit(upload, 'Lunch'),
-        firstQueue.submit(upload, 'Lunch'),
-      ]);
-      expect(repository.requests, isEmpty);
-      expect(firstRun.read(_provider).requireValue.entries, hasLength(1));
-      firstRun.dispose();
+  test("Given an offline meal photo upload, when the app restarts, then the upload is restored with the same ID and bytes", () async {
+    final repository = _Uploads();
+    final firstRun = _container(repository);
+    firstRun.read(connectionStatusProvider.notifier).reportFailure();
+    final upload = _photo();
+    final firstQueue = firstRun.read(_provider.notifier);
+    await Future.wait([
+      firstQueue.submit(upload, 'Lunch'),
+      firstQueue.submit(upload, 'Lunch'),
+    ]);
+    expect(repository.requests, isEmpty);
+    expect(firstRun.read(_provider).requireValue.entries, hasLength(1));
+    firstRun.dispose();
 
-      final nextRun = _container(repository);
-      addTearDown(nextRun.dispose);
-      expect(
-        (await nextRun
-            .read(mealPhotoQueueStoreProvider)
-            .read('another-client')),
-        isEmpty,
-      );
-      final restored = (await nextRun.read(_provider.future))
-          .entries
-          .single
-          .upload;
-      expect(restored.id, upload.id);
-      expect(restored.meal, upload.meal);
-      expect(restored.bytes, upload.bytes);
+    final nextRun = _container(repository);
+    addTearDown(nextRun.dispose);
+    expect(
+      (await nextRun.read(mealPhotoQueueStoreProvider).read('another-client')),
+      isEmpty,
+    );
+    final restored = (await nextRun.read(_provider.future))
+        .entries
+        .single
+        .upload;
+    expect(restored.id, upload.id);
+    expect(restored.meal, upload.meal);
+    expect(restored.bytes, upload.bytes);
 
-      final queue = nextRun.read(_provider.notifier);
-      final flush = queue.flush();
-      final retry = queue.send(restored.id);
-      final started = await repository.started.future;
-      expect(started.$1, _client);
-      expect(started.$2.id, upload.id);
-      await queue.remove(restored.id);
-      expect(nextRun.read(_provider).requireValue.entries, hasLength(1));
-      repository.succeed(started.$2);
-      await Future.wait([flush, retry]);
-      expect(repository.requests, hasLength(1));
-      expect(await MealPhotoQueueStore().read(_client), isEmpty);
-    },
-  );
+    final queue = nextRun.read(_provider.notifier);
+    final flush = queue.flush();
+    final retry = queue.send(restored.id);
+    final started = await repository.started.future;
+    expect(started.$1, _client);
+    expect(started.$2.id, upload.id);
+    await queue.remove(restored.id);
+    expect(nextRun.read(_provider).requireValue.entries, hasLength(1));
+    repository.succeed(started.$2);
+    await Future.wait([flush, retry]);
+    expect(repository.requests, hasLength(1));
+    expect(await MealPhotoQueueStore().read(_client), isEmpty);
+  });
 
-  test('stores before the first send and blocks automatic retries after a consent denial', () async {
+  test("Given a meal photo upload, when it is queued before the first send, then it is stored and automatic retries are blocked after a consent denial", () async {
     final repository = _Uploads();
     final container = _container(repository);
     addTearDown(container.dispose);
@@ -111,7 +106,7 @@ void main() {
   });
 
   testWidgets(
-    'an explicit offline retry unblocks the original photo for automatic sync',
+    "Given an upload blocked after a consent denial, when the user retries explicitly offline, then the original photo is unblocked for automatic sync",
     (tester) async {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final upload = _photo();
@@ -151,7 +146,7 @@ void main() {
   );
 
   testWidgets(
-    'reconnecting flushes waiting photos while the signed-in app is open',
+    "Given waiting meal photos and an open signed-in app, when connectivity returns, then the photos are flushed",
     (tester) async {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final repository = _Uploads();

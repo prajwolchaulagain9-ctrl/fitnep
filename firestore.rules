@@ -55,6 +55,10 @@ service cloud.firestore {
         allow read, update, delete: if false;
       }
     }
+    // Saved support replies are private to their author and served via the API.
+    match /users/{userId}/support_chat_quick_replies/{replyId} {
+      allow read, write: if false;
+    }
     // A dietitian's reusable meals and their counters are reached only
     // through the backend, which scopes every request to the owner.
     match /users/{userId}/meal_library/{mealId} {

@@ -32,7 +32,7 @@ export function isSupportChatRecord(data: Record<string, unknown> | undefined): 
   return data?.kind === supportChatKind;
 }
 
-export type SupportChatAccess = "read" | "send";
+export type SupportChatAccess = "read" | "send" | "download";
 
 export interface SupportChatConversation {
   client_id: string;
@@ -53,7 +53,7 @@ export type SupportChatState =
  */
 export class SupportChatError extends Error {
   constructor(
-    readonly statusCode: 409 | 429 | 503, readonly code: string, message: string, readonly retryAfterSeconds?: number,
+    readonly statusCode: 404 | 409 | 429 | 503, readonly code: string, message: string, readonly retryAfterSeconds?: number,
   ) {
     super(message);
   }
@@ -69,8 +69,13 @@ export class SupportChatUnavailableError extends SupportChatError {
 export const supportChatErrors = {
   locked: () => new SupportChatError(409, "support-chat-locked",
     "Support Chat opens after your first diet plan is published."),
-  requestConflict: () => new SupportChatError(409, "request-conflict",
-    "This message was already sent with different text."),
+  messageNotFound: () => new SupportChatError(404, "message-not-found", "This message is unavailable."),
+  messageAlreadySeen: () => new SupportChatError(409, "message-already-seen",
+    "This message was seen. You can still delete it for yourself."),
+  messageRemoved: () => new SupportChatError(409, "message-removed", "This message was already deleted."),
+  requestConflict: (type: "text" | "attachment" = "text") => new SupportChatError(409, "request-conflict",
+    type === "attachment" ? "This upload ID is already in use for a different attachment."
+      : "This message was already sent with different text."),
   /** Only from the sender's committed rate log, never from transaction contention. */
   rateLimited: (retryAfterSeconds: number) => new SupportChatError(429, "rate-limited",
     "You are sending messages too quickly. Wait a moment and try again.",
@@ -83,6 +88,11 @@ export const supportChatErrors = {
 export const supportChatSharingRequired = {
   code: "support-chat-sharing-required",
   error: "Turn on Support Chat in Privacy preferences to send messages.",
+} as const;
+
+export const supportChatAttachmentSharingRequired = {
+  code: supportChatSharingRequired.code,
+  error: "Turn on Support Chat in Privacy preferences to download attachments.",
 } as const;
 
 export function isSupportChatSharingRequired(
@@ -139,10 +149,10 @@ export class SupportChatService {
   /**
    * Checks the actor on every request, inside the caller's transaction:
    * active account with the current role revision; the client only for their
-   * own conversation (reading needs no consent, sending needs Support Chat
-   * consent); staff only when currently on the care team, the client has
+   * own conversation (sending and downloading need Support Chat consent);
+   * staff only when currently on the care team, the client has
    * accepted the privacy policy and Support Chat consent is on. Dietitians
-   * and admins are always refused, even when listed on the team.
+   * also need an escalation assigned to them. Only active escalations allow replies.
    */
   async authorize(
     transaction: Transaction, actor: AuthenticatedUser, clientId: string, access: SupportChatAccess,
@@ -156,13 +166,14 @@ export class SupportChatService {
     if (actor.role === "client") {
       if (actor.uid !== clientId) throw new PrivateRecordAuthorizationError();
       const consent = (await preferences.getForClient(clientId, transaction)).shareSupportChat;
-      if (access === "send" && !consent) {
-        throw new PrivateRecordAuthorizationError(
-          "Turn on Support Chat in Privacy preferences to send messages.", "shareSupportChat");
+      if (access !== "read" && !consent) {
+        const reason = access === "download" ? supportChatAttachmentSharingRequired : supportChatSharingRequired;
+        throw new PrivateRecordAuthorizationError(reason.error, "shareSupportChat");
       }
       return { canSend: consent, fullName };
     }
-    if (actor.role !== "staff") throw new PrivateRecordAuthorizationError();
+    if (actor.role !== "staff" && actor.role !== "dietitian") throw new PrivateRecordAuthorizationError();
+    if (actor.role === "dietitian" && access === "download") throw new PrivateRecordAuthorizationError();
 
     await new PrivateRecordAccessService({
       getCurrentTeam: async id => {
@@ -173,7 +184,18 @@ export class SupportChatService {
       getForClient: id => preferences.getForClient(id, transaction),
     }, {
       hasCurrentAcceptance: id => new FirestorePrivacyAcceptanceStore(this.db).hasCurrentAcceptance(id, transaction),
-    }).assertCanRead(actor, clientId, healthSharingChoices["support-chat"], false, true);
+    }).assertCanRead(actor, clientId, healthSharingChoices["support-chat"], false);
+    if (actor.role === "dietitian") {
+      const data = (await transaction.get(this.db.collection(supportChatCollection).doc(clientId))).data();
+      const status = escalationStatus(data);
+      if (!isSupportChatRecord(data) || data!.client_id !== clientId || data!.dietitian_id !== actor.uid || !status) {
+        throw new PrivateRecordAuthorizationError();
+      }
+      if (access === "send" && status === "resolved") {
+        throw new SupportChatError(409, "escalation-closed", "This escalation is closed.");
+      }
+      return { canSend: status !== "resolved", fullName };
+    }
     return { canSend: true, fullName };
   }
 
@@ -241,4 +263,14 @@ export function toConversation(clientId: string, data: DocumentData | undefined)
     last_client_message_at: time(data!.last_client_message_at),
     last_staff_message_at: time(data!.last_staff_message_at),
   };
+}
+
+export function escalationStatus(data: DocumentData | undefined): "escalated" | "in_progress" | "resolved" | null {
+  if (!(data?.escalated_at instanceof Timestamp) || typeof data.dietitian_id !== "string") return null;
+  return data.escalation_status === "resolved" || data.escalation_status === "in_progress"
+    ? data.escalation_status : "escalated";
+}
+
+export function dietitianEscalationId(data: DocumentData): string {
+  return data.escalation_id ?? `legacy-${(data.escalated_at as Timestamp).toMillis()}`;
 }

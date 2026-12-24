@@ -49,6 +49,7 @@ class FitNepApp extends ConsumerWidget {
         (_) => showConnectionBanner(_messengerKey.currentState, previous, next),
       );
     });
+
     final authenticationBootstrap = ref.watch(authenticationBootstrapProvider);
     final authenticationState = ref.watch(authenticationStateProvider);
     final passwordChange = ref.watch(staffPasswordChangeRequiredProvider);
@@ -81,6 +82,11 @@ class FitNepApp extends ConsumerWidget {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: ref.watch(themeModeProvider),
+      themeAnimationDuration:
+          MediaQuery.maybeDisableAnimationsOf(context) == true
+          ? Duration.zero
+          : AppMotion.fast,
+      themeAnimationCurve: Curves.easeOutCubic,
       routerConfig: router,
       builder: (context, child) {
         final switchAccount = signedIn
