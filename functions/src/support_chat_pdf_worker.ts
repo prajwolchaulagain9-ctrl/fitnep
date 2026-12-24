@@ -19,7 +19,7 @@ function name(value: PDFObject | undefined): string {
 function isPassive(document: PDFDocument): boolean {
   // The parser resolves escaped names and expands compressed object dictionaries.
   // All indirect objects are checked, so references do not need recursive traversal.
-  const pending = document.context.enumerateIndirectObjects().map(([, object]) => object);
+  const pending = document.context.enumerateIndirectObjects().map(([, object]: [unknown, PDFObject]) => object);
   while (pending.length) {
     const object = pending.pop();
     const dictionary = object instanceof PDFRawStream ? object.dict : object;
