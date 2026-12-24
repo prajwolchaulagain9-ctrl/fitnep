@@ -3,6 +3,8 @@ import { AuthenticatedUser } from "./domain";
 /**
  * Each choice is independent: none implies another. `shareSupportChat` covers
  * Support Chat text communication only; meal photos keep `shareMealPhotos`.
+ * Assigned support staff may read while it is on; the assigned dietitian also
+ * needs the client's agreement to the current wording (`supportChatConsentVersion`).
  */
 export const sharingFields = {
   shareNutritionRecords: "share_nutrition_records",
@@ -12,6 +14,22 @@ export const sharingFields = {
   shareActivityData: "share_activity_data",
   shareSupportChat: "share_support_chat",
 } as const;
+
+/**
+ * The Support Chat consent wording in force. Version 2 (2026-12-24) tells the
+ * client what the assigned dietitian sees when staff escalate a concern.
+ * Consent saved without a version was given under the earlier wording, which
+ * said dietitians do not read the chat, so it never opens dietitian access.
+ */
+export const supportChatConsentVersion = 2;
+export const supportChatConsentField = "support_chat_consent_version";
+
+/** Whether the client shares Support Chat under the current wording. */
+export function acceptsDietitianEscalation(
+  preferences: Pick<PrivacyPreferences, "shareSupportChat" | "supportChatConsentVersion">,
+): boolean {
+  return preferences.shareSupportChat && preferences.supportChatConsentVersion === supportChatConsentVersion;
+}
 
 export type SharingChoice = keyof typeof sharingFields;
 export type SharingChoices = Record<SharingChoice, boolean>;
@@ -29,12 +47,16 @@ export const defaultSharingChoices: Readonly<SharingChoices> = Object.freeze({
 export interface PrivacyPreferences extends SharingChoices {
   /** Care-team member IDs the client has excluded from meal adherence. */
   readonly mealAdherenceExcludedMemberIds: readonly string[];
+  /** The Support Chat wording the client agreed to; null while sharing is off or was given before versions. */
+  readonly supportChatConsentVersion?: number | null;
   updatedAt: string | null;
 }
 
 export interface PrivacyPreferencesUpdate {
   choices?: Partial<SharingChoices>;
   mealAdherenceExcludedMemberIds?: readonly string[];
+  /** Set only when the client agrees to this wording while sharing Support Chat. */
+  supportChatConsentVersion?: number;
 }
 
 /** Who changed the choices, for the `privacy.updated` audit events. */

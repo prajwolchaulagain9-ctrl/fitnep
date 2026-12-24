@@ -403,7 +403,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }));
   for (const action of ["escalate", "resolve"] as const) {
     router.post(`/support-chat/:clientId/escalation/${action}`, wrap(async (request, response) => {
-      await escalations().change(actor(response), identifier(request.params.clientId), action, request.body);
+      await escalations().change(actor(response), identifier(request.params.clientId), action, request.body,
+        response.locals.correlationId);
       response.json({ data: { updated: true } });
     }));
   }

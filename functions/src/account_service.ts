@@ -8,6 +8,7 @@ import { currentAssignedTeam } from "./nutrition_record_access_service";
 import { onboardingProgressSummary, readClientOnboardingOverview } from "./client_onboarding_progress";
 import { intakeAge, isObject } from "./client_intake_answers";
 import { hasValidPrivacyAcceptance } from "./privacy_policy_acceptance";
+import { prepareEscalationClosure } from "./support_chat_escalation_state";
 
 export interface Account {
   id: string; full_name: string; email: string; role: UserRole; role_revision: number;
@@ -474,6 +475,8 @@ export class FirestoreAccountService {
         JSON.stringify(before.team_member_ids ?? before.staff_ids ?? []) === JSON.stringify(staff) &&
         JSON.stringify(before.team_member_role_revisions ?? before.staff_role_revisions ?? {}) ===
           JSON.stringify(Object.fromEntries(staff.map(id => [id, revisions[id]])));
+      // The earlier dietitian's escalation ends with the assignment and never reopens.
+      const closeEscalation = await prepareEscalationClosure(this.firestore, transaction, clientId, dietitian ?? undefined);
       const previousVersion = Number.isSafeInteger(before?.version) && before!.version > 0 ? before!.version as number : 0;
       transaction.set(ref, { active: dietitian !== null, client_id: clientId, dietitian_id: dietitian, staff_ids: staff,
         team_member_ids: staff,
@@ -490,6 +493,9 @@ export class FirestoreAccountService {
         resource: "client_assignments", result: "ALLOWED",
         previous_dietitian_id: before?.dietitian_id ?? null, new_dietitian_id: dietitian,
         previous_staff_ids: before?.staff_ids ?? [], new_staff_ids: staff, timestamp: FieldValue.serverTimestamp(),
+      });
+      closeEscalation("dietitian_changed", {
+        writer: new FirestoreAuditWriter(this.firestore), actor, correlationId: randomUUID(),
       });
     });
   }

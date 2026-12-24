@@ -49,6 +49,7 @@ import {
   PrivacyPreferencesStorageNotConfiguredError,
   sharingChoices,
   sharingFields,
+  supportChatConsentField,
   UnconfiguredPrivacyPreferencesRepository,
 } from "./privacy_preferences_repository";
 import {
@@ -1214,9 +1215,10 @@ function toApiNotification(notification: NotificationRecord) {
 }
 
 function toApiPrivacyPreferences(preferences: PrivacyPreferences) {
-  const result: Record<string, boolean | string | null | readonly string[]> = {
+  const result: Record<string, boolean | number | string | null | readonly string[]> = {
     updated_at: preferences.updatedAt,
     meal_adherence_excluded_member_ids: preferences.mealAdherenceExcludedMemberIds,
+    [supportChatConsentField]: preferences.supportChatConsentVersion ?? null,
   };
   for (const choice of sharingChoices) {
     result[sharingFields[choice]] = preferences[choice];

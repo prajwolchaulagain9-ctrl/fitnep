@@ -8,6 +8,8 @@ import {
   SharingChoices,
   sharingChoices,
   sharingFields,
+  supportChatConsentField,
+  supportChatConsentVersion,
 } from "./privacy_preferences_repository";
 
 export class PrivacyPreferencesAuthorizationError extends Error {
@@ -49,6 +51,7 @@ export class PrivacyPreferencesService {
 
     const changes: Partial<SharingChoices> = {};
     let excludedMemberIds: string[] | undefined;
+    let acceptsConsent = false;
     for (const [key, value] of submitted) {
       if (key === excludedMemberKey) {
         if (!Array.isArray(value) || value.length > 50 ||
@@ -56,6 +59,14 @@ export class PrivacyPreferencesService {
           throw new InvalidPrivacyPreferencesError();
         }
         excludedMemberIds = [...new Set(value as string[])];
+        continue;
+      }
+      if (key === supportChatConsentField) {
+        // Only the wording in force can be agreed to, and only while turning sharing on or keeping it on.
+        if (value !== supportChatConsentVersion || (body as Record<string, unknown>).share_support_chat !== true) {
+          throw new InvalidPrivacyPreferencesError();
+        }
+        acceptsConsent = true;
         continue;
       }
       const choice = sharingChoices.find((choice) => sharingFields[choice] === key);
@@ -70,6 +81,7 @@ export class PrivacyPreferencesService {
     return this.repository.updatePreferences(user.uid, {
       ...(Object.keys(changes).length ? { choices: changes } : {}),
       ...(excludedMemberIds === undefined ? {} : { mealAdherenceExcludedMemberIds: excludedMemberIds }),
+      ...(acceptsConsent ? { supportChatConsentVersion } : {}),
     }, { actor: user, correlationId });
   }
 }

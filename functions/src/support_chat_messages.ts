@@ -9,9 +9,10 @@ import { PrivateRecordAuthorizationError } from "./nutrition_record_access_servi
 import { AuditWriter } from "./audit";
 import { AuthenticatedUser } from "./domain";
 import {
-  dietitianEscalationId, escalationStatus, isSupportChatRecord, runSupportChatTransaction, supportChatCollection, SupportChatConversation, SupportChatService,
+  isSupportChatRecord, runSupportChatTransaction, supportChatCollection, SupportChatConversation, SupportChatService,
   SupportChatUnavailableError, supportChatErrors, toConversation,
 } from "./support_chat";
+import { dietitianEscalationId, escalationStatus, isOpenEscalation } from "./support_chat_escalation_state";
 
 /**
  * Support Chat text messages (Phase B4): input validation, the message model,
@@ -601,7 +602,10 @@ export function parseHistoryQuery(query: unknown): HistoryQuery {
 /** The chat state route: the B3 state, with the message count once unlocked. */
 export type SupportChatStateResponse =
   | { status: "locked" }
-  | { status: "unlocked"; can_send: boolean; conversation: SupportChatConversation & { message_count: number } };
+  | {
+    status: "unlocked"; can_send: boolean; conversation: SupportChatConversation & { message_count: number };
+    consent_update_required?: true;
+  };
 
 /** A message as the public API returns it: no `sequence`. */
 export interface SupportChatReplyQuote {
@@ -674,6 +678,11 @@ export const fallbackSenderNames: Record<SupportChatSenderRole, string> = {
   client: "Client", staff: "FitNep staff", dietitian: "FitNep dietitian",
 };
 
+/**
+ * What a dietitian may see of an open escalation: messages tagged with it that
+ * they sent, or client texts staff selected or the client sent as a direct
+ * reply to them. Never staff messages, photos or attachments.
+ */
 function messageIsInScope(actor: AuthenticatedUser, conversation: DocumentData, message?: DocumentData): boolean {
   if (actor.role !== "dietitian") return true;
   return message?.escalation_id === dietitianEscalationId(conversation) &&
@@ -701,7 +710,7 @@ export class SupportChatMessageService {
    */
   state(actor: AuthenticatedUser, clientId: string, correlationId: string): Promise<SupportChatStateResponse> {
     return runSupportChatTransaction(this.db, async transaction => {
-      const { canSend } = await this.chat.authorize(transaction, actor, clientId, "read");
+      const { canSend, dietitianSharing } = await this.chat.authorize(transaction, actor, clientId, "read");
       const prepared = await this.chat.prepareConversation(transaction, clientId);
       if (!prepared) return { status: "locked" };
       let conversation = { ...toConversation(clientId, prepared.data), message_count: messageCount(prepared.data) };
@@ -718,7 +727,9 @@ export class SupportChatMessageService {
       }
       if (prepared.create) this.chat.createConversation(transaction, actor, clientId, correlationId, prepared.data);
       this.appendRead(transaction, actor, clientId, correlationId);
-      return { status: "unlocked", can_send: canSend, conversation };
+      return { status: "unlocked", can_send: canSend, conversation,
+        // Sharing given under earlier wording: the client must agree again before a dietitian sees anything.
+        ...(actor.role === "client" && canSend && !dietitianSharing ? { consent_update_required: true as const } : {}) };
     });
   }
 
@@ -1114,7 +1125,7 @@ export class SupportChatMessageService {
     const rateLogRef = this.db.collection(supportChatRateLimitCollection).doc(actor.uid);
 
     const result = await runSupportChatTransaction(this.db, async transaction => {
-      const { fullName } = await this.chat.authorize(transaction, actor, clientId, "send");
+      const { fullName, dietitianSharing } = await this.chat.authorize(transaction, actor, clientId, "send");
       const role = actor.role;
       if (role !== "client" && role !== "staff" && role !== "dietitian") throw new SupportChatUnavailableError();
       const existing = await transaction.get(messageRef);
@@ -1134,7 +1145,6 @@ export class SupportChatMessageService {
         replay = message;
       }
 
-      const status = escalationStatus(prepared.data);
       let escalationId = role === "dietitian" ? dietitianEscalationId(prepared.data) : undefined;
       let quote: SupportChatReplyQuote | undefined;
       if (replyToMessageId) {
@@ -1142,7 +1152,7 @@ export class SupportChatMessageService {
         const target = messageIsInScope(actor, prepared.data, original.data())
           ? visibleSupportChatMessage(original.id, clientId, original.data(), actor.uid) : null;
         // The client explicitly shares this reply by quoting a message from the current dietitian.
-        if (role === "client" && status && status !== "resolved" &&
+        if (role === "client" && dietitianSharing && isOpenEscalation(prepared.data) &&
             target?.sender_role === "dietitian" && target.sender_id === prepared.data.dietitian_id &&
             original.get("escalation_id") === dietitianEscalationId(prepared.data) &&
             (await getCurrentAssignment(this.db, clientId, transaction))?.team.dietitianId === target.sender_id) {

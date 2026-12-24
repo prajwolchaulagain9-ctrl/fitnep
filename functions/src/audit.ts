@@ -22,6 +22,7 @@ export const auditActions = [
   // Support Chat (Phase B). Identifiers only: never message text or photo content.
   "chat.conversation_created", "chat.message_sent", "chat.messages_read", "chat.read", "chat.inbox_viewed",
   "chat.message_hidden", "chat.message_deleted",
+  "chat.escalated", "chat.escalation_resolved", "chat.escalation_closed",
   // Dietitian Home figures: one aggregate event per request, never client IDs.
   "dashboard.summary_viewed",
   // Staff schedule (US56): shift and staff identifiers only.
