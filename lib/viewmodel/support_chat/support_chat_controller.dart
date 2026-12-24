@@ -112,10 +112,17 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
 
     // Load escalation audit history for this conversation. Audit records are
     // immutable and are never overwritten, so a single fetch is sufficient.
-    final auditRecords = await repository.escalationAudit(
-      _target.clientId,
-      viewerId: _target.viewerId,
-    );
+    // If the audit endpoint is unavailable, continue displaying messages
+    // without the escalation history rather than failing the whole load.
+    List<SupportChatEscalationAudit> auditRecords = const [];
+    try {
+      auditRecords = await repository.escalationAudit(
+        _target.clientId,
+        viewerId: _target.viewerId,
+      );
+    } catch (_) {
+      // Audit history unavailable; messages still display.
+    }
 
     return (
       messages: messages,

@@ -108,6 +108,48 @@ export class SupportChatEscalationService {
     });
   }
 
+  markInProgress(actor: AuthenticatedUser, clientId: string) {
+    if (actor.role !== "dietitian") throw new PrivateRecordAuthorizationError();
+    return runSupportChatTransaction(this.db, async transaction => {
+      await this.chat.authorize(transaction, actor, clientId, "read");
+      const data = (await transaction.get(this.reference(clientId))).data();
+      if (!data || !isSupportChatRecord(data)) return;
+      const current = escalationStatus(data);
+      // Idempotent: already in progress or resolved → no change.
+      if (current === "in_progress" || current === "resolved") return;
+      // Only transition from escalated.
+      if (current !== "escalated") return;
+      // Verify the actor is the assigned dietitian.
+      const assignment = await getCurrentAssignment(this.db, clientId, transaction);
+      if (!assignment || assignment.team.dietitianId !== actor.uid) {
+        throw new PrivateRecordAuthorizationError();
+      }
+      const now = Timestamp.now();
+      // Preserve the original escalation timestamp.
+      const originalEscalatedAt = data.escalated_at as Timestamp;
+      transaction.update(this.reference(clientId), {
+        escalation_status: "in_progress",
+        escalated_at: originalEscalatedAt,
+        visibility_revision: FieldValue.increment(1),
+      });
+      const id = randomUUID();
+      await new FirestoreNotificationRepository(this.db).createManyInTransaction(transaction, [{
+        id, recipientId: clientId, type: "support_chat_escalation", referenceId: clientId,
+        title: "Support escalation under review",
+        message: "The dietitian has opened this conversation.",
+        eventKey: `support-chat:in_progress:${id}`,
+        createdAt: now.toDate().toISOString(),
+      }]);
+      transaction.create(this.reference(clientId).collection("escalation_audit").doc(id), {
+        conversation_id: clientId, client_id: clientId, dietitian_uid: actor.uid,
+        escalating_staff_uid: data.escalating_staff_uid ?? "",
+        escalated_at: originalEscalatedAt,
+        escalation_status: "in_progress",
+        reason: "",
+      });
+    });
+  }
+
   audit(actor: AuthenticatedUser, clientId: string) {
     if (actor.role !== "dietitian") throw new PrivateRecordAuthorizationError();
     return runSupportChatTransaction(this.db, async transaction => {

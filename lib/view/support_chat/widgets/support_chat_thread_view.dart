@@ -1081,10 +1081,13 @@ class _Messages extends StatelessWidget {
         final startsDay =
             previous == null ||
             !DateUtils.isSameDay(previous.timestamp.toLocal(), day);
+        // Use the reversed timeline index combined with the message/event ID
+        // as the key. Both IDs are UUIDs (guaranteed unique), but the index
+        // eliminates any theoretical duplicate-key risk from the timestamp
+        // fallback.
+        final entryKey = '${timeline.length - 1 - index}-${entry.message?.id ?? entry.event?.id}';
         return Column(
-          key: ValueKey(
-            entry.message?.id ?? entry.event?.id ?? entry.timestamp.toIso8601String(),
-          ),
+          key: ValueKey(entryKey),
           children: [
             if (startsDay) _DayMarker(day),
             if (entry.isSystemEvent && entry.event != null)

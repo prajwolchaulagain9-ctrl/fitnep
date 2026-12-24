@@ -328,6 +328,10 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       response.json({ data: { updated: true } });
     }));
   }
+  router.post("/support-chat/:clientId/escalation/in-progress", wrap(async (request, response) => {
+    await escalations().markInProgress(actor(response), identifier(request.params.clientId));
+    response.json({ data: { updated: true } });
+  }));
   router.get("/support-chat/:clientId", wrap(async (request, response) => {
     const state = await supportChat().state(actor(response), identifier(request.params.clientId),
       response.locals.correlationId);

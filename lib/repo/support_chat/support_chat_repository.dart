@@ -211,22 +211,6 @@ class SupportChatRepository {
     );
   }, action: 'update message status');
 
-  Future<void> deleteMessage(
-    String clientId, {
-    required String viewerId,
-    required String messageId,
-    required bool forEveryone,
-  }) => _request(clientId, viewerId, () async {
-    final response = await _dio.post<Object?>(
-      '${_path(clientId)}/messages/${Uri.encodeComponent(messageId)}/delete',
-      data: {'scope': forEveryone ? 'everyone' : 'me'},
-      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
-    );
-    if (_data(response.data)['deleted'] != true) {
-      throw const FormatException('Chat deletion was not confirmed.');
-    }
-  }, action: 'delete this message');
-
   Future<Uint8List> downloadAttachment(
     String clientId, {
     required String viewerId,
@@ -296,6 +280,16 @@ class SupportChatRepository {
       options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
     );
   }, action: resolve ? 'resolve the escalation' : 'escalate the concern');
+
+  Future<void> markEscalationInProgress(
+    String clientId, {
+    required String viewerId,
+  }) => _request(clientId, viewerId, () async {
+    await _dio.post<Object?>(
+      '${_path(clientId)}/escalation/in-progress',
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+  }, action: 'mark escalation as in progress');
 
   Future<List<SupportChatEscalationAudit>> escalationAudit(
     String clientId, {
