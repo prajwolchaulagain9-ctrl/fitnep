@@ -2,6 +2,28 @@
 
 Newest entries first.
 
+## 2026-12-24 — Support Chat: dietitian access, and consent again
+
+- The team decided that dietitians may see escalated Support Chat content. The
+  app had told clients the opposite ("Your dietitian and FitNep admins do not
+  read your chat"). Consent wording version 2 names who sees what.
+- Sharing stays off by default. Clients who agreed to the earlier wording are
+  asked again in Privacy preferences and in the chat. Until they agree, their
+  dietitian sees nothing and staff cannot escalate; support staff access, which
+  the earlier wording covered, continues.
+- Staff write a reason and may select up to 20 client text messages. The
+  dietitian sees only the reason, those messages, the client's direct replies to
+  them and their own messages. The client is notified of every escalation and
+  can read the reason.
+- Resolving ends the dietitian's access. Withdrawing consent or changing the
+  dietitian closes an open escalation in the same transaction; a closed
+  escalation never reopens. Admins stay refused.
+- Escalating, resolving and closing are in the audit log (identifiers only).
+- Deploy the backend before the app. Rules, failure handling and limitations:
+  `docs/rbac.md`, "Support Chat escalation to the dietitian".
+- Tests: 366 backend unit, 453 emulator, 4 trigger and 1352 Flutter tests pass.
+  Not tested on a phone or on the live server.
+
 ## 2026-12-23 — US56 Phase 1: final testing completed
 
 - Tasks 3A and 3B are approved. US56 Phase 1 is ready for commit review.
