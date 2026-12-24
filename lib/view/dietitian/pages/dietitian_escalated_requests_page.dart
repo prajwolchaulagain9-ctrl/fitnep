@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../model/support_chat/support_chat_escalation.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/dietitian/dietitian_escalated_requests_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -11,8 +12,7 @@ import '../../shared/status_badges.dart';
 /// The dietitian's escalated support requests page.
 ///
 /// Shows conversations escalated by staff support that are assigned to this
-/// dietitian, with client reference, escalation reason, date, status and
-/// unread indicator. Tapping a request opens the existing conversation.
+/// dietitian, with client name, escalation reason, date and status. Tapping a request opens the existing conversation.
 class DietitianEscalatedRequestsPage extends ConsumerWidget {
   const DietitianEscalatedRequestsPage({super.key});
 
@@ -22,30 +22,38 @@ class DietitianEscalatedRequestsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final requests = ref.watch(dietitianEscalatedRequestsControllerProvider);
 
+    Future<void> refresh() async =>
+        ref.refresh(dietitianEscalatedRequestsControllerProvider.future);
+
     return Scaffold(
-      appBar: const FitAppBar(title: 'Escalated Support Requests'),
+      appBar: const FitAppBar(title: 'Escalated requests'),
       body: requests.when(
         data: (items) {
           if (items.isEmpty) {
-            return const FitEmptyState(
-              key: Key('${keyPrefix}_empty'),
-              icon: Icons.chat_bubble_outline_rounded,
-              title: 'No escalated requests',
-              message:
-                  'No support conversations have been escalated to you yet.',
+            return FitPageList(
+              onRefresh: refresh,
+              children: const [
+                FitEmptyState(
+                  key: Key('${keyPrefix}_empty'),
+                  icon: Icons.chat_bubble_outline_rounded,
+                  title: 'No escalated requests',
+                  message: 'New concerns from support staff will appear here.',
+                ),
+              ],
             );
           }
-          return ListView.builder(
+          return FitPageList.builder(
+            onRefresh: refresh,
             key: const Key('${keyPrefix}_list'),
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
             itemCount: items.length,
             itemBuilder: (context, index) {
               final item = items[index];
-              return _EscalatedRequestTile(item: item);
+              return _EscalatedRequestTile(conversation: item);
             },
           );
         },
-        loading: () => const FitLoadingState(label: 'Loading escalated requests'),
+        loading: () =>
+            const FitLoadingState(label: 'Loading escalated requests'),
         error: (error, _) => FitErrorState(
           key: const Key('${keyPrefix}_error'),
           title: 'Could not load escalated requests',
@@ -53,9 +61,8 @@ class DietitianEscalatedRequestsPage extends ConsumerWidget {
             error,
             action: 'load escalated requests',
           ),
-          onRetry: () => ref.invalidate(
-            dietitianEscalatedRequestsControllerProvider,
-          ),
+          onRetry: () =>
+              ref.invalidate(dietitianEscalatedRequestsControllerProvider),
         ),
       ),
     );
@@ -63,14 +70,13 @@ class DietitianEscalatedRequestsPage extends ConsumerWidget {
 }
 
 /// One escalated request row in the dietitian's list.
-class _EscalatedRequestTile extends ConsumerWidget {
-  const _EscalatedRequestTile({required this.item});
+class _EscalatedRequestTile extends StatelessWidget {
+  const _EscalatedRequestTile({required this.conversation});
 
-  final DietitianEscalatedRequest item;
+  final SupportChatEscalation conversation;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final conversation = item.conversation;
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final status = conversation.status;
     final tone = supportChatEscalationStatusTone(status);
@@ -78,11 +84,11 @@ class _EscalatedRequestTile extends ConsumerWidget {
     final icon = supportChatEscalationStatusIcon(status);
 
     return FitCard(
-      key: Key('${DietitianEscalatedRequestsPage.keyPrefix}_${conversation.id}'),
-      onTap: () => context.push(
-        AppRoutes.dietitianClientChat(conversation.clientId),
-        extra: conversation.clientId,
+      key: Key(
+        '${DietitianEscalatedRequestsPage.keyPrefix}_${conversation.clientId}',
       ),
+      onTap: () =>
+          context.push(AppRoutes.dietitianClientChat(conversation.clientId)),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
@@ -96,14 +102,14 @@ class _EscalatedRequestTile extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        item.clientName,
+                        conversation.clientName,
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        conversation.escalationReason ?? 'No reason provided',
+                        conversation.reason ?? 'No reason provided',
                         style: theme.textTheme.bodyMedium,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -114,7 +120,7 @@ class _EscalatedRequestTile extends ConsumerWidget {
                 const SizedBox(width: 12),
                 StatusChip(
                   key: Key(
-                    '${DietitianEscalatedRequestsPage.keyPrefix}_status_${conversation.id}',
+                    '${DietitianEscalatedRequestsPage.keyPrefix}_status_${conversation.clientId}',
                   ),
                   label: label,
                   tone: tone,
@@ -132,29 +138,11 @@ class _EscalatedRequestTile extends ConsumerWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  conversation.escalatedAt != null
-                      ? _formatDate(conversation.escalatedAt!)
-                      : '–',
+                  _formatDate(conversation.escalatedAt.toLocal()),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                const Spacer(),
-                if (item.hasUnread) ...[
-                  Icon(
-                    Icons.circle_rounded,
-                    size: 8,
-                    color: theme.colorScheme.error,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Unread',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.error,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
               ],
             ),
           ],
@@ -165,7 +153,8 @@ class _EscalatedRequestTile extends ConsumerWidget {
 
   String _formatDate(DateTime date) {
     final now = DateTime.now();
-    if (date.year == now.year && date.month == now.month &&
+    if (date.year == now.year &&
+        date.month == now.month &&
         date.day == now.day) {
       return 'Today';
     }

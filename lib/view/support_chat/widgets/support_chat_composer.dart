@@ -21,6 +21,8 @@ class SupportChatComposer extends ConsumerStatefulWidget {
   const SupportChatComposer({
     required this.text,
     required this.ownChat,
+    this.textOnly = false,
+    this.sharesReplyWithDietitian = false,
     required this.viewerId,
     required this.sending,
     required this.sendError,
@@ -33,6 +35,8 @@ class SupportChatComposer extends ConsumerStatefulWidget {
 
   final TextEditingController text;
   final bool ownChat;
+  final bool textOnly;
+  final bool sharesReplyWithDietitian;
   final String viewerId;
   final bool sending;
   final String? sendError;
@@ -326,6 +330,14 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
                 onClear: widget.sending ? null : widget.onClearReply,
               ),
             ),
+          if (widget.sharesReplyWithDietitian)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: Text(
+                'Replies to the current escalation are shared with your dietitian.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           if (widget.sendError case final error?)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -378,24 +390,29 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
                 final length = supportChatMessageLength(value.text);
                 final tooLong = length > maxSupportChatMessageLength;
                 final emptyDraft = length == 0 && _selectedFile == null;
-                final showMic = supportsChatRecording && emptyDraft;
+                final showMic =
+                    !widget.textOnly && supportsChatRecording && emptyDraft;
                 return Row(
                   crossAxisAlignment: tooLong
                       ? CrossAxisAlignment.start
                       : CrossAxisAlignment.end,
                   spacing: AppSpacing.xs,
                   children: [
-                    IconButton.filledTonal(
-                      key: _key('attachments'),
-                      tooltip: _trayOpen ? 'Show keyboard' : 'Add attachment',
-                      isSelected: _trayOpen,
-                      onPressed: canPick ? _toggleTray : null,
-                      style: shortcutStyle(active: _trayOpen),
-                      icon: const Icon(Icons.add_rounded),
-                      selectedIcon: const Icon(Icons.keyboard_alt_outlined),
-                    ),
+                    if (!widget.textOnly)
+                      IconButton.filledTonal(
+                        key: _key('attachments'),
+                        tooltip: _trayOpen ? 'Show keyboard' : 'Add attachment',
+                        isSelected: _trayOpen,
+                        onPressed: canPick ? _toggleTray : null,
+                        style: shortcutStyle(active: _trayOpen),
+                        icon: const Icon(Icons.add_rounded),
+                        selectedIcon: const Icon(Icons.keyboard_alt_outlined),
+                      ),
                     Expanded(child: _messageField(tooLong ? length : null)),
-                    if (cameraAvailable && emptyDraft && !widget.sending)
+                    if (!widget.textOnly &&
+                        cameraAvailable &&
+                        emptyDraft &&
+                        !widget.sending)
                       IconButton.filledTonal(
                         key: _key('camera'),
                         tooltip: 'Take a photo',

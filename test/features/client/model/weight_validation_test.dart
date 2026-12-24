@@ -9,16 +9,22 @@ void main() {
       expect(result.message, isEmpty);
     });
 
-    test("Given an integer weight, when it is validated, then it is accepted", () {
-      final result = validateWeight('70');
-      expect(result.isValid, isTrue);
-    });
+    test(
+      "Given an integer weight, when it is validated, then it is accepted",
+      () {
+        final result = validateWeight('70');
+        expect(result.isValid, isTrue);
+      },
+    );
 
-    test("Given an empty weight, when it is validated, then it is rejected", () {
-      final result = validateWeight('');
-      expect(result.isValid, isFalse);
-      expect(result.message, 'Weight is required.');
-    });
+    test(
+      "Given an empty weight, when it is validated, then it is rejected",
+      () {
+        final result = validateWeight('');
+        expect(result.isValid, isFalse);
+        expect(result.message, 'Weight is required.');
+      },
+    );
 
     test("Given a whitespace-only weight, when it is validated, then it is rejected", () {
       final result = validateWeight('   ');
@@ -32,17 +38,23 @@ void main() {
       expect(result.message, 'Weight is required.');
     });
 
-    test("Given a non-numeric weight, when it is validated, then it is rejected", () {
-      final result = validateWeight('abc');
-      expect(result.isValid, isFalse);
-      expect(result.message, 'Enter a valid weight in kg.');
-    });
+    test(
+      "Given a non-numeric weight, when it is validated, then it is rejected",
+      () {
+        final result = validateWeight('abc');
+        expect(result.isValid, isFalse);
+        expect(result.message, 'Enter a valid weight in kg.');
+      },
+    );
 
-    test("Given a weight with units, when it is validated, then it is rejected", () {
-      final result = validateWeight('70 kg');
-      expect(result.isValid, isFalse);
-      expect(result.message, 'Enter a valid weight in kg.');
-    });
+    test(
+      "Given a weight with units, when it is validated, then it is rejected",
+      () {
+        final result = validateWeight('70 kg');
+        expect(result.isValid, isFalse);
+        expect(result.message, 'Enter a valid weight in kg.');
+      },
+    );
 
     test("Given a zero weight, when it is validated, then it is rejected", () {
       final result = validateWeight('0');
@@ -50,11 +62,14 @@ void main() {
       expect(result.message, 'Weight must be greater than zero.');
     });
 
-    test("Given a negative weight, when it is validated, then it is rejected", () {
-      final result = validateWeight('-5.5');
-      expect(result.isValid, isFalse);
-      expect(result.message, 'Weight must be greater than zero.');
-    });
+    test(
+      "Given a negative weight, when it is validated, then it is rejected",
+      () {
+        final result = validateWeight('-5.5');
+        expect(result.isValid, isFalse);
+        expect(result.message, 'Weight must be greater than zero.');
+      },
+    );
 
     test("Given a weight below the minimum, when it is validated, then it is rejected", () {
       final result = validateWeight('0.5');
@@ -85,10 +100,13 @@ void main() {
   });
 
   group('validateMeasurementDate', () {
-    test("Given today's Nepal date, when it is validated, then it is accepted", () {
-      final result = validateMeasurementDate('2026-12-17');
-      expect(result.isValid, isTrue);
-    });
+    test(
+      "Given today's Nepal date, when it is validated, then it is accepted",
+      () {
+        final result = validateMeasurementDate('2026-12-17');
+        expect(result.isValid, isTrue);
+      },
+    );
 
     test("Given a past date, when it is validated, then it is accepted", () {
       final result = validateMeasurementDate('2026-12-01');
@@ -107,11 +125,14 @@ void main() {
       expect(result.message, 'Measurement date is required.');
     });
 
-    test("Given an invalid date string, when it is validated, then it is rejected", () {
-      final result = validateMeasurementDate('not-a-date');
-      expect(result.isValid, isFalse);
-      expect(result.message, 'Enter a valid date.');
-    });
+    test(
+      "Given an invalid date string, when it is validated, then it is rejected",
+      () {
+        final result = validateMeasurementDate('not-a-date');
+        expect(result.isValid, isFalse);
+        expect(result.message, 'Enter a valid date.');
+      },
+    );
 
     test("Given a future date, when it is validated, then it is rejected", () {
       final now = DateTime.now();

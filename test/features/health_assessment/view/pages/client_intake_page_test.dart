@@ -9,122 +9,145 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets("Given an intake form, when a dietitian marks it reviewed, then the intake is marked reviewed", (tester) async {
-    final repository = _FakeClientIntakeRepository();
-    await _pumpPage(tester, repository);
-    expect(find.text('Waist cm'), findsOneWidget);
+  testWidgets(
+    "Given an intake form, when a dietitian marks it reviewed, then the intake is marked reviewed",
+    (tester) async {
+      final repository = _FakeClientIntakeRepository();
+      await _pumpPage(tester, repository);
+      expect(find.text('Waist cm'), findsOneWidget);
 
-    final action = find.widgetWithText(FilledButton, 'Mark as reviewed');
-    await tester.scrollUntilVisible(action, 300);
-    await tester.tap(action);
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Mark reviewed'));
-    await tester.pumpAndSettle();
+      final action = find.widgetWithText(FilledButton, 'Mark as reviewed');
+      await tester.scrollUntilVisible(action, 300);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Mark reviewed'));
+      await tester.pumpAndSettle();
 
-    expect(repository.lastAction, ClientIntakeReviewAction.reviewed);
-    expect(repository.lastExpectedRevision, 0);
-    expect(repository.current.status, ClientIntakeStatus.reviewed);
-    expect(find.text('Reviewed'), findsOneWidget);
-  });
+      expect(repository.lastAction, ClientIntakeReviewAction.reviewed);
+      expect(repository.lastExpectedRevision, 0);
+      expect(repository.current.status, ClientIntakeStatus.reviewed);
+      expect(find.text('Reviewed'), findsOneWidget);
+    },
+  );
 
-  testWidgets("Given a client intake, when it opens, then legacy extra measurements are hidden", (tester) async {
-    final repository = _FakeClientIntakeRepository();
-    await _pumpPage(tester, repository, own: true);
-    expect(find.text('Height'), findsOneWidget);
-    expect(find.text('Waist cm'), findsNothing);
-  });
+  testWidgets(
+    "Given a client intake, when it opens, then legacy extra measurements are hidden",
+    (tester) async {
+      final repository = _FakeClientIntakeRepository();
+      await _pumpPage(tester, repository, own: true);
+      expect(find.text('Height'), findsOneWidget);
+      expect(find.text('Waist cm'), findsNothing);
+    },
+  );
 
-  testWidgets("Given missing information, when a dietitian requests and saves it, then the missing information is saved", (
-    tester,
-  ) async {
-    final repository = _FakeClientIntakeRepository();
-    await _pumpPage(tester, repository);
+  testWidgets(
+    "Given missing information, when a dietitian requests and saves it, then the missing information is saved",
+    (tester) async {
+      final repository = _FakeClientIntakeRepository();
+      await _pumpPage(tester, repository);
 
-    final action = find.widgetWithText(
-      OutlinedButton,
-      'Request missing information',
-    );
-    await tester.scrollUntilVisible(action, 300);
-    await tester.tap(action);
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byType(TextFormField),
-      'Please provide the current medication dosage.',
-    );
-    await tester.tap(find.widgetWithText(FilledButton, 'Send request'));
-    await tester.pumpAndSettle();
-
-    expect(repository.lastAction, ClientIntakeReviewAction.missingInformation);
-    expect(
-      repository.lastNote,
-      'Please provide the current medication dosage.',
-    );
-    expect(repository.current.status, ClientIntakeStatus.informationRequested);
-    expect(find.text('Pending information'), findsOneWidget);
-    expect(
-      find.text('Please provide the current medication dosage.'),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets("Given unclear information, when a dietitian requests clarification, then the clarification request is saved", (
-    tester,
-  ) async {
-    final repository = _FakeClientIntakeRepository();
-    await _pumpPage(tester, repository);
-
-    final action = find.widgetWithText(OutlinedButton, 'Request clarification');
-    await tester.scrollUntilVisible(action, 300);
-    await tester.tap(action);
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byType(TextFormField),
-      'Please clarify the reported allergy reaction.',
-    );
-    await tester.tap(find.widgetWithText(FilledButton, 'Send request'));
-    await tester.pumpAndSettle();
-
-    expect(
-      repository.lastAction,
-      ClientIntakeReviewAction.clarificationRequested,
-    );
-    expect(repository.current.status, ClientIntakeStatus.informationRequested);
-    expect(find.text('Pending information'), findsOneWidget);
-    expect(
-      find.text('Clarification has been requested from the client.'),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets("Given a review conflict, when the conflict returns, then the newer submission reloads", (tester) async {
-    final repository = _FakeClientIntakeRepository()
-      ..replacement = const ClientIntake(
-        clientId: 'client-1',
-        version: 2,
-        reviewRevision: 0,
-        allergies: ['Shellfish'],
-        medicalConditions: [],
-        sections: [],
-        submittedAt: null,
-        updatedAt: null,
+      final action = find.widgetWithText(
+        OutlinedButton,
+        'Request missing information',
       );
-    await _pumpPage(tester, repository);
-    final action = find.widgetWithText(FilledButton, 'Mark as reviewed');
-    await tester.scrollUntilVisible(action, 300);
-    await tester.tap(action);
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Mark reviewed'));
-    await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(action, 300);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextFormField),
+        'Please provide the current medication dosage.',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Send request'));
+      await tester.pumpAndSettle();
 
-    expect(repository.lastExpectedVersion, 1);
-    expect(repository.lastExpectedRevision, 0);
-    expect(
-      find.text('This intake changed. Review the latest version.'),
-      findsOneWidget,
-    );
-    expect(find.text('Shellfish'), findsOneWidget);
-    expect(find.text('Peanuts'), findsNothing);
-  });
+      expect(
+        repository.lastAction,
+        ClientIntakeReviewAction.missingInformation,
+      );
+      expect(
+        repository.lastNote,
+        'Please provide the current medication dosage.',
+      );
+      expect(
+        repository.current.status,
+        ClientIntakeStatus.informationRequested,
+      );
+      expect(find.text('Pending information'), findsOneWidget);
+      expect(
+        find.text('Please provide the current medication dosage.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    "Given unclear information, when a dietitian requests clarification, then the clarification request is saved",
+    (tester) async {
+      final repository = _FakeClientIntakeRepository();
+      await _pumpPage(tester, repository);
+
+      final action = find.widgetWithText(
+        OutlinedButton,
+        'Request clarification',
+      );
+      await tester.scrollUntilVisible(action, 300);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextFormField),
+        'Please clarify the reported allergy reaction.',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Send request'));
+      await tester.pumpAndSettle();
+
+      expect(
+        repository.lastAction,
+        ClientIntakeReviewAction.clarificationRequested,
+      );
+      expect(
+        repository.current.status,
+        ClientIntakeStatus.informationRequested,
+      );
+      expect(find.text('Pending information'), findsOneWidget);
+      expect(
+        find.text('Clarification has been requested from the client.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    "Given a review conflict, when the conflict returns, then the newer submission reloads",
+    (tester) async {
+      final repository = _FakeClientIntakeRepository()
+        ..replacement = const ClientIntake(
+          clientId: 'client-1',
+          version: 2,
+          reviewRevision: 0,
+          allergies: ['Shellfish'],
+          medicalConditions: [],
+          sections: [],
+          submittedAt: null,
+          updatedAt: null,
+        );
+      await _pumpPage(tester, repository);
+      final action = find.widgetWithText(FilledButton, 'Mark as reviewed');
+      await tester.scrollUntilVisible(action, 300);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Mark reviewed'));
+      await tester.pumpAndSettle();
+
+      expect(repository.lastExpectedVersion, 1);
+      expect(repository.lastExpectedRevision, 0);
+      expect(
+        find.text('This intake changed. Review the latest version.'),
+        findsOneWidget,
+      );
+      expect(find.text('Shellfish'), findsOneWidget);
+      expect(find.text('Peanuts'), findsNothing);
+    },
+  );
 
   testWidgets(
     "Given consent is withdrawn, when revalidation runs, then intake details are removed",

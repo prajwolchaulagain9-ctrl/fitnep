@@ -43,31 +43,28 @@ class _Adapter implements HttpClientAdapter {
 }
 
 void main() {
-  test(
-    "Given a local connection failure, when a read request runs, then it recovers on Render",
-    () async {
-      final auth = _Auth()..user = _User('test-token');
-      final resolver = BackendResolver(
-        candidates: ['http://local.test/', 'https://render.test/'],
-        probe: (_) async => true,
-      );
-      final adapter = _RoutingAdapter();
-      final dio = Dio(BaseOptions(baseUrl: 'https://render.test/'))
-        ..httpClientAdapter = adapter;
-      final client = ApiClient(
-        tokenStorage: TokenStorage(auth: auth),
-        dio: dio,
-        resolveBackend: resolver.resolve,
-        backendUnavailable: resolver.unavailable,
-      );
-      addTearDown(() {
-        dio.close(force: true);
-        resolver.close();
-      });
-      await client.dio.get<void>('notifications');
-      expect(adapter.hosts, ['local.test', 'render.test']);
-    },
-  );
+  test("Given a local connection failure, when a read request runs, then it recovers on Render", () async {
+    final auth = _Auth()..user = _User('test-token');
+    final resolver = BackendResolver(
+      candidates: ['http://local.test/', 'https://render.test/'],
+      probe: (_) async => true,
+    );
+    final adapter = _RoutingAdapter();
+    final dio = Dio(BaseOptions(baseUrl: 'https://render.test/'))
+      ..httpClientAdapter = adapter;
+    final client = ApiClient(
+      tokenStorage: TokenStorage(auth: auth),
+      dio: dio,
+      resolveBackend: resolver.resolve,
+      backendUnavailable: resolver.unavailable,
+    );
+    addTearDown(() {
+      dio.close(force: true);
+      resolver.close();
+    });
+    await client.dio.get<void>('notifications');
+    expect(adapter.hosts, ['local.test', 'render.test']);
+  });
 
   test("Given a failed write or an authorization denial, when a request runs, then a failed write is not replayed and denials do not switch hosts", () async {
     final auth = _Auth()..user = _User('test-token');
@@ -97,53 +94,47 @@ void main() {
     }
   });
 
-  test(
-    "Given a pending read, when the signed-in account changes before failover, then the read stops",
-    () async {
-      final auth = _Auth()..user = _User('first-token');
-      var backend = 'http://local.test/';
-      final adapter = _RoutingAdapter();
-      final dio = Dio()..httpClientAdapter = adapter;
-      addTearDown(() => dio.close(force: true));
-      final client = ApiClient(
-        tokenStorage: TokenStorage(auth: auth),
-        dio: dio,
-        resolveBackend: () async => backend,
-        backendUnavailable: (_) {
-          auth.user = _User('replacement-token', uid: 'client-2');
-          backend = 'https://render.test/';
-        },
-      );
-      await expectLater(
-        client.dio.get<void>('notifications'),
-        throwsA(isA<DioException>()),
-      );
-      expect(adapter.hosts, ['local.test']);
-    },
-  );
+  test("Given a pending read, when the signed-in account changes before failover, then the read stops", () async {
+    final auth = _Auth()..user = _User('first-token');
+    var backend = 'http://local.test/';
+    final adapter = _RoutingAdapter();
+    final dio = Dio()..httpClientAdapter = adapter;
+    addTearDown(() => dio.close(force: true));
+    final client = ApiClient(
+      tokenStorage: TokenStorage(auth: auth),
+      dio: dio,
+      resolveBackend: () async => backend,
+      backendUnavailable: (_) {
+        auth.user = _User('replacement-token', uid: 'client-2');
+        backend = 'https://render.test/';
+      },
+    );
+    await expectLater(
+      client.dio.get<void>('notifications'),
+      throwsA(isA<DioException>()),
+    );
+    expect(adapter.hosts, ['local.test']);
+  });
 
-  test(
-    "Given a Firebase session, when the API makes each request, then it reads the shared current session",
-    () async {
-      final auth = _Auth()..user = _User('first-token');
-      final adapter = _Adapter();
-      final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'))
-        ..httpClientAdapter = adapter;
-      final client = ApiClient(
-        tokenStorage: TokenStorage(auth: auth),
-        dio: dio,
-      );
-      addTearDown(() => dio.close(force: true));
-      await client.dio.get<void>('notifications');
-      auth.user = _User('new-token');
-      await client.dio.get<void>('notifications');
-      auth.user = null;
-      await client.dio.get<void>('notifications');
-      expect(adapter.headers[0]['Authorization'], 'Bearer first-token');
-      expect(adapter.headers[1]['Authorization'], 'Bearer new-token');
-      expect(adapter.headers[2].containsKey('Authorization'), isFalse);
-    },
-  );
+  test("Given a Firebase session, when the API makes each request, then it reads the shared current session", () async {
+    final auth = _Auth()..user = _User('first-token');
+    final adapter = _Adapter();
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'))
+      ..httpClientAdapter = adapter;
+    final client = ApiClient(
+      tokenStorage: TokenStorage(auth: auth),
+      dio: dio,
+    );
+    addTearDown(() => dio.close(force: true));
+    await client.dio.get<void>('notifications');
+    auth.user = _User('new-token');
+    await client.dio.get<void>('notifications');
+    auth.user = null;
+    await client.dio.get<void>('notifications');
+    expect(adapter.headers[0]['Authorization'], 'Bearer first-token');
+    expect(adapter.headers[1]['Authorization'], 'Bearer new-token');
+    expect(adapter.headers[2].containsKey('Authorization'), isFalse);
+  });
 
   test("Given a private upload, when the signed-in account changes, then it cannot be sent under a different account", () async {
     final auth = _Auth()..user = _User('another-token', uid: 'another-client');
@@ -173,35 +164,30 @@ void main() {
     expect(adapter.headers, isEmpty);
   });
 
-  test(
-    "Given a token refresh fails, when an API request runs, then the request is rejected without sending it",
-    () async {
-      final auth = _Auth()
-        ..user = (_User('expired')
-          ..failure = FirebaseAuthException(code: 'user-token-expired'));
-      final adapter = _Adapter();
-      final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'))
-        ..httpClientAdapter = adapter;
-      final client = ApiClient(
-        tokenStorage: TokenStorage(auth: auth),
-        dio: dio,
-      );
-      addTearDown(() => dio.close(force: true));
-      await expectLater(
-        client.dio
-            .get<void>('notifications')
-            .timeout(const Duration(seconds: 2)),
-        throwsA(
-          isA<DioException>().having(
-            (error) => error.error,
-            'cause',
-            isA<FirebaseAuthException>(),
-          ),
+  test("Given a token refresh fails, when an API request runs, then the request is rejected without sending it", () async {
+    final auth = _Auth()
+      ..user = (_User('expired')
+        ..failure = FirebaseAuthException(code: 'user-token-expired'));
+    final adapter = _Adapter();
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.fitnep.test/'))
+      ..httpClientAdapter = adapter;
+    final client = ApiClient(
+      tokenStorage: TokenStorage(auth: auth),
+      dio: dio,
+    );
+    addTearDown(() => dio.close(force: true));
+    await expectLater(
+      client.dio.get<void>('notifications').timeout(const Duration(seconds: 2)),
+      throwsA(
+        isA<DioException>().having(
+          (error) => error.error,
+          'cause',
+          isA<FirebaseAuthException>(),
         ),
-      );
-      expect(adapter.headers, isEmpty);
-    },
-  );
+      ),
+    );
+    expect(adapter.headers, isEmpty);
+  });
 }
 
 class _RoutingAdapter implements HttpClientAdapter {

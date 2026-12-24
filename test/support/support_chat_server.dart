@@ -56,6 +56,7 @@ class FakeSupportChatServer extends Interceptor {
   };
   bool locked = false;
   bool canSend = true;
+  Map<String, dynamic>? escalation;
   int historyStatus = 200;
   String? historyCode;
   int sendStatus = 201;
@@ -147,6 +148,9 @@ class FakeSupportChatServer extends Interceptor {
               .where((summary) => ids.contains(summary['client_id']))
               .toList(),
       };
+    } else if (options.method == 'GET' &&
+        options.path.endsWith('/escalation')) {
+      data = {'escalation': escalation};
     } else if (options.method == 'POST' && options.path.endsWith('/receipts')) {
       final body = options.data as Map<String, Object?>;
       final outgoing = body['outgoing_ids'] as List<String>;

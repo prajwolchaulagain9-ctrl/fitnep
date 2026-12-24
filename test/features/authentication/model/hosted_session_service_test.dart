@@ -127,35 +127,32 @@ void main() {
     );
   });
   tearDown(() => service.close());
-  test(
-    "Given hosted sessions, when they resolve their host, then they use the same local-to-Render resolution as API requests",
-    () async {
-      final resolver = BackendResolver(
-        candidates: ['http://local.test/', 'https://render.test/'],
-        probe: (_) async => true,
-      );
-      adapter.failLocal = true;
-      final routed = HostedSessionService(
-        identity: () async => actor,
-        store: store,
-        enabled: true,
-        dio: Dio()..httpClientAdapter = adapter,
-        now: () => clock,
-        resolveBackend: resolver.resolve,
-        backendUnavailable: resolver.unavailable,
-      );
-      addTearDown(() {
-        routed.close();
-        resolver.close();
-      });
-      expect(await routed.ensure(), adapter.id);
-      expect(adapter.requests.map((request) => request.uri.host), [
-        'local.test',
-        'render.test',
-      ]);
-      expect(await resolver.resolve(), 'https://render.test/');
-    },
-  );
+  test("Given hosted sessions, when they resolve their host, then they use the same local-to-Render resolution as API requests", () async {
+    final resolver = BackendResolver(
+      candidates: ['http://local.test/', 'https://render.test/'],
+      probe: (_) async => true,
+    );
+    adapter.failLocal = true;
+    final routed = HostedSessionService(
+      identity: () async => actor,
+      store: store,
+      enabled: true,
+      dio: Dio()..httpClientAdapter = adapter,
+      now: () => clock,
+      resolveBackend: resolver.resolve,
+      backendUnavailable: resolver.unavailable,
+    );
+    addTearDown(() {
+      routed.close();
+      resolver.close();
+    });
+    expect(await routed.ensure(), adapter.id);
+    expect(adapter.requests.map((request) => request.uri.host), [
+      'local.test',
+      'render.test',
+    ]);
+    expect(await resolver.resolve(), 'https://render.test/');
+  });
 
   test("Given a hosted session starts, when credentials are stored, then they stay opaque and no authority is cached", () async {
     expect(await service.ensure(), adapter.id);
@@ -195,141 +192,105 @@ void main() {
     ));
   });
 
-  test(
-    "Given the server denies an activity check, when the check returns, then the saved-session proof is removed",
-    () async {
-      await service.ensure();
-      adapter.activityStatus = 403;
-      await expectLater(service.humanActivity(), throwsA(isA<DioException>()));
-      expect(await service.savedSessionFor('client-a', 1234), isNull);
-    },
-  );
-  test(
-    "Given a persisted session, when restoration runs, then it verifies the session without starting or renewing it",
-    () async {
-      await service.ensure();
-      adapter.requests.clear();
-      expect(await service.ensure(), adapter.id);
-      expect(adapter.requests.map((r) => r.path), ['sessions/me']);
-      expect(adapter.requests.single.headers['X-FitNEP-Session'], adapter.id);
-    },
-  );
-  test(
-    "Given a removed authority snapshot, when the session check runs, then it rotates only on the explicit server code",
-    () async {
-      await service.ensure();
-      adapter.requests.clear();
-      adapter.meStatus = 401;
-      adapter.meCode = 'session-authority-changed';
-      expect(await service.ensure(), adapter.rotated);
-      expect(adapter.requests.map((r) => r.path), [
-        'sessions/me',
-        'sessions/start',
-      ]);
-      expect(ended, 0);
-    },
-  );
-  test(
-    "Given a closed or expired session with a captured token, when the token is used, then the session cannot reopen",
-    () async {
-      await service.ensure();
-      adapter.requests.clear();
-      adapter.meStatus = 401;
-      await expectLater(service.ensure(), throwsA(isA<DioException>()));
-      expect(adapter.requests.map((r) => r.path), ['sessions/me']);
-      expect(ended, 1);
-      expect(
-        store.values.containsKey(HostedSessionService.sessionKey),
-        isFalse,
-      );
-    },
-  );
+  test("Given the server denies an activity check, when the check returns, then the saved-session proof is removed", () async {
+    await service.ensure();
+    adapter.activityStatus = 403;
+    await expectLater(service.humanActivity(), throwsA(isA<DioException>()));
+    expect(await service.savedSessionFor('client-a', 1234), isNull);
+  });
+  test("Given a persisted session, when restoration runs, then it verifies the session without starting or renewing it", () async {
+    await service.ensure();
+    adapter.requests.clear();
+    expect(await service.ensure(), adapter.id);
+    expect(adapter.requests.map((r) => r.path), ['sessions/me']);
+    expect(adapter.requests.single.headers['X-FitNEP-Session'], adapter.id);
+  });
+  test("Given a removed authority snapshot, when the session check runs, then it rotates only on the explicit server code", () async {
+    await service.ensure();
+    adapter.requests.clear();
+    adapter.meStatus = 401;
+    adapter.meCode = 'session-authority-changed';
+    expect(await service.ensure(), adapter.rotated);
+    expect(adapter.requests.map((r) => r.path), [
+      'sessions/me',
+      'sessions/start',
+    ]);
+    expect(ended, 0);
+  });
+  test("Given a closed or expired session with a captured token, when the token is used, then the session cannot reopen", () async {
+    await service.ensure();
+    adapter.requests.clear();
+    adapter.meStatus = 401;
+    await expectLater(service.ensure(), throwsA(isA<DioException>()));
+    expect(adapter.requests.map((r) => r.path), ['sessions/me']);
+    expect(ended, 1);
+    expect(store.values.containsKey(HostedSessionService.sessionKey), isFalse);
+  });
   test("Given concurrent restoration checks, when they run, then they share one handshake", () async {
     await Future.wait([service.ensure(), service.ensure(), service.ensure()]);
     expect(adapter.requests, hasLength(1));
   });
-  test(
-    "Given a route tries to attach a session for a different UID, when it attaches, then it cannot attach",
-    () async {
-      await expectLater(service.ensureFor('client-b'), throwsStateError);
-      expect(adapter.requests, isEmpty);
-    },
-  );
-  test(
-    "Given a sign-in has no existing session, when background reads run, then only an existing session for this sign-in is used",
-    () async {
-      await expectLater(service.readExistingFor('client-a'), throwsStateError);
-      expect(adapter.requests, isEmpty);
-      await service.ensure();
-      adapter.requests.clear();
+  test("Given a route tries to attach a session for a different UID, when it attaches, then it cannot attach", () async {
+    await expectLater(service.ensureFor('client-b'), throwsStateError);
+    expect(adapter.requests, isEmpty);
+  });
+  test("Given a sign-in has no existing session, when background reads run, then only an existing session for this sign-in is used", () async {
+    await expectLater(service.readExistingFor('client-a'), throwsStateError);
+    expect(adapter.requests, isEmpty);
+    await service.ensure();
+    adapter.requests.clear();
 
-      expect(await service.readExistingFor('client-a'), adapter.id);
-      await expectLater(service.readExistingFor('client-b'), throwsStateError);
-      await store.write(HostedSessionService.logoutKey, '{}');
-      await expectLater(service.readExistingFor('client-a'), throwsStateError);
-      await store.write(HostedSessionService.logoutKey, null);
+    expect(await service.readExistingFor('client-a'), adapter.id);
+    await expectLater(service.readExistingFor('client-b'), throwsStateError);
+    await store.write(HostedSessionService.logoutKey, '{}');
+    await expectLater(service.readExistingFor('client-a'), throwsStateError);
+    await store.write(HostedSessionService.logoutKey, null);
 
-      actor = (uid: 'client-a', token: 'another-token', authTime: 1235);
-      await expectLater(service.readExistingFor('client-a'), throwsStateError);
-      expect(adapter.requests, isEmpty);
-    },
-  );
-  test(
-    "Given a cold-start health check, when checks run together, then they are shared and never report activity",
-    () async {
-      await Future.wait([service.wake(), service.wake(), service.wake()]);
-      await service.wake();
-      expect(adapter.requests.map((r) => r.path), ['healthz']);
-      expect(
-        adapter.requests.single.headers.containsKey('Authorization'),
-        isFalse,
-      );
-    },
-  );
-  test(
-    "Given account switching during a hosted response, when the response returns, then the previous session cannot be persisted",
-    () async {
-      adapter.beforeResponse = () {
-        actor = (uid: 'client-b', token: 'different-token', authTime: 1235);
-      };
-      await expectLater(service.ensure(), throwsStateError);
-      expect(
-        store.values.containsKey(HostedSessionService.sessionKey),
-        isFalse,
-      );
-    },
-  );
-  test(
-    "Given hosted session polling and gestures, when activity is tracked, then polling never reports human activity and gestures are throttled",
-    () async {
-      await service.ensure();
-      await service.ensure();
-      expect(
-        adapter.requests.where((r) => r.path == 'sessions/activity'),
-        isEmpty,
-      );
-      await service.humanActivity();
-      await service.humanActivity();
-      expect(
-        adapter.requests.where((r) => r.path == 'sessions/activity'),
-        hasLength(1),
-      );
-      clock = clock.add(const Duration(minutes: 1));
-      await service.humanActivity();
-      expect(
-        adapter.requests.where((r) => r.path == 'sessions/activity'),
-        hasLength(2),
-      );
-    },
-  );
-  test(
-    "Given the user signs out before a hosted session starts, when startup continues, then it skips the token and network",
-    () async {
-      await service.end();
-      expect(identityReads, 0);
-      expect(adapter.requests, isEmpty);
-    },
-  );
+    actor = (uid: 'client-a', token: 'another-token', authTime: 1235);
+    await expectLater(service.readExistingFor('client-a'), throwsStateError);
+    expect(adapter.requests, isEmpty);
+  });
+  test("Given a cold-start health check, when checks run together, then they are shared and never report activity", () async {
+    await Future.wait([service.wake(), service.wake(), service.wake()]);
+    await service.wake();
+    expect(adapter.requests.map((r) => r.path), ['healthz']);
+    expect(
+      adapter.requests.single.headers.containsKey('Authorization'),
+      isFalse,
+    );
+  });
+  test("Given account switching during a hosted response, when the response returns, then the previous session cannot be persisted", () async {
+    adapter.beforeResponse = () {
+      actor = (uid: 'client-b', token: 'different-token', authTime: 1235);
+    };
+    await expectLater(service.ensure(), throwsStateError);
+    expect(store.values.containsKey(HostedSessionService.sessionKey), isFalse);
+  });
+  test("Given hosted session polling and gestures, when activity is tracked, then polling never reports human activity and gestures are throttled", () async {
+    await service.ensure();
+    await service.ensure();
+    expect(
+      adapter.requests.where((r) => r.path == 'sessions/activity'),
+      isEmpty,
+    );
+    await service.humanActivity();
+    await service.humanActivity();
+    expect(
+      adapter.requests.where((r) => r.path == 'sessions/activity'),
+      hasLength(1),
+    );
+    clock = clock.add(const Duration(minutes: 1));
+    await service.humanActivity();
+    expect(
+      adapter.requests.where((r) => r.path == 'sessions/activity'),
+      hasLength(2),
+    );
+  });
+  test("Given the user signs out before a hosted session starts, when startup continues, then it skips the token and network", () async {
+    await service.end();
+    expect(identityReads, 0);
+    expect(adapter.requests, isEmpty);
+  });
 
   test("Given an offline logout, when it runs, then it clears the session and reconciles once connectivity returns", () async {
     await service.ensure();

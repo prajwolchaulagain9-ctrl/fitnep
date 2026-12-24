@@ -119,27 +119,24 @@ void main() {
     expect(twoReported.isComplete, isFalse);
   });
 
-  test(
-    "Given a completed day, when adherence is scored, then all scheduled meals count once each",
-    () {
-      final adherence = calculate(
-        scheduled: const ['meal-0', 'meal-1', 'meal-2', 'meal-3'],
-        records: [
-          report('meal-0', MealAdherenceStatus.followed),
-          report('meal-1', MealAdherenceStatus.partlyFollowed),
-          report('meal-2', MealAdherenceStatus.replaced),
-          report('meal-3', MealAdherenceStatus.skipped),
-        ],
-      );
-      expect(adherence.scheduledMeals, 4);
-      expect(adherence.reportedMeals, 4);
-      expect(adherence.pendingMeals, 0);
-      expect(adherence.earnedPoints, 200);
-      expect(adherence.eligiblePoints, 400);
-      expect(adherence.percentage, 50);
-      expect(adherence.isComplete, isTrue);
-    },
-  );
+  test("Given a completed day, when adherence is scored, then all scheduled meals count once each", () {
+    final adherence = calculate(
+      scheduled: const ['meal-0', 'meal-1', 'meal-2', 'meal-3'],
+      records: [
+        report('meal-0', MealAdherenceStatus.followed),
+        report('meal-1', MealAdherenceStatus.partlyFollowed),
+        report('meal-2', MealAdherenceStatus.replaced),
+        report('meal-3', MealAdherenceStatus.skipped),
+      ],
+    );
+    expect(adherence.scheduledMeals, 4);
+    expect(adherence.reportedMeals, 4);
+    expect(adherence.pendingMeals, 0);
+    expect(adherence.earnedPoints, 200);
+    expect(adherence.eligiblePoints, 400);
+    expect(adherence.percentage, 50);
+    expect(adherence.isComplete, isTrue);
+  });
 
   test("Given a previously reported status, when it changes, then the score recalculates immediately", () {
     final followed = calculate(
@@ -282,23 +279,20 @@ void main() {
     expect(adherence.percentage, 0);
   });
 
-  test(
-    "Given legacy statuses and detailed records, when adherence is combined, then legacy statuses fill missing records and detailed records win",
-    () {
-      final adherence = calculate(
-        scheduled: const ['meal-0', 'meal-1'],
-        records: [report('meal-0', MealAdherenceStatus.followed)],
-        legacyStatuses: const {
-          'meal-0': ClientMealStatus.skipped,
-          'meal-1': ClientMealStatus.skipped,
-        },
-      );
-      expect(adherence.reportedMeals, 2);
-      expect(adherence.pendingMeals, 0);
-      expect(adherence.earnedPoints, 100);
-      expect(adherence.percentage, 50);
-    },
-  );
+  test("Given legacy statuses and detailed records, when adherence is combined, then legacy statuses fill missing records and detailed records win", () {
+    final adherence = calculate(
+      scheduled: const ['meal-0', 'meal-1'],
+      records: [report('meal-0', MealAdherenceStatus.followed)],
+      legacyStatuses: const {
+        'meal-0': ClientMealStatus.skipped,
+        'meal-1': ClientMealStatus.skipped,
+      },
+    );
+    expect(adherence.reportedMeals, 2);
+    expect(adherence.pendingMeals, 0);
+    expect(adherence.earnedPoints, 100);
+    expect(adherence.percentage, 50);
+  });
 
   test("Given confirmed overrides, when calculateForDay runs before a refetch, then it applies the overrides", () {
     const day = (

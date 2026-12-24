@@ -43,6 +43,7 @@ class StaffChatThreadPage extends StatelessWidget {
       clientId: clientId,
       viewerId: viewerId,
       title: name.isEmpty ? 'Support Chat' : name,
+      showEscalation: true,
       onOpenPhoto: (recordId) => context.pushNamed<void>(
         AppRoutes.assignedClientMealPhotoPreviewName,
         pathParameters: {'id': clientId, 'photoId': recordId},

@@ -237,23 +237,29 @@ void main() {
   });
 
   group('fewer than two weights', () {
-    test("Given no weights, when progress is built, then no points are shown", () {
-      final trend = weightTrend(const [], WeightPeriod.allTime, now: now);
-      expect(trend.points, isEmpty);
-      expect(trend.hasEnoughForChart, isFalse);
-      expect(trend.allTimeHasEnough, isFalse);
-      expect(trend.allTimeDays, 0);
-    });
+    test(
+      "Given no weights, when progress is built, then no points are shown",
+      () {
+        final trend = weightTrend(const [], WeightPeriod.allTime, now: now);
+        expect(trend.points, isEmpty);
+        expect(trend.hasEnoughForChart, isFalse);
+        expect(trend.allTimeHasEnough, isFalse);
+        expect(trend.allTimeDays, 0);
+      },
+    );
 
-    test("Given one weight, when progress is built, then one point is shown", () {
-      final trend = weightTrend(
-        [_at('2026-12-17T06:00:00Z', 70)],
-        WeightPeriod.week,
-        now: now,
-      );
-      expect(trend.hasEnoughForChart, isFalse);
-      expect(trend.allTimeHasEnough, isFalse);
-    });
+    test(
+      "Given one weight, when progress is built, then one point is shown",
+      () {
+        final trend = weightTrend(
+          [_at('2026-12-17T06:00:00Z', 70)],
+          WeightPeriod.week,
+          now: now,
+        );
+        expect(trend.hasEnoughForChart, isFalse);
+        expect(trend.allTimeHasEnough, isFalse);
+      },
+    );
 
     test("Given two weights on one day, when progress is built, then they become a single point", () {
       final trend = weightTrend(

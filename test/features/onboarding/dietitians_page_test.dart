@@ -17,66 +17,68 @@ void main() {
   });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets("Given the dietitians page in $mode, when it opens, then it lists the three dietitians with placeholders", (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(320, 1600);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.light,
-          darkTheme: AppTheme.dark,
-          themeMode: mode,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: const TextScaler.linear(2)),
-            child: child!,
+    testWidgets(
+      "Given the dietitians page in $mode, when it opens, then it lists the three dietitians with placeholders",
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 1600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: mode,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: const DietitiansPage(),
           ),
-          home: const DietitiansPage(),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        for (final name in [
+          'Dt. Pratik Ojha',
+          'Dt. Anjana Gautam',
+          'Dt. Karuna Baruwal',
+        ]) {
+          expect(find.text(name), findsOneWidget);
+        }
+        for (final initials in ['PO', 'AG', 'KB']) {
+          expect(find.text(initials), findsOneWidget);
+        }
+        expect(find.text('Profile details coming soon.'), findsNWidgets(3));
+        expect(find.byType(Image), findsNothing);
+      },
+    );
+  }
+
+  testWidgets(
+    "Given a signed-out visitor, when they open the welcome screen and go to the dietitians page, then they reach the page",
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            offlineHostedSessionOverride,
+            firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
+            firebaseInitializationProvider.overrideWith((ref) async {}),
+          ],
+          child: const FitNepApp(),
         ),
       );
       await tester.pumpAndSettle();
-
-      expect(tester.takeException(), isNull);
-      for (final name in [
-        'Dt. Pratik Ojha',
-        'Dt. Anjana Gautam',
-        'Dt. Karuna Baruwal',
-      ]) {
-        expect(find.text(name), findsOneWidget);
-      }
-      for (final initials in ['PO', 'AG', 'KB']) {
-        expect(find.text(initials), findsOneWidget);
-      }
-      expect(find.text('Profile details coming soon.'), findsNWidgets(3));
-      expect(find.byType(Image), findsNothing);
-    });
-  }
-
-  testWidgets("Given a signed-out visitor, when they open the welcome screen and go to the dietitians page, then they reach the page", (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          offlineHostedSessionOverride,
-          firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
-          firebaseInitializationProvider.overrideWith((ref) async {}),
-        ],
-        child: const FitNepApp(),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final link = find.byKey(const Key('welcome_dietitians_button'));
-    await tester.ensureVisible(link);
-    await tester.tap(link);
-    await tester.pumpAndSettle();
-    expect(find.byType(DietitiansPage), findsOneWidget);
-    expect(find.text('Dt. Anjana Gautam'), findsOneWidget);
-    await tester.tap(find.text('Back'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('welcome_carousel')), findsOneWidget);
-  });
+      final link = find.byKey(const Key('welcome_dietitians_button'));
+      await tester.ensureVisible(link);
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(find.byType(DietitiansPage), findsOneWidget);
+      expect(find.text('Dt. Anjana Gautam'), findsOneWidget);
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('welcome_carousel')), findsOneWidget);
+    },
+  );
 }

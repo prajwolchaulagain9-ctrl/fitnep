@@ -52,9 +52,7 @@ class StaffChatInboxRow extends ConsumerWidget {
                 spacing: AppSpacing.xs,
                 children: [
                   Text(
-                    preview.fromStaff
-                        ? 'Latest from staff'
-                        : 'Latest from client',
+                    'Latest from ${preview.senderRole}',
                     style: Theme.of(sheetContext).textTheme.labelMedium,
                   ),
                   Text(
@@ -121,9 +119,11 @@ class StaffChatInboxRow extends ConsumerWidget {
     final unread = summary?.unreadCount;
     final hasUnread = summary != null && (unread == null || unread > 0);
     final subtitle = preview != null
-        ? preview.fromStaff
-              ? 'Staff: ${preview.text}'
-              : preview.text
+        ? switch (preview.senderRole) {
+            'staff' => 'Staff: ${preview.text}',
+            'dietitian' => 'Dietitian: ${preview.text}',
+            _ => preview.text,
+          }
         : summary != null && unread != null
         ? 'No messages yet'
         : 'Open Support Chat';

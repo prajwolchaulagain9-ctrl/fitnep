@@ -136,30 +136,33 @@ void main() {
     },
   );
 
-  testWidgets("Given a staff member, when they try to open progress photo history, then they cannot open it", (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          routeSessionProvider.overrideWith(
-            (_) async => _session(FitNepRole.staff),
-          ),
-          progressPhotoRepositoryProvider.overrideWith(
-            (_) => throw StateError('Unexpected photo request'),
-          ),
-        ],
-        child: const MaterialApp(
-          home: ProgressPhotoHistoryPage(
-            viewer: (clientId: 'client-1', viewerId: 'viewer-1'),
+  testWidgets(
+    "Given a staff member, when they try to open progress photo history, then they cannot open it",
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            routeSessionProvider.overrideWith(
+              (_) async => _session(FitNepRole.staff),
+            ),
+            progressPhotoRepositoryProvider.overrideWith(
+              (_) => throw StateError('Unexpected photo request'),
+            ),
+          ],
+          child: const MaterialApp(
+            home: ProgressPhotoHistoryPage(
+              viewer: (clientId: 'client-1', viewerId: 'viewer-1'),
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Progress photos are unavailable for this account.'),
-      findsOneWidget,
-    );
-  });
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Progress photos are unavailable for this account.'),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 RouteSession _session(FitNepRole role) => (

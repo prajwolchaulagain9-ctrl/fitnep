@@ -111,49 +111,52 @@ Future<void> choose(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets("Given each package, when it shows, then it keeps its tier icon", (tester) async {
-    const tiers = {
-      'Basic': Icons.spa_outlined,
-      'Standard': Icons.insights_rounded,
-      'Premium': Icons.diamond_outlined,
-      'Elite Plus': Icons.emoji_events_outlined,
-      'One Month Program': Icons.spa_outlined,
-      '3 Months Program': Icons.insights_rounded,
-      '6 Months Program': Icons.diamond_outlined,
-      'Transformation Program': Icons.emoji_events_outlined,
-      'Custom': Icons.inventory_2_outlined,
-    };
-    tester.view.physicalSize = const Size(430, 3200);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await _open(
-      tester,
-      _Repository()
-        ..items = [
-          for (final name in tiers.keys)
-            PackageOption(
-              id: name,
-              name: name,
-              durationDays: 30,
-              priceNpr: 2500,
-              features: const ['Nutrition support'],
-            ),
-        ],
-      theme: AppTheme.dark,
-    );
+  testWidgets(
+    "Given each package, when it shows, then it keeps its tier icon",
+    (tester) async {
+      const tiers = {
+        'Basic': Icons.spa_outlined,
+        'Standard': Icons.insights_rounded,
+        'Premium': Icons.diamond_outlined,
+        'Elite Plus': Icons.emoji_events_outlined,
+        'One Month Program': Icons.spa_outlined,
+        '3 Months Program': Icons.insights_rounded,
+        '6 Months Program': Icons.diamond_outlined,
+        'Transformation Program': Icons.emoji_events_outlined,
+        'Custom': Icons.inventory_2_outlined,
+      };
+      tester.view.physicalSize = const Size(430, 3200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await _open(
+        tester,
+        _Repository()
+          ..items = [
+            for (final name in tiers.keys)
+              PackageOption(
+                id: name,
+                name: name,
+                durationDays: 30,
+                priceNpr: 2500,
+                features: const ['Nutrition support'],
+              ),
+          ],
+        theme: AppTheme.dark,
+      );
 
-    for (final entry in tiers.entries) {
-      final card = find.ancestor(
-        of: find.text(entry.key),
-        matching: find.byType(Card),
-      );
-      expect(
-        find.descendant(of: card, matching: find.byIcon(entry.value)),
-        findsOneWidget,
-      );
-    }
-  });
+      for (final entry in tiers.entries) {
+        final card = find.ancestor(
+          of: find.text(entry.key),
+          matching: find.byType(Card),
+        );
+        expect(
+          find.descendant(of: card, matching: find.byIcon(entry.value)),
+          findsOneWidget,
+        );
+      }
+    },
+  );
 
   testWidgets(
     "Given package catalog fields and confirmation, when the user taps repeatedly, then one saved Pending membership results",
@@ -199,24 +202,28 @@ void main() {
     },
   );
 
-  testWidgets("Given a selection fails, when it retries, then the request ID is preserved for a safe retry", (
-    tester,
-  ) async {
-    final repository = _Repository()
-      ..selectionError = const PackageFailure(
-        'Connection lost. Retry your selection.',
+  testWidgets(
+    "Given a selection fails, when it retries, then the request ID is preserved for a safe retry",
+    (tester) async {
+      final repository = _Repository()
+        ..selectionError = const PackageFailure(
+          'Connection lost. Retry your selection.',
+        );
+      await _open(tester, repository);
+      await choose(tester);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Connection lost. Retry your selection.'),
+        findsOneWidget,
       );
-    await _open(tester, repository);
-    await choose(tester);
-    await tester.pumpAndSettle();
-    expect(find.text('Connection lost. Retry your selection.'), findsOneWidget);
-    repository.selectionError = null;
-    await choose(tester);
-    await tester.pumpAndSettle();
-    expect(repository.requests, hasLength(2));
-    expect(repository.requests[0], repository.requests[1]);
-    expect(find.text('Checkout membership-a'), findsOneWidget);
-  });
+      repository.selectionError = null;
+      await choose(tester);
+      await tester.pumpAndSettle();
+      expect(repository.requests, hasLength(2));
+      expect(repository.requests[0], repository.requests[1]);
+      expect(find.text('Checkout membership-a'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     "Given Active dates on a compact display, when they show, then they use Nepal time and server days remaining",

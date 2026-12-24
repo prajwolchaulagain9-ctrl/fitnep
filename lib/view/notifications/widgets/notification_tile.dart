@@ -79,6 +79,7 @@ class NotificationTile extends StatelessWidget {
     NotificationType.mealReminder => Icons.restaurant_menu_rounded,
     NotificationType.weightReminder => Icons.monitor_weight_outlined,
     NotificationType.message => Icons.chat_bubble_outline_rounded,
+    NotificationType.supportChatEscalation => Icons.medical_services_outlined,
     NotificationType.task => Icons.task_alt_rounded,
     NotificationType.payment => Icons.payments_outlined,
     NotificationType.assignment => Icons.person_pin_outlined,
@@ -91,7 +92,9 @@ class NotificationTile extends StatelessWidget {
   FitTone get _tone => switch (notification.type) {
     NotificationType.dietPlan ||
     NotificationType.mealReminder => FitTone.success,
-    NotificationType.message || NotificationType.consultation => FitTone.info,
+    NotificationType.supportChatEscalation ||
+    NotificationType.message ||
+    NotificationType.consultation => FitTone.info,
     NotificationType.payment => FitTone.warning,
     NotificationType.task ||
     NotificationType.assignment ||

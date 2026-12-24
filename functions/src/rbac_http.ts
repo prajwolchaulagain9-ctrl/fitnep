@@ -41,6 +41,7 @@ import { createExchangeList, listExchangeLists, parseExchangeListId, setExchange
 import { createPlanTemplate, deletePlanTemplate, duplicatePlanTemplate, getPlanTemplate, listPlanTemplates,
   parseTemplateId, updatePlanTemplate } from "./plan_templates";
 import { FirestorePackageService, PackageError } from "./package_membership_service";
+import { SupportChatEscalationService } from "./support_chat_escalation";
 import { isSupportChatRecord } from "./support_chat";
 import { publicSupportChatMessage, supportChatAttachmentExtensions, SupportChatMessageService } from "./support_chat_messages";
 import { createQuickReply, deleteQuickReply, listQuickReplies, parseQuickReplyId, updateQuickReply } from "./support_chat_quick_replies";
@@ -306,6 +307,27 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     await deleteQuickReply(store().firestore, actor(response), parseQuickReplyId(request.params.id), body(request));
     response.json({ data: { deleted: true } });
   }));
+  const escalations = () => {
+    const db = store().firestore;
+    return new SupportChatEscalationService(db, new FirestoreAuditWriter(db));
+  };
+  router.get("/support-chat-escalations", wrap(async (_request, response) => {
+    response.set("Cache-Control", "no-store").json({ data: { escalations: await escalations().inbox(actor(response)) } });
+  }));
+  router.get("/support-chat/:clientId/escalation", wrap(async (request, response) => {
+    const escalation = await escalations().state(actor(response), identifier(request.params.clientId));
+    response.set("Cache-Control", "no-store").json({ data: { escalation } });
+  }));
+  router.get("/support-chat/:clientId/escalation/audit", wrap(async (request, response) => {
+    const records = await escalations().audit(actor(response), identifier(request.params.clientId));
+    response.set("Cache-Control", "no-store").json({ data: { records } });
+  }));
+  for (const action of ["escalate", "resolve"] as const) {
+    router.post(`/support-chat/:clientId/escalation/${action}`, wrap(async (request, response) => {
+      await escalations().change(actor(response), identifier(request.params.clientId), action, request.body);
+      response.json({ data: { updated: true } });
+    }));
+  }
   router.get("/support-chat/:clientId", wrap(async (request, response) => {
     const state = await supportChat().state(actor(response), identifier(request.params.clientId),
       response.locals.correlationId);

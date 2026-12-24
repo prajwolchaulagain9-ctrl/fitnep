@@ -1,3 +1,4 @@
+import { PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
 import { createHash, randomUUID } from "node:crypto";
 import { FieldValue, Firestore, Timestamp } from "firebase-admin/firestore";
 
@@ -43,6 +44,7 @@ export class SupportChatAttachmentSendService {
       throw new SupportChatAttachmentError(400, "Choose a valid photo, PDF, text file or voice recording.");
     }
 
+    if (actor.role !== "client" && actor.role !== "staff") throw new PrivateRecordAuthorizationError();
     // Attachment requests use a separate namespace from text requests.
     const messageId = supportChatMessageId(actor.uid, clientId, `attachment:${requestId}`);
     const fingerprint = createHash("sha256").update(JSON.stringify([details.file_name, details.content_type]))

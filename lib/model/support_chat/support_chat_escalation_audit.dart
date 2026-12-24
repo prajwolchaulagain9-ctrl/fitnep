@@ -1,13 +1,6 @@
-/// One audit record of an escalation or resolution event on a support
-/// conversation.
-///
-/// Audit records are append-only: once written they are never modified or
-/// deleted, preserving a complete history of who escalated a concern, who
-/// resolved it, and when.
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 import 'support_chat_escalation_status.dart';
 
+/// One immutable escalation or resolution event.
 class SupportChatEscalationAudit {
   const SupportChatEscalationAudit({
     required this.id,
@@ -34,36 +27,16 @@ class SupportChatEscalationAudit {
       escalatingStaffUid: data['escalating_staff_uid'] as String,
       dietitianUid: data['dietitian_uid'] as String,
       reason: data['reason'] as String,
-      escalatedAt: (data['escalated_at'] as Timestamp).toDate(),
+      escalatedAt: DateTime.parse(data['escalated_at'] as String),
       status: supportChatEscalationStatusFromString(
         data['escalation_status'] as String?,
       ),
       resolvedByUid: data['resolved_by_uid'] as String?,
       resolvedAt: data['resolved_at'] != null
-          ? (data['resolved_at'] as Timestamp).toDate()
+          ? DateTime.parse(data['resolved_at'] as String)
           : null,
       resolutionSummary: data['resolution_summary'] as String?,
     );
-  }
-
-  Map<String, dynamic> toMap() {
-    return {
-      'conversation_id': conversationId,
-      'client_id': clientId,
-      'escalating_staff_uid': escalatingStaffUid,
-      'dietitian_uid': dietitianUid,
-      'reason': reason,
-      'escalated_at': escalatedAt,
-      'escalation_status': switch (status) {
-        SupportChatEscalationStatus.escalated => 'escalated',
-        SupportChatEscalationStatus.inProgress => 'in_progress',
-        SupportChatEscalationStatus.resolved => 'resolved',
-        SupportChatEscalationStatus.notEscalated => 'not_escalated',
-      },
-      if (resolvedByUid != null) 'resolved_by_uid': resolvedByUid,
-      if (resolvedAt != null) 'resolved_at': resolvedAt,
-      if (resolutionSummary != null) 'resolution_summary': resolutionSummary,
-    };
   }
 
   /// The Firestore document ID of this audit record.

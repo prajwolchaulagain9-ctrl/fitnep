@@ -152,11 +152,14 @@ void main() {
     expect(record.permissionGranted, true);
   });
 
-  test("Given a pending sync status, when fromJson parses it, then it is accepted", () {
-    final json = jsonRecord(syncStatus: 'pending');
-    final record = WeightRecord.fromJson(json);
-    expect(record.syncStatus, WeightRecordSyncStatus.pending);
-  });
+  test(
+    "Given a pending sync status, when fromJson parses it, then it is accepted",
+    () {
+      final json = jsonRecord(syncStatus: 'pending');
+      final record = WeightRecord.fromJson(json);
+      expect(record.syncStatus, WeightRecordSyncStatus.pending);
+    },
+  );
 
   test("Given replacement fields, when fromJson parses them, then they are accepted", () {
     final json = jsonRecord(
@@ -168,12 +171,15 @@ void main() {
     expect(record.previousWeightKg, 68.0);
   });
 
-  test("Given an invalid source, when fromJson parses it, then it is rejected", () {
-    expect(
-      () => WeightRecord.fromJson(jsonRecord(source: 'unknown')),
-      throwsFormatException,
-    );
-  });
+  test(
+    "Given an invalid source, when fromJson parses it, then it is rejected",
+    () {
+      expect(
+        () => WeightRecord.fromJson(jsonRecord(source: 'unknown')),
+        throwsFormatException,
+      );
+    },
+  );
 
   test("Given a weight record, when copyWith runs, then it creates a modified copy", () {
     final original = buildRecord();
@@ -197,11 +203,14 @@ void main() {
     expect(copy.permissionGranted, isNull);
   });
 
-  test("Given clearReplacedAt, when copyWith runs, then replacedAt is null", () {
-    final original = buildRecord(replacedAt: replacedAt);
-    final copy = original.copyWith(clearReplacedAt: true);
-    expect(copy.replacedAt, isNull);
-  });
+  test(
+    "Given clearReplacedAt, when copyWith runs, then replacedAt is null",
+    () {
+      final original = buildRecord(replacedAt: replacedAt);
+      final copy = original.copyWith(clearReplacedAt: true);
+      expect(copy.replacedAt, isNull);
+    },
+  );
 
   test("Given clearPreviousWeightKg, when copyWith runs, then previousWeightKg is null", () {
     final original = buildRecord(previousWeightKg: 68.0);

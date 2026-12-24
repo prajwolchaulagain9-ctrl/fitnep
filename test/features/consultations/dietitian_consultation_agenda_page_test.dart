@@ -73,99 +73,102 @@ Widget _page(_AgendaApi api) => ProviderScope(
 );
 
 void main() {
-  testWidgets("Given the consultation agenda, when it opens, then consultations are grouped into upcoming, completed, and cancelled", (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(800, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final now = DateTime.now();
-    final api = _AgendaApi([
-      _consultation(
-        id: 'upcoming',
-        clientName: 'Asha Client',
-        status: 'scheduled',
-        scheduledAt: now.add(const Duration(days: 2)),
-      ),
-      _consultation(
-        id: 'completed',
-        clientName: 'Bikash Client',
-        status: 'completed',
-        scheduledAt: now.subtract(const Duration(days: 2)),
-      ),
-      _consultation(
-        id: 'cancelled',
-        clientName: 'Chandra Client',
-        status: 'cancelled',
-        scheduledAt: now.subtract(const Duration(days: 1)),
-      ),
-    ]);
+  testWidgets(
+    "Given the consultation agenda, when it opens, then consultations are grouped into upcoming, completed, and cancelled",
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final now = DateTime.now();
+      final api = _AgendaApi([
+        _consultation(
+          id: 'upcoming',
+          clientName: 'Asha Client',
+          status: 'scheduled',
+          scheduledAt: now.add(const Duration(days: 2)),
+        ),
+        _consultation(
+          id: 'completed',
+          clientName: 'Bikash Client',
+          status: 'completed',
+          scheduledAt: now.subtract(const Duration(days: 2)),
+        ),
+        _consultation(
+          id: 'cancelled',
+          clientName: 'Chandra Client',
+          status: 'cancelled',
+          scheduledAt: now.subtract(const Duration(days: 1)),
+        ),
+      ]);
 
-    await tester.pumpWidget(_page(api));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(_page(api));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Upcoming (1)'), findsOneWidget);
-    expect(find.text('Completed (1)'), findsOneWidget);
-    expect(find.text('Cancelled (1)'), findsOneWidget);
-    expect(find.text('Asha Client'), findsOneWidget);
-    expect(find.text('Bikash Client'), findsOneWidget);
-    expect(find.text('Chandra Client'), findsOneWidget);
-    expect(find.text('Completed'), findsWidgets);
-    expect(find.byType(SelectableText), findsNWidgets(3));
-    for (final link in tester.widgetList<SelectableText>(
-      find.byType(SelectableText),
-    )) {
-      expect(link.data, 'https://meet.example.test/room');
-    }
-    // A future appointment cannot be completed before it has started.
-    expect(find.text('Mark completed'), findsNothing);
-  });
+      expect(find.text('Upcoming (1)'), findsOneWidget);
+      expect(find.text('Completed (1)'), findsOneWidget);
+      expect(find.text('Cancelled (1)'), findsOneWidget);
+      expect(find.text('Asha Client'), findsOneWidget);
+      expect(find.text('Bikash Client'), findsOneWidget);
+      expect(find.text('Chandra Client'), findsOneWidget);
+      expect(find.text('Completed'), findsWidgets);
+      expect(find.byType(SelectableText), findsNWidgets(3));
+      for (final link in tester.widgetList<SelectableText>(
+        find.byType(SelectableText),
+      )) {
+        expect(link.data, 'https://meet.example.test/room');
+      }
+      // A future appointment cannot be completed before it has started.
+      expect(find.text('Mark completed'), findsNothing);
+    },
+  );
 
-  testWidgets("Given a scheduled consultation, when staff mark it completed, then the agenda refreshes", (
-    tester,
-  ) async {
-    final api = _AgendaApi([
-      _consultation(
-        id: 'upcoming',
-        clientName: 'Asha Client',
-        status: 'scheduled',
-        // A past-due appointment has started and can be completed.
-        scheduledAt: DateTime.now().subtract(const Duration(hours: 1)),
-      ),
-    ]);
-    await tester.pumpWidget(_page(api));
-    await tester.pumpAndSettle();
+  testWidgets(
+    "Given a scheduled consultation, when staff mark it completed, then the agenda refreshes",
+    (tester) async {
+      final api = _AgendaApi([
+        _consultation(
+          id: 'upcoming',
+          clientName: 'Asha Client',
+          status: 'scheduled',
+          // A past-due appointment has started and can be completed.
+          scheduledAt: DateTime.now().subtract(const Duration(hours: 1)),
+        ),
+      ]);
+      await tester.pumpWidget(_page(api));
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Mark completed'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Mark completed'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Mark completed'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Mark completed'));
+      await tester.pumpAndSettle();
 
-    expect(api.patches.single['path'], 'consultations/upcoming');
-    expect(api.patches.single['status'], 'completed');
-    expect(find.text('Consultation marked completed.'), findsOneWidget);
-    expect(find.text('Completed (1)'), findsOneWidget);
-    expect(find.text('Upcoming (1)'), findsNothing);
-  });
+      expect(api.patches.single['path'], 'consultations/upcoming');
+      expect(api.patches.single['status'], 'completed');
+      expect(find.text('Consultation marked completed.'), findsOneWidget);
+      expect(find.text('Completed (1)'), findsOneWidget);
+      expect(find.text('Upcoming (1)'), findsNothing);
+    },
+  );
 
-  testWidgets("Given the agenda cannot load, when the error shows, then an unavailable state is shown", (
-    tester,
-  ) async {
-    final api = _AgendaApi([])
-      ..failure = const AuthorizationFailure(
-        'You do not have permission to access this feature.',
+  testWidgets(
+    "Given the agenda cannot load, when the error shows, then an unavailable state is shown",
+    (tester) async {
+      final api = _AgendaApi([])
+        ..failure = const AuthorizationFailure(
+          'You do not have permission to access this feature.',
+        );
+      await tester.pumpWidget(_page(api));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Agenda unavailable'), findsOneWidget);
+      expect(
+        find.text('You do not have permission to access this feature.'),
+        findsOneWidget,
       );
-    await tester.pumpWidget(_page(api));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Agenda unavailable'), findsOneWidget);
-    expect(
-      find.text('You do not have permission to access this feature.'),
-      findsOneWidget,
-    );
-    expect(find.text('Try again'), findsOneWidget);
-  });
+      expect(find.text('Try again'), findsOneWidget);
+    },
+  );
 
   test("Given a non-dietitian, when they try to open the consultation agenda, then only dietitians can open it", () {
     expect(

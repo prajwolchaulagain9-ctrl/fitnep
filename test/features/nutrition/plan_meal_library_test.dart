@@ -337,321 +337,344 @@ void main() {
     });
   });
 
-  testWidgets("Given a selected day, when a saved meal copy is inserted, then the copy is inserted into the selected day", (
-    tester,
-  ) async {
-    final api = _Api(
-      meals: [
-        _mealJson('m1'),
-        _mealJson(
-          'm2',
-          title: 'Test dal lunch',
-          type: 'lunch',
-          note: null,
-          items: [_chiuraItem(150)],
-        ),
-      ],
-    );
-    final saved = await _openEditor(tester, api, plan: _dayWisePlan());
-
-    await _tap(tester, find.byKey(const Key('plan_insert_saved_meal')));
-    expect(find.text('Insert saved meal'), findsWidgets);
-    expect(find.byKey(const Key('library_meal_m1')), findsOneWidget);
-    expect(find.byKey(const Key('library_meal_m2')), findsOneWidget);
-
-    // Search by meal or food name, and filter by type.
-    await tester.enterText(find.byKey(const Key('saved_meal_search')), 'dal');
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('library_meal_m1')), findsNothing);
-    expect(find.byKey(const Key('library_meal_m2')), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('saved_meal_search')), 'milk');
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('library_meal_m1')), findsOneWidget);
-    expect(find.byKey(const Key('library_meal_m2')), findsNothing);
-    await tester.enterText(find.byKey(const Key('saved_meal_search')), 'zzz');
-    await tester.pumpAndSettle();
-    expect(find.text('No matching meals'), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('saved_meal_search')), '');
-    await _tap(tester, find.byKey(const Key('saved_meal_type_lunch')));
-    expect(api.library('GET').last.path, 'meal-library');
-    expect(find.byKey(const Key('library_meal_m1')), findsNothing);
-    await _tap(tester, find.byKey(const Key('saved_meal_type_all')));
-
-    await _tap(tester, find.byKey(const Key('library_meal_m1')));
-    expect(find.byType(SavedMealPicker), findsNothing);
-    expect(
-      find.text('Inserted “Test oats breakfast” into day 1.'),
-      findsOneWidget,
-    );
-    // The copy is the selected meal, after the existing one.
-    expect(find.widgetWithText(TextFormField, 'Test oats breakfast'), findsOne);
-    expect(find.widgetWithText(TextFormField, 'Soak overnight'), findsOne);
-
-    await _tap(tester, find.text('Save plan'));
-    expect(saved, hasLength(1));
-    final meals = _meals(saved.single);
-    expect(meals, hasLength(2));
-    expect(meals.first['title'], 'Breakfast');
-    expect(meals.first['reminder_id'], 'meal-0');
-    expect(meals.last, {
-      'title': 'Test oats breakfast',
-      'reminder_id': allOf(startsWith('meal-'), isNot('meal-0')),
-      'note': 'Soak overnight',
-      'items': [
-        {'food_id': 'chiura-taichin', 'amount': 100.0},
-        {'food_id': 'dudh-cow', 'amount_text': '1 cup / 250 ml'},
-      ],
-    });
-    // Inserting only reads the library.
-    expect(api.library('POST'), isEmpty);
-    expect(api.library('PATCH'), isEmpty);
-  });
-
-  testWidgets("Given an inserted meal copy, when it is edited, then the saved meal stays unchanged", (
-    tester,
-  ) async {
-    final original = _mealJson('m1');
-    final api = _Api(meals: [original]);
-    final before = LibraryMeal.fromJson(original);
-    final saved = await _openEditor(tester, api, plan: _dayWisePlan());
-    await _insert(tester, 'm1');
-
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Test oats breakfast'),
-      'Changed breakfast',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Soak overnight'),
-      'Changed note',
-    );
-    await _tap(tester, find.byTooltip('Remove $_chiura').last);
-    await _tap(tester, find.text('Save plan'));
-
-    expect(_meals(saved.single).last, {
-      'title': 'Changed breakfast',
-      'reminder_id': startsWith('meal-'),
-      'note': 'Changed note',
-      'items': [
-        {'food_id': 'dudh-cow', 'amount_text': '1 cup / 250 ml'},
-      ],
-    });
-    final after = LibraryMeal.fromJson(api.meals.single);
-    expect(after.title, before.title);
-    expect(after.note, before.note);
-    expect(after.revision, before.revision);
-    expect(
-      after.foods.map((food) => food.toSelection()),
-      before.foods.map((food) => food.toSelection()),
-    );
-    expect(api.library('POST'), isEmpty);
-    expect(api.library('PATCH'), isEmpty);
-  });
-
-  testWidgets("Given an empty new plan meal, when a saved meal is inserted, then the inserted meal replaces the empty one", (
-    tester,
-  ) async {
-    final api = _Api(meals: [_mealJson('m1')]);
-    final saved = await _openEditor(tester, api);
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Plan title'),
-      'Test plan',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Diet plan'),
-      'Test description',
-    );
-    await _insert(tester, 'm1');
-    await _tap(tester, find.text('Save plan'));
-    expect(_meals(saved.single).map((meal) => meal['title']), [
-      'Test oats breakfast',
-    ]);
-  });
-
-  testWidgets("Given a plan meal, when it is saved to the library, then it saves with meal content only", (
-    tester,
-  ) async {
-    final api = _Api();
-    final saved = await _openEditor(tester, api, plan: _dayWisePlan());
-    await _tap(tester, find.byKey(const Key('plan_save_meal_to_library')));
-
-    expect(find.byType(LibraryMealFormPage), findsOneWidget);
-    expect(find.text('Save meal to library'), findsWidgets);
-    expect(
-      find.textContaining('remove anything about this client'),
-      findsOneWidget,
-    );
-    expect(find.widgetWithText(TextFormField, 'Breakfast'), findsOneWidget);
-    expect(find.widgetWithText(TextFormField, 'Eat slowly'), findsOneWidget);
-    await _tap(tester, find.byKey(const Key('library_meal_save')));
-
-    final post = api.library('POST').single;
-    expect(post.data!.keys.toSet(), {
-      'title',
-      'note',
-      'meal_type',
-      'items',
-      'request_id',
-    });
-    expect(post.data!['title'], 'Breakfast');
-    expect(post.data!['meal_type'], 'breakfast');
-    expect(post.data!['items'], [
-      {'food_id': 'chiura-taichin', 'amount': 80.0},
-    ]);
-    expect(find.byType(LibraryMealFormPage), findsNothing);
-    expect(
-      find.text('Saved “Breakfast” to your meal library.'),
-      findsOneWidget,
-    );
-
-    // The plan itself is unchanged and still saves through its own flow.
-    await _tap(tester, find.text('Save plan'));
-    expect(_meals(saved.single), [
-      {
-        'title': 'Breakfast',
-        'reminder_id': 'meal-0',
-        'note': 'Eat slowly',
-        'items': [
-          {'food_id': 'chiura-taichin', 'amount': 80.0},
+  testWidgets(
+    "Given a selected day, when a saved meal copy is inserted, then the copy is inserted into the selected day",
+    (tester) async {
+      final api = _Api(
+        meals: [
+          _mealJson('m1'),
+          _mealJson(
+            'm2',
+            title: 'Test dal lunch',
+            type: 'lunch',
+            note: null,
+            items: [_chiuraItem(150)],
+          ),
         ],
-      },
-    ]);
-  });
+      );
+      final saved = await _openEditor(tester, api, plan: _dayWisePlan());
 
-  testWidgets("Given a meal already in the library, when the user saves it, then a warning shows before saving", (
-    tester,
-  ) async {
-    final api = _Api(
-      meals: [
-        _mealJson(
-          'm1',
-          title: 'breakfast',
-          note: null,
-          items: [_chiuraItem(80)],
-        ),
-      ],
-    );
-    await _openEditor(tester, api, plan: _dayWisePlan());
+      await _tap(tester, find.byKey(const Key('plan_insert_saved_meal')));
+      expect(find.text('Insert saved meal'), findsWidgets);
+      expect(find.byKey(const Key('library_meal_m1')), findsOneWidget);
+      expect(find.byKey(const Key('library_meal_m2')), findsOneWidget);
 
-    await _tap(tester, find.byKey(const Key('plan_save_meal_to_library')));
-    expect(
-      find.byKey(const Key('plan_library_duplicate_dialog')),
-      findsOneWidget,
-    );
-    await _tap(tester, find.text('Cancel').last);
-    expect(find.byType(LibraryMealFormPage), findsNothing);
-    expect(api.library('POST'), isEmpty);
-    expect(find.byKey(const Key('plan_library_feedback')), findsNothing);
+      // Search by meal or food name, and filter by type.
+      await tester.enterText(find.byKey(const Key('saved_meal_search')), 'dal');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('library_meal_m1')), findsNothing);
+      expect(find.byKey(const Key('library_meal_m2')), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('saved_meal_search')),
+        'milk',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('library_meal_m1')), findsOneWidget);
+      expect(find.byKey(const Key('library_meal_m2')), findsNothing);
+      await tester.enterText(find.byKey(const Key('saved_meal_search')), 'zzz');
+      await tester.pumpAndSettle();
+      expect(find.text('No matching meals'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('saved_meal_search')), '');
+      await _tap(tester, find.byKey(const Key('saved_meal_type_lunch')));
+      expect(api.library('GET').last.path, 'meal-library');
+      expect(find.byKey(const Key('library_meal_m1')), findsNothing);
+      await _tap(tester, find.byKey(const Key('saved_meal_type_all')));
 
-    await _tap(tester, find.byKey(const Key('plan_save_meal_to_library')));
-    await _tap(tester, find.byKey(const Key('plan_library_duplicate_confirm')));
-    await _tap(tester, find.byKey(const Key('library_meal_save')));
-    expect(api.library('POST'), hasLength(1));
+      await _tap(tester, find.byKey(const Key('library_meal_m1')));
+      expect(find.byType(SavedMealPicker), findsNothing);
+      expect(
+        find.text('Inserted “Test oats breakfast” into day 1.'),
+        findsOneWidget,
+      );
+      // The copy is the selected meal, after the existing one.
+      expect(
+        find.widgetWithText(TextFormField, 'Test oats breakfast'),
+        findsOne,
+      );
+      expect(find.widgetWithText(TextFormField, 'Soak overnight'), findsOne);
 
-    // A second save of the same meal warns again.
-    await _tap(tester, find.byKey(const Key('plan_save_meal_to_library')));
-    expect(
-      find.byKey(const Key('plan_library_duplicate_dialog')),
-      findsOneWidget,
-    );
-  });
+      await _tap(tester, find.text('Save plan'));
+      expect(saved, hasLength(1));
+      final meals = _meals(saved.single);
+      expect(meals, hasLength(2));
+      expect(meals.first['title'], 'Breakfast');
+      expect(meals.first['reminder_id'], 'meal-0');
+      expect(meals.last, {
+        'title': 'Test oats breakfast',
+        'reminder_id': allOf(startsWith('meal-'), isNot('meal-0')),
+        'note': 'Soak overnight',
+        'items': [
+          {'food_id': 'chiura-taichin', 'amount': 100.0},
+          {'food_id': 'dudh-cow', 'amount_text': '1 cup / 250 ml'},
+        ],
+      });
+      // Inserting only reads the library.
+      expect(api.library('POST'), isEmpty);
+      expect(api.library('PATCH'), isEmpty);
+    },
+  );
 
-  testWidgets("Given a full library or a failed check, when the user saves a meal, then the problem is reported and the meal is not saved", (
-    tester,
-  ) async {
-    final api = _Api(meals: [_mealJson('m1')], activeMax: 1);
-    await _openEditor(tester, api, plan: _dayWisePlan());
-    await _tap(tester, find.byKey(const Key('plan_save_meal_to_library')));
-    expect(
-      find.text('Your meal library is full. Archive a saved meal first.'),
-      findsOneWidget,
-    );
-    expect(find.byType(LibraryMealFormPage), findsNothing);
+  testWidgets(
+    "Given an inserted meal copy, when it is edited, then the saved meal stays unchanged",
+    (tester) async {
+      final original = _mealJson('m1');
+      final api = _Api(meals: [original]);
+      final before = LibraryMeal.fromJson(original);
+      final saved = await _openEditor(tester, api, plan: _dayWisePlan());
+      await _insert(tester, 'm1');
 
-    api.listFailure = AuthorizationRequestFailure(
-      'Connection failed',
-      host: 'api.example.test',
-      type: DioExceptionType.connectionError,
-    );
-    await _tap(tester, find.byKey(const Key('plan_save_meal_to_library')));
-    expect(find.byKey(const Key('plan_library_feedback')), findsOneWidget);
-    expect(find.byType(LibraryMealFormPage), findsNothing);
-    expect(api.library('POST'), isEmpty);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Test oats breakfast'),
+        'Changed breakfast',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Soak overnight'),
+        'Changed note',
+      );
+      await _tap(tester, find.byTooltip('Remove $_chiura').last);
+      await _tap(tester, find.text('Save plan'));
 
-    await _tap(tester, find.byKey(const Key('plan_insert_saved_meal')));
-    expect(find.byKey(const Key('saved_meal_error')), findsOneWidget);
-  });
+      expect(_meals(saved.single).last, {
+        'title': 'Changed breakfast',
+        'reminder_id': startsWith('meal-'),
+        'note': 'Changed note',
+        'items': [
+          {'food_id': 'dudh-cow', 'amount_text': '1 cup / 250 ml'},
+        ],
+      });
+      final after = LibraryMeal.fromJson(api.meals.single);
+      expect(after.title, before.title);
+      expect(after.note, before.note);
+      expect(after.revision, before.revision);
+      expect(
+        after.foods.map((food) => food.toSelection()),
+        before.foods.map((food) => food.toSelection()),
+      );
+      expect(api.library('POST'), isEmpty);
+      expect(api.library('PATCH'), isEmpty);
+    },
+  );
 
-  testWidgets("Given an empty meal library, when it shows, then it explains how to add meals", (tester) async {
-    await _openEditor(tester, _Api(), plan: _dayWisePlan());
-    await _tap(tester, find.byKey(const Key('plan_insert_saved_meal')));
-    expect(find.text('No saved meals yet'), findsOneWidget);
-    await _tap(tester, find.text('Cancel').last);
-    expect(find.byType(SavedMealPicker), findsNothing);
-  });
+  testWidgets(
+    "Given an empty new plan meal, when a saved meal is inserted, then the inserted meal replaces the empty one",
+    (tester) async {
+      final api = _Api(meals: [_mealJson('m1')]);
+      final saved = await _openEditor(tester, api);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Plan title'),
+        'Test plan',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Diet plan'),
+        'Test description',
+      );
+      await _insert(tester, 'm1');
+      await _tap(tester, find.text('Save plan'));
+      expect(_meals(saved.single).map((meal) => meal['title']), [
+        'Test oats breakfast',
+      ]);
+    },
+  );
 
-  testWidgets("Given a legacy flat-format plan, when it opens, then no saved-meal actions show", (
-    tester,
-  ) async {
-    final api = _Api(meals: [_mealJson('m1')]);
-    await _openEditor(
-      tester,
-      api,
-      plan: {
-        'title': 'Test legacy plan',
-        'description': 'Test description',
-        'food_items': [_chiuraItem(80)],
-      },
-    );
-    expect(find.byKey(const Key('plan_insert_saved_meal')), findsNothing);
-    expect(find.byKey(const Key('plan_save_meal_to_library')), findsNothing);
-    expect(
-      api.calls.where((call) => call.path.startsWith('meal-library')),
-      isEmpty,
-    );
-  });
+  testWidgets(
+    "Given a plan meal, when it is saved to the library, then it saves with meal content only",
+    (tester) async {
+      final api = _Api();
+      final saved = await _openEditor(tester, api, plan: _dayWisePlan());
+      await _tap(tester, find.byKey(const Key('plan_save_meal_to_library')));
 
-  testWidgets("Given a new plan switched to a flat food list, when it shows, then the saved-meal actions are hidden", (
-    tester,
-  ) async {
-    await _openEditor(tester, _Api());
-    expect(find.byKey(const Key('plan_insert_saved_meal')), findsOneWidget);
-    await _tap(tester, find.text('Flat food list'));
-    expect(find.byKey(const Key('plan_insert_saved_meal')), findsNothing);
-    expect(find.byKey(const Key('plan_save_meal_to_library')), findsNothing);
-  });
+      expect(find.byType(LibraryMealFormPage), findsOneWidget);
+      expect(find.text('Save meal to library'), findsWidgets);
+      expect(
+        find.textContaining('remove anything about this client'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(TextFormField, 'Breakfast'), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, 'Eat slowly'), findsOneWidget);
+      await _tap(tester, find.byKey(const Key('library_meal_save')));
 
-  for (final mode in ThemeMode.values.skip(1)) {
-    testWidgets("Given the plan meal library in ${mode.name} mode at 320 px and 2x text, when it opens, then it fits the screen", (tester) async {
+      final post = api.library('POST').single;
+      expect(post.data!.keys.toSet(), {
+        'title',
+        'note',
+        'meal_type',
+        'items',
+        'request_id',
+      });
+      expect(post.data!['title'], 'Breakfast');
+      expect(post.data!['meal_type'], 'breakfast');
+      expect(post.data!['items'], [
+        {'food_id': 'chiura-taichin', 'amount': 80.0},
+      ]);
+      expect(find.byType(LibraryMealFormPage), findsNothing);
+      expect(
+        find.text('Saved “Breakfast” to your meal library.'),
+        findsOneWidget,
+      );
+
+      // The plan itself is unchanged and still saves through its own flow.
+      await _tap(tester, find.text('Save plan'));
+      expect(_meals(saved.single), [
+        {
+          'title': 'Breakfast',
+          'reminder_id': 'meal-0',
+          'note': 'Eat slowly',
+          'items': [
+            {'food_id': 'chiura-taichin', 'amount': 80.0},
+          ],
+        },
+      ]);
+    },
+  );
+
+  testWidgets(
+    "Given a meal already in the library, when the user saves it, then a warning shows before saving",
+    (tester) async {
       final api = _Api(
         meals: [
           _mealJson(
             'm1',
-            title: 'Test very long early morning lemon water and seeds',
-            type: 'early_morning',
+            title: 'breakfast',
+            note: null,
+            items: [_chiuraItem(80)],
           ),
         ],
       );
-      await _openEditor(
-        tester,
-        api,
-        plan: _dayWisePlan(),
-        mode: mode,
-        textScale: 2,
-        size: const Size(320, 640),
-      );
-      expect(tester.takeException(), isNull);
-      await _insert(tester, 'm1');
-      expect(tester.takeException(), isNull);
-      // The inserted copy matches the saved meal, so a duplicate warning
-      // comes first.
+      await _openEditor(tester, api, plan: _dayWisePlan());
+
       await _tap(tester, find.byKey(const Key('plan_save_meal_to_library')));
-      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const Key('plan_library_duplicate_dialog')),
+        findsOneWidget,
+      );
+      await _tap(tester, find.text('Cancel').last);
+      expect(find.byType(LibraryMealFormPage), findsNothing);
+      expect(api.library('POST'), isEmpty);
+      expect(find.byKey(const Key('plan_library_feedback')), findsNothing);
+
+      await _tap(tester, find.byKey(const Key('plan_save_meal_to_library')));
       await _tap(
         tester,
         find.byKey(const Key('plan_library_duplicate_confirm')),
       );
-      expect(tester.takeException(), isNull);
-      expect(find.byType(LibraryMealFormPage), findsOneWidget);
-    });
+      await _tap(tester, find.byKey(const Key('library_meal_save')));
+      expect(api.library('POST'), hasLength(1));
+
+      // A second save of the same meal warns again.
+      await _tap(tester, find.byKey(const Key('plan_save_meal_to_library')));
+      expect(
+        find.byKey(const Key('plan_library_duplicate_dialog')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    "Given a full library or a failed check, when the user saves a meal, then the problem is reported and the meal is not saved",
+    (tester) async {
+      final api = _Api(meals: [_mealJson('m1')], activeMax: 1);
+      await _openEditor(tester, api, plan: _dayWisePlan());
+      await _tap(tester, find.byKey(const Key('plan_save_meal_to_library')));
+      expect(
+        find.text('Your meal library is full. Archive a saved meal first.'),
+        findsOneWidget,
+      );
+      expect(find.byType(LibraryMealFormPage), findsNothing);
+
+      api.listFailure = AuthorizationRequestFailure(
+        'Connection failed',
+        host: 'api.example.test',
+        type: DioExceptionType.connectionError,
+      );
+      await _tap(tester, find.byKey(const Key('plan_save_meal_to_library')));
+      expect(find.byKey(const Key('plan_library_feedback')), findsOneWidget);
+      expect(find.byType(LibraryMealFormPage), findsNothing);
+      expect(api.library('POST'), isEmpty);
+
+      await _tap(tester, find.byKey(const Key('plan_insert_saved_meal')));
+      expect(find.byKey(const Key('saved_meal_error')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given an empty meal library, when it shows, then it explains how to add meals",
+    (tester) async {
+      await _openEditor(tester, _Api(), plan: _dayWisePlan());
+      await _tap(tester, find.byKey(const Key('plan_insert_saved_meal')));
+      expect(find.text('No saved meals yet'), findsOneWidget);
+      await _tap(tester, find.text('Cancel').last);
+      expect(find.byType(SavedMealPicker), findsNothing);
+    },
+  );
+
+  testWidgets(
+    "Given a legacy flat-format plan, when it opens, then no saved-meal actions show",
+    (tester) async {
+      final api = _Api(meals: [_mealJson('m1')]);
+      await _openEditor(
+        tester,
+        api,
+        plan: {
+          'title': 'Test legacy plan',
+          'description': 'Test description',
+          'food_items': [_chiuraItem(80)],
+        },
+      );
+      expect(find.byKey(const Key('plan_insert_saved_meal')), findsNothing);
+      expect(find.byKey(const Key('plan_save_meal_to_library')), findsNothing);
+      expect(
+        api.calls.where((call) => call.path.startsWith('meal-library')),
+        isEmpty,
+      );
+    },
+  );
+
+  testWidgets(
+    "Given a new plan switched to a flat food list, when it shows, then the saved-meal actions are hidden",
+    (tester) async {
+      await _openEditor(tester, _Api());
+      expect(find.byKey(const Key('plan_insert_saved_meal')), findsOneWidget);
+      await _tap(tester, find.text('Flat food list'));
+      expect(find.byKey(const Key('plan_insert_saved_meal')), findsNothing);
+      expect(find.byKey(const Key('plan_save_meal_to_library')), findsNothing);
+    },
+  );
+
+  for (final mode in ThemeMode.values.skip(1)) {
+    testWidgets(
+      "Given the plan meal library in ${mode.name} mode at 320 px and 2x text, when it opens, then it fits the screen",
+      (tester) async {
+        final api = _Api(
+          meals: [
+            _mealJson(
+              'm1',
+              title: 'Test very long early morning lemon water and seeds',
+              type: 'early_morning',
+            ),
+          ],
+        );
+        await _openEditor(
+          tester,
+          api,
+          plan: _dayWisePlan(),
+          mode: mode,
+          textScale: 2,
+          size: const Size(320, 640),
+        );
+        expect(tester.takeException(), isNull);
+        await _insert(tester, 'm1');
+        expect(tester.takeException(), isNull);
+        // The inserted copy matches the saved meal, so a duplicate warning
+        // comes first.
+        await _tap(tester, find.byKey(const Key('plan_save_meal_to_library')));
+        expect(tester.takeException(), isNull);
+        await _tap(
+          tester,
+          find.byKey(const Key('plan_library_duplicate_confirm')),
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.byType(LibraryMealFormPage), findsOneWidget);
+      },
+    );
   }
 }

@@ -14,73 +14,68 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 void main() {
-  test(
-    "Given an already loaded client catalog, when the admin changes a package, then the catalog refreshes",
-    () async {
+  test("Given an already loaded client catalog, when the admin changes a package, then the catalog refreshes", () async {
+    final repository = _FakePackageRepository();
+    final container = ProviderContainer(
+      overrides: [packageRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+    container.listen(activePackagesProvider, (_, _) {});
+    expect(await container.read(activePackagesProvider.future), isEmpty);
+    final controller = container.read(
+      packageManagementControllerProvider.notifier,
+    );
+    await controller.createPackage(
+      requestId: 'new-package',
+      name: 'Basic',
+      durationMonths: 1,
+      price: 1000,
+      featureDescription: 'Nutrition support',
+    );
+    expect(
+      (await container.read(activePackagesProvider.future)).single.name,
+      'Basic',
+    );
+    await controller.updatePackage(
+      id: 'new-package',
+      name: 'Basic Plus',
+      durationMonths: 2,
+      price: 1500,
+      featureDescription: 'Updated support',
+    );
+    final updated = (await container.read(activePackagesProvider.future))
+        .single;
+    expect(updated.name, 'Basic Plus');
+    expect(updated.price, 1500);
+    await controller.setPackageActiveStatus(id: 'new-package', isActive: false);
+    expect(await container.read(activePackagesProvider.future), isEmpty);
+  });
+
+  testWidgets(
+    "Given the package form, when the admin saves it, then every required field is validated first",
+    (tester) async {
       final repository = _FakePackageRepository();
-      final container = ProviderContainer(
-        overrides: [packageRepositoryProvider.overrideWithValue(repository)],
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [packageRepositoryProvider.overrideWithValue(repository)],
+          child: const MaterialApp(home: CreatePackagePage()),
+        ),
       );
-      addTearDown(container.dispose);
-      container.listen(activePackagesProvider, (_, _) {});
-      expect(await container.read(activePackagesProvider.future), isEmpty);
-      final controller = container.read(
-        packageManagementControllerProvider.notifier,
-      );
-      await controller.createPackage(
-        requestId: 'new-package',
-        name: 'Basic',
-        durationMonths: 1,
-        price: 1000,
-        featureDescription: 'Nutrition support',
-      );
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('create_package_submit')));
+      await tester.pump();
+
+      expect(find.text('Package name is required.'), findsOneWidget);
       expect(
-        (await container.read(activePackagesProvider.future)).single.name,
-        'Basic',
+        find.text('Enter a positive whole number of months.'),
+        findsOneWidget,
       );
-      await controller.updatePackage(
-        id: 'new-package',
-        name: 'Basic Plus',
-        durationMonths: 2,
-        price: 1500,
-        featureDescription: 'Updated support',
-      );
-      final updated = (await container.read(activePackagesProvider.future))
-          .single;
-      expect(updated.name, 'Basic Plus');
-      expect(updated.price, 1500);
-      await controller.setPackageActiveStatus(
-        id: 'new-package',
-        isActive: false,
-      );
-      expect(await container.read(activePackagesProvider.future), isEmpty);
+      expect(find.text('Enter a valid positive price.'), findsOneWidget);
+      expect(find.text('Feature description is required.'), findsOneWidget);
+      expect(repository.createCalls, 0);
     },
   );
-
-  testWidgets("Given the package form, when the admin saves it, then every required field is validated first", (
-    tester,
-  ) async {
-    final repository = _FakePackageRepository();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [packageRepositoryProvider.overrideWithValue(repository)],
-        child: const MaterialApp(home: CreatePackagePage()),
-      ),
-    );
-    await tester.pump();
-
-    await tester.tap(find.byKey(const Key('create_package_submit')));
-    await tester.pump();
-
-    expect(find.text('Package name is required.'), findsOneWidget);
-    expect(
-      find.text('Enter a positive whole number of months.'),
-      findsOneWidget,
-    );
-    expect(find.text('Enter a valid positive price.'), findsOneWidget);
-    expect(find.text('Feature description is required.'), findsOneWidget);
-    expect(repository.createCalls, 0);
-  });
 
   testWidgets(
     "Given valid package data, when the admin saves it, then it saves once, refreshes, and shows the created package in the list",
@@ -152,45 +147,46 @@ void main() {
     },
   );
 
-  testWidgets("Given a package with history, when the admin opens package history, then the actor, time, and changed values are shown", (
-    tester,
-  ) async {
-    final repository = _FakePackageRepository();
-    final router = GoRouter(
-      initialLocation: AppRoutes.adminPackages,
-      routes: [
-        GoRoute(
-          path: AppRoutes.adminPackages,
-          builder: (_, _) => const PackageManagementPage(),
-          routes: [
-            GoRoute(
-              path: 'history',
-              builder: (_, _) => const PackageHistoryPage(),
-            ),
-          ],
+  testWidgets(
+    "Given a package with history, when the admin opens package history, then the actor, time, and changed values are shown",
+    (tester) async {
+      final repository = _FakePackageRepository();
+      final router = GoRouter(
+        initialLocation: AppRoutes.adminPackages,
+        routes: [
+          GoRoute(
+            path: AppRoutes.adminPackages,
+            builder: (_, _) => const PackageManagementPage(),
+            routes: [
+              GoRoute(
+                path: 'history',
+                builder: (_, _) => const PackageHistoryPage(),
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [packageRepositoryProvider.overrideWithValue(repository)],
+          child: MaterialApp.router(routerConfig: router),
         ),
-      ],
-    );
-    addTearDown(router.dispose);
+      );
+      await tester.pumpAndSettle();
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [packageRepositoryProvider.overrideWithValue(repository)],
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('package_history_button')));
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('package_history_button')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Package history'), findsOneWidget);
-    expect(find.text('Package updated'), findsOneWidget);
-    expect(find.text('Premium Fitness'), findsOneWidget);
-    expect(find.text('By FitNep CEO'), findsOneWidget);
-    expect(find.text('Rs. 5,000'), findsOneWidget);
-    expect(find.text('Rs. 6,500'), findsOneWidget);
-  });
+      expect(find.text('Package history'), findsOneWidget);
+      expect(find.text('Package updated'), findsOneWidget);
+      expect(find.text('Premium Fitness'), findsOneWidget);
+      expect(find.text('By FitNep CEO'), findsOneWidget);
+      expect(find.text('Rs. 5,000'), findsOneWidget);
+      expect(find.text('Rs. 6,500'), findsOneWidget);
+    },
+  );
 }
 
 class _FakePackageRepository implements PackageRepository {

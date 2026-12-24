@@ -135,22 +135,19 @@ void main() {
     expect(auth.currentUser?.uid, 'client-1');
   });
 
-  test(
-    "Given sign in with email and password, when it succeeds, then it uses Firebase and stores only the remember preference",
-    () async {
-      await service.signIn(
-        email: ' client@example.com ',
-        password: ' Password!12 ',
-        rememberSession: true,
-      );
+  test("Given sign in with email and password, when it succeeds, then it uses Firebase and stores only the remember preference", () async {
+    await service.signIn(
+      email: ' client@example.com ',
+      password: ' Password!12 ',
+      rememberSession: true,
+    );
 
-      expect(auth.signIns, 1);
-      expect(auth.email, 'client@example.com');
-      expect(auth.password, ' Password!12 ');
-      expect(preferences.rememberSession, isTrue);
-      expect(preferences.writes, 1);
-    },
-  );
+    expect(auth.signIns, 1);
+    expect(auth.email, 'client@example.com');
+    expect(auth.password, ' Password!12 ');
+    expect(preferences.rememberSession, isTrue);
+    expect(preferences.writes, 1);
+  });
 
   test("Given invalid credentials, when sign in fails, then a safe public error is shown", () async {
     auth.signInError = FirebaseAuthException(code: 'invalid-credential');
@@ -206,21 +203,18 @@ void main() {
     expect(preferences.clears, 1);
   });
 
-  test(
-    "Given signup data, when signup succeeds, then a Firebase account is created and its display name is saved",
-    () async {
-      await service.signUp(
-        name: ' Test Client ',
-        email: ' client@example.com ',
-        password: 'Password!12',
-      );
-      expect(auth.signUps, 1);
-      expect(auth.email, 'client@example.com');
-      expect(auth.password, 'Password!12');
-      expect((auth.user as _User).name, 'Test Client');
-      expect(preferences.rememberSession, isTrue);
-    },
-  );
+  test("Given signup data, when signup succeeds, then a Firebase account is created and its display name is saved", () async {
+    await service.signUp(
+      name: ' Test Client ',
+      email: ' client@example.com ',
+      password: 'Password!12',
+    );
+    expect(auth.signUps, 1);
+    expect(auth.email, 'client@example.com');
+    expect(auth.password, 'Password!12');
+    expect((auth.user as _User).name, 'Test Client');
+    expect(preferences.rememberSession, isTrue);
+  });
 
   test("Given duplicate or weak-password signup errors, when signup fails, then each error is handled", () async {
     for (final code in ['email-already-in-use', 'weak-password']) {
@@ -256,18 +250,15 @@ void main() {
     expect(preferences.rememberSession, isFalse);
   });
 
-  test(
-    "Given the Google sign-in prompt, when the user cancels it, then no session is created and persistence does not change",
-    () async {
-      service = AuthenticationService(
-        auth: auth,
-        sessionPreferences: preferences,
-        googleCredentials: _Google()..credential = null,
-      );
-      expect(await service.signInWithGoogle(rememberSession: true), isFalse);
-      expect(auth.googleSignIns, 0);
-      expect(preferences.writes, 0);
-      expect(auth.user, isNull);
-    },
-  );
+  test("Given the Google sign-in prompt, when the user cancels it, then no session is created and persistence does not change", () async {
+    service = AuthenticationService(
+      auth: auth,
+      sessionPreferences: preferences,
+      googleCredentials: _Google()..credential = null,
+    );
+    expect(await service.signInWithGoogle(rememberSession: true), isFalse);
+    expect(auth.googleSignIns, 0);
+    expect(preferences.writes, 0);
+    expect(auth.user, isNull);
+  });
 }

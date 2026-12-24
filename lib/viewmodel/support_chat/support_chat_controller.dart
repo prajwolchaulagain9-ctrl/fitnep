@@ -190,6 +190,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
     String text, {
     required String requestId,
     String? replyToMessageId,
+    void Function()? onConfirmed,
   }) => _send(
     () => _repository.send(
       _target.clientId,
@@ -198,6 +199,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
       requestId: requestId,
       replyToMessageId: replyToMessageId,
     ),
+    onConfirmed: onConfirmed,
   );
 
   Future<void> sendAttachment(
@@ -297,7 +299,10 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
     state = AsyncData(_with(current, messages: [...current.messages, message]));
   }
 
-  Future<void> _send(Future<SupportChatMessage> Function() submit) async {
+  Future<void> _send(
+    Future<SupportChatMessage> Function() submit, {
+    void Function()? onConfirmed,
+  }) async {
     final SupportChatMessage sent;
     try {
       sent = await submit();
@@ -308,6 +313,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
     if (!ref.mounted) return;
     // Saved: show it at once, whatever happens to the refresh below.
     showConfirmed(sent);
+    onConfirmed?.call();
     try {
       await refresh();
     } catch (_) {
@@ -352,6 +358,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
         SupportChatFailureKind.sharingOff ||
         SupportChatFailureKind.messageAlreadySeen ||
         SupportChatFailureKind.messageRemoved ||
+        SupportChatFailureKind.escalationFailed ||
         SupportChatFailureKind.other => false,
       };
 }

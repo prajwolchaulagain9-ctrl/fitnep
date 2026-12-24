@@ -317,159 +317,166 @@ void main() {
     });
   });
 
-  testWidgets("Given the connection is lost, when the connection banner shows, then it retries and clears", (tester) async {
-    final messenger = GlobalKey<ScaffoldMessengerState>();
-    var serverUp = false;
-    var probes = 0;
-    final container = ProviderContainer(
-      overrides: [
-        connectionProbeProvider.overrideWithValue(() async {
-          probes++;
-          return serverUp;
-        }),
-      ],
-    );
-    addTearDown(container.dispose);
-    container.listen(connectionStatusProvider, (previous, next) {
-      showConnectionBanner(messenger.currentState, previous, next);
-    });
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          theme: AppTheme.light,
-          scaffoldMessengerKey: messenger,
-          home: const Scaffold(body: Text('Home')),
+  testWidgets(
+    "Given the connection is lost, when the connection banner shows, then it retries and clears",
+    (tester) async {
+      final messenger = GlobalKey<ScaffoldMessengerState>();
+      var serverUp = false;
+      var probes = 0;
+      final container = ProviderContainer(
+        overrides: [
+          connectionProbeProvider.overrideWithValue(() async {
+            probes++;
+            return serverUp;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(connectionStatusProvider, (previous, next) {
+        showConnectionBanner(messenger.currentState, previous, next);
+      });
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            scaffoldMessengerKey: messenger,
+            home: const Scaffold(body: Text('Home')),
+          ),
         ),
-      ),
-    );
-    final notifier = container.read(connectionStatusProvider.notifier);
-    final banner = find.byKey(const Key('connection_banner'));
-    final retry = find.byKey(const Key('connection_banner_retry'));
-    final connectedAgain = find.textContaining('Connected to FitNep again');
+      );
+      final notifier = container.read(connectionStatusProvider.notifier);
+      final banner = find.byKey(const Key('connection_banner'));
+      final retry = find.byKey(const Key('connection_banner_retry'));
+      final connectedAgain = find.textContaining('Connected to FitNep again');
 
-    // A transport failure shows one banner; a second failure adds nothing.
-    notifier.reportFailure();
-    await tester.pumpAndSettle();
-    expect(banner, findsOneWidget);
-    expect(find.textContaining('can’t be reached'), findsOneWidget);
-    notifier.reportFailure();
-    await tester.pumpAndSettle();
-    expect(banner, findsOneWidget);
+      // A transport failure shows one banner; a second failure adds nothing.
+      notifier.reportFailure();
+      await tester.pumpAndSettle();
+      expect(banner, findsOneWidget);
+      expect(find.textContaining('can’t be reached'), findsOneWidget);
+      notifier.reportFailure();
+      await tester.pumpAndSettle();
+      expect(banner, findsOneWidget);
 
-    // Try again while the server is still down keeps the banner and does
-    // not claim the connection is back.
-    await tester.tap(retry);
-    await tester.pumpAndSettle();
-    expect(probes, 1);
-    expect(banner, findsOneWidget);
-    expect(connectedAgain, findsNothing);
-    expect(
-      container.read(connectionStatusProvider),
-      ConnectionStatus.unreachable,
-    );
+      // Try again while the server is still down keeps the banner and does
+      // not claim the connection is back.
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(probes, 1);
+      expect(banner, findsOneWidget);
+      expect(connectedAgain, findsNothing);
+      expect(
+        container.read(connectionStatusProvider),
+        ConnectionStatus.unreachable,
+      );
 
-    // Try again once the server is back hides the banner and confirms it.
-    serverUp = true;
-    await tester.tap(retry);
-    await tester.pumpAndSettle();
-    expect(probes, 2);
-    expect(banner, findsNothing);
-    expect(connectedAgain, findsOneWidget);
-    expect(container.read(connectionStatusProvider), ConnectionStatus.online);
+      // Try again once the server is back hides the banner and confirms it.
+      serverUp = true;
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(probes, 2);
+      expect(banner, findsNothing);
+      expect(connectedAgain, findsOneWidget);
+      expect(container.read(connectionStatusProvider), ConnectionStatus.online);
 
-    // The confirmation is a normal snack bar that closes by itself.
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
-    expect(connectedAgain, findsNothing);
+      // The confirmation is a normal snack bar that closes by itself.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(connectedAgain, findsNothing);
 
-    // A request that succeeds on its own clears the banner silently.
-    notifier.reportFailure();
-    await tester.pumpAndSettle();
-    expect(banner, findsOneWidget);
-    notifier.reportSuccess();
-    await tester.pumpAndSettle();
-    expect(banner, findsNothing);
-    expect(connectedAgain, findsNothing);
+      // A request that succeeds on its own clears the banner silently.
+      notifier.reportFailure();
+      await tester.pumpAndSettle();
+      expect(banner, findsOneWidget);
+      notifier.reportSuccess();
+      await tester.pumpAndSettle();
+      expect(banner, findsNothing);
+      expect(connectedAgain, findsNothing);
 
-    // Dismiss hides the banner without pretending the server is back.
-    notifier.reportFailure();
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('connection_banner_dismiss')));
-    await tester.pumpAndSettle();
-    expect(banner, findsNothing);
-    expect(
-      container.read(connectionStatusProvider),
-      ConnectionStatus.unreachable,
-    );
-  });
+      // Dismiss hides the banner without pretending the server is back.
+      notifier.reportFailure();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('connection_banner_dismiss')));
+      await tester.pumpAndSettle();
+      expect(banner, findsNothing);
+      expect(
+        container.read(connectionStatusProvider),
+        ConnectionStatus.unreachable,
+      );
+    },
+  );
 
-  testWidgets("Given startup is slow, when eight seconds pass, then startup explains the slow server", (
-    tester,
-  ) async {
-    await tester.pumpWidget(MaterialApp(home: const AppStartupView()));
-    expect(find.byKey(const Key('startup_slow_hint')), findsNothing);
-    await tester.pump(AppStartupView.slowStartAfter);
-    expect(find.byKey(const Key('startup_slow_hint')), findsOneWidget);
-  });
+  testWidgets(
+    "Given startup is slow, when eight seconds pass, then startup explains the slow server",
+    (tester) async {
+      await tester.pumpWidget(MaterialApp(home: const AppStartupView()));
+      expect(find.byKey(const Key('startup_slow_hint')), findsNothing);
+      await tester.pump(AppStartupView.slowStartAfter);
+      expect(find.byKey(const Key('startup_slow_hint')), findsOneWidget);
+    },
+  );
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets("Given shared states in $mode at 320px and 2x text, when they show, then they fit the screen", (tester) async {
-      tester.view.physicalSize = const Size(320, 640);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      var retries = 0;
-      Future<void> show(Widget child) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.light,
-            darkTheme: AppTheme.dark,
-            themeMode: mode,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: const TextScaler.linear(2)),
-              child: child!,
+    testWidgets(
+      "Given shared states in $mode at 320px and 2x text, when they show, then they fit the screen",
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        var retries = 0;
+        Future<void> show(Widget child) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.light,
+              darkTheme: AppTheme.dark,
+              themeMode: mode,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(2)),
+                child: child!,
+              ),
+              home: Scaffold(body: child),
             ),
-            home: Scaffold(body: child),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+        }
+
+        await show(
+          FitErrorState(
+            title: 'Notifications unavailable',
+            message: friendlyErrorMessage(
+              _dio(type: DioExceptionType.connectionError),
+              action: 'load your notifications',
+            ),
+            onRetry: () => retries++,
           ),
         );
+        // At 2x text the message pushes the button below the fold; the state
+        // scrolls, so the button must be reachable and work once scrolled to.
+        final retry = find.byKey(const Key('fit_error_retry'));
+        expect(retry, findsOneWidget);
+        await tester.ensureVisible(retry);
+        await tester.pumpAndSettle();
+        final button = tester.getRect(retry);
+        expect(button.top, greaterThanOrEqualTo(0));
+        expect(button.bottom, lessThanOrEqualTo(640));
+        expect(button.width, lessThanOrEqualTo(320));
+        await tester.tap(retry);
         await tester.pump();
+        expect(retries, 1);
         expect(tester.takeException(), isNull);
-      }
-
-      await show(
-        FitErrorState(
-          title: 'Notifications unavailable',
-          message: friendlyErrorMessage(
-            _dio(type: DioExceptionType.connectionError),
-            action: 'load your notifications',
+        await show(
+          const FitEmptyState(
+            title: 'No notifications yet',
+            message: 'Updates about your plan and consultations appear here.',
           ),
-          onRetry: () => retries++,
-        ),
-      );
-      // At 2x text the message pushes the button below the fold; the state
-      // scrolls, so the button must be reachable and work once scrolled to.
-      final retry = find.byKey(const Key('fit_error_retry'));
-      expect(retry, findsOneWidget);
-      await tester.ensureVisible(retry);
-      await tester.pumpAndSettle();
-      final button = tester.getRect(retry);
-      expect(button.top, greaterThanOrEqualTo(0));
-      expect(button.bottom, lessThanOrEqualTo(640));
-      expect(button.width, lessThanOrEqualTo(320));
-      await tester.tap(retry);
-      await tester.pump();
-      expect(retries, 1);
-      expect(tester.takeException(), isNull);
-      await show(
-        const FitEmptyState(
-          title: 'No notifications yet',
-          message: 'Updates about your plan and consultations appear here.',
-        ),
-      );
-      await show(const FitLoadingState(label: 'Loading your plan'));
-    });
+        );
+        await show(const FitLoadingState(label: 'Loading your plan'));
+      },
+    );
   }
 }
 

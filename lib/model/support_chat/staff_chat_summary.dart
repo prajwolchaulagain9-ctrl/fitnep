@@ -1,4 +1,8 @@
-typedef StaffChatPreview = ({String text, bool fromStaff, DateTime createdAt});
+typedef StaffChatPreview = ({
+  String text,
+  String senderRole,
+  DateTime createdAt,
+});
 
 /// The authorized inbox projection for one assigned client's conversation.
 class StaffChatSummary {
@@ -17,16 +21,12 @@ class StaffChatSummary {
           'sender_role': final String role,
           'created_at': final String created,
         }
-        when role == 'staff' || role == 'client') {
+        when role == 'staff' || role == 'client' || role == 'dietitian') {
       final createdAt = DateTime.tryParse(created);
       if (createdAt != null && text.trim().isNotEmpty) {
         return StaffChatSummary(
           unreadCount: unread,
-          latest: (
-            text: text,
-            fromStaff: role == 'staff',
-            createdAt: createdAt,
-          ),
+          latest: (text: text, senderRole: role, createdAt: createdAt),
         );
       }
     }

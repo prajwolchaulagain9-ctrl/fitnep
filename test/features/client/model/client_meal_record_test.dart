@@ -207,51 +207,46 @@ void main() {
     expect(newStatus, ClientMealStatus.logged);
   });
 
-  test(
-    "Given a daily meal response, when it is parsed, then detailed records are read and missing records fall back to statuses",
-    () {
-      final day = (
-        planId: 'plan-1',
-        version: 2,
-        date: '2026-12-17',
-        meals: <ClientMeal>[
-          (
-            key: 'meal-0',
-            reminderKey: null,
-            name: 'Breakfast',
-            time: '07:30',
-            foods: [],
-          ),
-          (
-            key: 'meal-1',
-            reminderKey: null,
-            name: 'Lunch',
-            time: null,
-            foods: [],
-          ),
-        ],
-        statuses: {
-          'meal-0': ClientMealStatus.logged,
-          'meal-1': ClientMealStatus.skipped,
-        },
-        records: const <String, ClientMealRecord>{},
-      );
-      final detailed = build(
-        adherenceStatus: MealAdherenceStatus.partlyFollowed,
-      );
-      final records = clientMealRecordsFromJson(
-        {
-          'statuses': {'meal-0': 'logged', 'meal-1': 'skipped'},
-          'records': {'meal-0': detailed.toJson()},
-        },
-        clientId: 'client-1',
-        day: day,
-      );
-      expect(records['meal-0'], detailed);
-      expect(records['meal-1']?.adherenceStatus, MealAdherenceStatus.skipped);
-      expect(records['meal-1']?.trackingState, MealTrackingState.logged);
-    },
-  );
+  test("Given a daily meal response, when it is parsed, then detailed records are read and missing records fall back to statuses", () {
+    final day = (
+      planId: 'plan-1',
+      version: 2,
+      date: '2026-12-17',
+      meals: <ClientMeal>[
+        (
+          key: 'meal-0',
+          reminderKey: null,
+          name: 'Breakfast',
+          time: '07:30',
+          foods: [],
+        ),
+        (
+          key: 'meal-1',
+          reminderKey: null,
+          name: 'Lunch',
+          time: null,
+          foods: [],
+        ),
+      ],
+      statuses: {
+        'meal-0': ClientMealStatus.logged,
+        'meal-1': ClientMealStatus.skipped,
+      },
+      records: const <String, ClientMealRecord>{},
+    );
+    final detailed = build(adherenceStatus: MealAdherenceStatus.partlyFollowed);
+    final records = clientMealRecordsFromJson(
+      {
+        'statuses': {'meal-0': 'logged', 'meal-1': 'skipped'},
+        'records': {'meal-0': detailed.toJson()},
+      },
+      clientId: 'client-1',
+      day: day,
+    );
+    expect(records['meal-0'], detailed);
+    expect(records['meal-1']?.adherenceStatus, MealAdherenceStatus.skipped);
+    expect(records['meal-1']?.trackingState, MealTrackingState.logged);
+  });
 
   test("Given two meal records for the same meal occurrence, when identity is checked, then they match", () {
     final first = build();

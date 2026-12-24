@@ -18,36 +18,40 @@ void main() {
     (ThemeMode.dark, Brightness.light, Brightness.dark),
     (ThemeMode.light, Brightness.dark, Brightness.light),
   ]) {
-    testWidgets("Given saved ${mode.name} mode, when the first startup frame shows, then it uses the saved mode", (
-      tester,
-    ) async {
-      FlutterSecureStorage.setMockInitialValues({
-        'fitnep_theme_mode': mode.name,
-      });
-      addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
-      tester.platformDispatcher.platformBrightnessTestValue = deviceBrightness;
-      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    testWidgets(
+      "Given saved ${mode.name} mode, when the first startup frame shows, then it uses the saved mode",
+      (tester) async {
+        FlutterSecureStorage.setMockInitialValues({
+          'fitnep_theme_mode': mode.name,
+        });
+        addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+        tester.platformDispatcher.platformBrightnessTestValue =
+            deviceBrightness;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
 
-      final ready = Completer<void>();
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            offlineHostedSessionOverride,
-            firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
-            firebaseInitializationProvider.overrideWith((ref) => ready.future),
-          ],
-          child: await app.prepareApp(),
-        ),
-      );
+        final ready = Completer<void>();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              offlineHostedSessionOverride,
+              firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
+              firebaseInitializationProvider.overrideWith(
+                (ref) => ready.future,
+              ),
+            ],
+            child: await app.prepareApp(),
+          ),
+        );
 
-      expect(
-        Theme.of(tester.element(find.byType(FitNepWordmark))).brightness,
-        appBrightness,
-      );
-      ready.complete();
-      await tester.pumpAndSettle();
-      expect(find.text('Learn about FitNep'), findsOneWidget);
-    });
+        expect(
+          Theme.of(tester.element(find.byType(FitNepWordmark))).brightness,
+          appBrightness,
+        );
+        ready.complete();
+        await tester.pumpAndSettle();
+        expect(find.text('Learn about FitNep'), findsOneWidget);
+      },
+    );
   }
 
   testWidgets(
@@ -97,63 +101,65 @@ void main() {
     },
   );
 
-  testWidgets("Given the branded startup on a small screen with large text, when it shows, then it fits the screen", (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 568);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    final ready = Completer<void>();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          offlineHostedSessionOverride,
-          firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
-          firebaseInitializationProvider.overrideWith((ref) => ready.future),
-        ],
-        child: const FitNepApp(),
-      ),
-    );
-    await tester.pump();
-    expect(find.byType(FitNepWordmark), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    ready.complete();
-    await tester.pumpAndSettle();
-  });
+  testWidgets(
+    "Given the branded startup on a small screen with large text, when it shows, then it fits the screen",
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final ready = Completer<void>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            offlineHostedSessionOverride,
+            firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
+            firebaseInitializationProvider.overrideWith((ref) => ready.future),
+          ],
+          child: const FitNepApp(),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(FitNepWordmark), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      ready.complete();
+      await tester.pumpAndSettle();
+    },
+  );
 
-  testWidgets("Given a small screen with larger text, when welcome navigation runs, then it works", (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 568);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          offlineHostedSessionOverride,
-          firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
-          firebaseInitializationProvider.overrideWith((ref) async {}),
-        ],
-        child: const FitNepApp(),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Learn about FitNep'));
-    await tester.tap(find.text('Learn about FitNep'));
-    await tester.pumpAndSettle();
-    expect(find.text('About FitNep'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.ensureVisible(find.text('Back to welcome'));
-    await tester.tap(find.text('Back to welcome'));
-    await tester.pumpAndSettle();
-    expect(find.text('Learn about FitNep'), findsOneWidget);
-  });
+  testWidgets(
+    "Given a small screen with larger text, when welcome navigation runs, then it works",
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            offlineHostedSessionOverride,
+            firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
+            firebaseInitializationProvider.overrideWith((ref) async {}),
+          ],
+          child: const FitNepApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Learn about FitNep'));
+      await tester.tap(find.text('Learn about FitNep'));
+      await tester.pumpAndSettle();
+      expect(find.text('About FitNep'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('Back to welcome'));
+      await tester.tap(find.text('Back to welcome'));
+      await tester.pumpAndSettle();
+      expect(find.text('Learn about FitNep'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     "Given welcome with larger text, when the user swipes, advances, and opens signup and login, then each action works",

@@ -3,25 +3,22 @@ import 'package:fitnep/model/client/client_meals.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test(
-    "Given daily meals, when they load, then they use the server-selected day and keep the saved status by meal key",
-    () {
-      final plan = {
-        'days': [
-          DietPlanDay(1, [_breakfast('Oats')]).toJson(),
-          DietPlanDay(2, [_breakfast('Chiura')]).toJson(),
-          const DietPlanDay(3).toJson(),
-        ],
-      };
-      final today = _readPlan(plan, 2, statuses: {'meal-0': 'logged'});
-      final meal = today.meals.single;
-      expect(meal.foods.single.name, 'Chiura');
-      expect(today.statuses[meal.key], ClientMealStatus.logged);
-      expect(_readPlan(plan, 3).meals, isEmpty);
-      expect(_readPlan(plan, 20).meals, isEmpty);
-      expect(clientMealDayFromJson({'plan': null}), isNull);
-    },
-  );
+  test("Given daily meals, when they load, then they use the server-selected day and keep the saved status by meal key", () {
+    final plan = {
+      'days': [
+        DietPlanDay(1, [_breakfast('Oats')]).toJson(),
+        DietPlanDay(2, [_breakfast('Chiura')]).toJson(),
+        const DietPlanDay(3).toJson(),
+      ],
+    };
+    final today = _readPlan(plan, 2, statuses: {'meal-0': 'logged'});
+    final meal = today.meals.single;
+    expect(meal.foods.single.name, 'Chiura');
+    expect(today.statuses[meal.key], ClientMealStatus.logged);
+    expect(_readPlan(plan, 3).meals, isEmpty);
+    expect(_readPlan(plan, 20).meals, isEmpty);
+    expect(clientMealDayFromJson({'plan': null}), isNull);
+  });
 
   test("Given the older API omits the plan period, when today's meals load, then today's meals are kept", () {
     const date = '2026-12-07';

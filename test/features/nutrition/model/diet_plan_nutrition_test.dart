@@ -8,44 +8,41 @@ const _lunch = (day: 1, meal: DietPlanMeal.lunch);
 const _nextDay = (day: 2, meal: DietPlanMeal.breakfast);
 
 void main() {
-  test(
-    "Given fractional portions, when nutrition is calculated, then portions scale and meals and days total independently",
-    () {
-      final rice = _reference('rice');
-      final soup = _reference(
-        'custom-soup',
-        size: 200,
-        unit: 'ml',
-        values: [160, 10, 30, 4],
-      );
-      final nutrition = DietPlanNutrition.calculate(
-        [
-          _portion('rice', 75.5, slot: _breakfast),
-          _portion('custom-soup', 50, unit: 'ml', slot: _breakfast),
-          _portion('rice', 25, slot: _lunch),
-          _portion('rice', 100, slot: _nextDay),
-          _portion('rice', 300),
-        ],
-        {rice.id: rice, soup.id: soup},
-      );
+  test("Given fractional portions, when nutrition is calculated, then portions scale and meals and days total independently", () {
+    final rice = _reference('rice');
+    final soup = _reference(
+      'custom-soup',
+      size: 200,
+      unit: 'ml',
+      values: [160, 10, 30, 4],
+    );
+    final nutrition = DietPlanNutrition.calculate(
+      [
+        _portion('rice', 75.5, slot: _breakfast),
+        _portion('custom-soup', 50, unit: 'ml', slot: _breakfast),
+        _portion('rice', 25, slot: _lunch),
+        _portion('rice', 100, slot: _nextDay),
+        _portion('rice', 300),
+      ],
+      {rice.id: rice, soup.id: soup},
+    );
 
-      expect(
-        nutrition.byMeal.keys,
-        unorderedEquals([_breakfast, _lunch, _nextDay]),
-      );
-      expect(nutrition.byDay.keys, unorderedEquals([1, 2]));
-      _expectValues(nutrition.byMeal[_breakfast]?.values, [
-        115.5,
-        5.52,
-        22.6,
-        2.51,
-      ]);
-      _expectValues(nutrition.byMeal[_lunch]?.values, [25, 1, 5, 0.5]);
-      _expectValues(nutrition.byDay[1]?.values, [140.5, 6.52, 27.6, 3.01]);
-      _expectValues(nutrition.byDay[2]?.values, [100, 4, 20, 2]);
-      expect(nutrition.foodsMissingNutrition, isEmpty);
-    },
-  );
+    expect(
+      nutrition.byMeal.keys,
+      unorderedEquals([_breakfast, _lunch, _nextDay]),
+    );
+    expect(nutrition.byDay.keys, unorderedEquals([1, 2]));
+    _expectValues(nutrition.byMeal[_breakfast]?.values, [
+      115.5,
+      5.52,
+      22.6,
+      2.51,
+    ]);
+    _expectValues(nutrition.byMeal[_lunch]?.values, [25, 1, 5, 0.5]);
+    _expectValues(nutrition.byDay[1]?.values, [140.5, 6.52, 27.6, 3.01]);
+    _expectValues(nutrition.byDay[2]?.values, [100, 4, 20, 2]);
+    expect(nutrition.foodsMissingNutrition, isEmpty);
+  });
 
   test("Given incomplete or unmatched portions, when nutrition is calculated, then they are excluded and a true zero is preserved", () {
     final complete = _reference('water', values: [0, 0, 0, 0], unit: 'ml');

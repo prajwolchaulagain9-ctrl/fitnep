@@ -274,254 +274,279 @@ List<String> _chartDates(WidgetTester tester) => [
 ];
 
 void main() {
-  testWidgets("Given an assigned dietitian, when client progress opens, then weight and adherence are shown as read-only", (
-    tester,
-  ) async {
-    final api = _ProgressApi();
-    await _pump(tester, api);
-    await _show(tester, _chart);
-    expect(find.text('Progress'), findsOneWidget);
-    expect(find.text('Weight trend'), findsOneWidget);
-    expect(
-      find.textContaining('Latest recorded weight: 70.2 kg'),
-      findsOneWidget,
-    );
-    expect(_chartDates(tester), [_nepalDay(4), _nepalDay(1)]);
+  testWidgets(
+    "Given an assigned dietitian, when client progress opens, then weight and adherence are shown as read-only",
+    (tester) async {
+      final api = _ProgressApi();
+      await _pump(tester, api);
+      await _show(tester, _chart);
+      expect(find.text('Progress'), findsOneWidget);
+      expect(find.text('Weight trend'), findsOneWidget);
+      expect(
+        find.textContaining('Latest recorded weight: 70.2 kg'),
+        findsOneWidget,
+      );
+      expect(_chartDates(tester), [_nepalDay(4), _nepalDay(1)]);
 
-    await _show(tester, find.text('So far today'));
-    expect(find.text('In progress'), findsOneWidget);
-    expect(_inSection(find.text('50%')), findsOneWidget);
-    expect(_inSection(find.text('Upcoming 1')), findsOneWidget);
-    expect(
-      find.text('1 meal is not due yet and is not counted.'),
-      findsOneWidget,
-    );
-    await _show(tester, find.text('67%'));
-    expect(_inSection(find.text('0%')), findsOneWidget);
-    expect(_inSection(find.text('No plan')), findsNWidgets(4));
-    expect(_inSection(find.text('Upcoming 0')), findsNothing);
+      await _show(tester, find.text('So far today'));
+      expect(find.text('In progress'), findsOneWidget);
+      expect(_inSection(find.text('50%')), findsOneWidget);
+      expect(_inSection(find.text('Upcoming 1')), findsOneWidget);
+      expect(
+        find.text('1 meal is not due yet and is not counted.'),
+        findsOneWidget,
+      );
+      await _show(tester, find.text('67%'));
+      expect(_inSection(find.text('0%')), findsOneWidget);
+      expect(_inSection(find.text('No plan')), findsNWidgets(4));
+      expect(_inSection(find.text('Upcoming 0')), findsNothing);
 
-    // Read-only: no field, switch, menu or save action in the section;
-    // the only buttons are the chart's period chips.
-    for (final type in [
-      TextField,
-      Checkbox,
-      Switch,
-      PopupMenuButton,
-      FilledButton,
-      ElevatedButton,
-      OutlinedButton,
-      IconButton,
-    ]) {
-      expect(_inSection(find.byType(type)), findsNothing, reason: '$type');
-    }
-    expect(_inSection(find.byType(ChoiceChip)), findsNWidgets(3));
-    // Only reads were sent, once each, and only for this client.
-    expect(api.calls.where((call) => !call.startsWith('GET ')), isEmpty);
-    expect(api.weightReads, 1);
-    expect(api.adherenceReads, 1);
-    expect(tester.takeException(), isNull);
-  });
+      // Read-only: no field, switch, menu or save action in the section;
+      // the only buttons are the chart's period chips.
+      for (final type in [
+        TextField,
+        Checkbox,
+        Switch,
+        PopupMenuButton,
+        FilledButton,
+        ElevatedButton,
+        OutlinedButton,
+        IconButton,
+      ]) {
+        expect(_inSection(find.byType(type)), findsNothing, reason: '$type');
+      }
+      expect(_inSection(find.byType(ChoiceChip)), findsNWidgets(3));
+      // Only reads were sent, once each, and only for this client.
+      expect(api.calls.where((call) => !call.startsWith('GET ')), isEmpty);
+      expect(api.weightReads, 1);
+      expect(api.adherenceReads, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final role in [FitNepRole.admin, FitNepRole.client, FitNepRole.staff]) {
-    testWidgets("Given the ${role.name} role, when the client page opens, then no Progress section appears and no progress reads run", (
-      tester,
-    ) async {
-      final api = _ProgressApi();
-      await _pump(tester, api, role: role);
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, -4000));
-      await tester.pumpAndSettle();
-      expect(_section, findsNothing);
-      expect(api.weightReads, 0);
-      expect(api.adherenceReads, 0);
-    });
-  }
-
-  testWidgets("Given the plans-only page, when it opens, then it has no Progress section", (tester) async {
-    final api = _ProgressApi();
-    await _pump(tester, api, plansOnly: true);
-    expect(_section, findsNothing);
-    expect(api.weightReads + api.adherenceReads, 0);
-  });
-
-  testWidgets("Given the server refuses a progress request, when the refusal is shown, then it explains sharing and care-team access", (
-    tester,
-  ) async {
-    // The server refuses (403) when sharing is off, privacy acceptance is
-    // missing, the viewer is not or no longer assigned, or is an admin.
-    final api = _ProgressApi(weightFailures: [403], adherenceFailures: [403]);
-    await _pump(tester, api);
-    await _show(tester, _adherenceCard);
-    expect(
-      find.textContaining('The client is not sharing nutrition records'),
-      findsOneWidget,
-    );
-    expect(
-      find.textContaining('The client is not sharing meal adherence'),
-      findsOneWidget,
-    );
-    expect(_chart, findsNothing);
-    expect(find.text('So far today'), findsNothing);
-    expect(_inSection(find.textContaining('%')), findsNothing);
-    expect(_inSection(find.textContaining('kg')), findsNothing);
-  });
-
-  testWidgets("Given the progress section loads and then fails, when each error is shown, then each can be retried", (tester) async {
-    final api = _ProgressApi(weightFailures: [503], adherenceFailures: [401])
-      ..hold = Completer<void>();
-    await _pump(tester, api, settle: false);
-    await tester.pump();
-    await _show(tester, _adherenceCard, settle: false);
-    expect(
-      _inSection(find.byType(CircularProgressIndicator)),
-      findsNWidgets(2),
-    );
-    expect(_inSection(find.textContaining('%')), findsNothing);
-
-    api.hold!.complete();
-    await tester.pumpAndSettle();
-    await _show(tester, _adherenceCard);
-    // Not a refusal of sharing: a deactivated session (401) or an outage.
-    expect(find.text('Weight history could not be loaded.'), findsOneWidget);
-    expect(find.text('Meal adherence could not be loaded.'), findsOneWidget);
-
-    await _tap(
-      tester,
-      find.byKey(const Key('client_progress_adherence_retry')),
-    );
-    expect(api.adherenceReads, 2);
-    expect(api.weightReads, 1, reason: 'each card retries only itself');
-    await _show(tester, find.text('So far today'));
-    expect(find.text('Meal adherence could not be loaded.'), findsNothing);
-
-    final weightRetry = find.byKey(const Key('client_progress_weight_retry'));
-    await tester.scrollUntilVisible(
-      weightRetry,
-      -200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await _tap(tester, weightRetry);
-    expect(api.weightReads, 2);
-    await _show(tester, _chart);
-    expect(_chartDates(tester), hasLength(2));
-  });
-
-  testWidgets("Given an unexpected adherence response, when progress loads, then the error is shown", (
-    tester,
-  ) async {
-    final api = _ProgressApi(
-      adherence: (from, to) {
-        final response = _weekWithPlan(from, to);
-        ((response['days'] as List)[6] as Map)['logged'] = 9;
-        return response;
+    testWidgets(
+      "Given the ${role.name} role, when the client page opens, then no Progress section appears and no progress reads run",
+      (tester) async {
+        final api = _ProgressApi();
+        await _pump(tester, api, role: role);
+        await tester.drag(
+          find.byType(Scrollable).first,
+          const Offset(0, -4000),
+        );
+        await tester.pumpAndSettle();
+        expect(_section, findsNothing);
+        expect(api.weightReads, 0);
+        expect(api.adherenceReads, 0);
       },
     );
-    await _pump(tester, api);
-    await _show(tester, _adherenceCard);
-    expect(find.text('Meal adherence could not be loaded.'), findsOneWidget);
-    expect(find.text('So far today'), findsNothing);
-    expect(_chart, findsOneWidget);
-  });
+  }
 
-  testWidgets("Given nothing is due today, when adherence shows, then no percentage is shown, never 0%", (
-    tester,
-  ) async {
-    final api = _ProgressApi(
-      adherence: (from, to) => _response(from, to, {
-        to: _planDay(to, planned: 2, upcoming: 2, today: true),
-      }),
-    );
-    await _pump(tester, api);
-    await _show(tester, find.text('So far today'));
-    expect(find.text('Nothing due yet'), findsOneWidget);
-    expect(_inSection(find.textContaining('%')), findsNothing);
-    expect(
-      find.text('2 meals are not due yet and are not counted.'),
-      findsOneWidget,
-    );
-    expect(
-      tester
-          .getSemantics(
-            find.byKey(const Key('client_progress_adherence_today')),
-          )
-          .label,
-      'So far today, nothing due yet. 0 logged, 0 skipped, 0 not recorded, '
-      '2 upcoming.',
-    );
-  });
+  testWidgets(
+    "Given the plans-only page, when it opens, then it has no Progress section",
+    (tester) async {
+      final api = _ProgressApi();
+      await _pump(tester, api, plansOnly: true);
+      expect(_section, findsNothing);
+      expect(api.weightReads + api.adherenceReads, 0);
+    },
+  );
 
-  testWidgets("Given no planned meals and no weights, when progress loads, then empty states are shown", (
-    tester,
-  ) async {
-    final api = _ProgressApi(weights: const [], adherence: _response);
-    await _pump(tester, api);
-    await _show(
-      tester,
-      find.byKey(const Key('client_progress_adherence_empty')),
-    );
-    expect(
-      find.text('No meals were planned for this client in the last 7 days.'),
-      findsOneWidget,
-    );
-    expect(find.textContaining('No weight history yet.'), findsOneWidget);
-    expect(_chart, findsNothing);
-    expect(find.text('So far today'), findsNothing);
-  });
+  testWidgets(
+    "Given the server refuses a progress request, when the refusal is shown, then it explains sharing and care-team access",
+    (tester) async {
+      // The server refuses (403) when sharing is off, privacy acceptance is
+      // missing, the viewer is not or no longer assigned, or is an admin.
+      final api = _ProgressApi(weightFailures: [403], adherenceFailures: [403]);
+      await _pump(tester, api);
+      await _show(tester, _adherenceCard);
+      expect(
+        find.textContaining('The client is not sharing nutrition records'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('The client is not sharing meal adherence'),
+        findsOneWidget,
+      );
+      expect(_chart, findsNothing);
+      expect(find.text('So far today'), findsNothing);
+      expect(_inSection(find.textContaining('%')), findsNothing);
+      expect(_inSection(find.textContaining('kg')), findsNothing);
+    },
+  );
 
-  testWidgets("Given the weight section, when the user changes the weight period, then the page updates without another read", (
-    tester,
-  ) async {
-    final api = _ProgressApi(weights: [_weight(1, 70.2), _weight(20, 72.0)]);
-    await _pump(tester, api);
-    final unavailable = find.byKey(
-      const Key('client_progress_trend_unavailable'),
-    );
-    await _show(tester, unavailable);
-    expect(_chart, findsNothing);
-    await _tap(tester, find.byKey(const Key('client_progress_show_all_time')));
-    expect(_chartDates(tester), [_nepalDay(20), _nepalDay(1)]);
-    await _tap(
-      tester,
-      find.byKey(const ValueKey('client_progress_period_week')),
-    );
-    expect(unavailable, findsOneWidget);
-    await _tap(
-      tester,
-      find.byKey(const ValueKey('client_progress_period_month')),
-    );
-    expect(_chartDates(tester), hasLength(2));
-    expect(api.weightReads, 1);
-    expect(api.adherenceReads, 1);
-  });
+  testWidgets(
+    "Given the progress section loads and then fails, when each error is shown, then each can be retried",
+    (tester) async {
+      final api = _ProgressApi(weightFailures: [503], adherenceFailures: [401])
+        ..hold = Completer<void>();
+      await _pump(tester, api, settle: false);
+      await tester.pump();
+      await _show(tester, _adherenceCard, settle: false);
+      expect(
+        _inSection(find.byType(CircularProgressIndicator)),
+        findsNWidgets(2),
+      );
+      expect(_inSection(find.textContaining('%')), findsNothing);
 
-  testWidgets("Given the progress page, when the user refreshes it, then both progress reads reload", (tester) async {
-    final api = _ProgressApi();
-    await _pump(tester, api);
-    await tester.tap(find.byTooltip('Refresh'));
-    await tester.pumpAndSettle();
-    expect(api.weightReads, 2);
-    expect(api.adherenceReads, 2);
-    // Scrolling the section away and back sends nothing more.
-    await _show(tester, find.text('67%'));
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, 4000));
-    await tester.pumpAndSettle();
-    await _show(tester, _weightCard);
-    expect([api.weightReads, api.adherenceReads], [2, 2]);
-  });
+      api.hold!.complete();
+      await tester.pumpAndSettle();
+      await _show(tester, _adherenceCard);
+      // Not a refusal of sharing: a deactivated session (401) or an outage.
+      expect(find.text('Weight history could not be loaded.'), findsOneWidget);
+      expect(find.text('Meal adherence could not be loaded.'), findsOneWidget);
+
+      await _tap(
+        tester,
+        find.byKey(const Key('client_progress_adherence_retry')),
+      );
+      expect(api.adherenceReads, 2);
+      expect(api.weightReads, 1, reason: 'each card retries only itself');
+      await _show(tester, find.text('So far today'));
+      expect(find.text('Meal adherence could not be loaded.'), findsNothing);
+
+      final weightRetry = find.byKey(const Key('client_progress_weight_retry'));
+      await tester.scrollUntilVisible(
+        weightRetry,
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await _tap(tester, weightRetry);
+      expect(api.weightReads, 2);
+      await _show(tester, _chart);
+      expect(_chartDates(tester), hasLength(2));
+    },
+  );
+
+  testWidgets(
+    "Given an unexpected adherence response, when progress loads, then the error is shown",
+    (tester) async {
+      final api = _ProgressApi(
+        adherence: (from, to) {
+          final response = _weekWithPlan(from, to);
+          ((response['days'] as List)[6] as Map)['logged'] = 9;
+          return response;
+        },
+      );
+      await _pump(tester, api);
+      await _show(tester, _adherenceCard);
+      expect(find.text('Meal adherence could not be loaded.'), findsOneWidget);
+      expect(find.text('So far today'), findsNothing);
+      expect(_chart, findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given nothing is due today, when adherence shows, then no percentage is shown, never 0%",
+    (tester) async {
+      final api = _ProgressApi(
+        adherence: (from, to) => _response(from, to, {
+          to: _planDay(to, planned: 2, upcoming: 2, today: true),
+        }),
+      );
+      await _pump(tester, api);
+      await _show(tester, find.text('So far today'));
+      expect(find.text('Nothing due yet'), findsOneWidget);
+      expect(_inSection(find.textContaining('%')), findsNothing);
+      expect(
+        find.text('2 meals are not due yet and are not counted.'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .getSemantics(
+              find.byKey(const Key('client_progress_adherence_today')),
+            )
+            .label,
+        'So far today, nothing due yet. 0 logged, 0 skipped, 0 not recorded, '
+        '2 upcoming.',
+      );
+    },
+  );
+
+  testWidgets(
+    "Given no planned meals and no weights, when progress loads, then empty states are shown",
+    (tester) async {
+      final api = _ProgressApi(weights: const [], adherence: _response);
+      await _pump(tester, api);
+      await _show(
+        tester,
+        find.byKey(const Key('client_progress_adherence_empty')),
+      );
+      expect(
+        find.text('No meals were planned for this client in the last 7 days.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('No weight history yet.'), findsOneWidget);
+      expect(_chart, findsNothing);
+      expect(find.text('So far today'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    "Given the weight section, when the user changes the weight period, then the page updates without another read",
+    (tester) async {
+      final api = _ProgressApi(weights: [_weight(1, 70.2), _weight(20, 72.0)]);
+      await _pump(tester, api);
+      final unavailable = find.byKey(
+        const Key('client_progress_trend_unavailable'),
+      );
+      await _show(tester, unavailable);
+      expect(_chart, findsNothing);
+      await _tap(
+        tester,
+        find.byKey(const Key('client_progress_show_all_time')),
+      );
+      expect(_chartDates(tester), [_nepalDay(20), _nepalDay(1)]);
+      await _tap(
+        tester,
+        find.byKey(const ValueKey('client_progress_period_week')),
+      );
+      expect(unavailable, findsOneWidget);
+      await _tap(
+        tester,
+        find.byKey(const ValueKey('client_progress_period_month')),
+      );
+      expect(_chartDates(tester), hasLength(2));
+      expect(api.weightReads, 1);
+      expect(api.adherenceReads, 1);
+    },
+  );
+
+  testWidgets(
+    "Given the progress page, when the user refreshes it, then both progress reads reload",
+    (tester) async {
+      final api = _ProgressApi();
+      await _pump(tester, api);
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(api.weightReads, 2);
+      expect(api.adherenceReads, 2);
+      // Scrolling the section away and back sends nothing more.
+      await _show(tester, find.text('67%'));
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 4000));
+      await tester.pumpAndSettle();
+      await _show(tester, _weightCard);
+      expect([api.weightReads, api.adherenceReads], [2, 2]);
+    },
+  );
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets("Given client progress at 320px and 2x text (${mode.name}), when it opens, then it fits the screen", (tester) async {
-      tester.view.physicalSize = const Size(320, 2400);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await _pump(tester, _ProgressApi(), mode: mode, textScale: 2);
-      await _show(tester, _chart);
-      await _show(tester, find.text('So far today'));
-      await _show(tester, find.text('67%'));
-      expect(tester.takeException(), isNull);
-      final box = tester.getRect(_adherenceCard);
-      expect(box.left, greaterThanOrEqualTo(0));
-      expect(box.right, lessThanOrEqualTo(320));
-    });
+    testWidgets(
+      "Given client progress at 320px and 2x text (${mode.name}), when it opens, then it fits the screen",
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 2400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await _pump(tester, _ProgressApi(), mode: mode, textScale: 2);
+        await _show(tester, _chart);
+        await _show(tester, find.text('So far today'));
+        await _show(tester, find.text('67%'));
+        expect(tester.takeException(), isNull);
+        final box = tester.getRect(_adherenceCard);
+        expect(box.left, greaterThanOrEqualTo(0));
+        expect(box.right, lessThanOrEqualTo(320));
+      },
+    );
   }
 }

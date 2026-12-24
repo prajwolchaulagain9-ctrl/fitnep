@@ -9,96 +9,101 @@ import 'package:fitnep/view/follow_ups.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 void main() {
-  testWidgets("Given more than three overdue tasks, when the staff dashboard loads, then it counts all overdue work", (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          routeSessionProvider.overrideWith(
-            (ref) async => (
-              uid: 'staff',
-              role: FitNepRole.staff,
-              auditRead: false,
-              paymentsVerify: false,
-              plansReview: false,
+  testWidgets(
+    "Given more than three overdue tasks, when the staff dashboard loads, then it counts all overdue work",
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            routeSessionProvider.overrideWith(
+              (ref) async => (
+                uid: 'staff',
+                role: FitNepRole.staff,
+                auditRead: false,
+                paymentsVerify: false,
+                plansReview: false,
+              ),
             ),
-          ),
-          followUpsProvider('staff').overrideWith(
-            (ref) async => [
-              for (var i = 1; i <= 4; i++)
-                {
-                  'id': '$i',
-                  'client_name': 'Client $i',
-                  'description': 'Review diary',
-                  'due_at': '2020-01-01T00:00:00.000Z',
-                  'can_complete': true,
-                  'queue': 'staff',
-                },
-            ],
-          ),
-        ],
-        child: const MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(child: FollowUpDashboard()),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('4 overdue'), findsOneWidget);
-    expect(find.text('Client 4'), findsNothing);
-    final expand = find.text('View all 4 follow-ups');
-    await tester.ensureVisible(expand);
-    await tester.tap(expand);
-    await tester.pumpAndSettle();
-    expect(find.text('Client 4'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets("Given the follow-up dialog, when the user opens the date and time fields, then both pickers open", (
-    tester,
-  ) async {
-    DateTime? selected;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: AlertDialog(
-            scrollable: true,
-            title: const Text('New follow-up'),
-            content: Form(
-              child: DateTimeFormField(onChanged: (value) => selected = value),
+            followUpsProvider('staff').overrideWith(
+              (ref) async => [
+                for (var i = 1; i <= 4; i++)
+                  {
+                    'id': '$i',
+                    'client_name': 'Client $i',
+                    'description': 'Review diary',
+                    'due_at': '2020-01-01T00:00:00.000Z',
+                    'can_complete': true,
+                    'queue': 'staff',
+                  },
+              ],
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(child: FollowUpDashboard()),
             ),
           ),
         ),
-      ),
-    );
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.byType(DateTimeFormField));
-    await tester.pumpAndSettle();
-    expect(find.byType(DatePickerDialog), findsOneWidget);
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-    expect(find.byType(TimePickerDialog), findsOneWidget);
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-    expect(selected, isNotNull);
-  });
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('4 overdue'), findsOneWidget);
+      expect(find.text('Client 4'), findsNothing);
+      final expand = find.text('View all 4 follow-ups');
+      await tester.ensureVisible(expand);
+      await tester.tap(expand);
+      await tester.pumpAndSettle();
+      expect(find.text('Client 4'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
-  testWidgets("Given a staff chat, when staff tap the follow-up button in the toolbar, then a follow-up starts", (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
+  testWidgets(
+    "Given the follow-up dialog, when the user opens the date and time fields, then both pickers open",
+    (tester) async {
+      DateTime? selected;
+      await tester.pumpWidget(
+        MaterialApp(
           home: Scaffold(
-            body: AddFollowUp('client', chat: true, compact: true),
+            body: AlertDialog(
+              scrollable: true,
+              title: const Text('New follow-up'),
+              content: Form(
+                child: DateTimeFormField(
+                  onChanged: (value) => selected = value,
+                ),
+              ),
+            ),
           ),
         ),
-      ),
-    );
-    expect(find.byTooltip('Create follow-up'), findsOneWidget);
-  });
+      );
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byType(DateTimeFormField));
+      await tester.pumpAndSettle();
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TimePickerDialog), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(selected, isNotNull);
+    },
+  );
+
+  testWidgets(
+    "Given a staff chat, when staff tap the follow-up button in the toolbar, then a follow-up starts",
+    (tester) async {
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: AddFollowUp('client', chat: true, compact: true),
+            ),
+          ),
+        ),
+      );
+      expect(find.byTooltip('Create follow-up'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     "Given overdue delegated work, when staff open the dashboard, then it is visible and only eligible staff can complete queued work",

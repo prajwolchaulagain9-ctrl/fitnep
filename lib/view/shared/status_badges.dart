@@ -110,9 +110,7 @@ FitTone libraryMealStatusTone(LibraryMealStatus status) => switch (status) {
 const FitTone roleTone = FitTone.brand;
 
 /// Support chat escalation status tone.
-FitTone supportChatEscalationStatusTone(
-  SupportChatEscalationStatus status,
-) =>
+FitTone supportChatEscalationStatusTone(SupportChatEscalationStatus status) =>
     switch (status) {
       SupportChatEscalationStatus.notEscalated => FitTone.neutral,
       SupportChatEscalationStatus.escalated => FitTone.warning,
@@ -121,9 +119,7 @@ FitTone supportChatEscalationStatusTone(
     };
 
 /// Support chat escalation status label.
-String supportChatEscalationStatusLabel(
-  SupportChatEscalationStatus status,
-) =>
+String supportChatEscalationStatusLabel(SupportChatEscalationStatus status) =>
     switch (status) {
       SupportChatEscalationStatus.notEscalated => 'Not escalated',
       SupportChatEscalationStatus.escalated => 'Escalated',
@@ -132,13 +128,11 @@ String supportChatEscalationStatusLabel(
     };
 
 /// Support chat escalation status icon.
-IconData supportChatEscalationStatusIcon(
-  SupportChatEscalationStatus status,
-) =>
+IconData supportChatEscalationStatusIcon(SupportChatEscalationStatus status) =>
     switch (status) {
       SupportChatEscalationStatus.notEscalated => Icons.schedule_rounded,
       SupportChatEscalationStatus.escalated =>
-          Icons.notification_important_rounded,
+        Icons.notification_important_rounded,
       SupportChatEscalationStatus.inProgress => Icons.person_rounded,
       SupportChatEscalationStatus.resolved => Icons.check_circle_rounded,
     };

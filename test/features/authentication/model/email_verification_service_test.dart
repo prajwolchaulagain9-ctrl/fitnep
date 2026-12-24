@@ -100,63 +100,54 @@ void main() {
     service = EmailVerificationService(auth: auth, functions: functions);
   });
 
-  test(
-    "Given initial send or explicit resend, when the code is requested, then no client UID or email is supplied",
-    () async {
-      final delivery = await service.sendCode();
-      expect(delivery.resendAfterSeconds, 60);
-      expect(functions.send.parameters, {'resend': false});
-      await service.sendCode(resend: true);
-      expect(functions.send.parameters, {'resend': true});
-    },
-  );
+  test("Given initial send or explicit resend, when the code is requested, then no client UID or email is supplied", () async {
+    final delivery = await service.sendCode();
+    expect(delivery.resendAfterSeconds, 60);
+    expect(functions.send.parameters, {'resend': false});
+    await service.sendCode(resend: true);
+    expect(functions.send.parameters, {'resend': true});
+  });
 
-  test(
-    "Given hosted codes are unavailable, when verification is requested, then it falls back to a Firebase link",
-    () async {
-      user.verifiedOnReload = false;
-      service = EmailVerificationService(
-        auth: auth,
-        functions: functions,
-        hostedRequest: (path, data) async {
-          expect(path, 'auth/signup/otp/send');
-          expect(data, {'resend': false});
-          throw FirebaseFunctionsException(
-            code: 'failed-precondition',
-            message: 'Code delivery is not configured.',
-          );
-        },
-      );
-
-      final delivery = await service.sendCode();
-      expect(delivery.usesVerificationLink, isTrue);
-      expect(delivery.emailVerified, isFalse);
-      expect(user.verificationLinksSent, 1);
-      expect(await service.checkVerificationLink(), isFalse);
-
-      user.verifiedOnReload = true;
-      expect(await service.checkVerificationLink(), isTrue);
-      expect(user.tokenRefreshes, 1);
-    },
-  );
-
-  test(
-    "Given an invalid delivery response, when the code is requested, then the response cannot confirm that a code was sent",
-    () async {
-      for (final invalid in [
-        null,
-        {},
-        {'resendAfterSeconds': -1},
-        {'resendAfterSeconds': '60'},
-      ]) {
-        functions.send.response = invalid;
-        await expectLater(
-          service.sendCode(),
-          throwsA(isA<AuthenticationFailure>()),
+  test("Given hosted codes are unavailable, when verification is requested, then it falls back to a Firebase link", () async {
+    user.verifiedOnReload = false;
+    service = EmailVerificationService(
+      auth: auth,
+      functions: functions,
+      hostedRequest: (path, data) async {
+        expect(path, 'auth/signup/otp/send');
+        expect(data, {'resend': false});
+        throw FirebaseFunctionsException(
+          code: 'failed-precondition',
+          message: 'Code delivery is not configured.',
         );
-      }
-    },
-  );
+      },
+    );
+
+    final delivery = await service.sendCode();
+    expect(delivery.usesVerificationLink, isTrue);
+    expect(delivery.emailVerified, isFalse);
+    expect(user.verificationLinksSent, 1);
+    expect(await service.checkVerificationLink(), isFalse);
+
+    user.verifiedOnReload = true;
+    expect(await service.checkVerificationLink(), isTrue);
+    expect(user.tokenRefreshes, 1);
+  });
+
+  test("Given an invalid delivery response, when the code is requested, then the response cannot confirm that a code was sent", () async {
+    for (final invalid in [
+      null,
+      {},
+      {'resendAfterSeconds': -1},
+      {'resendAfterSeconds': '60'},
+    ]) {
+      functions.send.response = invalid;
+      await expectLater(
+        service.sendCode(),
+        throwsA(isA<AuthenticationFailure>()),
+      );
+    }
+  });
 
   test("Given a server cooldown, when resend is blocked, then the remaining resend time is shown", () async {
     functions.send.error = FirebaseFunctionsException(
@@ -194,117 +185,96 @@ void main() {
     expect(user.tokenRefreshes, 0);
   });
 
-  test(
-    "Given a false verification or an unverified refreshed user, when the app checks access, then the account cannot unlock the app",
-    () async {
-      functions.verify.response = {'verified': false};
-      await expectLater(
-        service.verifyCode('123456'),
-        throwsA(isA<AuthenticationFailure>()),
-      );
-      expect(user.reloads, 0);
-      functions.verify.response = {'verified': true};
-      user.verifiedOnReload = false;
-      await expectLater(
-        service.verifyCode('123456'),
-        throwsA(isA<AuthenticationFailure>()),
-      );
-      expect(user.emailVerified, isFalse);
-    },
-  );
+  test("Given a false verification or an unverified refreshed user, when the app checks access, then the account cannot unlock the app", () async {
+    functions.verify.response = {'verified': false};
+    await expectLater(
+      service.verifyCode('123456'),
+      throwsA(isA<AuthenticationFailure>()),
+    );
+    expect(user.reloads, 0);
+    functions.verify.response = {'verified': true};
+    user.verifiedOnReload = false;
+    await expectLater(
+      service.verifyCode('123456'),
+      throwsA(isA<AuthenticationFailure>()),
+    );
+    expect(user.emailVerified, isFalse);
+  });
 
-  test(
-    "Given an already verified account with a stale local Firebase user, when verification runs, then it reconciles the local user",
-    () async {
-      functions.send.response = {
-        'emailVerified': true,
-        'resendAfterSeconds': 0,
-      };
-      final result = await service.sendCode();
-      expect(result.emailVerified, isTrue);
-      expect(user.reloads, 1);
-      expect(user.tokenRefreshes, 1);
-    },
-  );
+  test("Given an already verified account with a stale local Firebase user, when verification runs, then it reconciles the local user", () async {
+    functions.send.response = {'emailVerified': true, 'resendAfterSeconds': 0};
+    final result = await service.sendCode();
+    expect(result.emailVerified, isTrue);
+    expect(user.reloads, 1);
+    expect(user.tokenRefreshes, 1);
+  });
 
-  test(
-    "Given an invalid code or a missing session, when verification is requested, then it is rejected before any callable runs",
-    () async {
-      await expectLater(
-        service.verifyCode('abc'),
-        throwsA(isA<AuthenticationFailure>()),
+  test("Given an invalid code or a missing session, when verification is requested, then it is rejected before any callable runs", () async {
+    await expectLater(
+      service.verifyCode('abc'),
+      throwsA(isA<AuthenticationFailure>()),
+    );
+    auth.user = null;
+    await expectLater(
+      service.sendCode(),
+      throwsA(isA<AuthenticationFailure>()),
+    );
+    await expectLater(
+      service.verifyCode('123456'),
+      throwsA(isA<AuthenticationFailure>()),
+    );
+    expect(functions.send.calls, 0);
+    expect(functions.verify.calls, 0);
+  });
+
+  test("Given a refreshed token without the verification claim, when verification checks it, then it requires the claim", () async {
+    user.verifiedTokenClaim = false;
+    await expectLater(
+      service.verifyCode('123456'),
+      throwsA(isA<AuthenticationFailure>()),
+    );
+    expect(user.emailVerified, isTrue);
+    expect(user.tokenRefreshes, 1);
+  });
+
+  test("Given serverless endpoints, when they receive requests, then they keep the callable protocol and payloads", () async {
+    service = EmailVerificationService(
+      auth: auth,
+      functions: functions,
+      sendUrl: 'https://auth.example.test/send',
+      verifyUrl: 'https://auth.example.test/verify',
+    );
+    await service.sendCode();
+    await service.verifyCode('123456');
+    expect(functions.urls, [
+      'https://auth.example.test/send',
+      'https://auth.example.test/verify',
+    ]);
+    expect(functions.send.parameters, {'resend': false});
+    expect(functions.verify.parameters, {'code': '123456'});
+  });
+
+  test("Given serverless endpoints are not both present and secure, when sending is requested, then it is blocked", () async {
+    for (final urls in [
+      ['https://auth.example.test/send', ''],
+      ['https://auth.example.test/send', 'http://auth.example.test/verify'],
+      [
+        'https://name:secret@auth.example.test/send',
+        'https://auth.example.test/verify',
+      ],
+    ]) {
+      service = EmailVerificationService(
+        auth: auth,
+        functions: functions,
+        sendUrl: urls[0],
+        verifyUrl: urls[1],
       );
-      auth.user = null;
       await expectLater(
         service.sendCode(),
         throwsA(isA<AuthenticationFailure>()),
       );
-      await expectLater(
-        service.verifyCode('123456'),
-        throwsA(isA<AuthenticationFailure>()),
-      );
-      expect(functions.send.calls, 0);
-      expect(functions.verify.calls, 0);
-    },
-  );
-
-  test(
-    "Given a refreshed token without the verification claim, when verification checks it, then it requires the claim",
-    () async {
-      user.verifiedTokenClaim = false;
-      await expectLater(
-        service.verifyCode('123456'),
-        throwsA(isA<AuthenticationFailure>()),
-      );
-      expect(user.emailVerified, isTrue);
-      expect(user.tokenRefreshes, 1);
-    },
-  );
-
-  test(
-    "Given serverless endpoints, when they receive requests, then they keep the callable protocol and payloads",
-    () async {
-      service = EmailVerificationService(
-        auth: auth,
-        functions: functions,
-        sendUrl: 'https://auth.example.test/send',
-        verifyUrl: 'https://auth.example.test/verify',
-      );
-      await service.sendCode();
-      await service.verifyCode('123456');
-      expect(functions.urls, [
-        'https://auth.example.test/send',
-        'https://auth.example.test/verify',
-      ]);
-      expect(functions.send.parameters, {'resend': false});
-      expect(functions.verify.parameters, {'code': '123456'});
-    },
-  );
-
-  test(
-    "Given serverless endpoints are not both present and secure, when sending is requested, then it is blocked",
-    () async {
-      for (final urls in [
-        ['https://auth.example.test/send', ''],
-        ['https://auth.example.test/send', 'http://auth.example.test/verify'],
-        [
-          'https://name:secret@auth.example.test/send',
-          'https://auth.example.test/verify',
-        ],
-      ]) {
-        service = EmailVerificationService(
-          auth: auth,
-          functions: functions,
-          sendUrl: urls[0],
-          verifyUrl: urls[1],
-        );
-        await expectLater(
-          service.sendCode(),
-          throwsA(isA<AuthenticationFailure>()),
-        );
-      }
-      expect(functions.send.calls, 0);
-      expect(functions.urls, isEmpty);
-    },
-  );
+    }
+    expect(functions.send.calls, 0);
+    expect(functions.urls, isEmpty);
+  });
 }

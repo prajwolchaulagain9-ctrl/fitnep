@@ -25,6 +25,7 @@ class ClientSupportChatPage extends StatelessWidget {
     clientId: clientId,
     viewerId: clientId,
     title: title,
+    showEscalation: true,
     onOpenPhoto: (recordId) =>
         context.push<void>(AppRoutes.clientMealPhotoPreview(recordId)),
     onAddPhoto: () => context.push<void>(AppRoutes.clientMeals),

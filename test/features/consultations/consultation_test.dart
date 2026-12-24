@@ -142,112 +142,118 @@ void main() {
     },
   );
 
-  testWidgets("Given a consultation with a missing meeting link, when a client views it, then the link is unavailable", (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          ownConsultationsProvider.overrideWith(
-            (ref, clientId) async => [_consultation(location: null)],
-          ),
-        ],
-        child: const MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: ConsultationCard(clientId: 'client-1'),
+  testWidgets(
+    "Given a consultation with a missing meeting link, when a client views it, then the link is unavailable",
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            ownConsultationsProvider.overrideWith(
+              (ref, clientId) async => [_consultation(location: null)],
             ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Meeting link not shared yet'), findsOneWidget);
-    expect(find.text('Dr. Sita Sharma'), findsOneWidget);
-  });
-
-  testWidgets("Given a consultation across a UTC date boundary, when its date shows, then it shows the Nepal date", (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          ownConsultationsProvider.overrideWith(
-            (ref, clientId) async => [
-              _consultation(scheduledAt: '2027-01-04T18:30:00.000Z'),
-            ],
-          ),
-        ],
-        child: const MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: ConsultationCard(clientId: 'client-1'),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.textContaining('January 5, 2027'), findsOneWidget);
-    expect(find.textContaining('12:15 AM'), findsOneWidget);
-  });
-
-  testWidgets("Given no consultation exists, when the care team schedules one, then they can schedule it", (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          clientConsultationsProvider.overrideWith((ref, clientId) async => []),
-        ],
-        child: const MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: ConsultationCard(
-                clientId: 'client-1',
-                manage: true,
-                assigned: true,
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: ConsultationCard(clientId: 'client-1'),
               ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(
-      find.text(
-        'No consultation is scheduled. Pick a time once the intake is ready.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('Schedule consultation'), findsOneWidget);
-  });
+      expect(find.text('Meeting link not shared yet'), findsOneWidget);
+      expect(find.text('Dr. Sita Sharma'), findsOneWidget);
+    },
+  );
 
-  testWidgets("Given a cancelled consultation, when upcoming consultations show, then the cancelled one is not offered", (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          ownConsultationsProvider.overrideWith(
-            (ref, clientId) async => [_consultation(status: 'cancelled')],
-          ),
-        ],
-        child: MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: ConsultationCard(clientId: 'client-1'),
+  testWidgets(
+    "Given a consultation across a UTC date boundary, when its date shows, then it shows the Nepal date",
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            ownConsultationsProvider.overrideWith(
+              (ref, clientId) async => [
+                _consultation(scheduledAt: '2027-01-04T18:30:00.000Z'),
+              ],
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: ConsultationCard(clientId: 'client-1'),
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Cancelled'), findsOneWidget);
-    expect(find.text('Upcoming'), findsNothing);
-  });
+      expect(find.textContaining('January 5, 2027'), findsOneWidget);
+      expect(find.textContaining('12:15 AM'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given no consultation exists, when the care team schedules one, then they can schedule it",
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            clientConsultationsProvider.overrideWith(
+              (ref, clientId) async => [],
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: ConsultationCard(
+                  clientId: 'client-1',
+                  manage: true,
+                  assigned: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'No consultation is scheduled. Pick a time once the intake is ready.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Schedule consultation'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    "Given a cancelled consultation, when upcoming consultations show, then the cancelled one is not offered",
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            ownConsultationsProvider.overrideWith(
+              (ref, clientId) async => [_consultation(status: 'cancelled')],
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: ConsultationCard(clientId: 'client-1'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cancelled'), findsOneWidget);
+      expect(find.text('Upcoming'), findsNothing);
+    },
+  );
 }

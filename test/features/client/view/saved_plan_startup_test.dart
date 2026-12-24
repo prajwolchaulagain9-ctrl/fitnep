@@ -92,89 +92,91 @@ void main() {
     },
   );
 
-  testWidgets("Given a saved plan and no network, when the client opens the Meals shortcut, then the saved plan can be browsed offline", (
-    tester,
-  ) async {
-    final setup = await _prepare(tester, seedSaved: false);
-    final plan = _plan(1, 'Original plan');
-    plan['published_at'] = DateTime.now().toUtc().toIso8601String();
-    (plan['days'] as List).add({
-      'meals': [
-        {
-          'title': 'Lunch',
-          'items': [
-            {'food_id': 'rice', 'name': 'Rice', 'unit': 'g', 'amount': 120},
-          ],
-        },
-      ],
-    });
-    final cache = PublishedDietPlanCache();
-    await cache.finishLoad(
-      'client',
-      cache.beginLoad(),
-      plan,
-      sessionId: _sessionId,
-    );
-    final fixture = await _open(tester, setup: setup);
+  testWidgets(
+    "Given a saved plan and no network, when the client opens the Meals shortcut, then the saved plan can be browsed offline",
+    (tester) async {
+      final setup = await _prepare(tester, seedSaved: false);
+      final plan = _plan(1, 'Original plan');
+      plan['published_at'] = DateTime.now().toUtc().toIso8601String();
+      (plan['days'] as List).add({
+        'meals': [
+          {
+            'title': 'Lunch',
+            'items': [
+              {'food_id': 'rice', 'name': 'Rice', 'unit': 'g', 'amount': 120},
+            ],
+          },
+        ],
+      });
+      final cache = PublishedDietPlanCache();
+      await cache.finishLoad(
+        'client',
+        cache.beginLoad(),
+        plan,
+        sessionId: _sessionId,
+      );
+      final fixture = await _open(tester, setup: setup);
 
-    final shortcut = find.descendant(
-      of: find.byType(ClientMealsShortcut),
-      matching: find.text('Meals'),
-    );
-    await tester.ensureVisible(shortcut);
-    await tester.tap(shortcut);
-    await tester.pumpAndSettle();
-    expect(find.text('Plan Day 1'), findsOneWidget);
-    expect(find.text('Oats · 80 g'), findsOneWidget);
-    expect(find.text('Log Meal'), findsNothing);
+      final shortcut = find.descendant(
+        of: find.byType(ClientMealsShortcut),
+        matching: find.text('Meals'),
+      );
+      await tester.ensureVisible(shortcut);
+      await tester.tap(shortcut);
+      await tester.pumpAndSettle();
+      expect(find.text('Plan Day 1'), findsOneWidget);
+      expect(find.text('Oats · 80 g'), findsOneWidget);
+      expect(find.text('Log Meal'), findsNothing);
 
-    final next = find.byTooltip('Next day');
-    await tester.ensureVisible(next);
-    await tester.tap(next);
-    await tester.pumpAndSettle();
-    expect(find.text('Plan Day 2'), findsOneWidget);
-    expect(find.text('Rice · 120 g'), findsOneWidget);
-    expect(find.text('Oats · 80 g'), findsNothing);
-    expect(find.text('Add meal photo'), findsOneWidget);
+      final next = find.byTooltip('Next day');
+      await tester.ensureVisible(next);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(find.text('Plan Day 2'), findsOneWidget);
+      expect(find.text('Rice · 120 g'), findsOneWidget);
+      expect(find.text('Oats · 80 g'), findsNothing);
+      expect(find.text('Add meal photo'), findsOneWidget);
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    fixture.container.dispose();
-  });
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.container.dispose();
+    },
+  );
 
-  testWidgets("Given queued meal photos after starting the app offline, when the app syncs, then it retries them", (
-    tester,
-  ) async {
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    final setup = await _prepare(tester, seedSaved: false);
-    final photos = _QueuedPhotos(setup.api);
-    final upload = MealPhotoUpload(
-      meal: (
-        planId: 'plan',
-        planVersion: 1,
-        scheduledDate: '2026-12-10',
-        mealKey: 'meal-0',
-      ),
-      bytes: base64Decode(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOor6//DwAFewJ94ITM6gAAAABJRU5ErkJggg==',
-      ),
-    );
-    final queue = MealPhotoQueueStore();
-    await queue.update(
-      'client',
-      (_) => [(upload: upload, mealName: 'Breakfast', blockedMessage: null)],
-    );
-    final fixture = await _open(tester, setup: setup, photos: photos);
-    expect(photos.requests, [upload.id]);
-    expect((await queue.read('client')).single.upload.id, upload.id);
+  testWidgets(
+    "Given queued meal photos after starting the app offline, when the app syncs, then it retries them",
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final setup = await _prepare(tester, seedSaved: false);
+      final photos = _QueuedPhotos(setup.api);
+      final upload = MealPhotoUpload(
+        meal: (
+          planId: 'plan',
+          planVersion: 1,
+          scheduledDate: '2026-12-10',
+          mealKey: 'meal-0',
+        ),
+        bytes: base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOor6//DwAFewJ94ITM6gAAAABJRU5ErkJggg==',
+        ),
+      );
+      final queue = MealPhotoQueueStore();
+      await queue.update(
+        'client',
+        (_) => [(upload: upload, mealName: 'Breakfast', blockedMessage: null)],
+      );
+      final fixture = await _open(tester, setup: setup, photos: photos);
+      expect(photos.requests, [upload.id]);
+      expect((await queue.read('client')).single.upload.id, upload.id);
 
-    setup.api.online = true;
-    await tester.pump(const Duration(seconds: 30));
-    await tester.pumpAndSettle();
-    expect(photos.requests, [upload.id, upload.id]);
-    expect(await queue.read('client'), isEmpty);
-    await tester.pumpWidget(const SizedBox.shrink());
-    fixture.container.dispose();
-  });
+      setup.api.online = true;
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(photos.requests, [upload.id, upload.id]);
+      expect(await queue.read('client'), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.container.dispose();
+    },
+  );
 
   testWidgets(
     "Given a published plan, when the client loads it, reopens offline, refreshes, and switches account, then it loads, reopens, refreshes, and clears on the account switch",
@@ -306,14 +308,17 @@ void main() {
     'expired session',
     'denied',
   ]) {
-    testWidgets("Given $variant, when the saved plan is accessed, then it stays private", (tester) async {
-      await _open(tester, variant: variant);
+    testWidgets(
+      "Given $variant, when the saved plan is accessed, then it stays private",
+      (tester) async {
+        await _open(tester, variant: variant);
 
-      expect(find.text('Saved copy'), findsNothing);
-      expect(find.text('Original plan'), findsNothing);
-      expect(find.text('We couldn’t connect.'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
+        expect(find.text('Saved copy'), findsNothing);
+        expect(find.text('Original plan'), findsNothing);
+        expect(find.text('We couldn’t connect.'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   }
 }
 

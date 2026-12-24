@@ -3394,7 +3394,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal((await chatAudits()).length, 1);
   });
 
-  it("lets the client and currently assigned staff into Support Chat, never the dietitian or admins", async () => {
+  it("lets the client and currently assigned staff into ordinary Support Chat", async () => {
     const chat = new SupportChatService(db, new FirestoreAuditWriter(db));
     const preferences = new FirestorePrivacyPreferencesRepository(db, new FirestoreAuditWriter(db));
     const consent = (shareSupportChat: boolean) => preferences.updateSharing("client", { shareSupportChat }, clientConsent);
@@ -3578,6 +3578,71 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       assert.equal(response.body.code, "invalid-argument");
     }
     assert.equal((await storedMessages()).length, 3);
+  });
+
+  it("keeps escalated Support Chat replies in the same thread with private dietitian access", async () => {
+    await openChat();
+    const chat = "/support-chat/client";
+    const ref = db.doc("conversations/client");
+    const history = (uid: string) => request(api).get(chat + "/messages").set(bearer(uid))
+      .query({ include_attachments: "true" });
+    const start = (uid: string) => request(api).post(chat + "/escalation/escalate").set(bearer(uid))
+      .send({ reason: "Client reported difficulty with the plan." });
+    const draft = (uid: string, text: string, target: string, key = newChatRequestId()) =>
+      request(api).post(chat + "/messages").set(bearer(uid))
+        .send({ text, request_id: key, reply_to_message_id: target });
+    const ids = (response: { body: { data: { messages: { id: string }[] } } }) =>
+      response.body.data.messages.map(message => message.id);
+    const privateText = (await sendChat("client", "Routine message").expect(201)).body.data.message.id;
+    denied(await history("dietitian"));
+    denied(await start("client"));
+    await start("staff").expect(200);
+    await start("staff").expect(409);
+    const inbox = await request(api).get("/support-chat-escalations").set(bearer("dietitian")).expect(200);
+    assert.equal(inbox.body.data.escalations[0].client_id, "client");
+    assert.equal(inbox.body.data.escalations[0].status, "escalated");
+    const initial = await history("dietitian").expect(200);
+    assert.deepEqual(ids(initial), []);
+    assert.equal((await ref.get()).get("escalation_status"), "in_progress");
+    denied(await history("other"));
+    denied(await request(api).get(chat + "/attachments/" + privateText).set(bearer("dietitian")));
+    await request(api).get(chat + "/messages").set(bearer("dietitian")).query({ before: privateText }).expect(400);
+    await draft("dietitian", "Unshared quote", privateText).expect(400);
+    const key = newChatRequestId();
+    const edited = "Thanks for raising this. Let’s review your breakfast options.";
+    const reply = (await sendChat("dietitian", edited, key).expect(201)).body.data.message;
+    assert.equal(reply.sender_role, "dietitian");
+    assert.equal(reply.text, edited);
+    assert.equal((await sendChat("dietitian", edited, key).expect(200)).body.data.message.id, reply.id);
+    assert.deepEqual(ids(await history("staff").expect(200)), [privateText, reply.id]);
+    assert.deepEqual(ids(await history("client").expect(200)), [privateText, reply.id]);
+    const replyStatus = (uid: string, read_ids: string[], outgoing_ids: string[]) => request(api)
+      .post(chat + "/receipts").set(bearer(uid)).send({ read_ids, outgoing_ids }).expect(200);
+    await replyStatus("staff", [reply.id], []);
+    assert.deepEqual((await replyStatus("dietitian", [], [reply.id])).body.data.seen_ids, []);
+    await replyStatus("client", [reply.id], []);
+    assert.deepEqual((await replyStatus("dietitian", [], [reply.id])).body.data.seen_ids, [reply.id]);
+    const followup = (await draft("client", "This is a direct reply.", reply.id).expect(201)).body.data.message.id;
+    await sendChat("client", "Another routine message").expect(201);
+    assert.deepEqual(ids(await history("dietitian").expect(200)), [reply.id, followup]);
+    const publicStatus = await request(api).get(chat + "/escalation").set(bearer("client")).expect(200);
+    assert.equal(publicStatus.body.data.escalation.reason, undefined);
+    await request(api).post(chat + "/escalation/resolve").set(bearer("dietitian"))
+      .send({ summary: "Reviewed the options." }).expect(200);
+    assert.equal((await ref.get()).get("escalation_status"), "resolved");
+    await sendChat("dietitian", "Closed concern").expect(409);
+    assert.deepEqual(ids(await history("dietitian").expect(200)), [reply.id, followup]);
+    const audit = await request(api).get(chat + "/escalation/audit").set(bearer("dietitian")).expect(200);
+    assert.deepEqual(audit.body.data.records.map((record: { escalation_status: string }) => record.escalation_status).sort(),
+      ["escalated", "resolved"]);
+    const alerts = await db.collection("notifications").where("type", "==", "support_chat_escalation").get();
+    assert.deepEqual(alerts.docs.map(doc => doc.get("recipient_id")).sort(), ["client", "dietitian"]);
+    await request(api).patch("/privacy/preferences").set(bearer("client"))
+      .send({ share_support_chat: false }).expect(200);
+    denied(await history("dietitian"));
+    denied(await request(api).get(chat + "/escalation/audit").set(bearer("dietitian")));
+    assert.equal((await request(api).get("/support-chat-escalations").set(bearer("dietitian")).expect(200))
+      .body.data.escalations.length, 0);
   });
 
   it("returns Support Chat receipts only for the sender after the other side reads the message", async () => {
