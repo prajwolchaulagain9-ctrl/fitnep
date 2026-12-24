@@ -358,10 +358,14 @@ class _DashboardStatsState extends ConsumerState<_DashboardStats> {
                   : '$scheduledToday still scheduled',
               onTap: () => context.go(AppRoutes.dietitianConsultations),
             ),
-            const StatTile.comingSoon(
-              key: Key('dietitian_home_messages_tile'),
+            figure(
+              key: const Key('dietitian_home_messages_tile'),
               icon: Icons.chat_bubble_outline_rounded,
-              label: 'New messages',
+              label: 'Staff Support History',
+              value: null,
+              loading: false,
+              caption: 'Client conversation history',
+              onTap: () => context.push(AppRoutes.dietitianStaffSupport),
             ),
           ],
         ),

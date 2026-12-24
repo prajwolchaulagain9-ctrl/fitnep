@@ -86,6 +86,13 @@ service cloud.firestore {
     match /client_profiles/{clientId} {
       allow read, write: if false;
     }
+    // Support Chat conversations and messages are immutable once sent.
+    // Clients, staff, and dietitians cannot directly read or write these
+    // documents through the Flutter SDK. All access goes through the
+    // authenticated REST API (Cloud Functions), which enforces append-only
+    // message semantics: corrections are sent as new messages, and deletion
+    // preserves the server sequence. The Admin SDK bypasses these rules
+    // after the HTTPS layer verifies identity and authorization.
     match /conversations/{id} {
       allow read, write: if false;
     }
@@ -124,6 +131,9 @@ service cloud.firestore {
     match /client_water_intake/{document=**} {
       allow read, write: if false;
     }
+    // Support Chat messages are immutable once sent. Direct client SDK
+    // access is denied; all reads and writes go through the authenticated
+    // REST API which enforces append-only semantics.
     match /messages/{document=**} {
       allow read, write: if false;
     }

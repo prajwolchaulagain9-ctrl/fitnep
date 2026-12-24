@@ -2,9 +2,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../model/support_chat/staff_chat_summary.dart';
 import '../../model/support_chat/support_chat_attachment_draft.dart';
+import '../../model/support_chat/support_chat_escalation_audit.dart';
 import '../../model/support_chat/support_chat_message.dart';
+import '../../model/support_chat/staff_chat_summary.dart';
 import '../../repo/support_chat/support_chat_repository.dart';
 
 typedef SupportChatTarget = ({String clientId, String viewerId});
@@ -18,6 +19,11 @@ typedef SupportChatThread = ({
   bool canSend,
   bool loadingOlder,
   Object? olderError,
+
+  /// Escalation and resolution events for this conversation, in chronological
+  /// order. Historical events are preserved even when the current status
+  /// changes.
+  List<SupportChatEscalationAudit> systemEvents,
 });
 
 final supportChatControllerProvider = AsyncNotifierProvider.autoDispose
@@ -103,6 +109,21 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
       ];
       before = older.nextBefore;
     }
+
+    // Load escalation audit history for this conversation. Audit records are
+    // immutable and are never overwritten, so a single fetch is sufficient.
+    // If the audit endpoint is unavailable, continue displaying messages
+    // without the escalation history rather than failing the whole load.
+    List<SupportChatEscalationAudit> auditRecords = const [];
+    try {
+      auditRecords = await repository.escalationAudit(
+        _target.clientId,
+        viewerId: _target.viewerId,
+      );
+    } catch (_) {
+      // Audit history unavailable; messages still display.
+    }
+
     return (
       messages: messages,
       nextBefore: before,
@@ -110,6 +131,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
       canSend: canSend,
       loadingOlder: false,
       olderError: null,
+      systemEvents: auditRecords,
     );
   }
 
@@ -176,6 +198,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
         ...?page?.messages.where((message) => seen.add(message.id)),
         ...latest.messages,
       ],
+      systemEvents: latest.systemEvents,
       nextBefore: page == null ? cursor : page.nextBefore,
       visibilityRevision: latest.visibilityRevision,
       canSend: latest.canSend,
@@ -241,45 +264,6 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
     }
   }
 
-  Future<void> deleteMessage(
-    String messageId, {
-    required bool forEveryone,
-  }) async {
-    try {
-      await _repository.deleteMessage(
-        _target.clientId,
-        viewerId: _target.viewerId,
-        messageId: messageId,
-        forEveryone: forEveryone,
-      );
-    } catch (error, stack) {
-      reportSendFailure(error, stack);
-      rethrow;
-    }
-    if (!ref.mounted) return;
-    final current = state.asData?.value;
-    if (current == null) return;
-    _shownThread++;
-    state = AsyncData(
-      _with(
-        current,
-        messages: [
-          for (final message in current.messages)
-            if (message.id != messageId)
-              message.replyTo?.messageId == messageId
-                  ? message.withoutQuote()
-                  : message,
-        ],
-        loadingOlder: false,
-      ),
-    );
-    try {
-      await refresh();
-    } catch (_) {
-      // The deletion was confirmed and the local thread already reflects it.
-    }
-  }
-
   Future<Uint8List> downloadAttachment(
     String id,
     SupportChatAttachment attachment,
@@ -338,10 +322,12 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
   static SupportChatThread _with(
     SupportChatThread thread, {
     List<SupportChatMessage>? messages,
+    List<SupportChatEscalationAudit>? systemEvents,
     bool? canSend,
     bool? loadingOlder,
   }) => (
     messages: messages ?? thread.messages,
+    systemEvents: systemEvents ?? thread.systemEvents,
     nextBefore: thread.nextBefore,
     visibilityRevision: thread.visibilityRevision,
     canSend: canSend ?? thread.canSend,
