@@ -89,6 +89,8 @@ const endpoints: [string, RegExp, Permission][] = [
   ["PATCH", /^\/clients\/([^/]+)\/diet-plans\/([^/]+)$/, "view_own_diet_plans"],
   ["GET", /^\/clients\/([^/]+)\/records\/[^/]+(?:\/([^/]+)(?:\/photo)?)?$/, "view_client_records"],
   ["GET", /^\/clients\/([^/]+)\/records\/meal-photos\/([^/]+)\/review$/, "view_client_records"],
+  ["PUT", /^\/clients\/([^/]+)\/records\/meal-photos\/([^/]+)\/review$/, "view_staff_dashboard"],
+  ["GET", /^\/clients\/([^/]+)\/meal-photo-feedback$/, "view_own_client_records"],
   ["GET", /^\/admin\/client-assignments\/dietitian-counts$/, "manage_client_assignments"],
   ["GET", /^\/admin\/client-assignments\/([^/]+)\/eligibility$/, "manage_client_assignments"],
   ["PUT", /^\/admin\/client-assignments\/([^/]+)$/, "manage_client_assignments"],

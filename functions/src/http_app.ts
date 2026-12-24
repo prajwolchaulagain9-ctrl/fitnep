@@ -658,6 +658,22 @@ export function createNotificationApp(
     );
     response.json({ data: { review } });
   }));
+  app.put("/clients/:clientId/records/meal-photos/:recordId/review", asyncRoute(async (request, response) => {
+    const clientId = parseRecordId(request.params.clientId);
+    const photoId = parseRecordId(request.params.recordId);
+    response.locals.healthAuditTarget = healthAuditTarget({ clientId, category: "meal-photo-reviews", recordId: photoId });
+    const review = await privateRecords().submitMealPhotoReview(
+      currentUser(response), clientId, photoId, request.body, response.locals.correlationId,
+    );
+    response.json({ data: { review } });
+  }));
+  app.get("/clients/:clientId/meal-photo-feedback", asyncRoute(async (request, response) => {
+    const clientId = parseRecordId(request.params.clientId);
+    const reviews = await privateRecords().listOwnMealPhotoFeedback(
+      currentUser(response), clientId, request.query, response.locals.correlationId,
+    );
+    response.json({ data: { reviews } });
+  }));
   app.get(`${recordPath}/:recordId/photo`, asyncRoute(async (request, response) => {
     const target = recordTarget(request, response);
     const photo = await privateRecords().readPhoto(

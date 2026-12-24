@@ -116,6 +116,74 @@ class MealPhotoRepository {
     return (reviews: reviews, clients: clients, nextCursor: cursor as String?);
   }, action: 'load the meal photo review queue');
 
+  Future<MealPhotoReview> review(
+    String clientId,
+    String photoId, {
+    required String viewerId,
+  }) => _request(() async {
+    final response = await _dio.get<Object?>(
+      '${_photoPath(clientId, photoId)}/review',
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+    return _review(response.data, clientId, photoId);
+  }, action: 'load meal photo feedback');
+
+  Future<MealPhotoReview> submitReview(
+    String clientId,
+    String photoId, {
+    required String viewerId,
+    required MealPhotoRating rating,
+    required String comment,
+  }) => _request(() async {
+    final response = await _dio.put<Object?>(
+      '${_photoPath(clientId, photoId)}/review',
+      data: {'rating': rating.value, 'comment': comment},
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+    final review = _review(response.data, clientId, photoId);
+    if (review.feedback == null ||
+        review.status != MealPhotoReviewStatus.reviewed) {
+      throw const FormatException('Meal photo feedback was not confirmed.');
+    }
+    return review;
+  }, action: 'send meal photo feedback');
+
+  Future<List<MealPhotoReview>> ownFeedback(
+    String clientId, {
+    String? photoId,
+    String? date,
+  }) => _request(() async {
+    final response = await _dio.get<Object?>(
+      'clients/${Uri.encodeComponent(clientId)}/meal-photo-feedback',
+      queryParameters: {'photo_id': ?photoId, 'date': ?date},
+      options: Options(extra: {ApiClient.expectedAccountUid: clientId}),
+    );
+    final data = _data(response.data)['reviews'];
+    if (data is! List) {
+      throw const FormatException('Invalid meal photo feedback.');
+    }
+    final reviews = data.map(MealPhotoReview.fromJson).toList();
+    if (reviews.any(
+      (item) =>
+          item.clientId != clientId ||
+          item.feedback == null ||
+          item.status != MealPhotoReviewStatus.reviewed ||
+          (photoId != null && item.photoId != photoId) ||
+          (date != null && item.meal?.scheduledDate != date),
+    )) {
+      throw const FormatException('Unexpected meal photo feedback.');
+    }
+    return reviews;
+  }, action: 'load meal photo feedback');
+
+  MealPhotoReview _review(Object? payload, String clientId, String photoId) {
+    final review = MealPhotoReview.fromJson(_data(payload)['review']);
+    if (review.clientId != clientId || review.photoId != photoId) {
+      throw const FormatException('Unexpected meal photo review.');
+    }
+    return review;
+  }
+
   Future<MealPhoto> get(String clientId, String recordId, {String? viewerId}) =>
       _request(() async {
         final response = await _dio.get<Object?>(

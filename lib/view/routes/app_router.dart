@@ -562,6 +562,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 clientId: state.pathParameters['id']!,
                 viewerId: ref.read(routeSessionProvider).requireValue!.uid,
                 photoId: state.pathParameters['photoId']!,
+                fromSupportChat:
+                    state.uri.queryParameters[AppRoutes.fromSupportChatQuery] ==
+                    '1',
               ),
             ),
           ),

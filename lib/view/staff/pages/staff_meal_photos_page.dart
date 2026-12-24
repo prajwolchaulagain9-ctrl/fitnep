@@ -293,18 +293,21 @@ class _StaffClientMealPhotosPageState
   Widget build(BuildContext context) {
     final provider = mealPhotoHistoryControllerProvider(_target);
     final name = widget.clientName?.trim() ?? '';
+    Future<void> refresh() =>
+        ref.refresh(provider.future).then<void>((_) {}, onError: (Object _) {});
     return Scaffold(
       appBar: FitAppBar(
         title: 'Meal photos',
         actions: [
           IconButton(
             tooltip: 'Refresh',
-            onPressed: () => ref.invalidate(provider),
+            onPressed: ref.watch(provider).isLoading ? null : refresh,
             icon: const Icon(Icons.refresh_rounded),
           ),
         ],
       ),
       body: FitPageScroll(
+        onRefresh: refresh,
         children: [
           if (name.isNotEmpty) ...[
             SectionHeader(title: name),
@@ -312,10 +315,13 @@ class _StaffClientMealPhotosPageState
           ],
           MealPhotoHistorySection(
             target: _target,
-            onOpenPhoto: (photoId) => context.pushNamed(
-              AppRoutes.assignedClientMealPhotoPreviewName,
-              pathParameters: {'id': widget.clientId, 'photoId': photoId},
-            ),
+            onOpenPhoto: (photoId) async {
+              await context.pushNamed<void>(
+                AppRoutes.assignedClientMealPhotoPreviewName,
+                pathParameters: {'id': widget.clientId, 'photoId': photoId},
+              );
+              if (mounted) await refresh();
+            },
           ),
         ],
       ),

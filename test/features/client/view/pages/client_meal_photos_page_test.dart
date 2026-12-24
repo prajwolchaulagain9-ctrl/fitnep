@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:fitnep/model/client/client_meals.dart';
 import 'package:fitnep/model/client/meal_photo.dart';
 import 'package:fitnep/model/client/meal_photo_review.dart';
 import 'package:fitnep/model/shared/nepal_time.dart';
@@ -341,6 +342,117 @@ void main() {
     },
   );
 
+  testWidgets(
+    'staff can retry feedback and the filtered queue refreshes on return',
+    (tester) async {
+      final repository = _Photos()..failFeedbackOnce = true;
+      await _open(
+        tester,
+        repository,
+        ThemeMode.dark,
+        path: AppRoutes.staffMealPhotos,
+        role: FitNepRole.staff,
+        viewerId: 'staff-1',
+      );
+      await _tap(tester, find.widgetWithText(ChoiceChip, 'Pending'));
+      await tester.scrollUntilVisible(find.text('View photo'), 160);
+      await _tap(tester, find.text('View photo'));
+      final previewScroll = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.text('On track'),
+        160,
+        scrollable: previewScroll,
+      );
+      await _tap(tester, find.text('On track'));
+      await tester.scrollUntilVisible(
+        find.byType(TextField),
+        160,
+        scrollable: previewScroll,
+      );
+      await tester.enterText(find.byType(TextField), 'Nice variety.');
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Refresh photo and feedback'));
+      expect(find.text('Nice variety.'), findsOneWidget);
+      final send = find.widgetWithText(FilledButton, 'Send feedback');
+      await tester.scrollUntilVisible(send, 160, scrollable: previewScroll);
+      await _tap(tester, send);
+      expect(find.text('Nice variety.'), findsOneWidget);
+      expect(find.text('Feedback confirmation timed out.'), findsOneWidget);
+      await _tap(tester, send);
+      expect(repository.submissions, [
+        (MealPhotoRating.onTrack, 'Nice variety.'),
+        (MealPhotoRating.onTrack, 'Nice variety.'),
+      ]);
+      expect(find.text('Send feedback'), findsNothing);
+      await _tap(tester, find.byTooltip('Back'));
+      expect(find.text('No matching meal photos'), findsOneWidget);
+      final reviewed = find.widgetWithText(ChoiceChip, 'Reviewed');
+      await tester.scrollUntilVisible(reviewed, -160);
+      await _tap(tester, reviewed);
+      await tester.scrollUntilVisible(find.text('Asha'), 160);
+      expect(find.text('Asha'), findsOneWidget);
+      final previousRequests = repository.reviewRequests.length;
+      await _tap(tester, find.byTooltip('Refresh review queue'));
+      expect(repository.reviewRequests.length, previousRequests + 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'refresh shows newly published feedback beside its meal and on the photo',
+    (tester) async {
+      final repository = _Photos();
+      await _open(
+        tester,
+        repository,
+        ThemeMode.light,
+        schedule: (
+          date: '2026-12-10',
+          today: '2026-12-10',
+          period: null,
+          planDay: 1,
+          startUnavailable: false,
+          planNotStarted: false,
+          day: (
+            planId: 'plan-1',
+            version: 2,
+            date: '2026-12-10',
+            meals: [
+              (
+                key: 'meal-1',
+                reminderKey: null,
+                name: 'Breakfast',
+                time: null,
+                foods: [],
+              ),
+            ],
+            statuses: {},
+            records: {},
+          ),
+        ),
+      );
+      expect(find.text('Meal photo feedback'), findsNothing);
+      await repository.submitReview(
+        _uid,
+        'photo-1',
+        viewerId: 'staff-1',
+        rating: MealPhotoRating.needsImprovement,
+        comment: 'Add more variety.',
+      );
+      await _tap(tester, find.byTooltip('Refresh meals and feedback'));
+      await tester.scrollUntilVisible(find.text('Add more variety.'), 160);
+      expect(find.text('Needs improvement'), findsOneWidget);
+      expect(find.text('Staff reviewer'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('View reviewed photo'), 160);
+      await _tap(tester, find.text('View reviewed photo'));
+      expect(repository.previewRequests.last, (_uid, 'photo-1', _uid));
+      await _tap(tester, find.byTooltip('Refresh photo and feedback'));
+      expect(repository.ownerFeedbackRequests.last, (null, 'photo-1'));
+      await tester.scrollUntilVisible(find.text('Add more variety.'), 160);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final role in [FitNepRole.dietitian, FitNepRole.admin]) {
     testWidgets(
       "Given the ${role.name} role, when it tries to open staff photo or chat pages, then it cannot open them",
@@ -395,6 +507,7 @@ Future<void> _open(
   String path = AppRoutes.clientMeals,
   FitNepRole role = FitNepRole.client,
   String viewerId = _uid,
+  ClientMealSchedule? schedule,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(320, 660);
@@ -421,15 +534,17 @@ Future<void> _open(
         (ref, uid) async => ClientOnboardingStatus.completed,
       ),
       clientDailyMealsProvider.overrideWith(
-        (ref, uid) async => (
-          date: null,
-          today: null,
-          period: null,
-          planDay: null,
-          startUnavailable: false,
-          planNotStarted: false,
-          day: null,
-        ),
+        (ref, uid) async =>
+            schedule ??
+            (
+              date: null,
+              today: null,
+              period: null,
+              planDay: null,
+              startUnavailable: false,
+              planNotStarted: false,
+              day: null,
+            ),
       ),
       mealPhotoRepositoryProvider.overrideWithValue(repository),
       authorizationRepositoryProvider.overrideWithValue(_Records()),
@@ -483,6 +598,10 @@ class _Photos extends Fake implements MealPhotoRepository {
   final reviewRequests =
       <(String, String?, String?, MealPhotoReviewStatus?, String?)>[];
   final detailRequests = <(String, String, String?)>[];
+  final ownerFeedbackRequests = <(String?, String?)>[];
+  final submissions = <(MealPhotoRating, String)>[];
+  MealPhotoReview? savedReview;
+  bool failFeedbackOnce = false;
   bool failNextPage = false;
   bool failPreview = false;
   bool sharingEnabled = true;
@@ -550,13 +669,14 @@ class _Photos extends Fake implements MealPhotoRepository {
   }) async {
     reviewRequests.add((viewerId, clientId, uploadDate, status, after));
     final photos = [
-      MealPhotoReview(
-        clientId: _uid,
-        photoId: 'photo-1',
-        recordedAt: DateTime.utc(2026, 12, 10),
-        meal: _scheduledPhoto.meal,
-        status: MealPhotoReviewStatus.pending,
-      ),
+      savedReview ??
+          MealPhotoReview(
+            clientId: _uid,
+            photoId: 'photo-1',
+            recordedAt: _scheduledPhoto.recordedAt,
+            meal: _scheduledPhoto.meal,
+            status: MealPhotoReviewStatus.pending,
+          ),
       MealPhotoReview(
         clientId: 'client-2',
         photoId: 'photo-2',
@@ -584,6 +704,75 @@ class _Photos extends Fake implements MealPhotoRepository {
           : const <String, String>{},
       nextCursor: null,
     );
+  }
+
+  @override
+  Future<MealPhotoReview> review(
+    String clientId,
+    String photoId, {
+    required String viewerId,
+  }) async {
+    _checkAccess(clientId, viewerId);
+    if (photoId == savedReview?.photoId) return savedReview!;
+    return MealPhotoReview(
+      clientId: clientId,
+      photoId: photoId,
+      recordedAt: _scheduledPhoto.recordedAt,
+      meal: _scheduledPhoto.meal,
+      status: photoId == 'photo-2'
+          ? MealPhotoReviewStatus.reviewed
+          : MealPhotoReviewStatus.pending,
+    );
+  }
+
+  @override
+  Future<MealPhotoReview> submitReview(
+    String clientId,
+    String photoId, {
+    required String viewerId,
+    required MealPhotoRating rating,
+    required String comment,
+  }) async {
+    _checkAccess(clientId, viewerId);
+    submissions.add((rating, comment));
+    final review = savedReview ??= MealPhotoReview(
+      clientId: clientId,
+      photoId: photoId,
+      recordedAt: _scheduledPhoto.recordedAt,
+      meal: _scheduledPhoto.meal,
+      status: MealPhotoReviewStatus.reviewed,
+      feedback: MealPhotoFeedback(
+        rating: rating,
+        comment: comment,
+        authorName: 'Staff reviewer',
+        reviewedAt: DateTime.utc(2026, 12, 11),
+      ),
+    );
+    if (failFeedbackOnce) {
+      failFeedbackOnce = false;
+      throw const MealPhotoFailure(
+        MealPhotoFailureKind.connection,
+        'Feedback confirmation timed out.',
+      );
+    }
+    return review;
+  }
+
+  @override
+  Future<List<MealPhotoReview>> ownFeedback(
+    String clientId, {
+    String? photoId,
+    String? date,
+  }) async {
+    ownerFeedbackRequests.add((date, photoId));
+    final review = savedReview;
+    return [
+      if (review != null &&
+          review.clientId == clientId &&
+          (photoId == null || review.photoId == photoId) &&
+          (date == null || review.meal?.scheduledDate == date))
+        review,
+    ];
   }
 
   @override

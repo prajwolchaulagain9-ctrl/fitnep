@@ -92,6 +92,7 @@ abstract final class AppRoutes {
   static const clientHome = '/client/home';
   static const clientMeals = '/client/meals';
   static const clientMealPhotos = '$clientMeals/photos';
+  static const fromSupportChatQuery = 'fromChat';
   static String clientMealPhotoPreview(String photoId) =>
       '$clientMealPhotos/${Uri.encodeComponent(photoId)}';
   static const clientNotifications = '/client/notifications';

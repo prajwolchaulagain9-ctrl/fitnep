@@ -9,6 +9,7 @@ import { recordSharingChoices } from "./private_records";
 export const healthSharingChoices = {
   ...recordSharingChoices,
   "meal-photo-reviews": recordSharingChoices["meal-photos"],
+  "meal-photo-feedback": recordSharingChoices["meal-photos"],
   "meal-adherence": "shareMealAdherence",
   "meal-adherence-summary": "shareMealAdherence",
   "diet-plans": "shareNutritionRecords",

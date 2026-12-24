@@ -1730,6 +1730,73 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual(updated, { reviews: [], clients: [], next_cursor: null });
   });
 
+  it("publishes staff meal photo feedback once and keeps it linked to the owner's scheduled meal", async () => {
+    const photoId = "feedback-photo";
+    const record = `/clients/client/records/meal-photos/${photoId}/review`;
+    const feedback = "/clients/client/meal-photo-feedback";
+    const assign = (staff: string[]) => request(api).put("/admin/clients/client/assignment")
+      .set(bearer("ceo")).send({ dietitian_id: "dietitian", staff_ids: staff }).expect(200);
+    const sharing = (enabled: boolean) => request(api).patch("/privacy/preferences")
+      .set(bearer("client")).send({ share_meal_photos: enabled }).expect(200);
+    const comment = "Nice variety at lunch.";
+    const draft = { rating: "on_track", comment };
+    const send = (uid: string, body: unknown = draft) => request(api).put(record).set(bearer(uid)).send(body as object);
+    const meal = { plan_id: "original-plan", plan_version: 2, scheduled_date: "2026-12-22", meal_key: "slot-lunch" };
+    await assign(["staff"]);
+    await sharing(true);
+    await db.doc(`client_records/client/meal-photos/${photoId}`).set({
+      recorded_at: Timestamp.fromMillis(Date.parse("2026-12-22T18:20:00Z")),
+      details: { content_type: "image/png", ...meal },
+    });
+    for (const uid of ["client", "other", "dietitian", "ceo"]) denied(await send(uid));
+    for (const uid of ["staff", "other", "dietitian", "ceo"]) {
+      denied(await request(api).get(feedback).set(bearer(uid)).query({ photo_id: photoId }));
+    }
+    await send("staff", { ...draft, author_name: "Someone else" }).expect(400);
+    const before = (await request(api).get(record).set(bearer("staff")).expect(200)).body.data.review;
+    assert.equal(before.status, "pending");
+    const [first, retry] = await Promise.all([send("staff").expect(200), send("staff").expect(200)]);
+    const result = first.body.data.review;
+    assert.deepEqual(retry.body.data.review, result);
+    assert.equal(result.status, "reviewed");
+    assert.deepEqual(result.meal, meal);
+    assert.equal(result.feedback.comment, comment);
+    assert.equal(result.feedback.rating, "on_track");
+    assert(result.feedback.author_name);
+    assert(result.feedback.reviewed_at);
+    assert(!Object.hasOwn(result.feedback, "author_id"));
+    await send("staff", { ...draft, comment: "Different feedback." }).expect(409);
+
+    const only = (await request(api).get(feedback).set(bearer("client")).query({ photo_id: photoId })
+      .expect("Cache-Control", "no-store").expect(200)).body.data.reviews;
+    assert.deepEqual(only, [result]);
+    const onDay = (await request(api).get(feedback).set(bearer("client")).query({ date: meal.scheduled_date })
+      .expect(200)).body.data.reviews;
+    assert.deepEqual(onDay, [result]);
+    const anotherDay = (await request(api).get(feedback).set(bearer("client")).query({ date: "2026-12-23" })
+      .expect(200)).body.data.reviews;
+    assert.deepEqual(anotherDay, []);
+
+    const notifications = (await request(api).get("/notifications").set(bearer("client")).expect(200))
+      .body.data.notifications;
+    const notices = notifications.filter((notice: { type: string }) => notice.type === "meal_photo_feedback");
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0].reference_id, photoId);
+    assert(!JSON.stringify(notices).includes(comment));
+    const audits = await db.collection("audit_events").where("action", "==", "meal_photo.reviewed").get();
+    assert.equal(audits.size, 1);
+    assert(!JSON.stringify(audits.docs[0]!.data()).includes(comment));
+    await sharing(false);
+    denied(await send("staff"));
+    denied(await request(api).get(record).set(bearer("staff")));
+    await sharing(true);
+    await assign([]);
+    denied(await send("staff"));
+    const retained = (await request(api).get(feedback).set(bearer("client")).query({ photo_id: photoId })
+      .expect(200)).body.data.reviews;
+    assert.deepEqual(retained, [result]);
+  });
+
   it("pages meal photos without gaps and refuses everyone else on every photo URL form", async () => {
     await extraStaff("never-assigned");
     await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))

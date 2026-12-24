@@ -80,6 +80,7 @@ class NotificationTile extends StatelessWidget {
     NotificationType.weightReminder => Icons.monitor_weight_outlined,
     NotificationType.message => Icons.chat_bubble_outline_rounded,
     NotificationType.supportChatEscalation => Icons.medical_services_outlined,
+    NotificationType.mealPhotoFeedback => Icons.photo_outlined,
     NotificationType.task => Icons.task_alt_rounded,
     NotificationType.payment => Icons.payments_outlined,
     NotificationType.assignment => Icons.person_pin_outlined,
@@ -93,6 +94,7 @@ class NotificationTile extends StatelessWidget {
     NotificationType.dietPlan ||
     NotificationType.mealReminder => FitTone.success,
     NotificationType.supportChatEscalation ||
+    NotificationType.mealPhotoFeedback ||
     NotificationType.message ||
     NotificationType.consultation => FitTone.info,
     NotificationType.payment => FitTone.warning,

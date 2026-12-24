@@ -12,6 +12,7 @@ export const auditActions = [
   "payment.verified", "payment.rejected", "payment.adjusted",
   "client.assigned", "client.reassigned", "intake.submitted", "intake.revised",
   "intake.reviewed", "intake.information_requested",
+  "meal_photo.reviewed",
   "plan.created", "plan.submitted", "plan.returned", "plan.approved",
   "plan.published", "plan.revised", "plan.restored", "plan.conflict_acknowledged",
   "plan.allergy_acknowledged", "plan.food_conflict_acknowledged",
