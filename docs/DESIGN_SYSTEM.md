@@ -18,8 +18,8 @@ the component to use.
 
 ## Theme and tokens
 
-**Colours.** "Linen & Olive" in light mode, "Charcoal & Soft Sage" in dark mode. A
-screen reads `Theme.of(context).colorScheme`. It never uses `AppColors`,
+**Colours.** "Linen & Olive" in light mode, "Neutral Charcoal & Soft Sage" in dark
+mode. A screen reads `Theme.of(context).colorScheme`. It never uses `AppColors`,
 `Colors.x` or `Color(0x…)`. A status uses a `FitTone`:
 
 | Tone | Use for |
@@ -36,6 +36,22 @@ Which status has which tone is decided in one place,
 `lib/view/shared/status_badges.dart`. Never choose a status colour in a
 screen, and always show the label as well as the colour. Text must reach a
 contrast of 4.5:1 in both modes.
+
+Dark mode surfaces, from back to front:
+
+| Surface | Value | Use for |
+| --- | --- | --- |
+| Background | `#141615` | Pages, app bars |
+| Card | `#1E2120` | Cards, dialogs, sheets, the bottom bar |
+| Featured | `#262B29` | Header panels, panels in a card, fields, menus |
+| Raised | `#2F3533` | Snack bars, chips, tracks; also card borders and dividers |
+
+- Field and button outlines are `#7C8682`; the card border is too faint for them.
+- Chosen chips and periods are sage green in dark mode. Purple is for diet plans
+  and other `review` content.
+- Light and dark values are separate. `light_theme_lock_test.dart` fails when a
+  dark mode change alters light mode; `dark_theme_test.dart` holds the dark
+  palette.
 
 **Text.** Inter, from `Theme.of(context).textTheme`. Never set `fontSize`.
 
@@ -167,9 +183,9 @@ Error text comes from `friendlyErrorMessage(error, action: '…')`, never from
   is the shared `WorkspaceTabBar`.
 - The bar (`FitTabBar`) is a floating capsule: the card surface, fully rounded,
   a soft shadow, 60 px high, at most `AppLayout.tabBarWidth` wide.
-- The selected tab is a brand-green pill with a white icon and label, in light
-  and dark mode (`AppTheme.selectedTabFill` and `selectedTabForeground`). Every
-  other tab shows only its muted icon; screen readers still get its full name.
+- The selected tab is a brand-green pill with a white icon and label in light
+  mode, and deep sage with sage content in dark mode (`AppTheme.selectedTab`).
+  Every other tab shows only its muted icon; screen readers still get its full name.
 - On a change the new tab expands and its label fades and slides in, while the
   previous tab contracts: 320 ms, `Curves.easeInOutCubic`, selected icon 1.07×,
   immediate with reduced motion. The tabs always share the capsule's width, so

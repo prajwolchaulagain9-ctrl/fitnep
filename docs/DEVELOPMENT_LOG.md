@@ -2,6 +2,20 @@
 
 Newest entries first.
 
+## 2026-12-25 — Dark mode phase 1: shared palette
+
+- Dark mode uses the approved "Neutral Charcoal & Soft Sage" palette, set centrally
+  in `app_theme.dart` for all four roles. Blue, purple, amber, red and green keep
+  their meanings.
+- In dark mode, chosen chips and periods, the selected tab and follow-up buttons
+  are sage green; snack bars and `FitPanelTile` use raised charcoal surfaces.
+- The dark launch background is `#141615` on Android, iOS and the web.
+- Light mode is unchanged. Values that both modes shared are now separate, and
+  `light_theme_lock_test.dart` locks the light colours.
+- No screen was redesigned. Panels that use the card colour inside a card, such as
+  the nutrition summary, still blend in; that is phase 2.
+- Not tested on a phone.
+
 ## 2026-12-25 — "Your work" with an activity ring
 
 - "Your work" on the dietitian Home is now a compact card: a ring divided between
