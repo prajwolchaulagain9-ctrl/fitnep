@@ -1337,29 +1337,20 @@ void main() {
             ? AppTheme.dark.colorScheme
             : AppTheme.light.colorScheme;
         final bar = find.byType(ClientBottomNavigation);
-        final surface = tester.widget<DecoratedBox>(
-          find.descendant(of: bar, matching: find.byType(DecoratedBox)).first,
+        final capsule = tester.widget<DecoratedBox>(
+          find.descendant(of: bar, matching: find.byKey(fitTabBarCapsuleKey)),
         );
-        expect((surface.decoration as BoxDecoration).color, colors.surface);
+        expect(
+          (capsule.decoration as ShapeDecoration).color,
+          mode == ThemeMode.dark ? colors.surfaceContainerLow : colors.surface,
+        );
         final home = find.widgetWithText(TextButton, 'Home');
         final style = tester.widget<TextButton>(home).style!;
         final ink = style.foregroundColor!.resolve({})!;
-        final pill = tester.widget<DecoratedBox>(
-          find.byKey(fitTabIndicatorKey),
-        );
-        final fill = (pill.decoration as BoxDecoration).color!;
-        expect(
-          tester.getRect(find.byKey(fitTabIndicatorKey)).center.dx,
-          moreOrLessEquals(tester.getRect(home).center.dx),
-        );
-        expect(
-          ink,
-          mode == ThemeMode.dark ? const Color(0xFFC2D1C5) : colors.onPrimary,
-        );
-        expect(
-          fill,
-          mode == ThemeMode.dark ? const Color(0xFF2B332E) : colors.primary,
-        );
+        final fill = style.backgroundColor!.resolve({})!;
+        // White on the brand green in both modes.
+        expect(ink, const Color(0xFFF9FAF3));
+        expect(fill, const Color(0xFF52613B));
         final pressedFill = Color.alphaBlend(
           style.overlayColor!.resolve({WidgetState.pressed})!,
           fill,
@@ -1375,11 +1366,14 @@ void main() {
         for (final label in ['Pro', 'Store', 'Tools', 'Notifications']) {
           expect(find.text(label), findsNothing);
         }
-        expect(find.widgetWithText(TextButton, 'Support Chat'), findsOneWidget);
-        expect(find.widgetWithText(TextButton, 'Explore'), findsNothing);
+        expect(find.bySemanticsLabel('Support Chat'), findsOneWidget);
+        expect(find.bySemanticsLabel('Explore'), findsNothing);
         for (final tab in ClientTab.values.skip(1)) {
-          final finder = find.widgetWithText(TextButton, tab.label);
-          final button = tester.widget<TextButton>(finder);
+          expect(find.text(tab.label), findsNothing);
+          final finder = find.byKey(ValueKey('client_tab_${tab.name}'));
+          final button = tester.widget<TextButton>(
+            find.descendant(of: finder, matching: find.byType(TextButton)),
+          );
           expect(button.onPressed, isNotNull);
           expect(
             button.style!.foregroundColor!.resolve({}),
