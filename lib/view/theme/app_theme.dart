@@ -22,6 +22,13 @@ class AppColors {
   static const accent = Color(0xFF6C7F45);
   static const darkAccent = Color(0xFFA9BCAE);
 
+  /// Light mode chart segments: the success, info, warning and review colours,
+  /// brighter than their text versions. Dark mode uses the text versions.
+  static const chartSuccess = Color(0xFF3E8A5E);
+  static const chartInfo = Color(0xFF4B80B0);
+  static const chartWarning = Color(0xFFBF7D1A);
+  static const chartReview = Color(0xFF8468BE);
+
   // Match the existing light and dark launcher artwork.
   static const logoBackground = Color(0xFFE7EBD7);
   static const logoForeground = Color(0xFF3B4C2D);

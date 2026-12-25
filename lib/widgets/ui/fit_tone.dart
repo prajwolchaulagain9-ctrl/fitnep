@@ -51,6 +51,20 @@ enum FitTone { brand, success, warning, danger, info, review, neutral }
   };
 }
 
+/// The colour of a chart segment for [tone]. For large shapes only: text needs
+/// the foreground of [fitToneColors].
+Color fitToneChartColor(BuildContext context, FitTone tone) {
+  final text = fitToneColors(context, tone).foreground;
+  if (Theme.of(context).brightness == Brightness.dark) return text;
+  return switch (tone) {
+    FitTone.success => AppColors.chartSuccess,
+    FitTone.info => AppColors.chartInfo,
+    FitTone.warning => AppColors.chartWarning,
+    FitTone.review => AppColors.chartReview,
+    _ => text,
+  };
+}
+
 /// The sage and charcoal gradients used by hero panels.
 LinearGradient fitHeroGradient(
   BuildContext context, {

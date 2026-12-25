@@ -49,18 +49,22 @@ class FitCardStrip extends StatelessWidget {
 /// Dashboard tiles in two equal columns, or in one column when large text
 /// would squeeze them. Tiles in the same row are equally tall.
 class FitTileGrid extends StatelessWidget {
-  const FitTileGrid({required this.children, super.key});
+  const FitTileGrid({
+    required this.children,
+    this.twoColumnWidth = 280,
+    super.key,
+  });
 
   final List<Widget> children;
 
   /// The width two columns need at normal text size.
-  static const double _twoColumnWidth = 280;
+  final double twoColumnWidth;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final growth = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
-      if (constraints.maxWidth < _twoColumnWidth * growth) {
+      if (constraints.maxWidth < twoColumnWidth * growth) {
         return FitCardColumn(children: children);
       }
       return FitCardColumn(
