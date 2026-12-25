@@ -343,9 +343,11 @@ class _FitTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final active = AppTheme.selectedTab(theme.brightness);
     final ink = Color.lerp(
-      Theme.of(context).colorScheme.onSurfaceVariant,
-      AppTheme.selectedTabForeground,
+      theme.colorScheme.onSurfaceVariant,
+      active.foreground,
       expansion,
     )!;
     // Centred on its own, then together with the label.
@@ -361,9 +363,7 @@ class _FitTab extends StatelessWidget {
       child: TextButton(
         onPressed: onPressed,
         style: TextButton.styleFrom(
-          backgroundColor: AppTheme.selectedTabFill.withValues(
-            alpha: expansion,
-          ),
+          backgroundColor: active.fill.withValues(alpha: expansion),
           foregroundColor: ink,
           // The bar animates the colours itself, in step with the width.
           animationDuration: Duration.zero,
@@ -434,22 +434,15 @@ class _FitTab extends StatelessWidget {
     if (item.badgeCount <= 0) return icon;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final active = AppTheme.selectedTab(theme.brightness);
     // Badges grow to the right. On the selected tab the label is there, so a
     // longer count moves back over the icon instead.
     final leftToRight = Directionality.of(context) == TextDirection.ltr;
     final growth = leftToRight ? _countGrowth(theme.textTheme.labelSmall) : 0;
     final badge = Badge.count(
       offset: Offset((leftToRight ? 4 : -4) - growth * expansion, -4),
-      backgroundColor: Color.lerp(
-        colors.primary,
-        AppTheme.selectedTabBadge,
-        expansion,
-      ),
-      textColor: Color.lerp(
-        colors.onPrimary,
-        AppTheme.selectedTabBadgeText,
-        expansion,
-      ),
+      backgroundColor: Color.lerp(colors.primary, active.badge, expansion),
+      textColor: Color.lerp(colors.onPrimary, active.badgeText, expansion),
       key: fitTabBadgeKey(item.key),
       count: item.badgeCount,
       maxCount: 99,

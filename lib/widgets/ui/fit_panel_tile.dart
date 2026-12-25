@@ -29,7 +29,10 @@ class FitPanelTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Material(
-      color: theme.colorScheme.surfaceContainerHighest,
+      // Dark mode: the featured surface.
+      color: theme.brightness == Brightness.dark
+          ? theme.colorScheme.surfaceContainerHigh
+          : theme.colorScheme.surfaceContainerHighest,
       shape: _shape,
       child: ListTile(
         shape: _shape,

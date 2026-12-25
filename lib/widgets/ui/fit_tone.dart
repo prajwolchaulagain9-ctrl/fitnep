@@ -65,7 +65,8 @@ Color fitToneChartColor(BuildContext context, FitTone tone) {
   };
 }
 
-/// The sage and charcoal gradients used by hero panels.
+/// The background of hero panels: a sage gradient in light mode, the plain
+/// featured surface in dark mode.
 LinearGradient fitHeroGradient(
   BuildContext context, {
   Alignment begin = Alignment.topCenter,
@@ -74,7 +75,7 @@ LinearGradient fitHeroGradient(
   begin: begin,
   end: end,
   colors: Theme.of(context).brightness == Brightness.dark
-      ? const [AppColors.darkHeroGradientStart, AppColors.darkHeroGradientEnd]
+      ? const [AppColors.darkFeatured, AppColors.darkFeatured]
       : const [AppColors.heroGradientStart, AppColors.heroGradientEnd],
 );
 

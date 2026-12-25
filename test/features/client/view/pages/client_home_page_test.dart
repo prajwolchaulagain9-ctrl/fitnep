@@ -1348,9 +1348,10 @@ void main() {
         final style = tester.widget<TextButton>(home).style!;
         final ink = style.foregroundColor!.resolve({})!;
         final fill = style.backgroundColor!.resolve({})!;
-        // White on the brand green in both modes.
-        expect(ink, const Color(0xFFF9FAF3));
-        expect(fill, const Color(0xFF52613B));
+        // White on the brand green, or sage on deep sage in dark mode.
+        final dark = mode == ThemeMode.dark;
+        expect(ink, Color(dark ? 0xFF82D9AE : 0xFFF9FAF3));
+        expect(fill, Color(dark ? 0xFF263D32 : 0xFF52613B));
         final pressedFill = Color.alphaBlend(
           style.overlayColor!.resolve({WidgetState.pressed})!,
           fill,

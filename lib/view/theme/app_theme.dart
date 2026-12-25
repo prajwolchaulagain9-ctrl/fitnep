@@ -11,16 +11,25 @@ import 'app_tokens.dart';
 class AppColors {
   AppColors._();
 
-  // Linen & Olive (light) and Charcoal & Soft Sage (dark).
+  // Linen & Olive (light) and Neutral Charcoal & Soft Sage (dark). A value
+  // belongs to one mode only, so one mode can change without the other.
   static const primary = Color(0xFF52613B);
   static const onPrimary = Color(0xFFF9FAF3);
-  static const darkPrimary = Color(0xFFB1C5B5);
+  static const darkPrimary = Color(0xFF6FCF97);
   static const primaryContainer = Color(0xFFE9EDDC);
-  static const darkPrimaryContainer = Color(0xFF2B332E);
+  static const darkOnPrimary = Color(0xFF10261A);
+
+  /// The selected tab, chip or period in dark mode, and tinted brand surfaces.
+  static const darkSelectedFill = Color(0xFF263D32);
+  static const darkSelectedForeground = Color(0xFF82D9AE);
+
+  /// The light green on dark fills in light mode: the action of a snack bar and
+  /// the count on the selected tab.
+  static const inversePrimary = Color(0xFFB1C5B5);
 
   /// Accent for large graphics such as rings and charts.
   static const accent = Color(0xFF6C7F45);
-  static const darkAccent = Color(0xFFA9BCAE);
+  static const darkAccent = Color(0xFF6FCF97);
 
   /// Light mode chart segments: the success, info, warning and review colours,
   /// brighter than their text versions. Dark mode uses the text versions.
@@ -37,34 +46,46 @@ class AppColors {
 
   // Backgrounds and text
   static const background = Color(0xFFF5F5EC);
-  static const darkBackground = Color(0xFF181A19);
+  static const darkBackground = Color(0xFF141615);
   static const surface = Color(0xFFFBFAF5);
-  static const darkCard = Color(0xFF222423);
+  static const darkCard = Color(0xFF1E2120);
+
+  /// Headers, panels inside a card, fields and menus in dark mode.
+  static const darkFeatured = Color(0xFF262B29);
+
+  /// Field and button outlines in dark mode. [darkDivider] is too faint for a
+  /// control.
+  static const darkOutline = Color(0xFF7C8682);
   static const divider = Color(0xFFDADDCF);
-  static const darkDivider = Color(0xFF333735);
+  static const darkDivider = Color(0xFF2F3533);
   static const textPrimary = Color(0xFF242A20);
   static const textSecondary = Color(0xFF565F52);
-  static const darkTextPrimary = Color(0xFFE7EBE8);
-  static const darkTextSecondary = Color(0xFFAAB2AC);
+  static const darkTextPrimary = Color(0xFFE6EAE8);
+  static const darkTextSecondary = Color(0xFF9FA8A4);
 
-  /// Soft top-to-bottom wash used behind headers and hero sections.
+  /// Soft top-to-bottom wash used behind headers and hero sections. Dark mode
+  /// uses the plain [darkFeatured] surface.
   static const heroGradientStart = primaryContainer;
   static const heroGradientEnd = Color(0xFFF1F2E7);
-  static const darkHeroGradientStart = Color(0xFF262927);
-  static const darkHeroGradientEnd = Color(0xFF292C2A);
+
+  // Purple for diet plans and reviews, blue for information.
+  static const darkReview = Color(0xFFBBA9EC);
+  static const darkReviewContainer = Color(0xFF2B2540);
+  static const darkInfo = Color(0xFF8FBCE6);
+  static const darkInfoContainer = Color(0xFF1C2B39);
 
   static const success = Color(0xFF276744);
-  static const darkSuccess = Color(0xFFB0C7B7);
+  static const darkSuccess = Color(0xFF8ED3A8);
   static const statusActiveContainer = Color(0xFFE5F1E7);
-  static const darkStatusActiveContainer = Color(0xFF29332D);
+  static const darkStatusActiveContainer = Color(0xFF1F3228);
   static const warning = Color(0xFF80521F);
-  static const darkWarning = Color(0xFFE4B480);
+  static const darkWarning = Color(0xFFE6B566);
   static const statusPendingContainer = Color(0xFFF4E7D3);
-  static const darkStatusPendingContainer = Color(0xFF392E24);
+  static const darkStatusPendingContainer = Color(0xFF352A18);
   static const error = Color(0xFF8E303C);
-  static const darkError = Color(0xFFF2A6AE);
+  static const darkError = Color(0xFFF2A0A6);
   static const statusInactiveContainer = Color(0xFFF9E8E8);
-  static const darkStatusInactiveContainer = Color(0xFF3B252A);
+  static const darkStatusInactiveContainer = Color(0xFF3A2226);
 }
 
 /// The one FitNep theme, in light and dark mode, for every role and for both
@@ -74,14 +95,24 @@ abstract final class AppTheme {
   static ThemeData get light => _build(Brightness.light);
   static ThemeData get dark => _build(Brightness.dark);
 
-  /// The selected bottom tab is the brand green with white content in both
-  /// modes.
-  static const selectedTabFill = AppColors.primary;
-  static const selectedTabForeground = AppColors.onPrimary;
-
-  /// A count on the selected tab, readable on the green in both modes.
-  static const selectedTabBadge = AppColors.darkPrimary;
-  static const selectedTabBadgeText = AppColors.textPrimary;
+  /// The selected bottom tab: the brand green with white content in light mode,
+  /// deep sage with sage content in dark mode. The badge is a count on that
+  /// tab.
+  static ({Color fill, Color foreground, Color badge, Color badgeText})
+  selectedTab(Brightness brightness) => switch (brightness) {
+    Brightness.light => (
+      fill: AppColors.primary,
+      foreground: AppColors.onPrimary,
+      badge: AppColors.inversePrimary,
+      badgeText: AppColors.textPrimary,
+    ),
+    Brightness.dark => (
+      fill: AppColors.darkSelectedFill,
+      foreground: AppColors.darkSelectedForeground,
+      badge: AppColors.darkSelectedForeground,
+      badgeText: AppColors.darkOnPrimary,
+    ),
+  };
 
   static OutlineInputBorder fieldBorder(
     Color color, {
@@ -100,31 +131,29 @@ abstract final class AppTheme {
           brightness: brightness,
         ).copyWith(
           primary: isLight ? AppColors.primary : AppColors.darkPrimary,
-          onPrimary: isLight ? AppColors.onPrimary : const Color(0xFF202822),
+          onPrimary: isLight ? AppColors.onPrimary : AppColors.darkOnPrimary,
           primaryContainer: isLight
               ? AppColors.primaryContainer
-              : AppColors.darkPrimaryContainer,
+              : AppColors.darkSelectedFill,
           onPrimaryContainer: isLight
               ? AppColors.textPrimary
               : AppColors.darkTextPrimary,
-          secondary: isLight
-              ? const Color(0xFF674D9A)
-              : const Color(0xFFBAA6E8),
+          secondary: isLight ? const Color(0xFF674D9A) : AppColors.darkReview,
           onSecondary: isLight ? Colors.white : const Color(0xFF281F3B),
           secondaryContainer: isLight
               ? const Color(0xFFEEE8F5)
-              : const Color(0xFF30263D),
+              : AppColors.darkReviewContainer,
           onSecondaryContainer: isLight
               ? const Color(0xFF674D9A)
-              : const Color(0xFFBAA6E8),
-          tertiary: isLight ? const Color(0xFF365E7F) : const Color(0xFF9CBFE1),
+              : AppColors.darkReview,
+          tertiary: isLight ? const Color(0xFF365E7F) : AppColors.darkInfo,
           onTertiary: isLight ? Colors.white : const Color(0xFF14283B),
           tertiaryContainer: isLight
               ? const Color(0xFFE8F0F6)
-              : const Color(0xFF223241),
+              : AppColors.darkInfoContainer,
           onTertiaryContainer: isLight
               ? const Color(0xFF365E7F)
-              : const Color(0xFF9CBFE1),
+              : AppColors.darkInfo,
           surface: isLight ? AppColors.surface : AppColors.darkBackground,
           onSurface: isLight
               ? AppColors.textPrimary
@@ -134,28 +163,31 @@ abstract final class AppTheme {
               : AppColors.darkTextSecondary,
           surfaceContainerLowest: isLight
               ? const Color(0xFFFFFEF9)
-              : const Color(0xFF141615),
+              : AppColors.darkBackground,
           surfaceContainerLow: isLight
               ? AppColors.background
               : AppColors.darkCard,
           surfaceContainer: isLight
               ? const Color(0xFFF0F1E8)
-              : const Color(0xFF252826),
+              : AppColors.darkFeatured,
           surfaceContainerHigh: isLight
               ? const Color(0xFFEDF0E4)
-              : AppColors.darkHeroGradientStart,
+              : AppColors.darkFeatured,
           surfaceContainerHighest: isLight
               ? const Color(0xFFE8EDDF)
-              : const Color(0xFF2B302C),
-          outline: isLight ? const Color(0xFF7A8272) : const Color(0xFF797F7B),
+              : AppColors.darkDivider,
+          outline: isLight ? const Color(0xFF7A8272) : AppColors.darkOutline,
           outlineVariant: isLight ? AppColors.divider : AppColors.darkDivider,
+          // Snack bars: a raised charcoal surface in dark mode.
           inverseSurface: isLight
               ? const Color(0xFF30382A)
-              : AppColors.darkTextPrimary,
+              : AppColors.darkDivider,
           onInverseSurface: isLight
               ? const Color(0xFFF1F2E8)
-              : AppColors.darkBackground,
-          inversePrimary: isLight ? AppColors.darkPrimary : AppColors.primary,
+              : AppColors.darkTextPrimary,
+          inversePrimary: isLight
+              ? AppColors.inversePrimary
+              : AppColors.darkPrimary,
           surfaceTint: isLight ? AppColors.primary : AppColors.darkPrimary,
           error: isLight ? AppColors.error : AppColors.darkError,
           errorContainer: isLight
@@ -165,6 +197,13 @@ abstract final class AppTheme {
         );
     final background = isLight ? AppColors.background : scheme.surface;
     final cardSurface = isLight ? scheme.surface : scheme.surfaceContainerLow;
+    // Chosen chips and segments. Purple stays a category colour in dark mode.
+    final selectedFill = isLight
+        ? scheme.secondaryContainer
+        : AppColors.darkSelectedFill;
+    final selectedForeground = isLight
+        ? scheme.onSecondaryContainer
+        : AppColors.darkSelectedForeground;
     final fieldSurface = scheme.surfaceContainer;
     final focusedFieldSurface = isLight
         ? const Color(0xFFE8EDDF)
@@ -405,12 +444,26 @@ abstract final class AppTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: scheme.surfaceContainerHighest,
-        selectedColor: scheme.secondaryContainer,
+        selectedColor: selectedFill,
+        // Light mode keeps Material's own label and tick colours, which follow
+        // the secondary container.
+        checkmarkColor: isLight ? null : selectedForeground,
+        labelStyle: isLight
+            ? null
+            : textTheme.labelLarge?.copyWith(
+                color: WidgetStateColor.resolveWith(
+                  (states) => states.contains(WidgetState.disabled)
+                      ? scheme.onSurface
+                      : states.contains(WidgetState.selected)
+                      ? selectedForeground
+                      : scheme.onSurfaceVariant,
+                ),
+              ),
         // A chosen chip differs by more than its fill.
         side: WidgetStateBorderSide.resolveWith(
           (states) => BorderSide(
             color: states.contains(WidgetState.selected)
-                ? scheme.secondary
+                ? selectedForeground
                 : scheme.outlineVariant,
           ),
         ),
@@ -423,15 +476,14 @@ abstract final class AppTheme {
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
           backgroundColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.selected)
-                ? scheme.secondaryContainer
-                : null,
+            (states) =>
+                states.contains(WidgetState.selected) ? selectedFill : null,
           ),
           foregroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.disabled)
                 ? null
                 : states.contains(WidgetState.selected)
-                ? scheme.onSecondaryContainer
+                ? selectedForeground
                 : scheme.onSurface,
           ),
           side: WidgetStatePropertyAll(BorderSide(color: scheme.outline)),

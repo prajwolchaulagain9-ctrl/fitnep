@@ -201,11 +201,12 @@ void _expectSettledOn(
     );
     expect(icon.center.dy, moreOrLessEquals(rect.center.dy), reason: reason);
     if (tab == selected) {
-      expect(_pill(tester, finder), AppTheme.selectedTabFill, reason: reason);
+      final colors = _selectedColors(tester.element(finder));
+      expect(_pill(tester, finder), colors.fill, reason: reason);
       expect(_scale(tester, finder), moreOrLessEquals(fitTabSelectedIconScale));
       expect(tester.widget<Icon>(iconFinder).icon, tab.selectedIcon);
       final text = find.descendant(of: finder, matching: find.text(tab.label));
-      expect(tester.widget<Text>(text).style!.color, const Color(0xFFF9FAF3));
+      expect(tester.widget<Text>(text).style!.color, colors.ink);
       // The whole label is inside the pill and beside the icon.
       final place = tester.getRect(text);
       expect(place.left, greaterThanOrEqualTo(rect.left + 11), reason: reason);
@@ -241,6 +242,12 @@ void _expectSettledOn(
   }
   _expectNoOverlap(tester, [for (final tab in tabs) _tab(prefix, tab)]);
 }
+
+/// The approved pill and label colours of each mode.
+({Color fill, Color ink}) _selectedColors(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? (fill: const Color(0xFF263D32), ink: const Color(0xFF82D9AE))
+    : (fill: const Color(0xFF52613B), ink: const Color(0xFFF9FAF3));
 
 void main() {
   for (final role in _roles) {
