@@ -29,6 +29,10 @@ class CompletedTasks {
   final int consultations;
   final int followUps;
   final int plansSubmitted;
+
+  /// Everything finished. The four kinds are counted from different records, so
+  /// nothing is counted twice.
+  int get total => intakeReviews + consultations + followUps + plansSubmitted;
 }
 
 /// The dietitian's finished work from `GET /dietitian/task-summary`, for the
