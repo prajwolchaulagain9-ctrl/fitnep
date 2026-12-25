@@ -100,8 +100,8 @@ abstract final class AppLayout {
   /// Bottom sheets on wide screens.
   static const double sheetWidth = 480;
 
-  /// The bottom bar's tabs on wide screens.
-  static const double tabBarWidth = 640;
+  /// The floating bottom bar on wide screens.
+  static const double tabBarWidth = 480;
 
   /// Around the content of a page with an app bar.
   static const pagePadding = EdgeInsets.fromLTRB(16, 12, 16, 24);
@@ -155,7 +155,7 @@ abstract final class AppMotion {
   static const fast = Duration(milliseconds: 160);
   static const medium = Duration(milliseconds: 240);
 
-  /// The bottom bar's moving pill and icon scale, and their shared curve.
-  static const tabBar = Duration(milliseconds: 300);
+  /// The bottom bar's expanding tab, and its curve.
+  static const tabBar = Duration(milliseconds: 320);
   static const Curve tabBarCurve = Curves.easeInOutCubic;
 }

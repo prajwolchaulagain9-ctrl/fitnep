@@ -13,10 +13,10 @@ class AppColors {
 
   // Linen & Olive (light) and Charcoal & Soft Sage (dark).
   static const primary = Color(0xFF52613B);
+  static const onPrimary = Color(0xFFF9FAF3);
   static const darkPrimary = Color(0xFFB1C5B5);
   static const primaryContainer = Color(0xFFE9EDDC);
   static const darkPrimaryContainer = Color(0xFF2B332E);
-  static const darkSelectedTabForeground = Color(0xFFC2D1C5);
 
   /// Accent for large graphics such as rings and charts.
   static const accent = Color(0xFF6C7F45);
@@ -67,10 +67,14 @@ abstract final class AppTheme {
   static ThemeData get light => _build(Brightness.light);
   static ThemeData get dark => _build(Brightness.dark);
 
-  static Color selectedTabForeground(ColorScheme colors) =>
-      colors.brightness == Brightness.dark
-      ? AppColors.darkSelectedTabForeground
-      : colors.onPrimary;
+  /// The selected bottom tab is the brand green with white content in both
+  /// modes.
+  static const selectedTabFill = AppColors.primary;
+  static const selectedTabForeground = AppColors.onPrimary;
+
+  /// A count on the selected tab, readable on the green in both modes.
+  static const selectedTabBadge = AppColors.darkPrimary;
+  static const selectedTabBadgeText = AppColors.textPrimary;
 
   static OutlineInputBorder fieldBorder(
     Color color, {
@@ -89,9 +93,7 @@ abstract final class AppTheme {
           brightness: brightness,
         ).copyWith(
           primary: isLight ? AppColors.primary : AppColors.darkPrimary,
-          onPrimary: isLight
-              ? const Color(0xFFF9FAF3)
-              : const Color(0xFF202822),
+          onPrimary: isLight ? AppColors.onPrimary : const Color(0xFF202822),
           primaryContainer: isLight
               ? AppColors.primaryContainer
               : AppColors.darkPrimaryContainer,

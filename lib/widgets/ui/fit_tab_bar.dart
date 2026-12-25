@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart' show listEquals;
@@ -36,19 +37,23 @@ class FitTabItem {
 /// The key of the count badge drawn on the tab with [tabKey].
 Key fitTabBadgeKey(Key tabKey) => ValueKey(('fit_tab_badge', tabKey));
 
-/// The key of the pill behind the selected tab.
-const fitTabIndicatorKey = ValueKey('fit_tab_indicator');
+/// The key of the capsule that holds the tabs.
+const fitTabBarCapsuleKey = ValueKey('fit_tab_bar_capsule');
 
 /// How much larger the selected tab's icon is drawn.
-const fitTabSelectedIconScale = 1.12;
+const fitTabSelectedIconScale = 1.07;
 
-/// The pill-style bottom bar used by role workspaces. Labels scale down
-/// instead of overflowing, so five tabs fit at 320 px with large text.
+const _iconSize = 24.0;
+
+/// The floating bottom bar used by role workspaces: a capsule in which the
+/// selected tab is a green pill with its icon and label, and every other tab
+/// shows only its icon.
 ///
-/// The pill slides to a newly selected tab while its icon grows and the
-/// previous icon shrinks back. Only painting changes, never the layout. Every
-/// tab page draws its own bar, so a tapped bar hands over what it shows and the
-/// bar of the opened page continues from there, also in the middle of a move.
+/// A newly selected tab expands while the previous one contracts. The capsule
+/// keeps its size, and tabs share its width at every moment, so a pill or label
+/// never covers another icon. Every tab page draws its own bar, so a tapped bar
+/// hands over what it shows and the bar of the opened page continues from there,
+/// also in the middle of a change.
 class FitTabBar extends StatefulWidget {
   const FitTabBar({
     required this.items,
@@ -67,46 +72,12 @@ class FitTabBar extends StatefulWidget {
   State<FitTabBar> createState() => _FitTabBarState();
 }
 
-/// What the bar shows at one moment.
-class _TabBarLook {
-  const _TabBarLook(this.position, this.pill, this.emphasis);
-
-  /// Nothing moving: the pill on [selected], or no pill when it is negative.
-  _TabBarLook.still(int selected, int count)
-    : position = selected < 0 ? 0 : selected.toDouble(),
-      pill = selected < 0 ? 0 : 1,
-      emphasis = [for (var i = 0; i < count; i++) i == selected ? 1 : 0];
-
-  /// The pill's place in tab widths: 1.5 is halfway from tab 1 to tab 2.
-  final double position;
-
-  /// The pill's opacity.
-  final double pill;
-
-  /// How far each icon has grown, from 0 to 1.
-  final List<double> emphasis;
-
-  /// How much of tab [index] the pill covers, which decides its ink so that a
-  /// label is readable while the pill passes.
-  double cover(int index) =>
-      pill * (1 - (position - index).abs()).clamp(0.0, 1.0);
-
-  static _TabBarLook lerp(_TabBarLook from, _TabBarLook to, double t) {
-    // A pill that appears or disappears fades in place.
-    final position = from.pill == 0
-        ? to.position
-        : to.pill == 0
-        ? from.position
-        : lerpDouble(from.position, to.position, t)!;
-    return _TabBarLook(position, lerpDouble(from.pill, to.pill, t)!, [
-      for (final (index, end) in to.emphasis.indexed)
-        lerpDouble(from.emphasis[index], end, t)!,
-    ]);
-  }
-}
+/// How far each tab is expanded, from 0 (icon only) to 1 (selected). The sum is
+/// never more than 1.
+typedef _Expansion = List<double>;
 
 /// What a tapped bar showed, for the bar of the page that the tap opens.
-typedef _TabBarHandover = ({List<Key> tabs, int target, _TabBarLook look});
+typedef _TabBarHandover = ({List<Key> tabs, int target, _Expansion shown});
 
 /// One pending handover per navigator. The next bar always clears it.
 final _handovers = Expando<_TabBarHandover>();
@@ -118,15 +89,21 @@ class _FitTabBarState extends State<FitTabBar>
     duration: AppMotion.tabBar,
     value: 1,
   );
-  late _TabBarLook _from;
-  late _TabBarLook _to;
+  late _Expansion _from;
+  late _Expansion _to;
   bool _started = false;
 
-  _TabBarLook get _look => _TabBarLook.lerp(
-    _from,
-    _to,
-    AppMotion.tabBarCurve.transform(_controller.value),
-  );
+  _Expansion get _shown {
+    final t = AppMotion.tabBarCurve.transform(_controller.value);
+    return [
+      for (final (index, end) in _to.indexed) lerpDouble(_from[index], end, t)!,
+    ];
+  }
+
+  _Expansion get _selected => [
+    for (var i = 0; i < widget.items.length; i++)
+      i == widget.selectedIndex ? 1 : 0,
+  ];
 
   List<Key> get _tabKeys => [for (final item in widget.items) item.key];
 
@@ -135,7 +112,7 @@ class _FitTabBarState extends State<FitTabBar>
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    _from = _to = _TabBarLook.still(widget.selectedIndex, widget.items.length);
+    _from = _to = _selected;
     final navigator = Navigator.maybeOf(context);
     if (navigator == null) return;
     final handover = _handovers[navigator];
@@ -143,21 +120,20 @@ class _FitTabBarState extends State<FitTabBar>
     if (handover != null &&
         handover.target == widget.selectedIndex &&
         listEquals(handover.tabs, _tabKeys)) {
-      _moveFrom(handover.look);
+      _changeFrom(handover.shown);
     }
   }
 
   @override
   void didUpdateWidget(FitTabBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final count = widget.items.length;
-    if (oldWidget.items.length != count) {
+    if (oldWidget.items.length != widget.items.length) {
       _controller.value = 1;
-      _from = _to = _TabBarLook.still(widget.selectedIndex, count);
+      _from = _to = _selected;
     } else if (oldWidget.selectedIndex != widget.selectedIndex) {
-      final shown = _look;
-      _to = _TabBarLook.still(widget.selectedIndex, count);
-      _moveFrom(shown);
+      final shown = _shown;
+      _to = _selected;
+      _changeFrom(shown);
     }
   }
 
@@ -167,8 +143,8 @@ class _FitTabBarState extends State<FitTabBar>
     super.dispose();
   }
 
-  void _moveFrom(_TabBarLook look) {
-    _from = look;
+  void _changeFrom(_Expansion shown) {
+    _from = shown;
     if (MediaQuery.disableAnimationsOf(context)) {
       _controller.value = 1;
     } else {
@@ -179,7 +155,7 @@ class _FitTabBarState extends State<FitTabBar>
   void _select(int index) {
     if (index != widget.selectedIndex) {
       if (Navigator.maybeOf(context) case final navigator?) {
-        _handovers[navigator] = (tabs: _tabKeys, target: index, look: _look);
+        _handovers[navigator] = (tabs: _tabKeys, target: index, shown: _shown);
       }
     }
     widget.onSelected(index);
@@ -187,43 +163,69 @@ class _FitTabBarState extends State<FitTabBar>
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.surface,
-        border: Border(top: BorderSide(color: colors.outlineVariant)),
+    final theme = Theme.of(context);
+    final labelStyle = theme.textTheme.labelMedium!.copyWith(
+      letterSpacing: 0,
+      fontWeight: MediaQuery.boldTextOf(context)
+          ? FontWeight.w700
+          : FontWeight.w600,
+    );
+    final labelWidths = [
+      for (final item in widget.items) _labelWidth(item.label, labelStyle),
+    ];
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        0,
+        AppSpacing.md,
+        AppSpacing.md,
       ),
-      child: SafeArea(
-        top: false,
-        child: Center(
-          heightFactor: 1,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: AppLayout.tabBarWidth),
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: AppLayout.tabBarWidth),
+          child: DecoratedBox(
+            key: fitTabBarCapsuleKey,
+            decoration: ShapeDecoration(
+              color: theme.cardTheme.color,
+              shape: const StadiumBorder(),
+              shadows: [
+                BoxShadow(
+                  color: theme.colorScheme.shadow.withValues(
+                    alpha: theme.brightness == Brightness.dark ? .4 : .14,
+                  ),
+                  blurRadius: 16,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-              child: AnimatedBuilder(
-                animation: _controller,
-                builder: (context, _) {
-                  final look = _look;
-                  return Stack(
-                    children: [
-                      Positioned.fill(
-                        child: _Pill(look: look, count: widget.items.length),
-                      ),
-                      Row(
+              padding: const EdgeInsets.all(AppSpacing.xs),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final layout = _TabLayout(constraints.maxWidth, labelWidths);
+                  return AnimatedBuilder(
+                    animation: _controller,
+                    builder: (context, _) {
+                      final shown = _shown;
+                      return Row(
                         children: [
                           for (final (index, item) in widget.items.indexed)
                             _FitTab(
                               key: item.key,
                               item: item,
                               selected: index == widget.selectedIndex,
-                              cover: look.cover(index),
-                              emphasis: look.emphasis[index],
+                              expansion: shown[index],
+                              width: layout.width(index, shown),
+                              labelWidth: layout.labelWidth(index),
+                              selectedInset: layout.selectedInset(index),
+                              labelStyle: labelStyle,
                               onPressed: () => _select(index),
                             ),
                         ],
-                      ),
-                    ],
+                      );
+                    },
                   );
                 },
               ),
@@ -233,44 +235,77 @@ class _FitTabBarState extends State<FitTabBar>
       ),
     );
   }
+
+  double _labelWidth(String label, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width.ceilToDouble();
+    painter.dispose();
+    return width;
+  }
 }
 
-/// The filled shape behind the selected tab. All tabs are equally wide,
-/// whatever their label, so its place follows from the tab's index.
-class _Pill extends StatelessWidget {
-  const _Pill({required this.look, required this.count});
+/// Divides the capsule's width. The selected tab takes what its icon and label
+/// need, and always clearly more than an equal share; the others share the rest
+/// equally. A label that would leave them less than [_minWidth] is drawn
+/// smaller instead.
+class _TabLayout {
+  const _TabLayout(this.total, this.labelWidths);
 
-  final _TabBarLook look;
-  final int count;
+  /// Everything in the selected tab except its label.
+  static const _besideLabel = AppSpacing.md * 2 + _iconSize + AppSpacing.xs;
 
-  @override
-  Widget build(BuildContext context) {
-    if (look.pill == 0) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final fill = theme.brightness == Brightness.dark
-        ? colors.primaryContainer
-        : colors.primary;
-    return Align(
-      alignment: AlignmentDirectional(
-        count < 2 ? 0 : look.position / (count - 1) * 2 - 1,
+  /// The least a selected tab takes, in equal shares of the capsule.
+  static const _selectedShare = 1.35;
+
+  final double total;
+  final List<double> labelWidths;
+
+  int get _count => labelWidths.length;
+
+  /// The narrowest an icon-only tab gets. Five tabs have less room at 320 px.
+  double get _minWidth => _count > 4 ? 44 : 50;
+
+  double _selectedWidth(int index) => math.min(
+    math.max(
+      labelWidths[index] + _besideLabel,
+      total / _count * _selectedShare,
+    ),
+    math.max(0, total - _minWidth * (_count - 1)),
+  );
+
+  double labelWidth(int index) => math.max(
+    0,
+    math.min(labelWidths[index], _selectedWidth(index) - _besideLabel),
+  );
+
+  /// Where the icon starts when the tab is selected, so that the icon and label
+  /// are centred together.
+  double selectedInset(int index) =>
+      AppSpacing.md +
+      math.max(
         0,
-      ),
-      child: FractionallySizedBox(
-        widthFactor: 1 / count,
-        heightFactor: 1,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-          child: DecoratedBox(
-            key: fitTabIndicatorKey,
-            decoration: BoxDecoration(
-              color: fill.withValues(alpha: fill.a * look.pill),
-              borderRadius: AppRadius.large,
-            ),
-          ),
-        ),
-      ),
-    );
+        (_selectedWidth(index) - _besideLabel - labelWidth(index)) / 2,
+      );
+
+  /// The width of tab [index] between the layouts that [shown] mixes. All
+  /// widths together are always [total].
+  double width(int index, _Expansion shown) {
+    var width = 0.0;
+    var none = 1.0;
+    for (final (selected, share) in shown.indexed) {
+      if (share == 0) continue;
+      none -= share;
+      final active = _selectedWidth(selected);
+      width +=
+          share *
+          (index == selected ? active : (total - active) / (_count - 1));
+    }
+    return width + none * total / _count;
   }
 }
 
@@ -278,71 +313,115 @@ class _FitTab extends StatelessWidget {
   const _FitTab({
     required this.item,
     required this.selected,
-    required this.cover,
-    required this.emphasis,
+    required this.expansion,
+    required this.width,
+    required this.labelWidth,
+    required this.selectedInset,
+    required this.labelStyle,
     required this.onPressed,
     super.key,
   });
 
+  /// The label appears once the pill has room for most of it, and is gone
+  /// before the pill closes.
+  static const _labelFade = Interval(.45, 1);
+
   final FitTabItem item;
   final bool selected;
 
-  /// How much of the tab the pill covers, from 0 to 1.
-  final double cover;
+  /// How far the tab is expanded, from 0 to 1.
+  final double expansion;
+  final double width;
 
-  /// How far the icon has grown, from 0 to 1.
-  final double emphasis;
+  /// The room for the label when the tab is selected.
+  final double labelWidth;
+
+  /// Where the icon starts when the tab is selected.
+  final double selectedInset;
+  final TextStyle labelStyle;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2),
+    final ink = Color.lerp(
+      Theme.of(context).colorScheme.onSurfaceVariant,
+      AppTheme.selectedTabForeground,
+      expansion,
+    )!;
+    // Centred on its own, then together with the label.
+    final iconStart = lerpDouble(
+      (width - _iconSize) / 2,
+      selectedInset,
+      expansion,
+    )!;
+    final labelOpacity = _labelFade.transform(expansion);
+    return SizedBox(
+      width: width,
+      height: AppSizes.tapTarget,
+      child: TextButton(
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          backgroundColor: AppTheme.selectedTabFill.withValues(
+            alpha: expansion,
+          ),
+          foregroundColor: ink,
+          // The bar animates the colours itself, in step with the width.
+          animationDuration: Duration.zero,
+          minimumSize: Size.zero,
+          padding: EdgeInsets.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: const StadiumBorder(),
+        ),
         child: Semantics(
           selected: selected,
-          button: true,
           label: item.semanticLabel,
           excludeSemantics: true,
-          child: TextButton(
-            onPressed: onPressed,
-            style: TextButton.styleFrom(
-              foregroundColor: Color.lerp(
-                colors.onSurfaceVariant,
-                AppTheme.selectedTabForeground(colors),
-                cover,
-              ),
-              // The bar animates the ink itself, in step with the pill.
-              animationDuration: Duration.zero,
-              minimumSize: const Size(0, 56),
-              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
-              shape: const RoundedRectangleBorder(
-                borderRadius: AppRadius.large,
-              ),
-              textStyle: theme.textTheme.labelSmall?.copyWith(
-                letterSpacing: 0,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              ),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+          child: SizedBox.expand(
+            child: Stack(
               children: [
-                _badged(
-                  Transform.scale(
-                    scale: 1 + (fitTabSelectedIconScale - 1) * emphasis,
-                    child: Icon(
-                      selected ? item.selectedIcon : item.icon,
-                      size: 24,
+                PositionedDirectional(
+                  start: iconStart,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: _badged(
+                      context,
+                      Transform.scale(
+                        scale: 1 + (fitTabSelectedIconScale - 1) * expansion,
+                        child: Icon(
+                          selected ? item.selectedIcon : item.icon,
+                          size: _iconSize,
+                        ),
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 4),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(item.label, maxLines: 1),
-                ),
+                if (labelOpacity > 0)
+                  PositionedDirectional(
+                    // Slides in from the icon.
+                    start: iconStart + _iconSize + AppSpacing.xs * labelOpacity,
+                    end: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: ClipRect(
+                      child: OverflowBox(
+                        alignment: AlignmentDirectional.centerStart,
+                        minWidth: 0,
+                        maxWidth: labelWidth,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            item.label,
+                            maxLines: 1,
+                            style: labelStyle.copyWith(
+                              color: ink.withValues(alpha: labelOpacity),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -351,13 +430,48 @@ class _FitTab extends StatelessWidget {
     );
   }
 
-  Widget _badged(Widget icon) {
+  Widget _badged(BuildContext context, Widget icon) {
     if (item.badgeCount <= 0) return icon;
-    return Badge.count(
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    // Badges grow to the right. On the selected tab the label is there, so a
+    // longer count moves back over the icon instead.
+    final leftToRight = Directionality.of(context) == TextDirection.ltr;
+    final growth = leftToRight ? _countGrowth(theme.textTheme.labelSmall) : 0;
+    final badge = Badge.count(
+      offset: Offset((leftToRight ? 4 : -4) - growth * expansion, -4),
+      backgroundColor: Color.lerp(
+        colors.primary,
+        AppTheme.selectedTabBadge,
+        expansion,
+      ),
+      textColor: Color.lerp(
+        colors.onPrimary,
+        AppTheme.selectedTabBadgeText,
+        expansion,
+      ),
       key: fitTabBadgeKey(item.key),
       count: item.badgeCount,
       maxCount: 99,
       child: icon,
     );
+    // The bar has a fixed height, so a larger count would cover the label.
+    return MediaQuery.withNoTextScaling(child: badge);
+  }
+
+  /// How much wider the count is than a badge with one digit.
+  double _countGrowth(TextStyle? style) {
+    const oneDigitBadge = 16;
+    const padding = 8;
+    final painter = TextPainter(
+      text: TextSpan(
+        text: item.badgeCount > 99 ? '99+' : '${item.badgeCount}',
+        style: style,
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final width = painter.width + padding;
+    painter.dispose();
+    return math.max(0, width - oneDigitBadge);
   }
 }
