@@ -2,6 +2,20 @@
 
 Newest entries first.
 
+## 2026-12-25 — Floating capsule bottom navigation
+
+- The bottom bar of all four roles is now a floating capsule. The selected tab is
+  a green pill with a white icon and label; the others show only their icon.
+- The tapped tab expands while the previous one contracts (320 ms,
+  `Curves.easeInOutCubic`, icon 1.07×). This replaces the sliding pill below and
+  keeps its handover between pages. A new tap continues from what is shown.
+- Dark mode uses the same green and white instead of the grey-green pill. The
+  unread count has its own colours on the pill and does not grow with text size.
+- Labels stay available to screen readers. With reduced motion the change is
+  immediate.
+- Tabs, order, routes, permissions and pages are unchanged.
+- Not tested on a phone.
+
 ## 2026-12-25 — Animated bottom navigation
 
 - In the bottom bar of all four roles, the green pill now slides to the tapped tab

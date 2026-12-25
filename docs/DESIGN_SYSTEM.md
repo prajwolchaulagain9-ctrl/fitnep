@@ -165,9 +165,19 @@ Error text comes from `friendlyErrorMessage(error, action: '…')`, never from
 - Each role lists its tabs in one enum (`ClientTab`, `StaffTab`,
   `DietitianTab`, `AdminTab`) that implements `WorkspaceTab`. The bar itself
   is the shared `WorkspaceTabBar`.
-- The bar's pill slides to the tapped tab while its icon grows slightly
-  (`FitTabBar`). Every tab page draws its own bar, so the tapped bar hands over
-  what it shows to the next one. Pages and layout do not animate.
+- The bar (`FitTabBar`) is a floating capsule: the card surface, fully rounded,
+  a soft shadow, 60 px high, at most `AppLayout.tabBarWidth` wide.
+- The selected tab is a brand-green pill with a white icon and label, in light
+  and dark mode (`AppTheme.selectedTabFill` and `selectedTabForeground`). Every
+  other tab shows only its muted icon; screen readers still get its full name.
+- On a change the new tab expands and its label fades and slides in, while the
+  previous tab contracts: 320 ms, `Curves.easeInOutCubic`, selected icon 1.07×,
+  immediate with reduced motion. The tabs always share the capsule's width, so
+  nothing overlaps.
+- Every tab page draws its own bar, so the tapped bar hands over what it shows
+  to the next one. Pages do not animate.
+- A label that does not fit is drawn smaller. Tabs are 48 px high and never
+  narrower than 50 px (44 px with five tabs).
 - The router adds the role's tab scaffold, inside `RouteAccessGate`. A page
   does not draw its own bottom bar.
 - Notifications, Profile and Sign out are at the top right of every Home.
