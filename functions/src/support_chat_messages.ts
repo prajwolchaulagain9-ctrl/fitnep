@@ -897,6 +897,9 @@ export class SupportChatMessageService {
           if (actor.role === "staff" && prepared.data.staff_unread_message_id === message.id) {
             transaction.update(conversation, { staff_unread_message_id: FieldValue.delete() });
           }
+          if (actor.role === "dietitian" && prepared.data.dietitian_unread_reply?.message_id === message.id) {
+            transaction.update(conversation, { dietitian_unread_reply: FieldValue.delete() });
+          }
         }
       }
       return { seen_ids: seenIds, read_ids: readIds, ...revisionStatus,
@@ -1135,6 +1138,9 @@ export class SupportChatMessageService {
         message_count: sequence, last_message_at: now,
         [role === "client" ? "last_client_message_at" : "last_staff_message_at"]: now,
         ...(role === "client" ? { staff_unread_message_id: messageId } : {}),
+        // Only a direct reply shared with the dietitian: never any other client message.
+        ...(role === "client" && escalationId
+          ? { dietitian_unread_reply: { escalation_id: escalationId, message_id: messageId } } : {}),
       };
       if (prepared.create) this.chat.createConversation(transaction, actor, clientId, correlationId, prepared.data, latest);
       else transaction.update(conversationRef, latest);

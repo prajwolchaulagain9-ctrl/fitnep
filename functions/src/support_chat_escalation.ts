@@ -12,7 +12,7 @@ import {
   runSupportChatTransaction, supportChatCollection, supportChatErrors,
 } from "./support_chat";
 import {
-  escalationStatus, isOpenEscalation, prepareEscalationClosure, recordEscalationOpened,
+  escalationStatus, hasUnreadDietitianReply, isOpenEscalation, prepareEscalationClosure, recordEscalationOpened,
 } from "./support_chat_escalation_state";
 import { visibleSupportChatMessage } from "./support_chat_messages";
 
@@ -70,6 +70,8 @@ export class SupportChatEscalationService {
         reason: data!.escalation_reason,
         ...(Number.isSafeInteger(data!.escalation_message_count)
           ? { shared_message_count: data!.escalation_message_count as number } : {}),
+        // For the dietitian only, and never which reply or how many.
+        ...(actor.role === "dietitian" && hasUnreadDietitianReply(data!) ? { has_unread_reply: true } : {}),
       };
     });
   }
@@ -144,9 +146,9 @@ export class SupportChatEscalationService {
       transaction.update(reference, action === "escalate" ? {
         dietitian_id: dietitianId, escalation_id: id, escalation_status: status, escalated_at: now,
         escalating_staff_uid: actor.uid, escalation_reason: text.trim(), escalation_message_count: messageIds.length,
-        escalation_closed_reason: FieldValue.delete(),
+        escalation_closed_reason: FieldValue.delete(), dietitian_unread_reply: FieldValue.delete(),
         visibility_revision: FieldValue.increment(1),
-      } : { escalation_status: status });
+      } : { escalation_status: status, dietitian_unread_reply: FieldValue.delete() });
       transaction.create(reference.collection("escalation_audit").doc(id), {
         conversation_id: clientId, client_id: clientId, dietitian_uid: dietitianId,
         escalating_staff_uid: action === "escalate" ? actor.uid : data.escalating_staff_uid ?? "",

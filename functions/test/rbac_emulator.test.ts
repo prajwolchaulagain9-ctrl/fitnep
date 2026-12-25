@@ -3799,6 +3799,55 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     else denied(listed);
   }
 
+  it("tells only the escalation's dietitian about an unread direct reply, apart from the staff read marks", async () => {
+    await openEscalationChat();
+    const receipt = (uid: string, id: string) => request(api).post("/support-chat/client/receipts").set(bearer(uid))
+      .send({ read_ids: [id], outgoing_ids: [] }).expect(200);
+    const unread = async () => (await openRequests())[0].has_unread_reply;
+    const marker = async () => (await db.doc("conversations/client").get()).get("dietitian_unread_reply");
+    const shared = await say("client", "I skip breakfast.");
+    await escalate({ message_ids: [shared] }).expect(200);
+    // The shared message is what staff chose, not a reply to the dietitian.
+    assert.equal(await unread(), undefined);
+    const question = await say("dietitian", "What do you usually eat?");
+    await say("client", "A message for support staff.");
+    await say("staff", "Staff answer.");
+    assert.equal(await unread(), undefined);
+
+    const first = await say("client", "Only tea.", question);
+    assert.equal(await unread(), true);
+    // Nobody else is told, and staff reading the reply does not clear it.
+    for (const uid of ["client", "staff"]) assert.equal("has_unread_reply" in await escalationOf(uid), false, uid);
+    await receipt("staff", first);
+    assert.equal(await unread(), true);
+    // Seeing an earlier reply does not clear the latest one.
+    const latest = await say("client", "And rice at ten.", question);
+    await receipt("dietitian", first);
+    assert.equal(await unread(), true);
+    await receipt("dietitian", latest);
+    assert.equal(await unread(), undefined);
+    assert.equal(await marker(), undefined);
+
+    // A new escalation starts clean, and ending one removes the marker with the access.
+    await say("client", "One more thing.", question);
+    await resolveEscalation().expect(200);
+    assert.equal(await marker(), undefined);
+    await escalate().expect(200);
+    assert.equal(await unread(), undefined);
+    const again = await say("dietitian", "Any change?");
+    await say("client", "Yes.", again);
+    assert.equal(await unread(), true);
+    await withdrawChat();
+    assert.equal(await marker(), undefined);
+    await assertDietitianShutOut(latest);
+    // A marker left behind never reopens access or counts for a later escalation.
+    await db.doc("conversations/client").update({ dietitian_unread_reply: { escalation_id: "old", message_id: latest } });
+    await shareChat().expect(200);
+    assert.deepEqual(await openRequests(), []);
+    await db.doc("conversations/client").update({ escalation_id: "older", escalation_status: "in_progress" });
+    assert.equal(await unread(), undefined);
+  });
+
   it("keeps escalated Support Chat replies in the same thread with private dietitian access", async () => {
     await openEscalationChat();
     const chat = "/support-chat/client";

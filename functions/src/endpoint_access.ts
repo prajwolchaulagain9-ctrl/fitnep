@@ -57,6 +57,8 @@ const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/consultations\/me$/, "view_own_consultations"],
   ["GET", /^\/dietitian\/consultations$/, "view_consultation_agenda"],
   ["GET", /^\/dietitian\/dashboard-summary$/, "view_dietitian_dashboard"],
+  ["GET", /^\/dietitian\/task-summary$/, "view_dietitian_dashboard"],
+  ["GET", /^\/dietitian\/pending-intake-reviews$/, "view_assigned_client_records"],
   ["GET", /^\/consultations\/([^/]+)$/, "view_consultations"],
   ["GET", /^\/clients\/([^/]+)\/consultations$/, "manage_consultations"],
   ["POST", /^\/clients\/([^/]+)\/consultations$/, "manage_consultations"],

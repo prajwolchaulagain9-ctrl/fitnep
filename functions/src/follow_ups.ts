@@ -51,7 +51,8 @@ export class FollowUps {
       const assignment = await getCurrentAssignment(this.db, row.id, tx);
       if (!assignment || !assignmentIncludesActor(actor, assignment)) return [];
       await this.accounts.assertAssigned(actor, row.id, tx);
-      const records = await tx.get(this.db.collection("tasks").where("client_id", "==", row.id));
+      const records = await tx.get(this.db.collection("tasks").where("client_id", "==", row.id)
+        .where("status", "==", "open"));
       return records.docs.flatMap(doc => {
         const data = doc.data();
         if (data.kind !== "follow_up" || data.status !== "open" ||

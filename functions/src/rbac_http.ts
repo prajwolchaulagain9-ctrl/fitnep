@@ -15,6 +15,8 @@ import { canReadWorkflowRecord, permissions, PermissionDeniedError, requirePermi
 import { endpointAccess } from "./endpoint_access";
 import { listAssignedDietitianClients } from "./assigned_clients";
 import { dietitianDashboardSummary } from "./dietitian_dashboard_summary";
+import { dietitianTaskSummary } from "./dietitian_task_summary";
+import { listPendingIntakeReviews } from "./pending_intake_reviews";
 import { listAuditEvents } from "./audit_reader";
 import { intakeFields } from "./client_intake_answers";
 import { onboarding, saveOnboarding } from "./client_measurement_setup";
@@ -135,6 +137,15 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   // Dietitian Home figures: counts only (D2b). The service refuses every other role.
   router.get("/dietitian/dashboard-summary", wrap(async (_request, response) => {
     const data = await dietitianDashboardSummary(store().firestore, actor(response), response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.get("/dietitian/task-summary", wrap(async (_request, response) => {
+    const data = await dietitianTaskSummary(store().firestore, actor(response), response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.get("/dietitian/pending-intake-reviews", wrap(async (request, response) => {
+    const data = await listPendingIntakeReviews(store().firestore, actor(response), request.query,
+      response.locals.correlationId);
     response.set("Cache-Control", "no-store").json({ data });
   }));
   router.get("/consultations/:id", wrap(async (request, response) => {
@@ -348,7 +359,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     response.json({ data });
   }));
   router.get("/follow-ups", wrap(async (_request, response) => {
-    response.json({ data: { tasks: await new FollowUps(store()).list(actor(response)) } });
+    const tasks = await new FollowUps(store()).list(actor(response));
+    response.set("Cache-Control", "no-store").json({ data: { tasks } });
   }));
   router.post("/follow-ups/:id/complete", wrap(async (request, response) => {
     const data = await new FollowUps(store()).complete(actor(response), identifier(request.params.id));

@@ -167,7 +167,8 @@ async function dietitianNameFor(
 /**
  * Every consultation for the clients currently assigned to the acting
  * dietitian. A previous dietitian or a dietitian who lost the assignment never
- * sees the client's agenda, matching the single-record scoping rules.
+ * sees the client's agenda, matching the single-record scoping rules. Nothing
+ * is left out: Home counts today's consultations from this list.
  */
 export async function listDietitianConsultations(
   db: Firestore, actor: AuthenticatedUser,
@@ -176,20 +177,22 @@ export async function listDietitianConsultations(
     throw new PermissionDeniedError("Only a dietitian can view a consultation agenda.");
   }
   const assignments = await db.collection("client_assignments")
-    .where("active", "==", true).where("dietitian_id", "==", actor.uid).limit(50).get();
+    .where("active", "==", true).where("dietitian_id", "==", actor.uid).select().get();
   const clients = new Map<string, string | null>();
-  for (const doc of assignments.docs) {
-    const assignment = await getCurrentAssignment(db, doc.id);
-    if (assignment?.team.dietitianId !== actor.uid) continue;
-    const name = assignment.client.full_name.trim();
-    clients.set(doc.id, name.length > 0 ? name : null);
+  for (let index = 0; index < assignments.docs.length; index += 20) {
+    await Promise.all(assignments.docs.slice(index, index + 20).map(async doc => {
+      const assignment = await getCurrentAssignment(db, doc.id);
+      if (assignment?.team.dietitianId !== actor.uid) return;
+      const name = assignment.client.full_name.trim();
+      clients.set(doc.id, name.length > 0 ? name : null);
+    }));
   }
   const clientIds = [...clients.keys()];
   const records: ConsultationRecord[] = [];
   // Firestore allows at most ten values in an `in` filter.
   for (let index = 0; index < clientIds.length; index += 10) {
     const snapshot = await db.collection("consultations")
-      .where("client_id", "in", clientIds.slice(index, index + 10)).limit(100).get();
+      .where("client_id", "in", clientIds.slice(index, index + 10)).get();
     records.push(...snapshot.docs.map(doc => consultationFrom(doc.id, doc.data())));
   }
   const named = await attachDietitianNames(db, records);

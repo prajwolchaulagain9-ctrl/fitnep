@@ -28,6 +28,17 @@ export function dietitianEscalationId(data: DocumentData): string {
 }
 
 /**
+ * True while the client's latest direct reply in the open escalation has not
+ * been on the dietitian's screen. `dietitian_unread_reply` is private to the
+ * server and separate from the read marks staff share: it names the escalation
+ * it belongs to, so one left from an earlier escalation never counts. Only the
+ * dietitian of that escalation may be told.
+ */
+export function hasUnreadDietitianReply(data: DocumentData): boolean {
+  return isOpenEscalation(data) && data.dietitian_unread_reply?.escalation_id === dietitianEscalationId(data);
+}
+
+/**
  * The dietitian's first look at a new escalation, from any page or route: moves
  * it to `in_progress`, records it and tells the client in the same transaction.
  * Does nothing once it was opened, resolved or closed. Call it after the
@@ -73,7 +84,8 @@ export async function prepareEscalationClosure(
   }
   return (reason, audit) => {
     transaction.update(reference, {
-      escalation_status: "closed", escalation_closed_reason: reason, visibility_revision: FieldValue.increment(1),
+      escalation_status: "closed", escalation_closed_reason: reason,
+      dietitian_unread_reply: FieldValue.delete(), visibility_revision: FieldValue.increment(1),
     });
     transaction.create(reference.collection("escalation_audit").doc(randomUUID()), {
       conversation_id: clientId, client_id: clientId, dietitian_uid: data.dietitian_id,
