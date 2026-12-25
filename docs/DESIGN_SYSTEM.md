@@ -59,7 +59,8 @@ pills and need no radius.
 `formWidth` (480) for single-column forms, `editorWidth` (1100) for editors.
 The page components apply them.
 
-**Motion.** `AppMotion.fast` or `medium`. Skip it when
+**Motion.** `AppMotion.fast` or `medium`; `tabBar` with `tabBarCurve` only for the
+bottom bar. Skip it when
 `MediaQuery.disableAnimationsOf(context)` is true.
 
 ## Page layout
@@ -164,6 +165,9 @@ Error text comes from `friendlyErrorMessage(error, action: '…')`, never from
 - Each role lists its tabs in one enum (`ClientTab`, `StaffTab`,
   `DietitianTab`, `AdminTab`) that implements `WorkspaceTab`. The bar itself
   is the shared `WorkspaceTabBar`.
+- The bar's pill slides to the tapped tab while its icon grows slightly
+  (`FitTabBar`). Every tab page draws its own bar, so the tapped bar hands over
+  what it shows to the next one. Pages and layout do not animate.
 - The router adds the role's tab scaffold, inside `RouteAccessGate`. A page
   does not draw its own bottom bar.
 - Notifications, Profile and Sign out are at the top right of every Home.

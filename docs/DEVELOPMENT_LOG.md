@@ -2,6 +2,15 @@
 
 Newest entries first.
 
+## 2026-12-25 — Animated bottom navigation
+
+- In the bottom bar of all four roles, the green pill now slides to the tapped tab
+  and its icon grows slightly while the previous one shrinks back (300 ms,
+  `FitTabBar`). Rapid taps continue from where the pill is.
+- Tabs, routes, permissions, icons, labels, colours and sizes are unchanged. No
+  animation with reduced motion.
+- Not tested on a phone.
+
 ## 2026-12-25 — US57: Dietitian Dashboard
 
 - The dietitian Home starts with the most urgent work: pending intake reviews,
