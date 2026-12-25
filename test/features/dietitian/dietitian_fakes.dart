@@ -17,6 +17,7 @@ class DietitianApi extends Fake implements AuthorizationRepository {
     this.failedAgendaLoads = 0,
     this.summary = const {
       'assigned_clients': 4,
+      'intakes_to_review': 5,
       'plans_awaiting_review': 1,
       'plans_to_prepare': 3,
       'plans_returned': 2,
@@ -29,6 +30,30 @@ class DietitianApi extends Fake implements AuthorizationRepository {
     this.mealAdherenceGate,
     this.mealAdherenceError,
   });
+
+  /// Pages of `dietitian/pending-intake-reviews`; page N is asked for with
+  /// the cursor "N". The first [failedReviewLoads] requests fail.
+  List<List<Map<String, dynamic>>> reviewPages = const [[]];
+  int failedReviewLoads = 0;
+
+  /// The `dietitian/task-summary` answer. The first [failedTaskSummaries]
+  /// requests fail.
+  Map<String, dynamic> taskSummary = const {
+    'date': '2026-12-20',
+    'today': {
+      'intake_reviews': 1,
+      'consultations': 2,
+      'follow_ups': 0,
+      'plans_submitted': 3,
+    },
+    'this_month': {
+      'intake_reviews': 11,
+      'consultations': 12,
+      'follow_ups': 13,
+      'plans_submitted': 14,
+    },
+  };
+  int failedTaskSummaries = 0;
 
   final List<Map<String, dynamic>> consultations;
   final String role;
@@ -108,6 +133,24 @@ class DietitianApi extends Fake implements AuthorizationRepository {
     if (path == 'dietitian/consultations' && failedAgendaLoads > 0) {
       failedAgendaLoads--;
       throw StateError('agenda unavailable');
+    }
+    if (path == 'dietitian/pending-intake-reviews') {
+      if (failedReviewLoads > 0) {
+        failedReviewLoads--;
+        throw StateError('reviews unavailable');
+      }
+      final page = int.parse(query?['after'] as String? ?? '0');
+      return {
+        'reviews': reviewPages[page],
+        'next_cursor': page + 1 < reviewPages.length ? '${page + 1}' : null,
+      };
+    }
+    if (path == 'dietitian/task-summary') {
+      if (failedTaskSummaries > 0) {
+        failedTaskSummaries--;
+        throw StateError('task summary unavailable');
+      }
+      return taskSummary;
     }
     if (path == 'dietitian/dashboard-summary') {
       await summaryGate?.future;

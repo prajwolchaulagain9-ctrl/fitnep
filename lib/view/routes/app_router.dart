@@ -58,6 +58,7 @@ import '../dietitian/pages/dietitian_escalation_audit_page.dart';
 import '../dietitian/pages/dietitian_conversation_page.dart';
 import '../dietitian/pages/dietitian_home_page.dart';
 import '../dietitian/pages/dietitian_staff_support_history_page.dart';
+import '../dietitian/pages/pending_intake_reviews_page.dart';
 import '../dietitian/pages/dietitian_support_conversation_page.dart';
 import '../dietitian/widgets/dietitian_bottom_navigation.dart';
 import '../nutrition/pages/exchange_lists_page.dart';
@@ -663,6 +664,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           // backend lets only a template's creator edit or delete it.
           requiredPermission: permissionForRoute(state.uri.path)!,
           builder: (_) => const PlanTemplatesPage(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.dietitianIntakeReviews,
+        name: AppRoutes.dietitianIntakeReviewsName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const DietitianTabScaffold(
+            current: DietitianTab.home,
+            child: PendingIntakeReviewsPage(),
+          ),
         ),
       ),
       GoRoute(

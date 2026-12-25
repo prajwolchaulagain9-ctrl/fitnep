@@ -80,6 +80,8 @@ abstract final class AppRoutes {
   static const dietitianExchangeListsName = 'dietitian-exchange-lists';
   static const dietitianPlanTemplates = '/dietitian/plan-templates';
   static const dietitianPlanTemplatesName = 'dietitian-plan-templates';
+  static const dietitianIntakeReviews = '/dietitian/intake-reviews';
+  static const dietitianIntakeReviewsName = 'dietitian-intake-reviews';
   static const dietitianEscalatedRequests = '/dietitian/escalated-requests';
   static const dietitianEscalatedRequestsName = 'dietitian-escalated-requests';
   static const dietitianEscalationAudit = '/dietitian/escalation-audit';

@@ -8,6 +8,7 @@ class SupportChatEscalation {
     required this.status,
     this.reason,
     this.sharedMessageCount,
+    this.hasUnreadReply = false,
   });
 
   factory SupportChatEscalation.fromJson(Map<String, dynamic> json) =>
@@ -18,6 +19,7 @@ class SupportChatEscalation {
         status: supportChatEscalationStatusFromString(json['status'] as String),
         reason: json['reason'] as String?,
         sharedMessageCount: json['shared_message_count'] as int?,
+        hasUnreadReply: json['has_unread_reply'] == true,
       );
 
   final String clientId;
@@ -28,4 +30,10 @@ class SupportChatEscalation {
 
   /// How many client messages staff selected; null for older escalations.
   final int? sharedMessageCount;
+
+  /// The client's latest direct reply has not been on this dietitian's screen.
+  final bool hasUnreadReply;
+
+  /// Shared, and not opened by the dietitian yet.
+  bool get isNew => status == SupportChatEscalationStatus.escalated;
 }

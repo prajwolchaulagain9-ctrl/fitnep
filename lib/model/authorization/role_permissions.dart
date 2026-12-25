@@ -163,7 +163,8 @@ String? permissionForRoute(String path) {
       path.startsWith('/dietitian/client-support/')) {
     return 'view_dietitian_dashboard';
   }
-  if (path.startsWith('/dietitian/assigned-clients/')) {
+  if (path == '/dietitian/intake-reviews' ||
+      path.startsWith('/dietitian/assigned-clients/')) {
     return 'view_assigned_client_records';
   }
   if (path.startsWith('/care/clients/')) return 'view_assigned_clients';

@@ -31,6 +31,7 @@ import 'package:fitnep/model/shared/nepal_time.dart';
 import 'package:fitnep/model/notifications/notification_destination_record_model.dart';
 import 'package:fitnep/model/notifications/notification_entity.dart';
 import 'package:fitnep/repo/notifications/notification_destination_repository.dart';
+import 'package:fitnep/viewmodel/dietitian/dietitian_escalated_requests_controller.dart';
 import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
@@ -458,6 +459,9 @@ Future<ProviderContainer> _open(
         }),
       offlineHostedSessionOverride,
       followUpsProvider.overrideWith((ref, uid) async => const []),
+      dietitianEscalatedRequestsControllerProvider.overrideWith(
+        (ref) async => const [],
+      ),
       registrationAcceptedProvider.overrideWith((ref, uid) async => true),
       authenticationStateProvider.overrideWith(
         (ref) => Stream.value(_Identity()),
