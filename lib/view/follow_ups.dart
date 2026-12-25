@@ -31,8 +31,8 @@ class AddFollowUp extends ConsumerWidget {
     return compact
         ? IconButton.filledTonal(
             style: IconButton.styleFrom(
-              backgroundColor: style.wash(style.violet),
-              foregroundColor: style.violet,
+              backgroundColor: style.wash(style.accent),
+              foregroundColor: style.accent,
             ),
             tooltip: 'Create follow-up',
             onPressed: open,
@@ -277,7 +277,7 @@ class _FormState extends ConsumerState<_Form> {
                           icon: saving
                               ? SpinKitThreeBounce(
                                   size: 18,
-                                  color: style.violet,
+                                  color: style.accent,
                                 )
                               : Icon(LucideIcons.plus),
                           label: Text(
