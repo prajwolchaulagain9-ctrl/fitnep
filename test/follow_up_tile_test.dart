@@ -10,7 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 void main() {
   testWidgets(
-    "Given more than three overdue tasks, when the staff dashboard loads, then it counts all overdue work",
+    "Given more than three overdue tasks, when the staff dashboard loads, then it counts all the overdue work they can complete",
     (tester) async {
       await tester.pumpWidget(
         ProviderScope(
@@ -35,6 +35,15 @@ void main() {
                     'can_complete': true,
                     'queue': 'staff',
                   },
+                // Delegated and late: listed, but not this person's overdue work.
+                {
+                  'id': '5',
+                  'client_name': 'Client 5',
+                  'description': 'Review diary',
+                  'due_at': '2020-01-01T00:00:00.000Z',
+                  'can_complete': false,
+                  'queue': null,
+                },
               ],
             ),
           ],
@@ -48,7 +57,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('4 overdue'), findsOneWidget);
       expect(find.text('Client 4'), findsNothing);
-      final expand = find.text('View all 4 follow-ups');
+      final expand = find.text('View all 5 follow-ups');
       await tester.ensureVisible(expand);
       await tester.tap(expand);
       await tester.pumpAndSettle();
@@ -56,6 +65,39 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('without open follow-ups the panel can leave itself out', (
+    tester,
+  ) async {
+    for (final show in [true, false]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            routeSessionProvider.overrideWith(
+              (ref) async => (
+                uid: 'someone',
+                role: FitNepRole.dietitian,
+                auditRead: false,
+                paymentsVerify: false,
+                plansReview: false,
+              ),
+            ),
+            followUpsProvider('someone').overrideWith((ref) async => const []),
+          ],
+          child: MaterialApp(
+            home: Scaffold(body: FollowUpDashboard(showWhenEmpty: show)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Client follow-ups'),
+        show ? findsOneWidget : findsNothing,
+      );
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     "Given the follow-up dialog, when the user opens the date and time fields, then both pickers open",

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
-import 'package:flutter_spinkit/flutter_spinkit.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:timeago/timeago.dart' as timeago;
@@ -14,7 +13,11 @@ import 'follow_up_style.dart';
 import 'routes/route_access_gate.dart';
 
 class FollowUpDashboard extends ConsumerStatefulWidget {
-  const FollowUpDashboard({super.key});
+  const FollowUpDashboard({this.showWhenEmpty = true, super.key});
+
+  /// False leaves the panel out once it is known that nothing is open.
+  final bool showWhenEmpty;
+
   @override
   ConsumerState<FollowUpDashboard> createState() => _DashboardState();
 }
@@ -40,26 +43,13 @@ class _DashboardState extends ConsumerState<FollowUpDashboard> {
   }
 
   Future<void> complete(String uid, String id) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Mark follow-up complete?'),
-        content: const Text(
-          'Your name and the completion time will be recorded.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Complete'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: 'Mark follow-up complete?',
+      message: 'Your name and the completion time will be recorded.',
+      confirmLabel: 'Complete',
     );
-    if (!mounted || confirmed != true) return;
+    if (!mounted || !confirmed) return;
     try {
       await ref.read(followUpRepositoryProvider(uid)).complete(id);
       if (mounted) ref.invalidate(followUpsProvider(uid));
@@ -78,11 +68,20 @@ class _DashboardState extends ConsumerState<FollowUpDashboard> {
     final uid = ref.watch(routeSessionProvider).value?.uid;
     if (uid == null) return const SizedBox.shrink();
     final tasks = ref.watch(followUpsProvider(uid));
+    if (!widget.showWhenEmpty &&
+        !tasks.hasError &&
+        tasks.value?.isEmpty == true) {
+      return const SizedBox.shrink();
+    }
     final now = DateTime.now();
+    // Work this person delegated stays in the list, but only what they can
+    // complete themselves counts as their overdue work.
     final overdue =
         tasks.value
             ?.where(
-              (task) => DateTime.parse(task['due_at'] as String).isBefore(now),
+              (task) =>
+                  task['can_complete'] == true &&
+                  DateTime.parse(task['due_at'] as String).isBefore(now),
             )
             .length ??
         0;
@@ -126,12 +125,16 @@ class _DashboardState extends ConsumerState<FollowUpDashboard> {
           ),
           const SizedBox(height: 12),
           tasks.when(
-            loading: () => SpinKitThreeBounce(color: style.violet, size: 22),
+            loading: () => const FitSpinner(
+              size: AppSpacing.xl,
+              semanticsLabel: 'Loading follow-ups',
+            ),
             error: (_, stack) => Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                'Could not load follow-ups. Tap refresh to retry.',
-                style: TextStyle(color: style.danger),
+              child: FitInlineError(
+                message: 'Could not load follow-ups.',
+                retryKey: const Key('follow_ups_retry'),
+                onRetry: () => ref.invalidate(followUpsProvider(uid)),
               ),
             ),
             data: (items) => items.isEmpty
