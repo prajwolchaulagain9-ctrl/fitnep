@@ -368,12 +368,56 @@ not query `conversations` or their messages itself, show the whole conversation,
 or show anything the dietitian could not open here, including counts and
 resolved or closed escalations.
 
+On the dietitian Home, "Support concerns" shows only the number of open concerns,
+how many are new or have an unread reply, and how long the oldest has waited:
+never a client's name, the reason or a message. A concern has no due time, so the
+app never calls one overdue. The list is read again when the dietitian returns to
+Home from "Escalated requests" or reopens the app, and after pull to refresh.
+
+Unread replies:
+
+- `has_unread_reply: true` is sent with an open escalation, to its current
+  dietitian only, while the client's latest direct reply has not been on their
+  screen. It does not say which reply or how many. Staff and clients never
+  receive it.
+- It comes from the private `dietitian_unread_reply` field of the conversation
+  (escalation ID and message ID, no text). Only the server uses it, and it is
+  separate from the read marks of staff. Other client messages never set it.
+- It is removed when the dietitian has seen that reply and when the escalation is
+  resolved, closed or replaced. One left from another escalation never counts.
+
+Routes (dietitian only; each checks the signed-in account again and sends
+`Cache-Control: no-store`):
+
+| Route | Permission | Returns |
+| --- | --- | --- |
+| `GET /dietitian/dashboard-summary` | `view_dietitian_dashboard` | Five counts; `intakes_to_review` is new |
+| `GET /dietitian/pending-intake-reviews` | `view_assigned_client_records` | Client ID, name, submission time and intake version, 25 a page, longest waiting first; `after` takes the returned `next_cursor` |
+| `GET /dietitian/task-summary` | `view_dietitian_dashboard` | The Nepal date and counts of the person's own finished work, today and this month so far |
+
+- US57 adds no permission. `/dietitian/intake-reviews` in the app needs
+  `view_assigned_client_records`.
+- An intake waits for review while its status is `submitted`: not yet reviewed
+  and not sent back for information. The count and the list use the same check,
+  and only for current assignments with privacy acceptance and nutrition sharing.
+  Neither reads intake answers.
+- The list writes one `health.read` event for each client on the page. Each
+  summary writes one `dashboard.summary_viewed` event without client IDs.
+- The task summary counts intake reviews (reviewed or sent back, once per intake
+  version), completed consultations, completed follow-ups and plans sent for
+  staff review (once per plan). It is the person's own work, so a client who has
+  since moved to another dietitian still counts. Support concerns are never
+  counted.
+
 ### Deployment order
 
 Deploy the backend before the app. The earlier backend answers 400 to
 `support_chat_consent_version`, so clients of the new app could not turn sharing
 on. An older app works with the new backend, but its clients cannot agree to the
 new wording, so nothing can be escalated for them.
+
+For US57, deploy the three new Firestore indexes first and wait until they are
+ready, then the backend, then the app. Not deployed as of 2026-12-25.
 
 ### Known limitations
 

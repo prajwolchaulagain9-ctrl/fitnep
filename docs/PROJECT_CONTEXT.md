@@ -1,6 +1,6 @@
 # FitNEP project context
 
-Last updated: 2026-12-23
+Last updated: 2026-12-25
 
 ## US56 Phase 1: staff shifts and attendance (completed and tested, 2026-12-23)
 
@@ -661,6 +661,8 @@ example on the old side menu, that page is right.
 
 ## Dietitian D2 (workspace Home) summary
 
+History. The current Home is described in "US57 Dietitian Dashboard".
+
 ### D2a: Home layout (`c776d92`)
 
 - Order: greeting (unchanged), one compact statistics card, Quick actions,
@@ -818,7 +820,7 @@ server. Full rules, errors, audit events and limitations: `docs/rbac.md`,
   messages, the client's direct replies and their own messages. No staff messages,
   photos or files. Admins see nothing.
 - The dietitian opens concerns from "Escalated requests" (answer and resolve) or
-  "Staff support history" (read-only, with search; card on the dietitian Home).
+  "Staff support history" (read-only, with search; in Tools on the dietitian Home).
   The first opening marks the concern "In progress" and notifies the client.
 - Messages cannot be deleted by anyone, in the app or through the server.
 - The client is notified of every escalation and opens "Shared with your
@@ -829,6 +831,49 @@ server. Full rules, errors, audit events and limitations: `docs/rbac.md`,
 - US57 (Dietitian Dashboard) must stay within this access and never show the
   whole conversation.
 - Deploy the backend before the app.
+
+## US57 Dietitian Dashboard (2026-12-25) summary
+
+All eight stages are implemented and tested automatically. Not yet tested on a
+phone or the live server, and not deployed. Privacy rules, routes and permissions:
+`docs/rbac.md`, "Dietitian Dashboard (US57)".
+
+Home (`DietitianHomePage`), from the top:
+
+1. "You're all caught up", only when every source loaded and nothing is open.
+2. Needs your attention: pending intake reviews, then support concerns.
+3. Client follow-ups, earliest due first.
+4. Your Tasks: plans to revise, today's consultations, meal plans to prepare.
+5. Overview: waiting for staff (plans sent for review) and assigned clients.
+6. Your work: finished work, for today or this month, and "Still open now".
+7. Tools, now with "Staff support history".
+
+- Rows and work sections with nothing open are left out. A figure that could not
+  be loaded shows "—", never 0, and then "Still open now" is "—" too.
+- Plans waiting for staff do not count as the dietitian's open work.
+- `/dietitian/intake-reviews` lists the intakes waiting for review and opens the
+  existing review page. Saving a review refreshes the list and the Home figures.
+- Your work counts intake reviews, consultations, follow-ups and plans sent for
+  review, in Nepal days and months. There is deliberately no percentage, because
+  open work is not a share of finished work.
+- Only follow-ups the person can complete count as overdue. The staff Home uses
+  the same panel and keeps showing it when it is empty.
+- The consultation agenda covers every assigned client. It used to stop at 50
+  clients, and at 100 consultations for each group of ten clients.
+
+Deployment order: Firestore indexes (wait until they are ready), backend, app.
+`firestore.indexes.json` has three new indexes for the task summary, on
+`audit_events`, `consultations` and `tasks`. Without them the finished work in
+"Your work" fails to load; the rest of Home does not use them. With an older
+backend, pending intake reviews show "—".
+
+Known limitations:
+
+- A follow-up assigned to a former dietitian stays open. Reassigning follow-ups
+  was not part of US57.
+- Client replies sent before the new backend is deployed are not marked unread.
+- Home does not poll. The summary counts are read again only after pull to
+  refresh or a saved intake review.
 
 ## UI/UX Phase 1 (client dashboard and navigation) summary
 

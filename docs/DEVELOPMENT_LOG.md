@@ -2,6 +2,27 @@
 
 Newest entries first.
 
+## 2026-12-25 — US57: Dietitian Dashboard
+
+- The dietitian Home starts with the most urgent work: pending intake reviews,
+  open support concerns, follow-ups, then plans and today's consultations.
+- New list of intakes waiting for review, longest waiting first, and new counts
+  of finished work for today and this month.
+- Dietitians see when a client's direct reply to an open escalation is unread.
+  The Support Chat access rules and Firestore rules are unchanged.
+- "Pending clients" is now "Waiting for staff", and "Staff support history" moved
+  to Tools. An all-clear message shows only when everything loaded and nothing is
+  open.
+- Fixed: the consultation agenda left out part of a large caseload, and the
+  overdue follow-up count included work given to others.
+- Owner decisions: one private unread marker on the conversation; new indexes in
+  the file only (three were needed); waiting time, never "overdue", for concerns.
+- Deployment order: indexes, backend, app. Nothing has been deployed.
+- Tests: 1374 Flutter, 374 backend unit, 475 emulator and 4 trigger tests pass.
+  An earlier full Flutter run had 2 failures in `role_authorization_test.dart`,
+  whose set-up had no fake for the support concerns Home now loads.
+- Not tested on a phone or on the live server.
+
 ## 2026-12-24 — `barsha` and `development` brought together
 
 - Merged US56 and the Support Chat privacy work with the dietitian conversation
