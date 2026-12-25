@@ -2,6 +2,19 @@
 
 Newest entries first.
 
+## 2026-12-25 — "Your work" with an activity ring
+
+- "Your work" on the dietitian Home is now a compact card: a ring divided between
+  intake reviews, consultations, follow-ups and diet plans sent for review, their
+  total in the centre, the four counts in a 2 × 2 grid, and "Still open" apart.
+- Display only: same task summary request, counts, Nepal days and months. No goal,
+  score or percentage. Without activity the ring is empty and shows 0.
+- "Still open" has a warning tint only while something waits. It is the current
+  figure, so it does not change with the period.
+- New chart shades in light mode (`fitToneChartColor`); `FitTileGrid` can take a
+  smaller two-column width.
+- Not tested on a phone.
+
 ## 2026-12-25 — Floating capsule bottom navigation
 
 - The bottom bar of all four roles is now a floating capsule. The selected tab is

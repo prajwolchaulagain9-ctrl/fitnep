@@ -845,17 +845,21 @@ Home (`DietitianHomePage`), from the top:
 3. Client follow-ups, earliest due first.
 4. Your Tasks: plans to revise, today's consultations, meal plans to prepare.
 5. Overview: waiting for staff (plans sent for review) and assigned clients.
-6. Your work: finished work, for today or this month, and "Still open now".
+6. Your work: finished work, for today or this month, and "Still open".
 7. Tools, now with "Staff support history".
 
 - Rows and work sections with nothing open are left out. A figure that could not
-  be loaded shows "—", never 0, and then "Still open now" is "—" too.
+  be loaded shows "—", never 0, and then "Still open" is "—" too.
 - Plans waiting for staff do not count as the dietitian's open work.
 - `/dietitian/intake-reviews` lists the intakes waiting for review and opens the
   existing review page. Saving a review refreshes the list and the Home figures.
 - Your work counts intake reviews, consultations, follow-ups and plans sent for
   review, in Nepal days and months. There is deliberately no percentage, because
   open work is not a share of finished work.
+- The ring in Your work (`ActivityRing`) shows the sum of those four counts, and
+  each segment is one count's share of it. They come from different records, so
+  nothing is counted twice. "Still open" is the current figure for either period
+  and is never part of the ring.
 - Only follow-ups the person can complete count as overdue. The staff Home uses
   the same panel and keeps showing it when it is empty.
 - The consultation agenda covers every assigned client. It used to stop at 50

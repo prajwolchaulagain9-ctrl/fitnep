@@ -98,7 +98,7 @@ cards.
 | `FitCardStrip`, `FitTileGrid`, `FitCardColumn` | Dashboard cards in a scrolling row, two columns, one column |
 | `PersonHeader`, `FitAvatar` | The person a page is about |
 | `GradientHeader`, `SuccessHero` | Greeting and success panels |
-| `RingMetric`, `TrendLineChart`, `RangeScaleBar` | Charts |
+| `RingMetric`, `TrendLineChart`, `RangeScaleBar` | Charts. Segment colours come from `fitToneChartColor`, never for text |
 
 Never put a `FitCard` in a `FitCard`. Use `FitPanelTile` or `FitNotice`.
 
