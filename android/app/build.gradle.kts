@@ -2,11 +2,16 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("com.google.gms.google-services")
+    id("com.google.gms.google-services") apply false
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Omit native Firebase configuration when running the in-memory tests.
+val fakeTests = providers.gradleProperty("FITNEP_FAKE_TESTS").orNull == "true"
+if (!fakeTests) {
+    apply(plugin = "com.google.gms.google-services")
+}
 val releaseKeyFile = rootProject.file("key.properties")
 
 android {
@@ -52,6 +57,9 @@ android {
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
+    }
+    if (fakeTests) {
+        sourceSets.getByName("debug").manifest.srcFile("src/fakeTest/AndroidManifest.xml")
     }
 }
 

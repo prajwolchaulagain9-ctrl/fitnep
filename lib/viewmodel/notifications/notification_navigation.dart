@@ -41,6 +41,9 @@ class NotificationNavigationTarget {
       final location = switch (notification.type) {
         NotificationType.mealReminder => AppRoutes.clientMeals,
         NotificationType.weightReminder => AppRoutes.clientWellness,
+        NotificationType.mealPhotoFeedback => AppRoutes.clientMealPhotoPreview(
+          referenceId,
+        ),
         _ => null,
       };
       if (location != null) {
@@ -63,6 +66,7 @@ class NotificationNavigationTarget {
       NotificationType.mealReminder ||
       NotificationType.weightReminder ||
       NotificationType.supportChatEscalation ||
+      NotificationType.mealPhotoFeedback ||
       NotificationType.other => throw const NotificationNavigationException(
         'This notification type does not have a destination yet.',
       ),

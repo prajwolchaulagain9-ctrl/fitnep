@@ -26,6 +26,8 @@ import { MealLibraryError } from "./meal_library";
 import { PlanTemplateError } from "./plan_templates";
 import { QuickReplyError } from "./support_chat_quick_replies";
 import { ExchangeListError } from "./exchange_lists";
+import { StaffShiftError } from "./staff_shifts";
+import { StaffAttendanceError } from "./staff_attendance";
 import { PlanAlreadySubmittedError } from "./diet_plan_workflow";
 import {
   AuthenticatedUser,
@@ -47,6 +49,7 @@ import {
   PrivacyPreferencesStorageNotConfiguredError,
   sharingChoices,
   sharingFields,
+  supportChatConsentField,
   UnconfiguredPrivacyPreferencesRepository,
 } from "./privacy_preferences_repository";
 import {
@@ -643,6 +646,37 @@ export function createNotificationApp(
     );
     response.status(201).json({ data: { record } });
   }));
+  app.get("/staff/meal-photo-reviews", asyncRoute(async (request, response) => {
+    const queue = await privateRecords().listMealPhotoReviewQueue(
+      currentUser(response), request.query, response.locals.correlationId,
+    );
+    response.json({ data: queue });
+  }));
+  app.get("/clients/:clientId/records/meal-photos/:recordId/review", asyncRoute(async (request, response) => {
+    const clientId = parseRecordId(request.params.clientId);
+    const photoId = parseRecordId(request.params.recordId);
+    response.locals.healthAuditTarget = healthAuditTarget({ clientId, category: "meal-photo-reviews", recordId: photoId });
+    const review = await privateRecords().readMealPhotoReview(
+      currentUser(response), clientId, photoId, response.locals.correlationId,
+    );
+    response.json({ data: { review } });
+  }));
+  app.put("/clients/:clientId/records/meal-photos/:recordId/review", asyncRoute(async (request, response) => {
+    const clientId = parseRecordId(request.params.clientId);
+    const photoId = parseRecordId(request.params.recordId);
+    response.locals.healthAuditTarget = healthAuditTarget({ clientId, category: "meal-photo-reviews", recordId: photoId });
+    const review = await privateRecords().submitMealPhotoReview(
+      currentUser(response), clientId, photoId, request.body, response.locals.correlationId,
+    );
+    response.json({ data: { review } });
+  }));
+  app.get("/clients/:clientId/meal-photo-feedback", asyncRoute(async (request, response) => {
+    const clientId = parseRecordId(request.params.clientId);
+    const reviews = await privateRecords().listOwnMealPhotoFeedback(
+      currentUser(response), clientId, request.query, response.locals.correlationId,
+    );
+    response.json({ data: { reviews } });
+  }));
   app.get(`${recordPath}/:recordId/photo`, asyncRoute(async (request, response) => {
     const target = recordTarget(request, response);
     const photo = await privateRecords().readPhoto(
@@ -928,6 +962,10 @@ export function createNotificationApp(
         response.status(error.statusCode).json({ error: error.message });
         return;
       }
+      if (error instanceof StaffShiftError || error instanceof StaffAttendanceError) {
+        response.status(error.statusCode).json({ code: error.code, error: error.message });
+        return;
+      }
       if (error instanceof MealLibraryError || error instanceof ExchangeListError || error instanceof PlanTemplateError) {
         response.status(error.statusCode).json({ error: error.message });
         return;
@@ -1208,9 +1246,10 @@ function toApiNotification(notification: NotificationRecord) {
 }
 
 function toApiPrivacyPreferences(preferences: PrivacyPreferences) {
-  const result: Record<string, boolean | string | null | readonly string[]> = {
+  const result: Record<string, boolean | number | string | null | readonly string[]> = {
     updated_at: preferences.updatedAt,
     meal_adherence_excluded_member_ids: preferences.mealAdherenceExcludedMemberIds,
+    [supportChatConsentField]: preferences.supportChatConsentVersion ?? null,
   };
   for (const choice of sharingChoices) {
     result[sharingFields[choice]] = preferences[choice];

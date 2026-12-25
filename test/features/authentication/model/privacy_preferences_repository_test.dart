@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:fitnep/model/shared/support_chat_text.dart';
 import 'package:fitnep/repo/shared/api_client.dart';
 import 'package:fitnep/repo/shared/token_storage.dart';
 import 'package:fitnep/repo/authentication/privacy_preferences_repository_impl.dart';
@@ -122,12 +125,14 @@ void main() {
       PrivacySharingCategory.supportChat,
       false,
     );
-    // Only this one field is ever sent.
+    // Only this choice is sent, and turning it on names the wording agreed to.
     expect(patches, [
-      {'share_support_chat': true},
+      {'share_support_chat': true, 'support_chat_consent_version': 2},
       {'share_support_chat': false},
     ]);
     expect(on.shareSupportChat, isTrue);
+    expect(on.supportChatConsentCurrent, isTrue);
+    expect(off.supportChatConsentCurrent, isFalse);
     expect(off.shareSupportChat, isFalse);
     // The other choices come back unchanged.
     for (final saved in [on, off]) {
@@ -140,6 +145,32 @@ void main() {
     // Only `true` counts as on.
     stored = {'share_support_chat': 'true'};
     expect((await repository.loadPreferences()).shareSupportChat, isFalse);
+
+    // Sharing without the current wording asks the client to review it.
+    for (final version in [null, 1, '2', 3]) {
+      stored = {
+        'share_support_chat': true,
+        'support_chat_consent_version': version,
+      };
+      final earlier = await repository.loadPreferences();
+      expect(earlier.shareSupportChat, isTrue);
+      expect(earlier.supportChatNeedsReview, isTrue, reason: '$version');
+    }
+    stored = {'share_support_chat': false, 'support_chat_consent_version': 2};
+    final withdrawn = await repository.loadPreferences();
+    expect(withdrawn.supportChatConsentCurrent, isFalse);
+    expect(withdrawn.supportChatNeedsReview, isFalse);
+  });
+
+  test('the app and the server use the same Support Chat consent version', () {
+    final server = File('functions/src/privacy_preferences_repository.ts')
+        .readAsStringSync();
+    expect(
+      server,
+      contains(
+        'export const supportChatConsentVersion = $supportChatConsentVersion;',
+      ),
+    );
   });
 
   test("Given default privacy preferences, when Support Chat consent is checked, then it is off by default and part of equality", () {

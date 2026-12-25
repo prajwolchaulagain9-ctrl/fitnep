@@ -4,7 +4,7 @@ import '../../widgets/ui/fitnep_ui.dart';
 
 /// The chosen day between a previous and a next button, above content that
 /// is shown one day at a time. With [onPick] the day itself opens a date
-/// picker.
+/// picker. Content shown by week passes its own tooltips.
 class DayStepper extends StatelessWidget {
   const DayStepper({
     required this.label,
@@ -15,6 +15,8 @@ class DayStepper extends StatelessWidget {
     this.previousKey,
     this.nextKey,
     this.dayKey,
+    this.previousTooltip = 'Previous day',
+    this.nextTooltip = 'Next day',
     super.key,
   });
 
@@ -32,6 +34,8 @@ class DayStepper extends StatelessWidget {
   final Key? previousKey;
   final Key? nextKey;
   final Key? dayKey;
+  final String previousTooltip;
+  final String nextTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -70,7 +74,7 @@ class DayStepper extends StatelessWidget {
       children: [
         IconButton(
           key: previousKey,
-          tooltip: 'Previous day',
+          tooltip: previousTooltip,
           onPressed: onPrevious,
           icon: const Icon(Icons.chevron_left_rounded),
         ),
@@ -92,7 +96,7 @@ class DayStepper extends StatelessWidget {
         ),
         IconButton(
           key: nextKey,
-          tooltip: 'Next day',
+          tooltip: nextTooltip,
           onPressed: onNext,
           icon: const Icon(Icons.chevron_right_rounded),
         ),

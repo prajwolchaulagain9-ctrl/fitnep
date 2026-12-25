@@ -9,6 +9,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../model/shared/support_chat_text.dart';
 import '../../../model/support_chat/queued_support_message.dart';
 import '../../../model/support_chat/support_chat_attachment_draft.dart';
+import '../../../model/support_chat/support_chat_escalation_audit.dart';
 import '../../../model/support_chat/support_chat_escalation_status.dart';
 import '../../../model/support_chat/support_chat_message.dart';
 import '../../../repo/packages/package_repository.dart'
@@ -18,6 +19,8 @@ import '../../../viewmodel/support_chat/support_chat_controller.dart';
 import '../../../viewmodel/shared/connection_status.dart';
 import '../../../viewmodel/support_chat/support_message_queue_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/formats.dart';
+import '../../shared/status_badges.dart';
 import '../../follow_ups.dart';
 import '../pages/support_chat_attachment_page.dart';
 import 'support_chat_composer.dart';
@@ -35,6 +38,8 @@ class SupportChatThreadView extends ConsumerStatefulWidget {
     this.onOpenPhoto,
     this.showEscalation = false,
     this.escalationOnly = false,
+    this.readOnly = false,
+    this.searchEnabled = false,
     this.title = 'Support Chat',
     this.onAddPhoto,
     this.onOpenPrivacy,
@@ -46,6 +51,12 @@ class SupportChatThreadView extends ConsumerStatefulWidget {
   final String title;
   final bool showEscalation;
   final bool escalationOnly;
+
+  /// Shows the messages without a message box or replies.
+  final bool readOnly;
+
+  /// Adds a search by word and date over the messages this reader may see.
+  final bool searchEnabled;
 
   /// Opens a meal photo by its record ID on the existing protected preview.
   final Future<void> Function(String recordId)? onOpenPhoto;
@@ -70,7 +81,6 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   final _read = <String>{};
   final _seen = <String>{};
   final _checked = <String>{};
-  final _deletingMessages = <String>{};
   late final Timer _receiptsTimer;
   bool _receiptsScheduled = false;
   bool _updatingReceipts = false;
@@ -100,6 +110,14 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   bool _sending = false;
   int _refreshes = 0;
   bool _refreshFromToolbar = false;
+
+  // Used only with [SupportChatThreadView.searchEnabled].
+  final _searchText = TextEditingController();
+  DateTimeRange? _searchDates;
+
+  bool get _searching =>
+      widget.searchEnabled &&
+      (_searchText.text.trim().isNotEmpty || _searchDates != null);
 
   SupportChatTarget get _target =>
       (clientId: widget.clientId, viewerId: widget.viewerId);
@@ -141,6 +159,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     _scroll.dispose();
     _awayFromLatest.dispose();
     _text.dispose();
+    _searchText.dispose();
     super.dispose();
   }
 
@@ -270,6 +289,9 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       if (mounted && widget.showEscalation) {
         ref.invalidate(supportChatEscalationProvider(_target));
       }
+      if (mounted && widget.escalationOnly) {
+        ref.invalidate(supportChatEventsProvider(_target));
+      }
     } catch (error) {
       if (!mounted || quiet) return;
       ScaffoldMessenger.of(context).showMessage(
@@ -381,6 +403,34 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     }
   }
 
+  bool _matchesSearch(SupportChatMessage message) {
+    final words = _searchText.text.trim().toLowerCase();
+    if (words.isNotEmpty &&
+        !(message.text ?? '').toLowerCase().contains(words)) {
+      return false;
+    }
+    final dates = _searchDates;
+    if (dates == null) return true;
+    final day = DateUtils.dateOnly(message.createdAt.toLocal());
+    return !day.isBefore(dates.start) && !day.isAfter(dates.end);
+  }
+
+  /// A search covers the whole history, so the older pages load one by one
+  /// until none is left or one fails. They stay in the thread, which is
+  /// cleared when access ends: no second copy of the messages is kept.
+  void _loadOlderForSearch(SupportChatThread? thread) {
+    if (!_searching ||
+        thread == null ||
+        thread.nextBefore == null ||
+        thread.loadingOlder ||
+        thread.olderError != null) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_controller.loadOlder());
+    });
+  }
+
   void _beginReply(SupportChatMessage message) {
     final thread = ref
         .read(supportChatControllerProvider(_target))
@@ -396,44 +446,6 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       _replyTo = SupportChatReplyQuote.fromMessage(message);
       _sendError = null;
     });
-  }
-
-  Future<void> _deleteMessage(
-    SupportChatMessage message,
-    bool forEveryone,
-  ) async {
-    final target = _target;
-    final label = forEveryone ? 'Delete for everyone' : 'Delete for me';
-    final confirmed = await confirmAction(
-      context,
-      title: '$label?',
-      message: forEveryone
-          ? 'This removes the message from the conversation.'
-          : 'This removes the message from your chat history.',
-      confirmLabel: label,
-      destructive: true,
-    );
-    if (!mounted ||
-        target != _target ||
-        !confirmed ||
-        !_deletingMessages.add(message.id)) {
-      return;
-    }
-    try {
-      await _controller.deleteMessage(message.id, forEveryone: forEveryone);
-    } catch (error) {
-      if (!mounted || target != _target) return;
-      if (error is SupportChatFailure &&
-          error.kind == SupportChatFailureKind.messageAlreadySeen) {
-        setState(() => _seen.add(message.id));
-      }
-      ScaffoldMessenger.of(context).showMessage(
-        friendlyErrorMessage(error, action: 'delete this message'),
-        tone: FitTone.danger,
-      );
-    } finally {
-      _deletingMessages.remove(message.id);
-    }
   }
 
   Future<bool> _previewUpload(SupportChatAttachmentDraft draft) async {
@@ -494,13 +506,11 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
     final escalationStatus = escalation?.hasError == true
         ? null
         : escalation?.value?.status;
-    final resolved = escalationStatus == SupportChatEscalationStatus.resolved;
-    final hasActiveEscalation =
-        escalationStatus == SupportChatEscalationStatus.escalated ||
-        escalationStatus == SupportChatEscalationStatus.inProgress;
+    final hasActiveEscalation = escalationStatus?.isOpen ?? false;
     final sharesReplyWithDietitian =
         _ownChat &&
         hasActiveEscalation &&
+        thread.value?.consentUpdateRequired != true &&
         (thread.value?.messages.any(
               (message) =>
                   message.fromDietitian && message.id == _replyTo?.messageId,
@@ -516,6 +526,11 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         _replyTo = null;
       }
     });
+    _loadOlderForSearch(thread.asData?.value);
+    // Only the dietitian may read these, and only while they have access.
+    final events = widget.escalationOnly && thread.asData != null
+        ? ref.watch(supportChatEventsProvider(_target)).value
+        : null;
     final outboxProvider = supportMessageQueueControllerProvider(
       widget.viewerId,
     );
@@ -614,7 +629,28 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                     target: _target,
                     client: _ownChat,
                     dietitian: widget.escalationOnly,
+                    consentUpdateRequired: data.consentUpdateRequired,
                     onChanged: _refresh,
+                  ),
+                if (widget.searchEnabled)
+                  // Scrolls when large text and the keyboard leave little
+                  // room, and never takes all of it from the messages.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: constraints.maxHeight * 0.6,
+                    ),
+                    child: SingleChildScrollView(
+                      child: _SearchBar(
+                        text: _searchText,
+                        dates: _searchDates,
+                        results: !_searching || data.nextBefore != null
+                            ? null
+                            : data.messages.where(_matchesSearch).length,
+                        onTextChanged: () => setState(() {}),
+                        onDatesChanged: (dates) =>
+                            setState(() => _searchDates = dates),
+                      ),
+                    ),
                   ),
                 Expanded(
                   child: Stack(
@@ -649,13 +685,15 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                                 ? _controller.downloadAttachment
                                 : null,
                             onReply:
-                                data.canSend &&
+                                !widget.readOnly &&
+                                    data.canSend &&
                                     (!widget.escalationOnly ||
                                         hasActiveEscalation) &&
                                     !_sending
                                 ? _beginReply
                                 : null,
-                            onDelete: _deleteMessage,
+                            matches: _searching ? _matchesSearch : null,
+                            events: events ?? const [],
                             onOpenPhoto: (recordId) {
                               if (widget.onOpenPhoto case final open?) {
                                 unawaited(
@@ -693,19 +731,20 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                 ),
                 // Scrolls when large text and the keyboard leave little
                 // room, and never takes all of it from the messages.
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: constraints.maxHeight * 0.7,
+                if (!widget.readOnly)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: constraints.maxHeight * 0.7,
+                    ),
+                    child: _footer(
+                      context,
+                      canSend:
+                          data.canSend &&
+                          (!widget.escalationOnly || hasActiveEscalation),
+                      consentUpdateRequired: data.consentUpdateRequired,
+                      sharesReplyWithDietitian: sharesReplyWithDietitian,
+                    ),
                   ),
-                  child: _footer(
-                    context,
-                    canSend:
-                        data.canSend &&
-                        (!widget.escalationOnly || hasActiveEscalation),
-                    resolved: resolved,
-                    sharesReplyWithDietitian: sharesReplyWithDietitian,
-                  ),
-                ),
               ],
             ),
           ),
@@ -735,7 +774,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
           : 'This chat is not available',
       message:
           widget.escalationOnly && kind == SupportChatFailureKind.accessDenied
-          ? 'This concern is unavailable. Check the current assignment and the client’s sharing settings.'
+          ? SupportChatScreenText.concernUnavailable
           : friendlyErrorMessage(error, action: 'load this chat'),
       onRetry: () => ref.invalidate(supportChatControllerProvider(_target)),
     );
@@ -744,7 +783,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
   Widget _footer(
     BuildContext context, {
     required bool canSend,
-    required bool resolved,
+    required bool consentUpdateRequired,
     required bool sharesReplyWithDietitian,
   }) {
     final colors = Theme.of(context).colorScheme;
@@ -759,6 +798,29 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (_ownChat && canSend && consentUpdateRequired)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.compactInset,
+                  AppSpacing.compactInset,
+                  AppSpacing.compactInset,
+                  0,
+                ),
+                child: FitNotice(
+                  key: _key('consent_update'),
+                  tone: FitTone.warning,
+                  message: SupportChatScreenText.consentUpdate,
+                  action: switch (widget.onOpenPrivacy) {
+                    final openPrivacy? => TextButton(
+                      onPressed: () => _openThenRecheck(openPrivacy),
+                      child: const Text(
+                        SupportChatScreenText.consentUpdateAction,
+                      ),
+                    ),
+                    null => null,
+                  },
+                ),
+              ),
             if (_ownChat) _EmergencyNotice(key: _key('emergency')),
             Padding(
               padding: const EdgeInsets.all(AppSpacing.compactInset),
@@ -778,11 +840,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                       onClearReply: () => setState(() => _replyTo = null),
                     )
                   : widget.escalationOnly
-                  ? Text(
-                      resolved
-                          ? 'This escalation has been resolved.'
-                          : 'Checking escalation status…',
-                    )
+                  ? const Text('Checking escalation status…')
                   : _sharingOff(context),
             ),
           ],
@@ -878,7 +936,8 @@ class _Messages extends StatelessWidget {
     required this.onOpenAttachment,
     required this.loadAttachment,
     required this.onReply,
-    required this.onDelete,
+    this.matches,
+    this.events = const [],
   });
 
   final SupportChatThread thread;
@@ -894,26 +953,62 @@ class _Messages extends StatelessWidget {
   final Future<Uint8List> Function(String, SupportChatAttachment)?
   loadAttachment;
   final ValueChanged<SupportChatMessage>? onReply;
-  final void Function(SupportChatMessage, bool forEveryone) onDelete;
+
+  /// Shows only the messages a search matches; null shows them all.
+  final bool Function(SupportChatMessage)? matches;
+
+  /// The open concern's own events, shown between the messages.
+  final List<SupportChatEscalationAudit> events;
+
+  /// The loaded messages in the server's order, with each event placed before
+  /// the first message sent after it. One older than every loaded message waits
+  /// until the messages before it are loaded; a search shows messages only.
+  List<Object> _entries(bool hasOlder) {
+    final search = matches;
+    if (search != null) return thread.messages.where(search).toList();
+    final waiting = [...events]
+      ..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
+    final entries = <Object>[];
+    for (final (index, message) in thread.messages.indexed) {
+      while (waiting.isNotEmpty &&
+          waiting.first.occurredAt.isBefore(message.createdAt)) {
+        final event = waiting.removeAt(0);
+        if (index > 0 || !hasOlder) entries.add(event);
+      }
+      entries.add(message);
+    }
+    return entries..addAll(waiting);
+  }
+
+  static DateTime _time(Object entry) => entry is SupportChatEscalationAudit
+      ? entry.occurredAt
+      : (entry as SupportChatMessage).createdAt;
 
   @override
   Widget build(BuildContext context) {
-    final messages = thread.messages;
     final hasOlder = thread.nextBefore != null;
-    if (messages.isEmpty && pending.isEmpty && !hasOlder) {
+    final entries = _entries(hasOlder);
+    if (entries.isEmpty && pending.isEmpty && !hasOlder) {
       return LayoutBuilder(
         builder: (context, constraints) => SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: FitEmptyState(
-              key: emptyKey,
-              icon: Icons.chat_bubble_outline_rounded,
-              title: 'No messages yet',
-              message: ownChat
-                  ? 'Messages with your FitNep support staff will appear here.'
-                  : 'Messages with this client will appear here.',
-            ),
+            child: matches != null
+                ? const FitEmptyState(
+                    key: Key('chat_search_empty'),
+                    icon: Icons.search_off_rounded,
+                    title: 'No matching messages',
+                    message: 'Try another word or other dates.',
+                  )
+                : FitEmptyState(
+                    key: emptyKey,
+                    icon: Icons.chat_bubble_outline_rounded,
+                    title: 'No messages yet',
+                    message: ownChat
+                        ? 'Messages with your FitNep support staff will appear here.'
+                        : 'Messages with this client will appear here.',
+                  ),
           ),
         ),
       );
@@ -927,23 +1022,33 @@ class _Messages extends StatelessWidget {
       reverse: true,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-      itemCount: pending.length + messages.length + (hasOlder ? 1 : 0),
+      itemCount: pending.length + entries.length + (hasOlder ? 1 : 0),
       itemBuilder: (context, position) {
         if (position < pending.length) {
           return pending[pending.length - position - 1];
         }
         final index = position - pending.length;
-        if (index == messages.length) return _older();
-        final message = messages[messages.length - 1 - index];
-        final previous = index + 1 < messages.length
-            ? messages[messages.length - 2 - index]
+        if (index == entries.length) return _older();
+        final entry = entries[entries.length - 1 - index];
+        final previous = index + 1 < entries.length
+            ? entries[entries.length - 2 - index]
             : null;
-        final day = message.createdAt.toLocal();
+        final day = _time(entry).toLocal();
         final startsDay =
             previous == null ||
-            !DateUtils.isSameDay(previous.createdAt.toLocal(), day);
+            !DateUtils.isSameDay(_time(previous).toLocal(), day);
+        if (entry is SupportChatEscalationAudit) {
+          return Column(
+            key: ValueKey('event-${entry.id}'),
+            children: [
+              if (startsDay) _DayMarker(day),
+              _SystemEvent(event: entry),
+            ],
+          );
+        }
+        final message = entry as SupportChatMessage;
         final grouped =
-            previous != null &&
+            previous is SupportChatMessage &&
             !startsDay &&
             previous.senderId == message.senderId &&
             previous.createdAt.millisecondsSinceEpoch ~/ 60000 ==
@@ -962,7 +1067,6 @@ class _Messages extends StatelessWidget {
               onOpenAttachment: onOpenAttachment,
               loadAttachment: loadAttachment,
               onReply: onReply == null ? null : () => onReply!(message),
-              onDelete: (everyone) => onDelete(message, everyone),
             ),
           ],
         );
@@ -1095,6 +1199,54 @@ class _QueuedMessage extends StatelessWidget {
   }
 }
 
+/// When the concern was shared or opened, shown between the messages. It names
+/// roles only, never account IDs.
+class _SystemEvent extends StatelessWidget {
+  const _SystemEvent({required this.event});
+
+  final SupportChatEscalationAudit event;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final detail = event.status == SupportChatEscalationStatus.resolved
+        ? event.resolutionSummary ?? ''
+        : event.reason;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest,
+          borderRadius: AppRadius.field,
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AppSpacing.xs,
+            children: [
+              Text(
+                supportChatEscalationEventTitle(event.status),
+                style: theme.textTheme.titleSmall,
+              ),
+              if (detail.isNotEmpty)
+                Text(detail, style: theme.textTheme.bodyMedium),
+              Text(
+                DateFormat.jm().format(event.occurredAt.toLocal()),
+                style: muted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _DayMarker extends StatelessWidget {
   const _DayMarker(this.date);
   final DateTime date;
@@ -1145,7 +1297,6 @@ class _Bubble extends StatelessWidget {
     required this.onOpenAttachment,
     required this.loadAttachment,
     required this.onReply,
-    required this.onDelete,
   });
 
   final bool seen;
@@ -1157,7 +1308,6 @@ class _Bubble extends StatelessWidget {
   final Future<Uint8List> Function(String, SupportChatAttachment)?
   loadAttachment;
   final VoidCallback? onReply;
-  final ValueChanged<bool> onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -1197,10 +1347,6 @@ class _Bubble extends StatelessWidget {
               onOpenAttachment(message.id, attachment),
         if (message.photoRecordId case final recordId?)
           _MessageAction.mealPhoto: () => onOpenPhoto(recordId),
-        if (own) ...{
-          _MessageAction.deleteForMe: () => onDelete(false),
-          if (!seen) _MessageAction.deleteForEveryone: () => onDelete(true),
-        },
       }),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1376,13 +1522,7 @@ enum _MessageAction {
   attachment('Open attachment', Icons.attach_file_rounded),
   mealPhoto('Open meal photo', Icons.photo_outlined),
   retry('Retry send', Icons.refresh_rounded),
-  remove('Remove unsent message', Icons.delete_outline_rounded, FitTone.danger),
-  deleteForMe('Delete for me', Icons.delete_outline_rounded, FitTone.danger),
-  deleteForEveryone(
-    'Delete for everyone',
-    Icons.delete_forever_outlined,
-    FitTone.danger,
-  );
+  remove('Remove unsent message', Icons.delete_outline_rounded, FitTone.danger);
 
   const _MessageAction(this.label, this.icon, [this.tone = FitTone.brand]);
   final String label;
@@ -1436,3 +1576,82 @@ Future<void> _selectMessageText(BuildContext context, String text) =>
       builder: (_) =>
           FitSheetBody(title: 'Select text', children: [SelectableText(text)]),
     );
+
+/// Search by word and date over the messages this reader may see.
+class _SearchBar extends StatelessWidget {
+  const _SearchBar({
+    required this.text,
+    required this.dates,
+    required this.results,
+    required this.onTextChanged,
+    required this.onDatesChanged,
+  });
+
+  final TextEditingController text;
+  final DateTimeRange? dates;
+
+  /// Null without a search, or while older messages are still loading.
+  final int? results;
+  final VoidCallback onTextChanged;
+  final ValueChanged<DateTimeRange?> onDatesChanged;
+
+  Future<void> _pickDates(BuildContext context) async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final picked = await showDateRangePicker(
+      context: context,
+      initialDateRange: dates,
+      firstDate: DateTime(2020),
+      lastDate: today,
+    );
+    if (picked != null) onDatesChanged(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final range = dates;
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: AppSpacing.xs,
+        children: [
+          FitSearchField(
+            key: const Key('chat_search'),
+            label: 'Search messages',
+            controller: text,
+            onChanged: (_) => onTextChanged(),
+            onClear: onTextChanged,
+          ),
+          Wrap(
+            spacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextButton.icon(
+                key: const Key('chat_search_dates'),
+                onPressed: () => _pickDates(context),
+                icon: const Icon(Icons.date_range_rounded),
+                label: Text(
+                  range == null
+                      ? 'Choose dates'
+                      : formatDateRange(range.start, range.end),
+                ),
+              ),
+              if (range != null)
+                TextButton(
+                  key: const Key('chat_search_clear_dates'),
+                  onPressed: () => onDatesChanged(null),
+                  child: const Text('Clear dates'),
+                ),
+              if (results case final count?)
+                Text(
+                  count == 1 ? '1 result' : '$count results',
+                  key: const Key('chat_search_results'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

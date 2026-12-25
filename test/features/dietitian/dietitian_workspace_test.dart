@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/view/shared/top_back_button.dart';
 import 'package:fitnep/model/consultations/consultation.dart';
 import 'package:fitnep/model/notifications/notification_destination_record.dart';
@@ -7,14 +8,16 @@ import 'package:fitnep/model/shared/nepal_time.dart';
 import 'package:fitnep/model/support_chat/support_chat_quick_reply.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/follow_ups.dart';
+import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
 import 'package:fitnep/view/authorization/pages/assigned_clients_page.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/pages/profile_page.dart';
 import 'package:fitnep/view/consultations/pages/dietitian_consultation_agenda_page.dart';
 import 'package:fitnep/view/dietitian/pages/dietitian_client_page.dart';
+import 'package:fitnep/view/dietitian/pages/dietitian_escalated_requests_page.dart';
 import 'package:fitnep/view/dietitian/pages/dietitian_home_page.dart';
+import 'package:fitnep/view/dietitian/pages/dietitian_staff_support_history_page.dart';
 import 'package:fitnep/view/dietitian/widgets/dietitian_bottom_navigation.dart';
-import 'package:fitnep/view/follow_up_dashboard.dart';
 import 'package:fitnep/view/notifications/pages/notifications_page.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
@@ -37,6 +40,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../support/offline_hosted_session.dart';
+import '../../support/support_chat_server.dart';
 import 'dietitian_fakes.dart';
 
 void main() {
@@ -84,6 +88,9 @@ void main() {
   testWidgets(
     'dietitian tabs open every page and home never loads client lists',
     (tester) async {
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final api = DietitianApi(
         consultations: [
           consultationJson(
@@ -96,7 +103,7 @@ void main() {
 
       expect(find.byType(DietitianHomePage), findsOneWidget);
       expect(find.text('Hello, Pratik'), findsOneWidget);
-      expect(find.byKey(const Key('dietitian_home_today_tile')), findsOne);
+      expect(find.byKey(const Key('dietitian_home_task_today')), findsOne);
       expect(find.byKey(const Key('dietitian_home_assigned_tile')), findsOne);
       expect(find.byKey(const Key('dietitian_home_review_tile')), findsOne);
       expect(api.paths, contains('dietitian/consultations'));
@@ -214,6 +221,18 @@ void main() {
         find.byType(DietitianBottomNavigation),
       );
       expect(bar.current, isNull);
+      // The back arrow at the top right returns to Home.
+      final back = find.byKey(TopBackButton.buttonKey);
+      expect(
+        tester.getCenter(back).dx,
+        greaterThan(tester.getSize(find.byType(NotificationsPage)).width / 2),
+      );
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(find.byType(DietitianHomePage), findsOneWidget);
+      expect(back, findsNothing);
+      router.push(AppRoutes.notifications);
+      await tester.pumpAndSettle();
       // Every tab still works from there.
       await tester.tap(find.byKey(const ValueKey('dietitian_tab_agenda')));
       await tester.pumpAndSettle();
@@ -235,6 +254,8 @@ void main() {
         DietitianApi(),
         AppRoutes.dietitianHome,
       );
+      // Sign out has its own button beside the avatar. It asks first, like
+      // the one in Profile.
       await tester.tap(signOut);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('sign_out_dialog')), findsOneWidget);
@@ -242,7 +263,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('sign_out_dialog')), findsNothing);
       expect(router.routeInformationProvider.value.uri.path, '/dietitian/home');
+      // The account menu offers only Profile.
       await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsOneWidget);
+      expect(find.text('Sign out'), findsNothing);
+      await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       expect(
         router.routeInformationProvider.value.uri.path,
@@ -506,6 +532,9 @@ void main() {
         router.routerDelegate.currentConfiguration.last.matchedLocation;
 
     testWidgets('real figures, Your Tasks and tools, in order', (tester) async {
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final api = DietitianApi(
         consultations: [
           consultationJson(
@@ -517,18 +546,9 @@ void main() {
       await _pumpRouter(tester, api, AppRoutes.dietitianHome);
 
       final stats = byKey('dietitian_home_stats');
-      expect(stats, findsOneWidget);
+      await reveal(tester, stats);
       Finder inStat(String key, String text) =>
           find.descendant(of: byKey(key), matching: find.text(text));
-      expect(
-        inStat('dietitian_home_today_tile', "Today's consultations"),
-        findsOneWidget,
-      );
-      expect(
-        inStat('dietitian_home_today_tile', '1 still scheduled'),
-        findsOneWidget,
-      );
-      expect(inStat('dietitian_home_today_tile', '1'), findsOneWidget);
       expect(inStat('dietitian_home_assigned_tile', '4'), findsOneWidget);
       expect(
         inStat('dietitian_home_assigned_tile', 'Assigned clients'),
@@ -536,17 +556,16 @@ void main() {
       );
       expect(inStat('dietitian_home_review_tile', '1'), findsOneWidget);
       expect(
-        inStat('dietitian_home_review_tile', 'Pending clients'),
+        inStat('dietitian_home_review_tile', 'Waiting for staff'),
         findsOneWidget,
       );
       expect(
-        inStat('dietitian_home_review_tile', 'Awaiting diet-plan review'),
+        inStat('dietitian_home_review_tile', 'Plans sent for review'),
         findsOneWidget,
       );
-      // Four cards: three real figures and the New messages placeholder.
       expect(
         find.descendant(of: stats, matching: find.byType(FitCard)),
-        findsNWidgets(4),
+        findsNWidgets(2),
       );
       expect(byKey('dietitian_home_week_tile'), findsNothing);
       for (final text in [
@@ -570,7 +589,7 @@ void main() {
         expect(byKey(key), findsNothing, reason: key);
       }
 
-      // Your Tasks: two rows with real counts from the summary.
+      // Your Tasks: rows with real counts from the summary and the agenda.
       final tasks = byKey('dietitian_home_tasks');
       await reveal(tester, tasks);
       Finder inTask(String key, String text) =>
@@ -587,6 +606,12 @@ void main() {
           'Plans to Revise',
           'Meal plans requiring revision',
           '2',
+        ),
+        (
+          'dietitian_home_task_today',
+          "Today's consultations",
+          'Still scheduled for today',
+          '1',
         ),
       ]) {
         expect(inTask(key, title), findsOneWidget, reason: key);
@@ -605,6 +630,8 @@ void main() {
           label:
               'Meal Plans to Prepare, Assigned clients awaiting meal '
               'plans, 3',
+          isButton: true,
+          hasTapAction: true,
         ),
       );
       expect(
@@ -625,13 +652,18 @@ void main() {
       }
       expect(byKey('dietitian_home_no_consultations'), findsNothing);
 
-      // Order: stats, Your Tasks, tools (measured from the top).
+      // Most urgent first (measured from the top).
       tester.state<ScrollableState>(scrollable()).position.jumpTo(0);
       await tester.pumpAndSettle();
       final order = <double>[];
       for (final finder in [
+        byKey('dietitian_home_intake_reviews'),
+        byKey('dietitian_home_open_concerns'),
+        byKey('dietitian_home_task_revise'),
+        byKey('dietitian_home_task_today'),
+        byKey('dietitian_home_task_prepare'),
         stats,
-        find.widgetWithText(SectionHeader, 'Your Tasks'),
+        byKey('dietitian_home_work_summary'),
         find.widgetWithText(SectionHeader, 'Tools'),
       ]) {
         await reveal(tester, finder);
@@ -662,9 +694,12 @@ void main() {
 
     testWidgets('every action opens its existing destination', (tester) async {
       final cases = <(String, String)>[
+        ('dietitian_home_intake_reviews', AppRoutes.dietitianIntakeReviews),
         ('dietitian_home_assigned_tile', AppRoutes.assignedClients),
         ('dietitian_home_review_tile', AppRoutes.assignedClients),
-        ('dietitian_home_today_tile', AppRoutes.dietitianConsultations),
+        ('dietitian_home_task_today', AppRoutes.dietitianConsultations),
+        ('dietitian_home_task_prepare', AppRoutes.assignedClients),
+        ('dietitian_home_task_revise', AppRoutes.assignedClients),
         (
           'dietitian_home_meal_library_shortcut',
           AppRoutes.dietitianMealLibrary,
@@ -677,7 +712,14 @@ void main() {
       for (final (key, path) in cases) {
         final router = await _pumpRouter(
           tester,
-          DietitianApi(),
+          DietitianApi(
+            consultations: [
+              consultationJson(
+                'soon',
+                DateTime.now().add(const Duration(minutes: 20)),
+              ),
+            ],
+          ),
           AppRoutes.dietitianHome,
         );
         await reveal(tester, byKey(key));
@@ -687,22 +729,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(location(router), path, reason: key);
       }
-      // Your Tasks "View all" opens the Clients tab.
-      final router = await _pumpRouter(
-        tester,
-        DietitianApi(),
-        AppRoutes.dietitianHome,
-      );
-      final viewAll = find.descendant(
-        of: byKey('dietitian_home_tasks'),
-        matching: find.text('View all'),
-      );
-      await reveal(tester, viewAll);
-      await tester.tap(viewAll);
-      await tester.pumpAndSettle();
-      expect(location(router), AppRoutes.assignedClients);
       // The figures switch tabs, so the bar follows.
       await _pumpRouter(tester, DietitianApi(), AppRoutes.dietitianHome);
+      await reveal(tester, byKey('dietitian_home_assigned_tile'));
       await tester.tap(byKey('dietitian_home_assigned_tile'));
       await tester.pumpAndSettle();
       expect(
@@ -719,10 +748,9 @@ void main() {
       tester,
     ) async {
       // Keep both the follow-up card and the sections below it in view.
-      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.physicalSize = const Size(800, 2600);
       tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.reset);
       final api = DietitianApi(
         failedAgendaLoads: 1,
         consultations: [
@@ -744,11 +772,11 @@ void main() {
       // No agenda figure or list from a failed load ("—", never a number);
       // the summary figures, actions and tools remain.
       Finder inToday(String text) => find.descendant(
-        of: byKey('dietitian_home_today_tile'),
+        of: byKey('dietitian_home_task_today'),
         matching: find.text(text),
       );
       expect(inToday('—'), findsOneWidget);
-      expect(inToday('Not available'), findsOneWidget);
+      expect(inToday('0'), findsNothing);
       expect(
         find.descendant(
           of: byKey('dietitian_home_assigned_tile'),
@@ -767,7 +795,7 @@ void main() {
       await tester.tap(retry);
       await tester.pumpAndSettle();
       expect(error, findsNothing);
-      await tester.ensureVisible(byKey('dietitian_home_today_tile'));
+      await tester.ensureVisible(byKey('dietitian_home_task_today'));
       await tester.pumpAndSettle();
       expect(inToday('1'), findsOneWidget);
       expect(
@@ -809,17 +837,15 @@ void main() {
       // The Today figure waits too, with no number.
       expect(
         find.descendant(
-          of: byKey('dietitian_home_today_tile'),
-          matching: find.text('Loading'),
+          of: byKey('dietitian_home_task_today'),
+          matching: find.byType(CircularProgressIndicator),
         ),
         findsOneWidget,
       );
       expect(api.paths, isEmpty);
     });
 
-    testWidgets('no consultations today shows 0 and no agenda list', (
-      tester,
-    ) async {
+    testWidgets('no consultations today leaves the row out', (tester) async {
       await _pumpRouter(
         tester,
         DietitianApi(
@@ -833,58 +859,157 @@ void main() {
         ),
         AppRoutes.dietitianHome,
       );
-      expect(
-        find.descendant(
-          of: byKey('dietitian_home_today_tile'),
-          matching: find.text('0'),
-        ),
-        findsOneWidget,
-      );
       await reveal(tester, byKey('dietitian_home_tasks'));
+      expect(byKey('dietitian_home_task_today'), findsNothing);
       expect(byKey('dietitian_home_no_consultations'), findsNothing);
       expect(find.text('No consultations today'), findsNothing);
       expect(find.textContaining('Maya Gurung'), findsNothing);
     });
 
-    testWidgets('Your Tasks shows real zero counts', (tester) async {
+    const nothingOpen = {
+      'assigned_clients': 2,
+      'intakes_to_review': 0,
+      'plans_awaiting_review': 3,
+      'plans_to_prepare': 0,
+      'plans_returned': 0,
+    };
+    SupportChatRepository noConcerns() => FakeSupportChatServer(
+      senderId: 'dietitian-1',
+      senderRole: 'dietitian',
+    ).repository;
+    final allClear = byKey('dietitian_home_all_clear');
+
+    testWidgets('with nothing open, Home says so and drops empty sections', (
+      tester,
+    ) async {
       await _pumpRouter(
         tester,
-        DietitianApi(
-          summary: const {
-            'assigned_clients': 2,
-            'plans_awaiting_review': 0,
-            'plans_to_prepare': 0,
-            'plans_returned': 0,
-          },
-        ),
+        DietitianApi(summary: nothingOpen),
         AppRoutes.dietitianHome,
+        chat: noConcerns(),
       );
-      await reveal(tester, byKey('dietitian_home_tasks'));
-      for (final key in [
-        'dietitian_home_task_prepare',
-        'dietitian_home_task_revise',
-      ]) {
+      expect(allClear, findsOneWidget);
+      expect(find.text("You're all caught up"), findsOneWidget);
+      expect(byKey('dietitian_home_attention'), findsNothing);
+      expect(byKey('dietitian_home_tasks'), findsNothing);
+      expect(find.text('Client follow-ups'), findsNothing);
+      // Plans with staff stay visible and do not count as open work.
+      await reveal(tester, byKey('dietitian_home_stats'));
+      expect(
+        find.descendant(
+          of: byKey('dietitian_home_review_tile'),
+          matching: find.text('3'),
+        ),
+        findsOneWidget,
+      );
+      await reveal(tester, byKey('dietitian_home_open_tasks'));
+      expect(
+        find.descendant(
+          of: byKey('dietitian_home_open_tasks'),
+          matching: find.text('0'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a missing or failed source never looks like no work', (
+      tester,
+    ) async {
+      final cases = <(String, DietitianApi, SupportChatRepository?)>[
+        ('concerns failed', DietitianApi(summary: nothingOpen), null),
+        (
+          'agenda failed',
+          DietitianApi(summary: nothingOpen, failedAgendaLoads: 1),
+          noConcerns(),
+        ),
+        (
+          'summary failed',
+          DietitianApi(summary: nothingOpen, failedSummaryLoads: 1),
+          noConcerns(),
+        ),
+        (
+          'older server without the intake count',
+          DietitianApi(summary: {...nothingOpen}..remove('intakes_to_review')),
+          noConcerns(),
+        ),
+      ];
+      for (final (name, api, chat) in cases) {
+        await _pumpRouter(tester, api, AppRoutes.dietitianHome, chat: chat);
+        expect(allClear, findsNothing, reason: name);
+        await reveal(tester, byKey('dietitian_home_open_tasks'));
         expect(
-          find.descendant(of: byKey(key), matching: find.text('0')),
+          find.descendant(
+            of: byKey('dietitian_home_open_tasks'),
+            matching: find.text('—'),
+          ),
           findsOneWidget,
-          reason: key,
-        );
-        expect(
-          find.descendant(of: byKey(key), matching: find.text('—')),
-          findsNothing,
-          reason: key,
+          reason: name,
         );
       }
+      // One open task is enough.
+      await _pumpRouter(
+        tester,
+        DietitianApi(summary: {...nothingOpen, 'plans_returned': 1}),
+        AppRoutes.dietitianHome,
+        chat: noConcerns(),
+      );
+      expect(allClear, findsNothing);
+      expect(byKey('dietitian_home_attention'), findsNothing);
+      expect(byKey('dietitian_home_task_revise'), findsOneWidget);
+      expect(byKey('dietitian_home_task_prepare'), findsNothing);
+    });
+
+    testWidgets('Your work switches between today and this month', (
+      tester,
+    ) async {
+      final api = DietitianApi()..failedTaskSummaries = 1;
+      await _pumpRouter(
+        tester,
+        api,
+        AppRoutes.dietitianHome,
+        chat: noConcerns(),
+      );
+      Finder done(String key, String text) => find.descendant(
+        of: byKey('dietitian_home_done_$key'),
+        matching: find.text(text),
+      );
+      // A failure shows no numbers at all.
+      final retry = byKey('dietitian_home_work_retry');
+      await reveal(tester, retry);
+      expect(byKey('dietitian_home_done_intakes'), findsNothing);
+      await tester.ensureVisible(retry);
+      await tester.pumpAndSettle();
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      await reveal(tester, byKey('dietitian_home_open_tasks'));
+      expect(done('intakes', '1'), findsOneWidget);
+      expect(done('consultations', '2'), findsOneWidget);
+      expect(done('follow_ups', '0'), findsOneWidget);
+      expect(done('plans', '3'), findsOneWidget);
+      // 5 intakes, 2 plans to revise and 3 to prepare.
+      expect(
+        find.descendant(
+          of: byKey('dietitian_home_open_tasks'),
+          matching: find.text('10'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('%'), findsNothing);
+      await tester.ensureVisible(find.text('This month'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('This month'));
+      await tester.pumpAndSettle();
+      expect(done('intakes', '11'), findsOneWidget);
+      expect(done('follow_ups', '13'), findsOneWidget);
     });
 
     testWidgets('the summary loads on its own while the agenda shows', (
       tester,
     ) async {
       // Keep both the follow-up card and the sections below it in view.
-      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.physicalSize = const Size(800, 2600);
       tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.reset);
       final api = DietitianApi(
         summaryGate: Completer<void>(),
         consultations: [
@@ -933,7 +1058,7 @@ void main() {
         );
       }
       // The agenda figure does not wait for the summary.
-      expect(inTile('dietitian_home_today_tile', '1'), findsOneWidget);
+      expect(inTile('dietitian_home_task_today', '1'), findsOneWidget);
       expect(byKey('dietitian_home_agenda_loading'), findsNothing);
       expect(byKey('dietitian_home_agenda_error'), findsNothing);
       expect(
@@ -954,10 +1079,9 @@ void main() {
       tester,
     ) async {
       // A tall screen keeps Try again clear of the bottom tab bar.
-      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.physicalSize = const Size(800, 2600);
       tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.reset);
       final api = DietitianApi(
         failedSummaryLoads: 1,
         summary: const {
@@ -995,7 +1119,7 @@ void main() {
         expect(inTile(key, '0'), findsNothing, reason: key);
       }
       // The agenda is unaffected.
-      expect(inTile('dietitian_home_today_tile', '1'), findsOneWidget);
+      expect(inTile('dietitian_home_task_today', '1'), findsOneWidget);
       expect(byKey('dietitian_home_agenda_error'), findsNothing);
       // Your Tasks shows "—", never 0, and no second error card.
       await reveal(tester, byKey('dietitian_home_tasks'));
@@ -1040,6 +1164,9 @@ void main() {
     testWidgets('the summary is not fetched again on return to Home', (
       tester,
     ) async {
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final api = DietitianApi();
       final router = await _pumpRouter(tester, api, AppRoutes.dietitianHome);
       router.go(AppRoutes.assignedClients);
@@ -1062,6 +1189,9 @@ void main() {
     testWidgets('pull to refresh reloads the agenda and the summary once', (
       tester,
     ) async {
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final api = DietitianApi();
       await _pumpRouter(tester, api, AppRoutes.dietitianHome);
       api.summary = const {
@@ -1070,7 +1200,7 @@ void main() {
         'plans_to_prepare': 7,
         'plans_returned': 0,
       };
-      await tester.fling(scrollable(), const Offset(0, 400), 1000);
+      await tester.fling(scrollable(), const Offset(0, 1400), 3000);
       await tester.pumpAndSettle();
       expect(
         api.paths.where((path) => path == 'dietitian/dashboard-summary'),
@@ -1088,25 +1218,26 @@ void main() {
         findsOneWidget,
       );
       await reveal(tester, byKey('dietitian_home_tasks'));
-      for (final (key, count) in [
-        ('dietitian_home_task_prepare', '7'),
-        ('dietitian_home_task_revise', '0'),
-      ]) {
+      for (final (key, count) in [('dietitian_home_task_prepare', '7')]) {
         expect(
           find.descendant(of: byKey(key), matching: find.text(count)),
           findsOneWidget,
           reason: key,
         );
       }
+      expect(byKey('dietitian_home_task_revise'), findsNothing);
     });
 
     testWidgets('a failed pull to refresh keeps the earlier counts', (
       tester,
     ) async {
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final api = DietitianApi();
       await _pumpRouter(tester, api, AppRoutes.dietitianHome);
       api.failedSummaryLoads = 1;
-      await tester.fling(scrollable(), const Offset(0, 400), 1000);
+      await tester.fling(scrollable(), const Offset(0, 1400), 3000);
       await tester.pumpAndSettle();
       expect(
         find.descendant(
@@ -1119,89 +1250,126 @@ void main() {
       expect(find.byType(SnackBar), findsOneWidget);
     });
 
-    testWidgets('New messages is a coming-soon card with no count', (
+    testWidgets('support concerns show counts only and open the list', (
       tester,
     ) async {
       final api = DietitianApi();
-      final router = await _pumpRouter(tester, api, AppRoutes.dietitianHome);
-      final card = byKey('dietitian_home_messages_tile');
-      expect(card, findsOneWidget);
-      Finder inCard(Finder finder) =>
-          find.descendant(of: card, matching: finder);
-      expect(inCard(find.text('New messages')), findsOneWidget);
-      expect(inCard(find.text('Coming soon')), findsOneWidget);
+      final server =
+          FakeSupportChatServer(
+              senderId: 'dietitian-1',
+              senderRole: 'dietitian',
+            )
+            ..escalation = {
+              'client_id': 'client-1',
+              'client_name': 'Asha Sharma',
+              'escalated_at': DateTime.now()
+                  .subtract(const Duration(days: 3))
+                  .toUtc()
+                  .toIso8601String(),
+              'status': 'escalated',
+              'reason': 'Private staff reason',
+              'has_unread_reply': true,
+            };
+      await _pumpRouter(
+        tester,
+        api,
+        AppRoutes.dietitianHome,
+        chat: server.repository,
+      );
+      final row = byKey('dietitian_home_open_concerns');
+      Finder inRow(String text) =>
+          find.descendant(of: row, matching: find.text(text));
+      expect(inRow('1'), findsOneWidget);
       expect(
-        inCard(find.byIcon(Icons.chat_bubble_outline_rounded)),
+        inRow('1 new · 1 with an unread reply · oldest shared 3 days ago'),
         findsOneWidget,
       );
-      // No number, badge or progress: nothing that looks like a count.
-      expect(inCard(find.textContaining(RegExp(r'\d'))), findsNothing);
-      expect(inCard(find.byType(Badge)), findsNothing);
-      expect(inCard(find.byType(CircularProgressIndicator)), findsNothing);
-      expect(
-        tester.getSemantics(card),
-        matchesSemantics(label: 'New messages, coming soon'),
-      );
-      // Not a link, and no request (chat is not built).
-      await tester.ensureVisible(card);
+      // Never who or why, and only the server's list of open concerns.
+      expect(find.textContaining('Asha'), findsNothing);
+      expect(find.textContaining('Private staff reason'), findsNothing);
+      expect(server.requests.map((request) => request.path).toSet(), {
+        'support-chat-escalations',
+      });
+      expect(api.paths, isNot(contains('clients/assigned')));
+
+      await tester.tap(row);
       await tester.pumpAndSettle();
-      await tester.tap(card, warnIfMissed: false);
+      expect(find.byType(DietitianEscalatedRequestsPage), findsOneWidget);
+      expect(find.text('New reply'), findsOneWidget);
+      expect(find.textContaining('3 days ago'), findsOneWidget);
+      // It ended while the list was open: Home counts it no more.
+      server.escalation = null;
+      await tester.tap(find.byKey(TopBackButton.buttonKey));
       await tester.pumpAndSettle();
-      expect(location(router), AppRoutes.dietitianHome);
-      expect(
-        api.paths.where(
-          (path) => path.contains('chat') || path.contains('message'),
-        ),
-        isEmpty,
-      );
+      expect(row, findsNothing);
+
+      // Returning to the app checks again.
+      server.escalation = {
+        'client_id': 'client-1',
+        'client_name': 'Asha Sharma',
+        'escalated_at': DateTime.now().toUtc().toIso8601String(),
+        'status': 'in_progress',
+        'reason': 'Private staff reason',
+      };
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+      expect(inRow('1'), findsOneWidget);
+      expect(inRow('oldest shared a moment ago'), findsOneWidget);
     });
 
-    testWidgets('Your Tasks keeps 24px gaps in every state', (tester) async {
-      tester.view.physicalSize = const Size(800, 2000);
+    testWidgets('a failed concerns list shows no number, and Tools opens the '
+        'read-only history', (tester) async {
+      await _pumpRouter(tester, DietitianApi(), AppRoutes.dietitianHome);
+      final row = byKey('dietitian_home_open_concerns');
+      expect(
+        find.descendant(of: row, matching: find.text('—')),
+        findsOneWidget,
+      );
+      expect(find.descendant(of: row, matching: find.text('0')), findsNothing);
+      final history = byKey('dietitian_home_staff_support_shortcut');
+      await reveal(tester, history);
+      await tester.ensureVisible(history);
+      await tester.pumpAndSettle();
+      await tester.tap(history);
+      await tester.pumpAndSettle();
+      expect(find.byType(DietitianStaffSupportHistoryPage), findsOneWidget);
+    });
+
+    testWidgets('sections keep 24px gaps in every state', (tester) async {
+      tester.view.physicalSize = const Size(800, 2600);
       tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final now = DateTime.now();
-      // What ends the content above Your Tasks in each state.
-      final followUps = find.byType(FollowUpDashboard);
-      final states = <(String, DietitianApi, Finder)>[
+      addTearDown(tester.view.reset);
+      final soon = DateTime.now().add(const Duration(minutes: 20));
+      final states = <(String, DietitianApi)>[
         (
           'consultations today',
-          DietitianApi(
-            consultations: [
-              consultationJson('a', now.add(const Duration(minutes: 20))),
-              consultationJson('b', now.add(const Duration(minutes: 50))),
-            ],
-          ),
-          followUps,
+          DietitianApi(consultations: [consultationJson('a', soon)]),
         ),
-        ('no consultations today', DietitianApi(), followUps),
-        (
-          'agenda failed',
-          DietitianApi(failedAgendaLoads: 1),
-          byKey('dietitian_home_agenda_error'),
-        ),
-        ('summary failed', DietitianApi(failedSummaryLoads: 1), followUps),
+        ('no consultations today', DietitianApi()),
+        ('agenda failed', DietitianApi(failedAgendaLoads: 1)),
+        ('summary failed', DietitianApi(failedSummaryLoads: 1)),
       ];
-      for (final (name, api, above) in states) {
+      for (final (name, api) in states) {
         await _pumpRouter(tester, api, AppRoutes.dietitianHome);
-        await tester.pumpAndSettle();
-        final header = find.widgetWithText(SectionHeader, 'Your Tasks');
-        final card = find.descendant(
-          of: byKey('dietitian_home_tasks'),
-          matching: find.byType(FitCard),
-        );
-        final tools = find.widgetWithText(SectionHeader, 'Tools');
-        final gap =
-            tester.getTopLeft(header).dy - tester.getBottomLeft(above).dy;
-        // The gap between stats and Your Tasks should be positive and reasonable
-        // (allowing for FollowUpDashboard and agenda widgets in between).
-        expect(gap, greaterThanOrEqualTo(20), reason: name);
-        expect(
-          tester.getTopLeft(tools).dy - tester.getBottomLeft(card).dy,
-          24,
-          reason: name,
-        );
+        for (final (above, title) in [
+          (byKey('dietitian_home_tasks'), 'Overview'),
+          (byKey('dietitian_home_stats'), 'Your work'),
+          (byKey('dietitian_home_work_summary'), 'Tools'),
+        ]) {
+          expect(
+            tester.getTopLeft(find.widgetWithText(SectionHeader, title)).dy -
+                tester.getBottomLeft(above).dy,
+            24,
+            reason: '$name: $title',
+          );
+        }
       }
     });
 
@@ -1236,13 +1404,11 @@ void main() {
             mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
           );
           Rect rect(String key) => tester.getRect(byKey(key));
-          // One row of four equal cards that scrolls sideways; each card
+          // One row of two equal cards that scrolls sideways; each card
           // can be scrolled fully into view.
           final tiles = [
             'dietitian_home_assigned_tile',
             'dietitian_home_review_tile',
-            'dietitian_home_today_tile',
-            'dietitian_home_messages_tile',
           ];
           final first = rect(tiles.first);
           for (final key in tiles) {
@@ -1259,9 +1425,15 @@ void main() {
           for (final key in [
             'dietitian_home_task_prepare',
             'dietitian_home_task_revise',
+            'dietitian_home_task_today',
+            'dietitian_home_open_tasks',
+            'dietitian_home_staff_support_shortcut',
             'dietitian_home_meal_library_shortcut',
             'dietitian_home_exchange_lists_shortcut',
           ]) {
+            // Some of these are above the cards just checked.
+            tester.state<ScrollableState>(scrollable()).position.jumpTo(0);
+            await tester.pumpAndSettle();
             await reveal(tester, byKey(key));
             expect(tester.takeException(), isNull, reason: key);
             final box = rect(key);
@@ -1284,6 +1456,7 @@ Future<GoRouter> _pumpRouter(
   int? unread,
   bool settle = true,
   List<SupportChatQuickReply> Function(String uid)? loadQuickReplies,
+  SupportChatRepository? chat,
 }) async {
   final container = ProviderContainer(
     retry: (_, _) => null,
@@ -1304,6 +1477,7 @@ Future<GoRouter> _pumpRouter(
         (ref) => Stream.value(dietitianAccount(role)),
       ),
       authorizationRepositoryProvider.overrideWithValue(api),
+      if (chat != null) supportChatRepositoryProvider.overrideWithValue(chat),
       if (loadQuickReplies != null)
         supportChatQuickRepliesProvider.overrideWith(
           (ref, uid) async => loadQuickReplies(uid),

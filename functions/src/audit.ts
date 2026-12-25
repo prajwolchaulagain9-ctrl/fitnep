@@ -12,6 +12,7 @@ export const auditActions = [
   "payment.verified", "payment.rejected", "payment.adjusted",
   "client.assigned", "client.reassigned", "intake.submitted", "intake.revised",
   "intake.reviewed", "intake.information_requested",
+  "meal_photo.reviewed",
   "plan.created", "plan.submitted", "plan.returned", "plan.approved",
   "plan.published", "plan.revised", "plan.restored", "plan.conflict_acknowledged",
   "plan.allergy_acknowledged", "plan.food_conflict_acknowledged",
@@ -21,9 +22,17 @@ export const auditActions = [
   "plan_template.created", "plan_template.updated", "plan_template.duplicated", "plan_template.deleted",
   // Support Chat (Phase B). Identifiers only: never message text or photo content.
   "chat.conversation_created", "chat.message_sent", "chat.messages_read", "chat.read", "chat.inbox_viewed",
+  // Written before Support Chat messages became undeletable; kept so old entries still read.
   "chat.message_hidden", "chat.message_deleted",
+  "chat.escalated", "chat.escalation_resolved", "chat.escalation_closed",
   // Dietitian Home figures: one aggregate event per request, never client IDs.
   "dashboard.summary_viewed",
+  // Staff schedule (US56): shift and staff identifiers only.
+  "staff_shift.created", "staff_shift.updated", "staff_shift.cancelled",
+  // Staff attendance (US56): identifiers, revisions and outcomes only, never reasons.
+  "attendance.checked_in", "attendance.checked_out", "attendance.checkout_resolved",
+  "attendance.extra_hours_approved", "attendance.extra_hours_rejected",
+  "attendance_exception.created", "attendance_exception.revoked",
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 
@@ -39,7 +48,8 @@ export interface AuditEventInput {
   action: AuditAction;
   targetType: "account" | "membership" | "package" | "payment" | "assignment" |
     "intake" | "plan" | "health_record" | "record_collection" | "api" | "meal_library_item" |
-    "exchange_list" | "plan_template" | "support_chat" | "support_chat_inbox" | "dietitian_dashboard";
+    "exchange_list" | "plan_template" | "support_chat" | "support_chat_inbox" | "dietitian_dashboard" | "staff_shift" |
+    "staff_attendance" | "attendance_exception";
   targetId: string;
   outcome: "succeeded" | "denied" | "failed";
   correlationId: string;
@@ -126,7 +136,8 @@ function auditData(input: AuditEventInput): Record<string, unknown> {
     !["succeeded", "denied", "failed"].includes(input.outcome) ||
     !["account", "membership", "package", "payment", "assignment", "intake",
       "plan", "health_record", "record_collection", "api", "meal_library_item", "exchange_list", "plan_template",
-      "support_chat", "support_chat_inbox", "dietitian_dashboard"]
+      "support_chat", "support_chat_inbox", "dietitian_dashboard", "staff_shift", "staff_attendance",
+      "attendance_exception"]
       .includes(input.targetType)) {
     throw new Error("Invalid audit metadata.");
   }

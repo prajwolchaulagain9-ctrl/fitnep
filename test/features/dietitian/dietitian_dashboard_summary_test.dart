@@ -92,7 +92,7 @@ ProviderContainer _container(
 
 void main() {
   group('DietitianDashboardSummary.fromJson', () {
-    test("Given a dietitian summary response, when it is parsed, then the four counts are read and other fields are ignored", () {
+    test("Given a dietitian summary response, when it is parsed, then the counts are read and other fields are ignored", () {
       final summary = DietitianDashboardSummary.fromJson({
         ..._counts,
         'unexpected': 'ignored',
@@ -101,6 +101,13 @@ void main() {
       expect(summary.plansAwaitingReview, 3);
       expect(summary.plansToPrepare, 4);
       expect(summary.plansReturned, 2);
+      // An older server does not send this one: unknown, not zero.
+      expect(summary.intakesToReview, isNull);
+      expect(
+        DietitianDashboardSummary.fromJson({..._counts, 'intakes_to_review': 0})
+            .intakesToReview,
+        0,
+      );
       expect(
         DietitianDashboardSummary.fromJson({
           'assigned_clients': 0,
@@ -126,6 +133,8 @@ void main() {
         // A response from before the task counts existed.
         {'assigned_clients': 1, 'plans_awaiting_review': 1},
         {..._counts, 'plans_to_prepare': null},
+        {..._counts, 'intakes_to_review': null},
+        {..._counts, 'intakes_to_review': -1},
         {..._counts, 'plans_to_prepare': -1},
         {..._counts, 'plans_returned': '2'},
         {..._counts, 'plans_returned': 1.5},

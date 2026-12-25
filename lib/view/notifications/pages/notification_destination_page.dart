@@ -157,6 +157,7 @@ class NotificationDestinationPage extends ConsumerWidget {
     NotificationType.mealReminder ||
     NotificationType.weightReminder ||
     NotificationType.supportChatEscalation ||
+    NotificationType.mealPhotoFeedback ||
     NotificationType.other => 'Details',
   };
 
@@ -172,6 +173,7 @@ class NotificationDestinationPage extends ConsumerWidget {
     NotificationType.mealReminder ||
     NotificationType.weightReminder ||
     NotificationType.supportChatEscalation ||
+    NotificationType.mealPhotoFeedback ||
     NotificationType.other => 'record',
   };
 }
@@ -820,6 +822,7 @@ class _RecordView extends StatelessWidget {
     NotificationType.mealReminder ||
     NotificationType.weightReminder ||
     NotificationType.supportChatEscalation ||
+    NotificationType.mealPhotoFeedback ||
     NotificationType.other => Icons.description_outlined,
   };
 
@@ -834,6 +837,7 @@ class _RecordView extends StatelessWidget {
     NotificationType.mealReminder ||
     NotificationType.weightReminder ||
     NotificationType.supportChatEscalation ||
+    NotificationType.mealPhotoFeedback ||
     NotificationType.other => FitTone.brand,
   };
 }

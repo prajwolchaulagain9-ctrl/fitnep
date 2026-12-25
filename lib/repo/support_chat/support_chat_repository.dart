@@ -35,11 +35,17 @@ class SupportChatRepository {
       _path(clientId),
       options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
     );
-    return switch (_data(response.data)['support_chat']) {
-      {'status': 'locked'} => (unlocked: false, canSend: false),
+    final state = _data(response.data)['support_chat'];
+    return switch (state) {
+      {'status': 'locked'} => (
+        unlocked: false,
+        canSend: false,
+        consentUpdateRequired: false,
+      ),
       {'status': 'unlocked', 'can_send': final bool canSend} => (
         unlocked: true,
         canSend: canSend,
+        consentUpdateRequired: state['consent_update_required'] == true,
       ),
       _ => throw const FormatException('Invalid Support Chat state.'),
     };
@@ -211,22 +217,6 @@ class SupportChatRepository {
     );
   }, action: 'update message status');
 
-  Future<void> deleteMessage(
-    String clientId, {
-    required String viewerId,
-    required String messageId,
-    required bool forEveryone,
-  }) => _request(clientId, viewerId, () async {
-    final response = await _dio.post<Object?>(
-      '${_path(clientId)}/messages/${Uri.encodeComponent(messageId)}/delete',
-      data: {'scope': forEveryone ? 'everyone' : 'me'},
-      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
-    );
-    if (_data(response.data)['deleted'] != true) {
-      throw const FormatException('Chat deletion was not confirmed.');
-    }
-  }, action: 'delete this message');
-
   Future<Uint8List> downloadAttachment(
     String clientId, {
     required String viewerId,
@@ -287,15 +277,26 @@ class SupportChatRepository {
     required String viewerId,
     required bool resolve,
     required String text,
+    List<String> messageIds = const [],
   }) => _request(clientId, viewerId, () async {
     final action = resolve ? 'resolve' : 'escalate';
     final field = resolve ? 'summary' : 'reason';
     await _dio.post<Object?>(
       '${_path(clientId)}/escalation/$action',
-      data: {field: text},
+      data: {field: text, if (!resolve) 'message_ids': messageIds},
       options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
     );
   }, action: resolve ? 'resolve the escalation' : 'escalate the concern');
+
+  Future<void> markEscalationInProgress(
+    String clientId, {
+    required String viewerId,
+  }) => _request(clientId, viewerId, () async {
+    await _dio.post<Object?>(
+      '${_path(clientId)}/escalation/in-progress',
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+  }, action: 'mark escalation as in progress');
 
   Future<List<SupportChatEscalationAudit>> escalationAudit(
     String clientId, {
@@ -397,10 +398,6 @@ SupportChatFailure _failure(
     ),
     409 when code == 'support-chat-locked' => supportChatLocked(
       ownChat: ownChat,
-    ),
-    409 when code == 'message-already-seen' => const SupportChatFailure(
-      SupportChatFailureKind.messageAlreadySeen,
-      'This message was seen. You can still delete it for yourself.',
     ),
     409 when code == 'message-removed' => const SupportChatFailure(
       SupportChatFailureKind.messageRemoved,

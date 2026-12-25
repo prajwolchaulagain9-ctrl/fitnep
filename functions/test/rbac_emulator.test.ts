@@ -26,7 +26,8 @@ import { SupportChatService } from "../src/support_chat";
 import { maxSupportChatAttachmentBytes, prepareSupportChatAttachment, SupportChatAttachmentError,
   type SupportChatAttachmentStorage }
   from "../src/support_chat_attachment_storage";
-import { mealPhotoMessageRecord, messageFingerprint, supportChatMessageId, supportChatPhotoMessageId }
+import { mealPhotoMessageRecord, messageFingerprint, SupportChatMessageService, supportChatMessageId,
+  supportChatPhotoMessageId }
   from "../src/support_chat_messages";
 import { firstValidPublication } from "../src/support_chat_unlock";
 import { resetFirestoreEmulator } from "./reset_firestore_emulator";
@@ -1292,6 +1293,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       media.post(path).set(bearer(uid)).set("X-FitNep-Scheduled-Meal", metadata).set("X-FitNep-Upload-Id", key);
     const records = db.collection("client_records/client/meal-photos");
     const pending = db.collection("private_photo_uploads");
+    const reviews = db.collection("client_records/client/meal-photo-reviews");
     const assets = new Map<string, Buffer>();
     let withdrawConsent = false;
     let deactivateOwner = false;
@@ -1347,6 +1349,16 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(hosted.get("photo_storage"), "cloudinary");
     assert.equal(hosted.get("photo"), undefined);
     assert.deepEqual(assets.get(storedPrivately.id), png);
+    for (const photo of [storedLocally, storedPrivately]) {
+      const review = await reviews.doc(photo.id).get();
+      assert.deepEqual(review.data(), {
+        client_id: "client", photo_id: photo.id, recorded_at: Timestamp.fromDate(new Date(photo.recorded_at)),
+        meal, status: "pending",
+      });
+    }
+
+    await upload(media).type("png").send(png).expect(201);
+    assert.equal((await reviews.get()).size, 2);
 
     withdrawConsent = true;
     denied(await upload(media, "client", JSON.stringify(meal), "scheduled-photo-revoked-1")
@@ -1357,12 +1369,14 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await staged.ref.update({ retry_at: Timestamp.fromMillis(Date.now() - 1000) });
     await deps.privateRecordsStore.recoverPhotoUploads();
     assert.equal((await records.doc(staged.id).get()).exists, false);
+    assert.equal((await reviews.doc(staged.id).get()).exists, false);
 
     withdrawConsent = false;
     deactivateOwner = true;
     await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
     denied(await upload(media, "client", JSON.stringify(meal), "scheduled-photo-inactive-1").type("png").send(png));
     assert.equal((await records.get()).size, 2);
+    assert.equal((await reviews.get()).size, 2);
   });
   it("keeps Support Chat consent off by default, independent and audited once per actual change", async () => {
     const path = "/privacy/preferences";
@@ -1589,6 +1603,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await records.doc(legacy.id).update({ "details.plan_id": meal.plan_id });
     const detail = `${path}/${uploaded.id}`;
     const preview = `${detail}/photo`;
+    const reviewPath = `${detail}/review`;
     const get = (url: string, uid: string) => media.get(url).set(bearer(uid));
 
     for (const uid of ["client", "staff"]) {
@@ -1601,13 +1616,29 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       assert.deepEqual(photo.body, png);
       assert.equal(photo.headers.location, undefined);
     }
+    const review = { client_id: "client", photo_id: uploaded.id, recorded_at: uploaded.recorded_at, meal, status: "pending" };
+    assert.deepEqual((await get(reviewPath, "staff").expect("Cache-Control", "no-store").expect(200)).body.data.review, review);
+    const reviews = db.collection("client_records/client/meal-photo-reviews");
+
+    // Support photos that predate the review records without creating a record on read.
+    await reviews.doc(uploaded.id).delete();
+    assert.deepEqual((await get(reviewPath, "staff").expect(200)).body.data.review, review);
+    assert.equal((await reviews.doc(uploaded.id).get()).exists, false);
+    const legacyReview = await get(`${path}/${legacy.id}/review`, "staff").expect(200);
+    assert.equal(legacyReview.body.data.review.meal, null);
+    assert.equal(legacyReview.body.data.review.status, "pending");
+    await get(`${path}/missing/review`, "staff").expect(404);
+    denied(await get(reviewPath, "client"));
+    const firestoreReview = `http://${dbHost}/v1/projects/${project}/databases/(default)/documents/${reviews.doc(legacy.id).path}`;
+    assert.equal((await fetch(firestoreReview, { headers: bearer("staff") })).status, 403);
+
     // Neither the assigned dietitian nor an admin on the team can list, open or preview them.
     for (const uid of ["other", "dietitian", "ceo"]) {
-      for (const url of [path, detail, preview]) denied(await get(url, uid));
+      for (const url of [path, detail, preview, reviewPath]) denied(await get(url, uid));
     }
     assert.equal(downloads, 2);
     await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: false }, clientConsent);
-    for (const url of [path, detail, preview]) denied(await get(url, "staff"));
+    for (const url of [path, detail, preview, reviewPath]) denied(await get(url, "staff"));
     assert.equal(downloads, 2);
     await get(preview, "client").expect(200);
     assert.equal(downloads, 3);
@@ -1616,7 +1647,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await deps.privacyPreferencesRepository.updateSharing("client", { shareMealPhotos: true }, clientConsent);
     await media.put(assignment).set(bearer("ceo"))
       .send({ dietitian_id: "dietitian", staff_ids: [] }).expect(200);
-    for (const url of [path, detail, preview]) {
+    for (const url of [path, detail, preview, reviewPath]) {
       denied(await get(url, "dietitian"));
       denied(await get(url, "staff"));
     }
@@ -1626,7 +1657,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     const replacement = await extraDietitian("replacement-photo-dietitian");
     await media.put(assignment).set(bearer("ceo"))
       .send({ dietitian_id: "replacement-photo-dietitian", staff_ids: ["staff"] }).expect(200);
-    for (const url of [path, detail, preview]) {
+    for (const url of [path, detail, preview, reviewPath]) {
       denied(await media.get(url).set("Authorization", "Bearer " + replacement));
     }
     const current = await get(detail, "staff").expect(200);
@@ -1637,6 +1668,136 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     denied(await get(preview, "staff").expect("Content-Type", /json/));
     assert.equal(downloads, 5);
   });
+  it("pages the staff meal photo review queue across authorized clients and applies its filters", async () => {
+    const queue = "/staff/meal-photo-reviews";
+    const setTeam = (clientId: string, staff: string[]) => request(api).put(`/admin/clients/${clientId}/assignment`)
+      .set(bearer("ceo")).send({ dietitian_id: "dietitian", staff_ids: staff }).expect(200);
+    const consent = (clientId: string, enabled: boolean) => request(api).patch("/privacy/preferences")
+      .set(bearer(clientId)).send({ share_meal_photos: enabled }).expect(200);
+    const get = (query: Record<string, string> = {}) => request(api).get(queue).set(bearer("staff")).query(query);
+    await Promise.all([setTeam("client", ["staff"]), setTeam("other", ["staff"])]);
+    await Promise.all([consent("client", true), consent("other", true)]);
+    const recorded_at = Timestamp.fromMillis(Date.parse("2026-12-22T18:20:00Z"));
+    const batch = db.batch();
+    for (const clientId of ["client", "other"]) {
+      for (let i = 0; i < 14; i++) {
+        const photoId = `photo-${String(i).padStart(2, "0")}`;
+        // Equal timestamps and repeated IDs deliberately straddle the global page boundary.
+        batch.set(db.doc(`client_records/${clientId}/meal-photos/${photoId}`), {
+          recorded_at, details: { content_type: "image/png", storage_secret: "do not return" },
+        });
+      }
+    }
+    batch.set(db.doc("client_records/other/meal-photo-reviews/photo-01"), { status: "reviewed" });
+    batch.set(db.doc("client_records/client/meal-photos/earlier"), {
+      recorded_at: Timestamp.fromMillis(Date.parse("2026-12-22T18:10:00Z")),
+      details: { content_type: "image/png", plan_id: "first-plan", plan_version: 1,
+        scheduled_date: "2026-12-22", meal_key: "slot-breakfast" },
+    });
+    await batch.commit();
+
+    for (const uid of ["client", "dietitian", "ceo"]) denied(await request(api).get(queue).set(bearer(uid)));
+    await request(api).get(queue).expect(401);
+    await get({ status: "open" }).expect(400);
+    await get({ date: "2026-02-30" }).expect(400);
+    await get({ after: "broken" }).expect(400);
+
+    const owners = (rows: { client_id: string; photo_id: string }[]) =>
+      rows.map(row => `${row.client_id}/${row.photo_id}`);
+    const first = (await get().expect("Cache-Control", "no-store").expect(200)).body.data;
+    assert.equal(first.reviews.length, 25);
+    assert.equal(first.reviews[0].photo_id, "earlier");
+    assert.equal(first.reviews[0].meal.meal_key, "slot-breakfast");
+    assert(first.next_cursor);
+    const second = (await get({ after: first.next_cursor }).expect(200)).body.data;
+    assert.equal(second.next_cursor, null);
+    assert.equal(new Set([...owners(first.reviews), ...owners(second.reviews)]).size, 29);
+    assert.deepEqual(owners(second.reviews), ["client/photo-12", "other/photo-12", "client/photo-13", "other/photo-13"]);
+    assert(!JSON.stringify(first).includes("storage_secret"));
+
+    const reviewed = (await get({ status: "reviewed", client_id: "other", date: "2026-12-23" }).expect(200)).body.data;
+    assert.deepEqual(owners(reviewed.reviews), ["other/photo-01"]);
+    const pending = (await get({ status: "pending", client_id: "other", date: "2026-12-23" }).expect(200)).body.data;
+    assert.equal(pending.reviews.length, 13);
+    const earlier = (await get({ date: "2026-12-22" }).expect(200)).body.data;
+    assert.deepEqual(owners(earlier.reviews), ["client/earlier"]);
+
+    await consent("other", false);
+    let updated = (await get().expect(200)).body.data;
+    assert.deepEqual(updated.clients.map((client: { id: string }) => client.id), ["client"]);
+    assert(updated.reviews.every((review: { client_id: string }) => review.client_id === "client"));
+    await setTeam("client", []);
+    updated = (await get().expect(200)).body.data;
+    assert.deepEqual(updated, { reviews: [], clients: [], next_cursor: null });
+  });
+
+  it("publishes staff meal photo feedback once and keeps it linked to the owner's scheduled meal", async () => {
+    const photoId = "feedback-photo";
+    const record = `/clients/client/records/meal-photos/${photoId}/review`;
+    const feedback = "/clients/client/meal-photo-feedback";
+    const assign = (staff: string[]) => request(api).put("/admin/clients/client/assignment")
+      .set(bearer("ceo")).send({ dietitian_id: "dietitian", staff_ids: staff }).expect(200);
+    const sharing = (enabled: boolean) => request(api).patch("/privacy/preferences")
+      .set(bearer("client")).send({ share_meal_photos: enabled }).expect(200);
+    const comment = "Nice variety at lunch.";
+    const draft = { rating: "on_track", comment };
+    const send = (uid: string, body: unknown = draft) => request(api).put(record).set(bearer(uid)).send(body as object);
+    const meal = { plan_id: "original-plan", plan_version: 2, scheduled_date: "2026-12-22", meal_key: "slot-lunch" };
+    await assign(["staff"]);
+    await sharing(true);
+    await db.doc(`client_records/client/meal-photos/${photoId}`).set({
+      recorded_at: Timestamp.fromMillis(Date.parse("2026-12-22T18:20:00Z")),
+      details: { content_type: "image/png", ...meal },
+    });
+    for (const uid of ["client", "other", "dietitian", "ceo"]) denied(await send(uid));
+    for (const uid of ["staff", "other", "dietitian", "ceo"]) {
+      denied(await request(api).get(feedback).set(bearer(uid)).query({ photo_id: photoId }));
+    }
+    await send("staff", { ...draft, author_name: "Someone else" }).expect(400);
+    const before = (await request(api).get(record).set(bearer("staff")).expect(200)).body.data.review;
+    assert.equal(before.status, "pending");
+    const [first, retry] = await Promise.all([send("staff").expect(200), send("staff").expect(200)]);
+    const result = first.body.data.review;
+    assert.deepEqual(retry.body.data.review, result);
+    assert.equal(result.status, "reviewed");
+    assert.deepEqual(result.meal, meal);
+    assert.equal(result.feedback.comment, comment);
+    assert.equal(result.feedback.rating, "on_track");
+    assert(result.feedback.author_name);
+    assert(result.feedback.reviewed_at);
+    assert(!Object.hasOwn(result.feedback, "author_id"));
+    await send("staff", { ...draft, comment: "Different feedback." }).expect(409);
+
+    const only = (await request(api).get(feedback).set(bearer("client")).query({ photo_id: photoId })
+      .expect("Cache-Control", "no-store").expect(200)).body.data.reviews;
+    assert.deepEqual(only, [result]);
+    const onDay = (await request(api).get(feedback).set(bearer("client")).query({ date: meal.scheduled_date })
+      .expect(200)).body.data.reviews;
+    assert.deepEqual(onDay, [result]);
+    const anotherDay = (await request(api).get(feedback).set(bearer("client")).query({ date: "2026-12-23" })
+      .expect(200)).body.data.reviews;
+    assert.deepEqual(anotherDay, []);
+
+    const notifications = (await request(api).get("/notifications").set(bearer("client")).expect(200))
+      .body.data.notifications;
+    const notices = notifications.filter((notice: { type: string }) => notice.type === "meal_photo_feedback");
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0].reference_id, photoId);
+    assert(!JSON.stringify(notices).includes(comment));
+    const audits = await db.collection("audit_events").where("action", "==", "meal_photo.reviewed").get();
+    assert.equal(audits.size, 1);
+    assert(!JSON.stringify(audits.docs[0]!.data()).includes(comment));
+    await sharing(false);
+    denied(await send("staff"));
+    denied(await request(api).get(record).set(bearer("staff")));
+    await sharing(true);
+    await assign([]);
+    denied(await send("staff"));
+    const retained = (await request(api).get(feedback).set(bearer("client")).query({ photo_id: photoId })
+      .expect(200)).body.data.reviews;
+    assert.deepEqual(retained, [result]);
+  });
+
   it("pages meal photos without gaps and refuses everyone else on every photo URL form", async () => {
     await extraStaff("never-assigned");
     await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
@@ -3580,8 +3741,115 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal((await storedMessages()).length, 3);
   });
 
-  it("keeps escalated Support Chat replies in the same thread with private dietitian access", async () => {
+  /** A message as the removed deletion route stored it. */
+  async function storedDeletion(id: string, scope: "me" | "everyone") {
+    const ref = db.doc(`conversations/client/messages/${id}`);
+    if (scope === "me") return void await ref.update({ hidden_by_sender: true });
+    const { kind, client_id, sender_id, sequence } = (await ref.get()).data()!;
+    await ref.set({ kind, client_id, sender_id, sequence, deleted_for_everyone: true });
+  }
+
+  // Dietitian escalation (team decisions of 2026-12-24).
+  const shareChat = (body: Record<string, unknown> = {}) => request(api).patch("/privacy/preferences")
+    .set(bearer("client")).send({ share_support_chat: true, support_chat_consent_version: 2, ...body });
+  const withdrawChat = () => request(api).patch("/privacy/preferences").set(bearer("client"))
+    .send({ share_support_chat: false }).expect(200);
+  async function openEscalationChat() {
     await openChat();
+    await shareChat().expect(200);
+  }
+  const escalate = (body: Record<string, unknown> = {}, uid = "staff") =>
+    request(api).post("/support-chat/client/escalation/escalate").set(bearer(uid))
+      .send({ reason: "Trouble with breakfast.", ...body });
+  const resolveEscalation = () => request(api).post("/support-chat/client/escalation/resolve")
+    .set(bearer("dietitian")).send({ summary: "Reviewed." });
+  const markOpened = (uid: string) => request(api).post("/support-chat/client/escalation/in-progress").set(bearer(uid));
+  const readThread = (uid: string) => request(api).get("/support-chat/client/messages").set(bearer(uid))
+    .query({ include_attachments: "true" });
+  const chatIds = async (uid: string) => (await readThread(uid).expect(200)).body.data.messages
+    .map((message: { id: string }) => message.id) as string[];
+  const escalationOf = async (uid: string) => (await request(api).get("/support-chat/client/escalation")
+    .set(bearer(uid)).expect(200)).body.data.escalation;
+  const openRequests = async () => (await request(api).get("/support-chat-escalations")
+    .set(bearer("dietitian")).expect(200)).body.data.escalations;
+  const escalationEvents = async () => (await chatAudits()).filter(event =>
+    String(event.get("action")).startsWith("chat.escalat")).map(event => event.data());
+  const say = async (uid: string, text: string, replyTo?: string) => (await request(api)
+    .post("/support-chat/client/messages").set(bearer(uid)).send({ text, request_id: newChatRequestId(),
+      ...(replyTo ? { reply_to_message_id: replyTo } : {}) }).expect(201)).body.data.message.id as string;
+  /** Every route that could return or change chat content refuses, and nothing is listed. */
+  async function assertDietitianShutOut(messageId: string, uid = "dietitian") {
+    const chat = "/support-chat/client";
+    for (const response of await Promise.all([
+      readThread(uid),
+      request(api).get(chat).set(bearer(uid)),
+      request(api).get(chat + "/escalation").set(bearer(uid)),
+      request(api).get(chat + "/escalation/audit").set(bearer(uid)),
+      request(api).get(chat + "/attachments/" + messageId).set(bearer(uid)),
+      request(api).get("/conversations/client").set(bearer(uid)),
+      request(api).get("/messages/" + messageId).set(bearer(uid)),
+      sendChat(uid, "Still here?"),
+      request(api).post(chat + "/receipts").set(bearer(uid)).send({ read_ids: [messageId], outgoing_ids: [] }),
+      request(api).post(chat + "/escalation/resolve").set(bearer(uid)).send({ summary: "Late." }),
+      markOpened(uid),
+      escalate({}, uid),
+    ])) denied(response);
+    const listed = await request(api).get("/support-chat-escalations").set(bearer(uid));
+    if (uid === "dietitian") assert.deepEqual(listed.body.data.escalations, []);
+    else denied(listed);
+  }
+
+  it("tells only the escalation's dietitian about an unread direct reply, apart from the staff read marks", async () => {
+    await openEscalationChat();
+    const receipt = (uid: string, id: string) => request(api).post("/support-chat/client/receipts").set(bearer(uid))
+      .send({ read_ids: [id], outgoing_ids: [] }).expect(200);
+    const unread = async () => (await openRequests())[0].has_unread_reply;
+    const marker = async () => (await db.doc("conversations/client").get()).get("dietitian_unread_reply");
+    const shared = await say("client", "I skip breakfast.");
+    await escalate({ message_ids: [shared] }).expect(200);
+    // The shared message is what staff chose, not a reply to the dietitian.
+    assert.equal(await unread(), undefined);
+    const question = await say("dietitian", "What do you usually eat?");
+    await say("client", "A message for support staff.");
+    await say("staff", "Staff answer.");
+    assert.equal(await unread(), undefined);
+
+    const first = await say("client", "Only tea.", question);
+    assert.equal(await unread(), true);
+    // Nobody else is told, and staff reading the reply does not clear it.
+    for (const uid of ["client", "staff"]) assert.equal("has_unread_reply" in await escalationOf(uid), false, uid);
+    await receipt("staff", first);
+    assert.equal(await unread(), true);
+    // Seeing an earlier reply does not clear the latest one.
+    const latest = await say("client", "And rice at ten.", question);
+    await receipt("dietitian", first);
+    assert.equal(await unread(), true);
+    await receipt("dietitian", latest);
+    assert.equal(await unread(), undefined);
+    assert.equal(await marker(), undefined);
+
+    // A new escalation starts clean, and ending one removes the marker with the access.
+    await say("client", "One more thing.", question);
+    await resolveEscalation().expect(200);
+    assert.equal(await marker(), undefined);
+    await escalate().expect(200);
+    assert.equal(await unread(), undefined);
+    const again = await say("dietitian", "Any change?");
+    await say("client", "Yes.", again);
+    assert.equal(await unread(), true);
+    await withdrawChat();
+    assert.equal(await marker(), undefined);
+    await assertDietitianShutOut(latest);
+    // A marker left behind never reopens access or counts for a later escalation.
+    await db.doc("conversations/client").update({ dietitian_unread_reply: { escalation_id: "old", message_id: latest } });
+    await shareChat().expect(200);
+    assert.deepEqual(await openRequests(), []);
+    await db.doc("conversations/client").update({ escalation_id: "older", escalation_status: "in_progress" });
+    assert.equal(await unread(), undefined);
+  });
+
+  it("keeps escalated Support Chat replies in the same thread with private dietitian access", async () => {
+    await openEscalationChat();
     const chat = "/support-chat/client";
     const ref = db.doc("conversations/client");
     const history = (uid: string) => request(api).get(chat + "/messages").set(bearer(uid))
@@ -3626,23 +3894,314 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await sendChat("client", "Another routine message").expect(201);
     assert.deepEqual(ids(await history("dietitian").expect(200)), [reply.id, followup]);
     const publicStatus = await request(api).get(chat + "/escalation").set(bearer("client")).expect(200);
-    assert.equal(publicStatus.body.data.escalation.reason, undefined);
+    assert.equal(publicStatus.body.data.escalation.reason, "Client reported difficulty with the plan.");
+    assert.equal(publicStatus.body.data.escalation.shared_message_count, 0);
+    const audit = await request(api).get(chat + "/escalation/audit").set(bearer("dietitian")).expect(200);
+    assert.deepEqual(audit.body.data.records.map((record: { escalation_status: string }) => record.escalation_status),
+      ["in_progress", "escalated"]);
     await request(api).post(chat + "/escalation/resolve").set(bearer("dietitian"))
       .send({ summary: "Reviewed the options." }).expect(200);
     assert.equal((await ref.get()).get("escalation_status"), "resolved");
-    await sendChat("dietitian", "Closed concern").expect(409);
-    assert.deepEqual(ids(await history("dietitian").expect(200)), [reply.id, followup]);
-    const audit = await request(api).get(chat + "/escalation/audit").set(bearer("dietitian")).expect(200);
-    assert.deepEqual(audit.body.data.records.map((record: { escalation_status: string }) => record.escalation_status).sort(),
-      ["escalated", "resolved"]);
+    await assertDietitianShutOut(reply.id);
     const alerts = await db.collection("notifications").where("type", "==", "support_chat_escalation").get();
-    assert.deepEqual(alerts.docs.map(doc => doc.get("recipient_id")).sort(), ["client", "dietitian"]);
+    assert.deepEqual(alerts.docs.map(doc => doc.get("recipient_id")).sort(), ["client", "client", "client", "dietitian"]);
     await request(api).patch("/privacy/preferences").set(bearer("client"))
       .send({ share_support_chat: false }).expect(200);
-    denied(await history("dietitian"));
-    denied(await request(api).get(chat + "/escalation/audit").set(bearer("dietitian")));
-    assert.equal((await request(api).get("/support-chat-escalations").set(bearer("dietitian")).expect(200))
-      .body.data.escalations.length, 0);
+    await assertDietitianShutOut(reply.id);
+    // Withdrawing after the resolution leaves the finished escalation as it was, and the history intact.
+    assert.equal((await ref.get()).get("escalation_status"), "resolved");
+    assert.equal(ids(await history("client").expect(200)).length, 4);
+  });
+
+  it("shares only the client messages staff select, direct replies and the dietitian's own messages", async () => {
+    await openEscalationChat();
+    const routine = await say("client", "Routine message");
+    const staffText = await say("staff", "Staff only note");
+    const chosen = await say("client", "Breakfast makes me unwell", staffText);
+    const second = await say("client", "Can I swap the oats?");
+    const messages = db.collection("conversations/client/messages");
+    // A photo and a file the client sent, as stored records.
+    const base = { kind: "support_chat_message", client_id: "client", sender_id: "client", sender_role: "client",
+      sender_name: "Client", created_at: Timestamp.now() };
+    const photo = "a".repeat(64), file = "b".repeat(64), deleted = "c".repeat(64);
+    await messages.doc(photo).set(mealPhotoMessageRecord({ clientId: "client", sequence: 5, senderName: "Client",
+      photoRecordId: "9".repeat(64), contentType: "image/png", meal: null, photoRecordedAt: Timestamp.now(),
+      createdAt: Timestamp.now() }));
+    await messages.doc(file).set({ ...base, sequence: 6, type: "attachment", attachment: { file_name: "Report.pdf",
+      content_type: "application/pdf", size_bytes: 10 }, attachment_asset_id: "d".repeat(64), request_fingerprint: "e".repeat(64) });
+    await messages.doc(deleted).set({ kind: "support_chat_message", client_id: "client", sender_id: "client",
+      sequence: 7, deleted_for_everyone: true });
+    await db.doc("conversations/client").update({ message_count: 7 });
+
+    // Anything but the client's own texts is refused, and a refusal opens nothing.
+    for (const message_ids of [[staffText], [photo], [file], [deleted], ["f".repeat(64)], [chosen, staffText],
+      [chosen, chosen], "all", ["not-an-id"], [7], Array.from({ length: 21 }, (_, n) => String(n).padStart(64, "0"))]) {
+      await escalate({ message_ids }).expect(400);
+    }
+    await escalate({ include_everything: true }).expect(400);
+    assert.deepEqual(await openRequests(), []);
+    denied(await readThread("dietitian"));
+    assert.equal((await db.collection("notifications").where("type", "==", "support_chat_escalation").get()).size, 0);
+
+    await escalate({ message_ids: [chosen, second] }).expect(200);
+    const page = (await readThread("dietitian").expect(200)).body.data.messages;
+    assert.deepEqual(page.map((message: { id: string }) => message.id), [chosen, second]);
+    // The chosen message answered a staff message: that quote stays hidden.
+    for (const secret of ["Routine message", "Staff only note", "Report.pdf", "9".repeat(64)]) {
+      assert(!JSON.stringify(page).includes(secret), secret);
+    }
+    const reply = await say("dietitian", "Try a smaller portion.", chosen);
+    const direct = await say("client", "Thank you, I will.", reply);
+    await say("client", "Unrelated question");
+    await say("client", "Answer for staff", staffText);
+    assert.deepEqual(await chatIds("dietitian"), [chosen, second, reply, direct]);
+    for (const hidden of [routine, staffText, photo, file]) {
+      await request(api).get("/support-chat/client/messages").set(bearer("dietitian")).query({ before: hidden }).expect(400);
+      const receipts = await request(api).post("/support-chat/client/receipts").set(bearer("dietitian"))
+        .send({ read_ids: [hidden], outgoing_ids: [] }).expect(200);
+      assert.deepEqual(receipts.body.data.read_ids, []);
+      denied(await request(api).get("/support-chat/client/attachments/" + hidden).set(bearer("dietitian")));
+    }
+    const state = (await request(api).get("/support-chat/client").set(bearer("dietitian")).expect(200)).body.data.support_chat;
+    assert.deepEqual([state.conversation.message_count, state.conversation.last_message_at], [0, null]);
+    // The client and staff keep the whole thread; the client reads the reason and how much was shared.
+    assert.equal((await chatIds("client")).length, 10);
+    const shown = await escalationOf("client");
+    assert.deepEqual([shown.reason, shown.shared_message_count, shown.status], ["Trouble with breakfast.", 2, "in_progress"]);
+
+    // The audit log names the messages, never their text or the reason.
+    const [event] = await escalationEvents();
+    assert.deepEqual([event!.action, event!.actor_id, event!.dietitian_id, event!.record_ids],
+      ["chat.escalated", "staff", "dietitian", [chosen, second]]);
+    assert(!JSON.stringify(event).includes("breakfast"));
+
+    // Even a wrongly tagged staff message, photo or file is never returned.
+    const { escalation_id } = (await db.doc("conversations/client").get()).data()!;
+    for (const id of [staffText, photo, file]) await messages.doc(id).update({ escalation_id });
+    assert.deepEqual(await chatIds("dietitian"), [chosen, second, reply, direct]);
+  });
+
+  it("asks for consent again under the current wording before a dietitian reads anything", async () => {
+    // Sharing turned on by an older app, or before versions existed, never named the dietitian.
+    await openChat();
+    const text = await say("client", "Breakfast makes me unwell");
+    const state = async () => (await request(api).get("/support-chat/client").set(bearer("client")).expect(200))
+      .body.data.support_chat;
+    assert.equal((await state()).consent_update_required, true);
+    assert.equal((await escalate({ message_ids: [text] }).expect(409)).body.code, "escalation-consent-required");
+    // An escalation opened before the new wording stays shut too.
+    await db.doc("conversations/client").update({ dietitian_id: "dietitian", escalation_id: "earlier-escalation",
+      escalation_status: "in_progress", escalated_at: Timestamp.now(), escalation_reason: "Earlier concern",
+      escalating_staff_uid: "staff" });
+    await db.doc(`conversations/client/messages/${text}`).update({ escalation_id: "earlier-escalation" });
+    await assertDietitianShutOut(text);
+    assert.equal((await chatIds("staff")).length, 1);   // the earlier wording covered support staff
+
+    // Repeating the old choice, another version or a version without sharing is not agreement.
+    await request(api).patch("/privacy/preferences").set(bearer("client")).send({ share_support_chat: true }).expect(200);
+    for (const body of [{ support_chat_consent_version: 1 }, { support_chat_consent_version: "2" },
+      { support_chat_consent_version: 3 }, { share_support_chat: false }, { share_support_chat: undefined }]) {
+      await shareChat(body).expect(400);
+    }
+    await assertDietitianShutOut(text);
+
+    const saved = (await shareChat().expect(200)).body.data.preferences;
+    assert.deepEqual([saved.share_support_chat, saved.support_chat_consent_version], [true, 2]);
+    assert.equal((await state()).consent_update_required, undefined);
+    assert.deepEqual(await chatIds("dietitian"), [text]);
+    const events = (await db.collection("audit_events").where("action", "==", "privacy.updated").get()).docs
+      .filter(doc => doc.get("target_id") === "client/privacy/share_support_chat").map(doc => doc.data())
+      .sort((a, b) => a.occurred_at.toMillis() - b.occurred_at.toMillis());
+    assert.deepEqual(events.map(event => [event.status, event.version]), [["enabled", undefined], ["enabled", 2]]);
+    await shareChat().expect(200);   // agreeing twice changes nothing
+    assert.equal((await db.collection("audit_events").where("action", "==", "privacy.updated").get()).size, 2);
+  });
+
+  it("closes an open escalation when consent is withdrawn and never restores it", async () => {
+    await openEscalationChat();
+    const text = await say("client", "Breakfast makes me unwell");
+    await escalate({ message_ids: [text] }).expect(200);
+    const reply = await say("dietitian", "Try a smaller portion.", text);
+    await withdrawChat();
+    await assertDietitianShutOut(text);
+    const stored = (await db.doc("conversations/client").get()).data()!;
+    assert.deepEqual([stored.escalation_status, stored.escalation_closed_reason], ["closed", "consent_withdrawn"]);
+    assert.equal((await db.doc("privacy_preferences/client").get()).get("support_chat_consent_version"), null);
+    // The client keeps the whole history and still sees what happened.
+    assert.deepEqual(await chatIds("client"), [text, reply]);
+    assert.equal((await escalationOf("client")).status, "closed");
+    const events = await escalationEvents();
+    assert.deepEqual(events.map(event => event.action).sort(), ["chat.escalated", "chat.escalation_closed"]);
+    const closed = events.find(event => event.action === "chat.escalation_closed")!;
+    assert.deepEqual([closed.status, closed.actor_id, closed.dietitian_id], ["consent_withdrawn", "client", "dietitian"]);
+    const records = await db.collection("conversations/client/escalation_audit").get();
+    assert.deepEqual(records.docs.map(doc => doc.get("escalation_status")).sort(), ["closed", "escalated"]);
+
+    // Old-style consent, then the current wording: the closed escalation stays closed.
+    await request(api).patch("/privacy/preferences").set(bearer("client")).send({ share_support_chat: true }).expect(200);
+    await assertDietitianShutOut(text);
+    await shareChat().expect(200);
+    await assertDietitianShutOut(text);
+    await escalate({ reason: "A new concern." }).expect(200);
+    assert.deepEqual(await chatIds("dietitian"), []);
+    const [current] = await openRequests();
+    assert.equal(current.reason, "A new concern.");
+  });
+
+  it("marks a concern as opened once, for its dietitian only, and tells the client without its content", async () => {
+    await openEscalationChat();
+    const text = await say("client", "Breakfast makes me unwell");
+    for (const uid of ["dietitian", "staff", "client", "ceo", "other"]) denied(await markOpened(uid));
+    await escalate({ message_ids: [text] }).expect(200);
+    for (const uid of ["staff", "client", "ceo", "other"]) denied(await markOpened(uid));
+    const status = async () => (await db.doc("conversations/client").get()).get("escalation_status");
+    assert.equal(await status(), "escalated");
+
+    // Two pages opened at once, a second request and the history itself: one change, one record, one notice.
+    const opened = await Promise.all([markOpened("dietitian"), readThread("dietitian")]);
+    assert.deepEqual(opened.map(response => response.status), [200, 200]);
+    assert.deepEqual((await markOpened("dietitian").expect(200)).body, { data: { updated: true } });
+    assert.deepEqual(await chatIds("dietitian"), [text]);
+    assert.equal(await status(), "in_progress");
+    const records = (await db.collection("conversations/client/escalation_audit").get()).docs.map(doc => doc.data());
+    assert.deepEqual(records.map(record => record.escalation_status).sort(), ["escalated", "in_progress"]);
+    const notices = (await db.collection("notifications").where("type", "==", "support_chat_escalation").get()).docs
+      .map(doc => doc.data()).filter(notice => notice.title === "Support escalation under review");
+    assert.deepEqual(notices.map(notice => [notice.recipient_id, notice.reference_id]), [["client", "client"]]);
+    assert(!JSON.stringify([notices, records.filter(record => record.escalation_status === "in_progress")])
+      .includes("reakfast"));
+
+    // Resolved, withdrawn or reassigned: it can never be opened again.
+    await resolveEscalation().expect(200);
+    denied(await markOpened("dietitian"));
+    assert.equal(await status(), "resolved");
+    await escalate({ message_ids: [text] }).expect(200);
+    await withdrawChat();
+    denied(await markOpened("dietitian"));
+    await shareChat().expect(200);
+    denied(await markOpened("dietitian"));
+    assert.equal(await status(), "closed");
+    await escalate({ message_ids: [text] }).expect(200);
+    await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
+      .send({ dietitian_id: null, staff_ids: ["staff"] }).expect(200);
+    denied(await markOpened("dietitian"));
+    assert.equal(await status(), "closed");
+  });
+
+  it("closes the escalation and saves the withdrawal together or not at all", async () => {
+    await openEscalationChat();
+    await say("client", "Hello");
+    await escalate().expect(200);
+    const failing = new FirestorePrivacyPreferencesRepository(db, {
+      appendInTransaction() { throw new Error("Audit storage unavailable."); },
+    });
+    await assert.rejects(failing.updateSharing("client", { shareSupportChat: false },
+      { actor: { uid: "client", role: "client" }, correlationId: "withdraw-atomic" }), /Audit storage unavailable/);
+    assert.equal((await db.doc("privacy_preferences/client").get()).get("share_support_chat"), true);
+    assert.equal((await db.doc("conversations/client").get()).get("escalation_status"), "escalated");
+  });
+
+  it("notifies the client of every escalation, and a failed notice opens no access", async () => {
+    await openEscalationChat();
+    const text = await say("client", "Breakfast makes me unwell");
+    const notices = async (uid: string) => (await db.collection("notifications").where("recipient_id", "==", uid)
+      .where("type", "==", "support_chat_escalation").get()).docs.map(doc => doc.data());
+    const create = FirestoreNotificationRepository.prototype.createManyInTransaction;
+    FirestoreNotificationRepository.prototype.createManyInTransaction = async () => {
+      throw new Error("Notification storage unavailable.");
+    };
+    try {
+      assert.equal((await escalate({ message_ids: [text] })).status, 500);
+    } finally {
+      FirestoreNotificationRepository.prototype.createManyInTransaction = create;
+    }
+    await assertDietitianShutOut(text);
+    assert.equal(await escalationOf("client"), null);
+    assert.equal((await db.doc(`conversations/client/messages/${text}`).get()).get("escalation_id"), undefined);
+    assert.deepEqual([(await notices("client")).length, (await notices("dietitian")).length], [0, 0]);
+
+    for (const count of [1, 2]) {
+      await escalate({ message_ids: [text] }).expect(200);
+      const shared = (await notices("client")).filter(notice => notice.title === "Concern shared with your dietitian");
+      assert.equal(shared.length, count);
+      assert.equal((await notices("dietitian")).length, count);
+      await resolveEscalation().expect(200);
+    }
+    for (const notice of [...await notices("client"), ...await notices("dietitian")]) {
+      assert.equal(notice.reference_id, "client");
+      assert(!JSON.stringify(notice).includes("reakfast"));
+    }
+  });
+
+  it("ends access when an escalation is resolved; a new one shares only its own messages", async () => {
+    await openEscalationChat();
+    const first = await say("client", "First concern");
+    await escalate({ reason: "First reason", message_ids: [first] }).expect(200);
+    const reply = await say("dietitian", "First answer", first);
+    await escalate({ reason: "Too early" }).expect(409);
+    await resolveEscalation().expect(200);
+    await assertDietitianShutOut(first);
+
+    const second = await say("client", "Second concern");
+    // A late reply to the earlier dietitian message belongs to no open escalation.
+    const late = await say("client", "About your first answer", reply);
+    await escalate({ reason: "Second reason", message_ids: [second] }).expect(200);
+    assert.deepEqual(await chatIds("dietitian"), [second]);
+    const own = (await request(api).get("/support-chat/client/escalation/audit").set(bearer("dietitian")).expect(200))
+      .body.data.records;
+    // The dietitian's opening of the second one is recorded without repeating its reason.
+    assert.deepEqual(own.map((record: { reason: string }) => record.reason), ["", "Second reason"]);
+    assert(!JSON.stringify(own).includes("First reason"));
+    await resolveEscalation().expect(200);
+    // Staff may choose an earlier message again.
+    await escalate({ reason: "Third reason", message_ids: [first, late] }).expect(200);
+    assert.deepEqual(await chatIds("dietitian"), [first, late]);
+    assert.deepEqual((await escalationEvents()).map(event => event.action).sort(), [...Array(3).fill("chat.escalated"),
+      ...Array(2).fill("chat.escalation_resolved")]);
+  });
+
+  it("ends a reassigned dietitian's escalation for good, and admins never read the chat", async () => {
+    await openEscalationChat();
+    const text = await say("client", "Breakfast makes me unwell");
+    await escalate({ message_ids: [text] }).expect(200);
+    assert.deepEqual(await chatIds("dietitian"), [text]);
+    await assertDietitianShutOut(text, "ceo");
+    denied(await request(api).patch("/privacy/preferences").set(bearer("ceo")).send({ share_support_chat: true }));
+
+    await auth.createUser({ uid: "dietitian-2", email: "dietitian-2@fitnep.test", password: "Password!123", emailVerified: true });
+    await auth.setCustomUserClaims("dietitian-2", { role: "dietitian" });
+    await accounts.provision(await auth.getUser("dietitian-2"));
+    const second = { uid: "dietitian-2", role: "dietitian" as const,
+      roleRevision: (await db.doc("users/dietitian-2").get()).get("role_revision") as number };
+    const assign = (dietitian_id: string | null) => request(api).put("/admin/clients/client/assignment")
+      .set(bearer("ceo")).send({ dietitian_id, staff_ids: ["staff"] }).expect(200);
+    const read = (actor: Parameters<SupportChatMessageService["history"]>[0]) =>
+      new SupportChatMessageService(db, new FirestoreAuditWriter(db)).history(actor, "client", {}, "reassignment-check");
+    // The same team again changes nothing.
+    await assign("dietitian");
+    assert.deepEqual(await chatIds("dietitian"), [text]);
+    await assign("dietitian-2");
+    await assertDietitianShutOut(text);
+    await assert.rejects(read(second), PrivateRecordAuthorizationError);
+    assert.equal((await db.doc("conversations/client").get()).get("escalation_closed_reason"), "dietitian_changed");
+    // Coming back does not bring the earlier escalation back.
+    await assign("dietitian");
+    await assertDietitianShutOut(text);
+
+    // The same holds for the other assignment route, and for a team with no dietitian.
+    await escalate({ message_ids: [text] }).expect(200);
+    await request(api).put("/admin/client-assignments/client").set(bearer("ceo"))
+      .send({ dietitian_id: "dietitian-2" }).expect(200);
+    await assertDietitianShutOut(text);
+    assert.equal((await db.doc("conversations/client").get()).get("escalation_status"), "closed");
+    await assign("dietitian");
+    await escalate({ message_ids: [text] }).expect(200);
+    await assign(null);
+    await assertDietitianShutOut(text);
+    await assign("dietitian-2");
+    await escalate({ reason: "For the new dietitian." }).expect(200);
+    assert.deepEqual((await read(second)).messages, []);
+    await assertDietitianShutOut(text);
   });
 
   it("returns Support Chat receipts only for the sender after the other side reads the message", async () => {
@@ -3667,52 +4226,73 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual((await receipts("client", [], [first]).expect(200)).body.data, { read_ids: [], seen_ids: [] });
   });
 
-  it("deletes own Support Chat messages for everyone only while unseen and otherwise hides them privately", async () => {
+  it("refuses every deletion of a Support Chat message, also from older app versions", async () => {
+    await openEscalationChat();
+    const chat = "/support-chat/client";
+    const seen = await say("client", "Staff already saw this");
+    const unseen = await say("client", "Nobody saw this yet");
+    const staffText = await say("staff", "From staff");
+    await request(api).post(chat + "/receipts").set(bearer("staff")).send({ read_ids: [seen], outgoing_ids: [] }).expect(200);
+    await escalate({ message_ids: [seen] }).expect(200);
+    const reply = await say("dietitian", "From the dietitian", seen);
+    const ids = [seen, unseen, staffText, reply];
+    const stored = async () => JSON.stringify([(await db.doc("conversations/client").get()).data(),
+      (await storedMessages()).map(doc => [doc.id, doc.data()]), (await chatAudits()).length]);
+    const before = await stored();
+    // The exact requests older app versions send, by every role and for every message, the sender's own included.
+    for (const uid of ["client", "staff", "dietitian", "ceo", "other"]) {
+      for (const id of ids) for (const scope of ["me", "everyone"]) {
+        const refused = await request(api).post(`${chat}/messages/${id}/delete`).set(bearer(uid)).send({ scope });
+        assert.equal(refused.status, 404, `${uid} ${scope}`);
+      }
+      await request(api).delete(`${chat}/messages/${unseen}`).set(bearer(uid)).expect(404);
+    }
+    // Nor past the server: the Firestore rules deny it too.
+    const raw = `http://${dbHost}/v1/projects/${project}/databases/(default)/documents/conversations/client/messages/${unseen}`;
+    assert.equal((await fetch(raw, { method: "DELETE", headers: bearer("client") })).status, 403);
+    assert.equal(await stored(), before);
+    assert.deepEqual(await chatIds("client"), ids);
+    assert.deepEqual(await chatIds("staff"), ids);
+    assert.deepEqual(await chatIds("dietitian"), [seen, reply]);
+  });
+
+  it("keeps Support Chat messages hidden that were deleted before deletion was removed", async () => {
     await openChat();
     const chat = "/support-chat/client";
     const history = (uid: string, before?: string) => request(api).get(chat + "/messages").set(bearer(uid))
       .query(before ? { before } : {}).expect(200);
-    const remove = (uid: string, id: string, scope: string) => request(api)
-      .post(`${chat}/messages/${id}/delete`).set(bearer(uid)).send({ scope });
     const receipts = (uid: string, read_ids: string[] = []) => request(api).post(chat + "/receipts")
       .set(bearer(uid)).send({ read_ids, outgoing_ids: [], visibility_revision: 0 }).expect(200);
     const messageIds = (response: { body: { data: { messages: { id: string }[] } } }) =>
       response.body.data.messages.map(message => message.id);
 
-    const older = (await sendChat("client", "Keep this message").expect(201)).body.data.message.id;
+    const older = await say("client", "Keep this message");
     const requestId = newChatRequestId();
-    const unseen = (await sendChat("client", "Withdraw this message", requestId).expect(201)).body.data.message.id;
-    const seen = (await sendChat("client", "Staff already saw this").expect(201)).body.data.message.id;
-    assert.deepEqual((await receipts("staff", [seen])).body.data.read_ids, [seen]);
-    await remove("staff", unseen, "everyone").expect(404);
-    denied(await remove("other", unseen, "everyone"));
-
-    const conflict = await remove("client", seen, "everyone").expect(409);
-    assert.equal(conflict.body.code, "message-already-seen");
-    await remove("client", seen, "me").expect(200);
-    assert.deepEqual(messageIds(await history("client")), [older, unseen]);
-    assert.deepEqual(messageIds(await history("staff")), [older, unseen, seen]);
+    const withdrawn = (await sendChat("client", "Withdraw this message", requestId).expect(201)).body.data.message.id;
+    const hidden = await say("client", "Staff already saw this");
+    await receipts("staff", [hidden]);
+    // As the earlier version stored "Delete for me" and "Delete for everyone".
+    const conversation = db.doc("conversations/client");
+    await storedDeletion(hidden, "me");
+    await conversation.update({ "sender_visibility_revisions.client": 1 });
+    assert.deepEqual(messageIds(await history("client")), [older, withdrawn]);
+    assert.deepEqual(messageIds(await history("staff")), [older, withdrawn, hidden]);
     assert.equal((await receipts("staff")).body.data.history_changed, false);
     assert.equal((await receipts("client")).body.data.history_changed, true);
 
-    await remove("client", unseen, "everyone").expect(200);
-    await remove("client", unseen, "everyone").expect(200);
+    await storedDeletion(withdrawn, "everyone");
+    await conversation.update({ visibility_revision: 1 });
     assert.deepEqual(messageIds(await history("client")), [older]);
-    assert.deepEqual(messageIds(await history("staff")), [older, seen]);
-    assert.deepEqual(messageIds(await history("staff", unseen)), [older]);
+    assert.deepEqual(messageIds(await history("staff")), [older, hidden]);
+    assert.deepEqual(messageIds(await history("staff", withdrawn)), [older]);
     assert.equal((await receipts("staff")).body.data.history_changed, true);
     assert.equal((await sendChat("client", "Withdraw this message", requestId).expect(409)).body.code, "message-removed");
-    assert.equal((await db.doc(`conversations/client/messages/${unseen}`).get()).get("text"), undefined);
     const clientState = await request(api).get(chat).set(bearer("client")).expect(200);
     assert.equal(clientState.body.data.support_chat.conversation.message_count, 1);
     const inbox = await request(api).post("/support-chat/unread").set(bearer("staff"))
       .send({ client_ids: ["client"], include_summaries: true }).expect(200);
     assert.equal(inbox.body.data.summaries[0].unread_count, 1);
     assert.equal(inbox.body.data.summaries[0].latest.preview, "Staff already saw this");
-
-    const racing = (await sendChat("staff", "Read and delete can race").expect(201)).body.data.message.id;
-    const [read, removed] = await Promise.all([receipts("client", [racing]), remove("staff", racing, "everyone")]);
-    assert.equal(removed.status, read.body.data.read_ids.includes(racing) ? 409 : 200);
   });
 
   it("checks for new Support Chat messages and reports staff unread status without loading history", async () => {
@@ -4349,7 +4929,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     target.post("/support-chat/client/attachments").set(bearer(uid)).set("X-FitNep-Upload-Id", key)
       .set("X-FitNep-File-Name", encodeURIComponent(name)).type("image/png").send(bytes);
 
-  it("blocks a deleted Support Chat attachment download and prevents an upload retry from restoring it", async () => {
+  it("blocks the download of an attachment deleted earlier and prevents an upload retry from restoring it", async () => {
     await openChat();
     let downloads = 0;
     const media = chatAttachmentApi(
@@ -4363,8 +4943,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     );
     const key = newChatRequestId();
     const message = (await sendAttachment(media, "staff", key).expect(201)).body.data.message;
-    await media.post(`/support-chat/client/messages/${message.id}/delete`)
-      .set(bearer("staff")).send({ scope: "everyone" }).expect(200);
+    await storedDeletion(message.id, "everyone");
     await media.get(`/support-chat/client/attachments/${message.id}`).set(bearer("client")).expect(404);
     assert.equal(downloads, 0);
     const retry = await sendAttachment(media, "staff", key).expect(409);

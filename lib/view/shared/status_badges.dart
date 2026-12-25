@@ -9,6 +9,8 @@ import '../../model/nutrition/exchange_list.dart';
 import '../../model/nutrition/library_meal.dart';
 import '../../model/packages/package_models.dart';
 import '../../model/packages/payment_models.dart' as packages;
+import '../../model/staff/admin_attendance.dart';
+import '../../model/staff/staff_attendance.dart';
 import '../../model/support_chat/support_chat_escalation_status.dart';
 import '../../widgets/ui/fitnep_ui.dart';
 
@@ -116,6 +118,7 @@ FitTone supportChatEscalationStatusTone(SupportChatEscalationStatus status) =>
       SupportChatEscalationStatus.escalated => FitTone.warning,
       SupportChatEscalationStatus.inProgress => FitTone.info,
       SupportChatEscalationStatus.resolved => FitTone.success,
+      SupportChatEscalationStatus.closed => FitTone.neutral,
     };
 
 /// Support chat escalation status label.
@@ -125,6 +128,18 @@ String supportChatEscalationStatusLabel(SupportChatEscalationStatus status) =>
       SupportChatEscalationStatus.escalated => 'Escalated',
       SupportChatEscalationStatus.inProgress => 'In progress',
       SupportChatEscalationStatus.resolved => 'Resolved',
+      SupportChatEscalationStatus.closed => 'Closed',
+    };
+
+/// What an escalation record says happened, for the dietitian who may read it.
+String supportChatEscalationEventTitle(SupportChatEscalationStatus status) =>
+    switch (status) {
+      SupportChatEscalationStatus.notEscalated ||
+      SupportChatEscalationStatus.escalated =>
+        'Support staff shared this concern',
+      SupportChatEscalationStatus.inProgress => 'Dietitian opened this concern',
+      SupportChatEscalationStatus.resolved => 'Dietitian resolved this concern',
+      SupportChatEscalationStatus.closed => 'This concern was closed',
     };
 
 /// Support chat escalation status icon.
@@ -135,6 +150,7 @@ IconData supportChatEscalationStatusIcon(SupportChatEscalationStatus status) =>
         Icons.notification_important_rounded,
       SupportChatEscalationStatus.inProgress => Icons.person_rounded,
       SupportChatEscalationStatus.resolved => Icons.check_circle_rounded,
+      SupportChatEscalationStatus.closed => Icons.lock_outline_rounded,
     };
 
 /// An account's Active / Inactive status.
@@ -155,6 +171,40 @@ class AccountStatusChip extends StatelessWidget {
 FitTone exchangeListStatusTone(ExchangeListStatus status) => switch (status) {
   ExchangeListStatus.active => FitTone.success,
   ExchangeListStatus.archived => FitTone.neutral,
+};
+
+/// Where a staff member's attendance for one shift stands. A shift nobody
+/// checked in to is only stated, not judged.
+FitTone attendanceStateTone(AttendanceState state) => switch (state) {
+  AttendanceState.upcoming ||
+  AttendanceState.checkInOpen ||
+  AttendanceState.checkedIn => FitTone.info,
+  AttendanceState.missingCheckout => FitTone.warning,
+  AttendanceState.checkedOut => FitTone.success,
+  AttendanceState.notCheckedIn ||
+  AttendanceState.finishUnverified => FitTone.neutral,
+};
+
+FitTone attendanceArrivalTone(AttendanceArrival arrival) => switch (arrival) {
+  AttendanceArrival.early => FitTone.info,
+  AttendanceArrival.onTime => FitTone.success,
+  AttendanceArrival.late => FitTone.warning,
+};
+
+/// An exception that was used or taken back is only stated.
+FitTone attendanceExceptionTone(AttendanceExceptionStatus status) =>
+    switch (status) {
+      AttendanceExceptionStatus.approved => FitTone.success,
+      AttendanceExceptionStatus.used => FitTone.info,
+      AttendanceExceptionStatus.revoked => FitTone.neutral,
+    };
+
+/// Time worked after the scheduled end, which an admin decides on.
+FitTone extraHoursTone(ExtraHoursStatus status) => switch (status) {
+  ExtraHoursStatus.none => FitTone.neutral,
+  ExtraHoursStatus.pending => FitTone.warning,
+  ExtraHoursStatus.approved => FitTone.success,
+  ExtraHoursStatus.rejected => FitTone.danger,
 };
 
 /// How the client reported one planned meal. Null means not reported yet.

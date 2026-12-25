@@ -22,8 +22,8 @@ class _PrivacyPreferencesPageState
   bool _isSaving = false;
   bool _isConfirming = false;
 
-  /// Turning Support Chat sharing off asks first (A5); turning it on does not.
-  /// Either way only `share_support_chat` is sent, and no history is deleted.
+  /// Turning Support Chat sharing off asks first (A5); turning it on agrees to
+  /// the wording shown beside the switch. No history is deleted.
   Future<void> _setSupportChat(bool enabled) async {
     if (_isSaving || _isConfirming) return;
     if (!enabled) {
@@ -136,6 +136,23 @@ class _PrivacyPreferencesPageState
                     value: value.shareSupportChat,
                     onChanged: _isSaving ? null : _setSupportChat,
                   ),
+                  if (value.supportChatNeedsReview)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      child: FitNotice(
+                        key: const ValueKey('support_chat_consent_update'),
+                        tone: FitTone.warning,
+                        title: SupportChatConsentText.updateTitle,
+                        message: SupportChatConsentText.updateMessage,
+                        action: OutlinedButton(
+                          key: const ValueKey('support_chat_consent_agree'),
+                          onPressed: _isSaving
+                              ? null
+                              : () => _setSupportChat(true),
+                          child: const Text(SupportChatConsentText.updateAgree),
+                        ),
+                      ),
+                    ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     child: Text(

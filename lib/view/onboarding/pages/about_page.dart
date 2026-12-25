@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
+import '../../shared/top_back_button.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 
@@ -17,19 +18,9 @@ class AboutPage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: () {
-                if (context.canPop()) {
-                  context.pop();
-                } else {
-                  context.goNamed(AppRoutes.welcome);
-                }
-              },
-              icon: const Icon(Icons.arrow_back_rounded),
-              label: const Text('Back'),
-            ),
+          const Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: PublicPageBackButton(),
           ),
           const SizedBox(height: 16),
           const Center(child: FitNepWordmark()),

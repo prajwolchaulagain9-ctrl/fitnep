@@ -2,17 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../model/shared/nepal_time.dart';
 import '../../follow_up_dashboard.dart';
 import '../../../repo/follow_ups.dart';
 
 import '../../../viewmodel/account/own_profile_controller.dart';
 import '../../../viewmodel/notifications/notification_controller.dart';
+import '../../../viewmodel/staff/own_attendance_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 import '../../routes/route_access_gate.dart';
 import '../../shared/role_dashboard_app_bar.dart';
 import '../../shared/role_home.dart';
+import '../widgets/own_attendance_builder.dart';
 import '../widgets/staff_bottom_navigation.dart';
+import '../widgets/team_schedule_day.dart';
 
 /// Put follow-ups and available tools ahead of the provisional summary.
 ///
@@ -39,7 +43,12 @@ class StaffHomePage extends ConsumerWidget {
         StaffBottomNavigation(current: StaffTab.home, onReselect: scrollToTop),
     onRefresh: () {
       ref.invalidate(followUpsProvider);
-      return ref.read(notificationControllerProvider.notifier).refresh();
+      return Future.wait([
+        ref.read(notificationControllerProvider.notifier).refresh(),
+        ref
+            .read(ownAttendanceProvider(currentAttendanceRangeOf(ref)).notifier)
+            .refresh(),
+      ]);
     },
     children: [
       RoleGreeting(
@@ -69,9 +78,10 @@ class StaffHomePage extends ConsumerWidget {
 /// Total clients, Published plans and Today's shift in one horizontally
 /// scrolling row.
 ///
-/// The backend has no source for these figures yet: there is no staff count
-/// endpoint, no cross-client plan count and no shift data. Each card shows
-/// "—" and "Not available yet" and still opens its tab. Never put a partial
+/// Today's shift comes from the signed-in person's own attendance. The backend
+/// has no source for the other two figures yet: there is no staff count
+/// endpoint and no cross-client plan count. Those cards show "—" and "Not
+/// available yet" and still open their tabs. Never put a partial
 /// count or a sample value here; a staff summary endpoint (like
 /// `GET /dietitian/dashboard-summary`) needs the owner's approval first.
 class _SummaryCards extends StatelessWidget {
@@ -90,12 +100,6 @@ class _SummaryCards extends StatelessWidget {
       label: 'Published plans',
       tab: StaffTab.plans,
     ),
-    (
-      key: Key('staff_home_shift_tile'),
-      icon: Icons.schedule_rounded,
-      label: "Today's shift",
-      tab: StaffTab.shifts,
-    ),
   ];
 
   @override
@@ -111,7 +115,40 @@ class _SummaryCards extends StatelessWidget {
           caption: 'Not available yet',
           onTap: () => context.go(card.tab.path),
         ),
+      const _ShiftTile(),
     ],
+  );
+}
+
+/// The signed-in person's own shift or approved exception today.
+class _ShiftTile extends StatelessWidget {
+  const _ShiftTile();
+
+  @override
+  Widget build(BuildContext context) => OwnAttendanceBuilder(
+    builder: (context, attendance, _) {
+      final item = attendance.value?.mainToday;
+      final (value, caption) = switch (attendance) {
+        AsyncValue(hasValue: true) when item != null => (
+          item.shiftType?.label ?? 'Exception',
+          '${shiftHours(nepalWallClock(item.startsAt), nepalWallClock(item.endsAt))}'
+              ' · ${item.state.label}',
+        ),
+        AsyncValue(hasValue: true) => ('None', 'No shift today'),
+        AsyncValue(hasError: true) => ('—', 'Not available'),
+        _ => ('—', null),
+      };
+      return StatTile(
+        key: const Key('staff_home_shift_tile'),
+        icon: Icons.schedule_rounded,
+        label: "Today's shift",
+        value: value,
+        caption: caption,
+        captionMaxLines: 3,
+        loading: attendance.isLoading && !attendance.hasValue,
+        onTap: () => context.go(StaffTab.shifts.path),
+      );
+    },
   );
 }
 
@@ -149,7 +186,7 @@ class _Tools extends ConsumerWidget {
           path: AppRoutes.staffMealPhotos,
           icon: Icons.photo_library_outlined,
           title: 'Meal photos',
-          subtitle: 'Follow the meals your clients share',
+          subtitle: 'Review photos shared by your clients',
         ),
         if (allowed('review_plans'))
           tool(

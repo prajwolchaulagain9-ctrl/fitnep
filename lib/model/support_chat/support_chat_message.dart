@@ -192,7 +192,14 @@ typedef SupportChatReceipts = ({
 });
 
 /// Whether the chat is open and whether this reader may send messages now.
-typedef SupportChatAccess = ({bool unlocked, bool canSend});
+typedef SupportChatAccess = ({
+  bool unlocked,
+  bool canSend,
+
+  /// The client shares under earlier wording and must agree again before
+  /// their dietitian sees anything.
+  bool consentUpdateRequired,
+});
 
 enum SupportChatFailureKind {
   /// The client's first diet plan is not published yet.
@@ -208,7 +215,6 @@ enum SupportChatFailureKind {
   /// or notification failure.
   escalationFailed,
   sessionExpired,
-  messageAlreadySeen,
   messageRemoved,
   other,
 }

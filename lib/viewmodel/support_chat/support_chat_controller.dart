@@ -2,9 +2,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../model/support_chat/staff_chat_summary.dart';
 import '../../model/support_chat/support_chat_attachment_draft.dart';
+import '../../model/support_chat/support_chat_escalation_audit.dart';
 import '../../model/support_chat/support_chat_message.dart';
+import '../../model/support_chat/staff_chat_summary.dart';
 import '../../repo/support_chat/support_chat_repository.dart';
 
 typedef SupportChatTarget = ({String clientId, String viewerId});
@@ -16,6 +17,10 @@ typedef SupportChatThread = ({
   /// False only for a client whose Share Support Chat is off: they can still
   /// read. Staff who may not send cannot read either.
   bool canSend,
+
+  /// The client must agree to the current wording before their dietitian sees
+  /// anything (client only).
+  bool consentUpdateRequired,
   bool loadingOlder,
   Object? olderError,
 });
@@ -23,6 +28,17 @@ typedef SupportChatThread = ({
 final supportChatControllerProvider = AsyncNotifierProvider.autoDispose
     .family<SupportChatController, SupportChatThread, SupportChatTarget>(
       SupportChatController.new,
+      retry: (_, _) => null,
+    );
+
+/// The open concern's own events. The server answers only its dietitian, so
+/// clients and staff must never ask for them. Without them the messages still
+/// show.
+final supportChatEventsProvider = FutureProvider.autoDispose
+    .family<List<SupportChatEscalationAudit>, SupportChatTarget>(
+      (ref, target) => ref
+          .watch(supportChatRepositoryProvider)
+          .escalationAudit(target.clientId, viewerId: target.viewerId),
       retry: (_, _) => null,
     );
 
@@ -71,6 +87,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
   Future<SupportChatThread> _newest({int pageCount = 1}) async {
     final repository = _repository;
     var canSend = true;
+    var consentUpdateRequired = false;
     if (_ownChat) {
       // Only a client can read without being able to send.
       final access = await repository.access(
@@ -79,6 +96,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
       );
       if (!access.unlocked) throw supportChatLocked(ownChat: true);
       canSend = access.canSend;
+      consentUpdateRequired = access.consentUpdateRequired;
     }
     final first = await repository.history(
       _target.clientId,
@@ -108,6 +126,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
       nextBefore: before,
       visibilityRevision: first.visibilityRevision,
       canSend: canSend,
+      consentUpdateRequired: consentUpdateRequired,
       loadingOlder: false,
       olderError: null,
     );
@@ -179,6 +198,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
       nextBefore: page == null ? cursor : page.nextBefore,
       visibilityRevision: latest.visibilityRevision,
       canSend: latest.canSend,
+      consentUpdateRequired: latest.consentUpdateRequired,
       loadingOlder: false,
       olderError: failure,
     ));
@@ -238,45 +258,6 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
         state = AsyncError(error, stack);
       }
       rethrow;
-    }
-  }
-
-  Future<void> deleteMessage(
-    String messageId, {
-    required bool forEveryone,
-  }) async {
-    try {
-      await _repository.deleteMessage(
-        _target.clientId,
-        viewerId: _target.viewerId,
-        messageId: messageId,
-        forEveryone: forEveryone,
-      );
-    } catch (error, stack) {
-      reportSendFailure(error, stack);
-      rethrow;
-    }
-    if (!ref.mounted) return;
-    final current = state.asData?.value;
-    if (current == null) return;
-    _shownThread++;
-    state = AsyncData(
-      _with(
-        current,
-        messages: [
-          for (final message in current.messages)
-            if (message.id != messageId)
-              message.replyTo?.messageId == messageId
-                  ? message.withoutQuote()
-                  : message,
-        ],
-        loadingOlder: false,
-      ),
-    );
-    try {
-      await refresh();
-    } catch (_) {
-      // The deletion was confirmed and the local thread already reflects it.
     }
   }
 
@@ -345,6 +326,7 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
     nextBefore: thread.nextBefore,
     visibilityRevision: thread.visibilityRevision,
     canSend: canSend ?? thread.canSend,
+    consentUpdateRequired: thread.consentUpdateRequired,
     loadingOlder: loadingOlder ?? thread.loadingOlder,
     olderError: loadingOlder == true ? null : thread.olderError,
   );
@@ -356,7 +338,6 @@ class SupportChatController extends AsyncNotifier<SupportChatThread> {
         SupportChatFailureKind.accessDenied ||
         SupportChatFailureKind.sessionExpired => true,
         SupportChatFailureKind.sharingOff ||
-        SupportChatFailureKind.messageAlreadySeen ||
         SupportChatFailureKind.messageRemoved ||
         SupportChatFailureKind.escalationFailed ||
         SupportChatFailureKind.other => false,

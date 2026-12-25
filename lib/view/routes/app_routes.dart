@@ -28,6 +28,7 @@ abstract final class AppRoutes {
   static String staffClientChat(String clientId) =>
       '$staffChat/${Uri.encodeComponent(clientId)}';
   static const staffShifts = '/staff/shifts';
+  static const staffAttendance = '/staff/attendance';
   static const staffClientFlags = '/staff/client-flags';
   static const staffMealPhotos = '/staff/meal-photos';
   static String staffClientMealPhotos(String clientId) =>
@@ -38,6 +39,8 @@ abstract final class AppRoutes {
   static const adminUsers = '/admin/users';
   static const adminStaffAccounts = '/admin/staff-accounts';
   static const adminStaffHistory = '/admin/staff-accounts/history';
+  static const adminStaffShifts = '/admin/staff-shifts';
+  static const adminStaffAttendance = '/admin/staff-attendance';
   static const assignedClients = '/care/clients';
   static const clientRecords = '/client/records';
   static const assignedClientRecords = '/care/clients/:id/records';
@@ -77,6 +80,8 @@ abstract final class AppRoutes {
   static const dietitianExchangeListsName = 'dietitian-exchange-lists';
   static const dietitianPlanTemplates = '/dietitian/plan-templates';
   static const dietitianPlanTemplatesName = 'dietitian-plan-templates';
+  static const dietitianIntakeReviews = '/dietitian/intake-reviews';
+  static const dietitianIntakeReviewsName = 'dietitian-intake-reviews';
   static const dietitianEscalatedRequests = '/dietitian/escalated-requests';
   static const dietitianEscalatedRequestsName = 'dietitian-escalated-requests';
   static const dietitianEscalationAudit = '/dietitian/escalation-audit';
@@ -88,10 +93,21 @@ abstract final class AppRoutes {
       '$dietitianChat/${Uri.encodeComponent(clientId)}';
   static const dietitianClientChatName = 'dietitian-client-chat';
 
+  /// The dietitian's Staff Support conversation history list.
+  static const dietitianStaffSupport = '/dietitian/staff-support';
+  static const dietitianStaffSupportName = 'dietitian-staff-support';
+
+  /// A dietitian client's read-only Staff Support conversation history.
+  static const dietitianClientSupport = '/dietitian/client-support';
+  static String dietitianClientSupportPath(String clientId) =>
+      '$dietitianClientSupport/${Uri.encodeComponent(clientId)}';
+  static const dietitianClientSupportName = 'dietitian-client-support';
+
   // Client
   static const clientHome = '/client/home';
   static const clientMeals = '/client/meals';
   static const clientMealPhotos = '$clientMeals/photos';
+  static const fromSupportChatQuery = 'fromChat';
   static String clientMealPhotoPreview(String photoId) =>
       '$clientMealPhotos/${Uri.encodeComponent(photoId)}';
   static const clientNotifications = '/client/notifications';

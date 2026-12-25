@@ -305,6 +305,7 @@ it("admin payment history marks only real payment records as openable", () => {
 describe("Support Chat permission and error plumbing (B4 step 1)", () => {
   const chatRoutes = [["get", "/support-chat/client"], ["get", "/support-chat/client/messages"],
     ["post", "/support-chat/client/messages"], ["post", "/support-chat/client/attachments"],
+    ["post", "/support-chat/client/escalation/in-progress"],
     ["get", `/support-chat/client/attachments/${"a".repeat(64)}`]] as const;
   const tokenApp = (privacyPreferencesRepository?: PrivacyPreferencesRepository) => createNotificationApp({
     authVerifier: {
@@ -335,7 +336,8 @@ describe("Support Chat permission and error plumbing (B4 step 1)", () => {
     }
     for (const [method, path] of [["POST", "/support-chat/client"], ["PATCH", "/support-chat/client/messages"],
       ["DELETE", "/support-chat/client/messages"], ["GET", "/support-chat/client/messages/message-1"],
-      ["PATCH", "/support-chat/client/messages/message-1"], ["GET", "/support-chat"]]) {
+      ["PATCH", "/support-chat/client/messages/message-1"], ["GET", "/support-chat"],
+      ["DELETE", "/support-chat/client/messages/message-1"], ["POST", "/support-chat/client/messages/message-1/delete"]]) {
       assert.equal(endpointAccess(method!, path!), null, `${method} ${path}`);
     }
     // The legacy workflow routes keep their own permission.
@@ -355,6 +357,22 @@ describe("Support Chat permission and error plumbing (B4 step 1)", () => {
       // in this app, report the backend unavailable.
       for (const token of ["client", "staff"]) {
         await request(app)[method](path).set("Authorization", `Bearer ${token}`).send({}).expect(503);
+      }
+    }
+  });
+
+  it("has no route that deletes a Support Chat message, for any role", async () => {
+    const app = tokenApp();
+    const message = `/support-chat/client/messages/${"a".repeat(64)}`;
+    const attempts = [["post", message + "/delete"], ["post", message + "/delete/"], ["post", message.toUpperCase() + "/DELETE"],
+      ["delete", message], ["patch", message], ["delete", "/support-chat/client/messages"],
+      ["delete", "/support-chat/client"]] as const;
+    for (const [method, path] of attempts) {
+      await request(app)[method](path).send({ scope: "everyone" }).expect(401);
+      for (const token of userRoles) for (const scope of ["me", "everyone"]) {
+        const refused = await request(app)[method](path).set("Authorization", `Bearer ${token}`).send({ scope });
+        assert.equal(refused.status, 404, `${token} ${method} ${path}`);
+        assert.deepEqual(refused.body, { error: "Endpoint not found." });
       }
     }
   });

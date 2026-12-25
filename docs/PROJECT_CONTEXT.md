@@ -1,6 +1,52 @@
 # FitNEP project context
 
-Last updated: 2026-12-20
+Last updated: 2026-12-25
+
+## US56 Phase 1: staff shifts and attendance (completed and tested, 2026-12-23)
+
+Status: completed and tested, ready for commit review. Test results are in the
+2026-12-23 entries of `docs/DEVELOPMENT_LOG.md`.
+
+- Task 1, done: the backend shift schedule for admins
+  (`functions/src/staff_shifts.ts`). Rules: `docs/rbac.md` (Staff shift
+  schedule).
+- Task 2A.1, done: `GET /staff/shifts`, the read-only team schedule for staff.
+- Task 2A.2, done: the staff Shifts tab shows the weekly Team schedule
+  (`StaffShiftsPage`, `teamScheduleProvider`, `TeamScheduleRepository`),
+  read-only, Sunday to Saturday in Nepal time. It also asks for the day before
+  the week, so Saturday's night shift shows on Sunday morning. Each week is
+  requested once per visit; pull down or return to the app to read it again.
+- Admin shift management, done: "Staff shifts" on the admin Home
+  (`/admin/staff-shifts`, `StaffShiftManagementPage`, permission
+  `manage_staff_shifts`) shows the same week and adds, edits and cancels
+  shifts through the Task 1 routes. The server decides about duplicates and
+  started or finished shifts, and its reason is shown. Trying an unclear save
+  again never adds a shift twice.
+- Task 3A, done and approved (backend only, 2026-12-22): staff attendance in
+  `functions/src/staff_attendance.ts`, with `staff_schedule_guards.ts` shared
+  with the shift schedule. Staff check in and out (`record_own_attendance`);
+  admins settle missing checkouts, decide on extra hours and approve exceptions
+  in advance (`review_staff_attendance`, admin only). Shifts now need the
+  admin's confirmation for a second shift on the same date, never overlap, and
+  lock once someone checks in; the admin shift form asks for that confirmation.
+  Rules: `docs/rbac.md` (Staff attendance).
+- Task 3B, backend stage done and approved (2026-12-22): separate
+  `staff_reason` (shown to the staff member) and `internal_note` (admins only),
+  the deciding admin's name in admin answers, and
+  `GET /admin/staff-attendance/:id/history`. Older single reasons stay
+  admin-only. Rules, permissions and calculations are unchanged.
+- Task 3B, staff screens done, approved and phone-tested by the owner (2026-12-22):
+  the My attendance card on the Shifts tab (check in, check out), the weekly
+  page `/staff/attendance`, and the person's own shift in "Today's shift" on the
+  staff Home. They use `GET /staff/attendance` and the two save routes only.
+- Task 3B admin screens, done, approved and phone-tested by the owner (2026-12-23):
+  `/admin/staff-attendance` (`review_staff_attendance`, card on the admin Home)
+  with Needs review, All attendance (by week, filters for staff and status) and
+  Exceptions (add, revoke). A record's page settles or corrects a checkout,
+  decides about extra time and shows the full history with the admins' names.
+- Not built yet: a way to record who
+  covers 6:00–7:00 AM.
+- Outside Phase 1: salary deductions, paid leave and shared care work.
 
 ## Repository state
 
@@ -92,7 +138,9 @@ Owner decisions:
   messages automatically. The "Share meal photos" consent needs a clear
   explanation before chat work; access limits and audit logging stay.
 - Escalation: staff escalate only serious health-related text messages to
-  the assigned dietitian, who replies in the same conversation.
+  the assigned dietitian, who replies in the same conversation. Built; what
+  the dietitian sees was decided on 2026-12-24 (see "Support Chat escalation
+  and consent version 2").
 - Wellness Essentials: no purchasing, payments or supplement
   recommendations; maybe an information-only catalogue later.
 - Weight updates: staff record them; the design (with audit history) needs
@@ -141,8 +189,8 @@ Revised plan (owner-approved structure, 2026-12-11, after phone testing):
   missing meals: a meal scheduled in that day's published plan with no
   photo by the end of the day, Nepal time; one photo satisfies one meal.
 - Escalation: staff escalate serious health text messages to the assigned
-  dietitian in the same conversation. Consent, locked-chat and emergency
-  wording is drafted for owner review and not shown before approval.
+  dietitian in the same conversation, for the messages they select (see
+  "Support Chat escalation and consent version 2").
 - Home metrics (Phase F): four cards (BMI, Current weight, Sleep, Steps)
   for every registered client, never restricted by payment, membership,
   consultation, plan publication or onboarding completion. The cards always
@@ -212,6 +260,8 @@ sender. The locked-state request never creates a conversation.
   event per changed choice in the same transaction: target
   `<clientId>/privacy/<field>`, status `enabled` or `disabled`, client ID.
   No other data. The demo seed still writes without audit.
+- Since 2026-12-24 the consent also has a version, and turning it off closes an
+  open escalation (see "Support Chat escalation and consent version 2").
 - `healthSharingChoices` gains `support-chat` → `shareSupportChat` for the
   later chat reads (B3 adds the staff-only chat rule; no route uses the
   category yet). The old `messages` category keeps nutrition sharing.
@@ -323,8 +373,9 @@ sender. The locked-state request never creates a conversation.
   conversation, reading without Support Chat consent but sending only with
   it; staff only when on the current care team (role revision on the
   assignment), the client has accepted the privacy policy and Support Chat
-  consent is on. The dietitian and admins are always refused, even in
-  `team_member_ids`. `support-chat` joined `staffOnlyHealthCategories`.
+  consent is on. The dietitian and admins were always refused in B3 and B4;
+  since 2026-12-24 the current dietitian can read an open escalation, admins
+  still nothing. `support-chat` joined `staffOnlyHealthCategories`.
 - Legacy `GET /conversations/:id` and `GET /messages/:id` refuse any
   document with `kind: "support_chat"` (also rechecked inside the read
   transaction); other conversations and messages are unchanged.
@@ -344,9 +395,10 @@ notifications, unread counts, read receipts or staff inbox (B6, B7, C).
 Firestore rules unchanged; the catch-all deny covers the new paths (B8).
 
 - Permission `use_support_chat`: a role permission for client and staff
-  only (`authorization_policy.ts`, mirrored in
+  only when B4 was built; dietitians now hold it too, and the service limits
+  them to an open escalation (`authorization_policy.ts`, mirrored in
   `lib/model/authorization/role_permissions.dart`; not a per-account
-  grant). Dietitians, admins and unverified accounts get 403
+  grant). Admins and unverified accounts get 403
   `permission-denied` before any route. Routes (`endpoint_access.ts`,
   `rbac_http.ts`):
   - `GET /support-chat/:clientId` (state)
@@ -359,10 +411,10 @@ Firestore rules unchanged; the catch-all deny covers the new paths (B8).
   active, on the current care team with the current role revision, with the
   client's privacy acceptance and Support Chat consent; removal, an inactive
   account or consent withdrawal refuses them at once (403
-  `permission-denied`). The dietitian and admins are always refused, even
-  in `team_member_ids`. Meal-photo and nutrition-record sharing neither
-  grant nor remove chat access, and Support Chat consent never allows a
-  meal-photo upload.
+  `permission-denied`). Admins are always refused, even in
+  `team_member_ids`; a dietitian needs an open escalation. Meal-photo and
+  nutrition-record sharing neither grant nor remove chat access, and Support
+  Chat consent never allows a meal-photo upload.
 - Locked and unlock: until the client's first valid published plan the
   state is `{status: "locked"}` with nothing written; history and send give
   409 `support-chat-locked`. The B3 unlock is unchanged: publication
@@ -480,7 +532,8 @@ changes, backfill, migration or app screens (B6–B8, Phase C).
   and the B4 access rules) see photo messages only while Share meal photos
   is on; otherwise photo messages are left out completely, with no
   placeholder or metadata. Nutrition-record sharing has no effect.
-  Dietitians, admins, unassigned and inactive accounts stay refused.
+  Admins, unassigned and inactive accounts stay refused; dietitians never see
+  photo messages.
 - Public message shape (history and send, the same for clients and staff):
   text `{id, type: "text", sender_id, sender_role, sender_name, text,
   created_at}`; photo `{id, type: "meal_photo", sender_id, sender_role,
@@ -575,7 +628,7 @@ example on the old side menu, that page is right.
   destination, including Payments, Plan reviews and audit access, stays
   reachable).
 - Deferred (backend, separate approval): a dietitian-wide plans list (for a
-  Plans tab), Support Chat escalation, the dietitian Chat entry and a New
+  Plans tab), Support Chat escalation (built since), the dietitian Chat entry and a New
   messages count; B6/B7 and Phases D–F are not part of the redesign. The
   assigned-client and awaiting-review counts were approved and built in
   D2b (see "Dietitian D2").
@@ -607,6 +660,8 @@ example on the old side menu, that page is right.
   "Dietitian D2".)
 
 ## Dietitian D2 (workspace Home) summary
+
+History. The current Home is described in "US57 Dietitian Dashboard".
 
 ### D2a: Home layout (`c776d92`)
 
@@ -668,7 +723,8 @@ example on the old side menu, that page is right.
 - Today's consultations reuses the existing agenda data: no extra request.
   The two other figures come from one summary request.
 - New messages is deferred: dietitians have no authorised Support Chat
-  message-count source.
+  message-count source. They can open only their open escalations, and the
+  dashboard (US57) must never show more than that.
 
 ### D2 verification
 
@@ -725,24 +781,99 @@ example on the old side menu, that page is right.
 - `PrivacyPreferences.shareSupportChat` (`PrivacySharingCategory.supportChat`,
   field `share_support_chat`), off by default; a missing or non-boolean value
   reads as off. It is part of equality and is saved on its own: changing it
-  sends only `{share_support_chat: <bool>}`, other choices are unchanged.
+  sends no other choice. Since 2026-12-24 turning it on also sends
+  `support_chat_consent_version`, the wording the client agreed to.
 - Privacy preferences lists "Share Support Chat" first, with the approved
   description for each state and an explanation: assigned support staff
-  can read and reply while it is on; the dietitian and FitNep admins do not
-  read the chat; meal photos in the chat are shown to staff only when Share
-  meal photos is also on.
+  can read and reply while it is on; the assigned dietitian sees only what is
+  shared with them; FitNep admins do not read the chat; meal photos in the
+  chat are shown to staff only when Share meal photos is also on.
 - Turning it on saves directly. Turning it off asks first ("Turn off
   Support Chat sharing?"): Keep on, or tapping outside the dialog, changes
   nothing; Turn off sends one change. The withdrawal note adds that turning
   it off stops new messages and removes support staff access, while the
   chat history is kept and stays readable by the client.
-- The approved wording (A1–A6) is in `lib/model/shared/support_chat_text.dart`
+- The wording (A1–A7; version 2 since 2026-12-24) is in
+  `lib/model/shared/support_chat_text.dart`
   (`SupportChatConsentText`); tests match it exactly.
 - Not part of Step 1: the chat screens, sending, meal-photo upload in chat,
   and the persistent "not an emergency service" notice. The owner approved
   that notice's wording for the chat screen, opened by tapping the
   persistent notice (no first-open popup, no device storage); it is not in
   the app yet.
+
+## Support Chat escalation and consent version 2 (2026-12-24)
+
+Implemented and tested automatically; not yet tested on a phone or the live
+server. Full rules, errors, audit events and limitations: `docs/rbac.md`,
+"Support Chat escalation to the dietitian".
+
+- Sharing is off by default. Turning it on agrees to wording version 2. Clients
+  who shared under the earlier wording see "Please review this change" with
+  "I agree" in Privacy preferences, and a notice in the chat. Until they agree,
+  their dietitian sees nothing and staff cannot escalate; assigned support staff
+  keep their access.
+- Staff ("Escalate concern") write a reason and may select up to 20 of the
+  client's loaded text messages (`SupportChatEscalationForm`). The form says that
+  the client is notified and can read the reason.
+- The current dietitian sees only the open escalation: the reason, the selected
+  messages, the client's direct replies and their own messages. No staff messages,
+  photos or files. Admins see nothing.
+- The dietitian opens concerns from "Escalated requests" (answer and resolve) or
+  "Staff support history" (read-only, with search; in Tools on the dietitian Home).
+  The first opening marks the concern "In progress" and notifies the client.
+- Messages cannot be deleted by anyone, in the app or through the server.
+- The client is notified of every escalation and opens "Shared with your
+  dietitian" in the chat to read the reason and what the dietitian can see.
+- Resolving ends the dietitian's access and leaves the conversation page.
+  Withdrawing consent or changing the dietitian closes the escalation. Nothing
+  reopens it; staff create a new one.
+- US57 (Dietitian Dashboard) must stay within this access and never show the
+  whole conversation.
+- Deploy the backend before the app.
+
+## US57 Dietitian Dashboard (2026-12-25) summary
+
+All eight stages are implemented and tested automatically. Not yet tested on a
+phone or the live server, and not deployed. Privacy rules, routes and permissions:
+`docs/rbac.md`, "Dietitian Dashboard (US57)".
+
+Home (`DietitianHomePage`), from the top:
+
+1. "You're all caught up", only when every source loaded and nothing is open.
+2. Needs your attention: pending intake reviews, then support concerns.
+3. Client follow-ups, earliest due first.
+4. Your Tasks: plans to revise, today's consultations, meal plans to prepare.
+5. Overview: waiting for staff (plans sent for review) and assigned clients.
+6. Your work: finished work, for today or this month, and "Still open now".
+7. Tools, now with "Staff support history".
+
+- Rows and work sections with nothing open are left out. A figure that could not
+  be loaded shows "—", never 0, and then "Still open now" is "—" too.
+- Plans waiting for staff do not count as the dietitian's open work.
+- `/dietitian/intake-reviews` lists the intakes waiting for review and opens the
+  existing review page. Saving a review refreshes the list and the Home figures.
+- Your work counts intake reviews, consultations, follow-ups and plans sent for
+  review, in Nepal days and months. There is deliberately no percentage, because
+  open work is not a share of finished work.
+- Only follow-ups the person can complete count as overdue. The staff Home uses
+  the same panel and keeps showing it when it is empty.
+- The consultation agenda covers every assigned client. It used to stop at 50
+  clients, and at 100 consultations for each group of ten clients.
+
+Deployment order: Firestore indexes (wait until they are ready), backend, app.
+`firestore.indexes.json` has three new indexes for the task summary, on
+`audit_events`, `consultations` and `tasks`. Without them the finished work in
+"Your work" fails to load; the rest of Home does not use them. With an older
+backend, pending intake reviews show "—".
+
+Known limitations:
+
+- A follow-up assigned to a former dietitian stays open. Reassigning follow-ups
+  was not part of US57.
+- Client replies sent before the new backend is deployed are not marked unread.
+- Home does not poll. The summary counts are read again only after pull to
+  refresh or a saved intake review.
 
 ## UI/UX Phase 1 (client dashboard and navigation) summary
 
@@ -1126,7 +1257,8 @@ limited to the new shared template library.
 - Fix: `ProfileAvatarButton` is a `MenuAnchor` whose `MenuController`
   lives in widget state. It opens on tap, stays open, closes on a second
   tap or a tap outside, and survives app-bar rebuilds (such as a new unread
-  count). It offers Profile and Sign out (confirmed). `ProfilePage` always
+  count). It offers Profile only since 2026-12-20; Sign out is the separate
+  button beside the avatar. `ProfilePage` always
   shows Sign out in its app bar. It also starts from the cached profile and
   doesn't overwrite fields the person is editing when the profile reloads.
   This applies to all roles, because the client Home and
@@ -1140,6 +1272,9 @@ limited to the new shared template library.
   with `Navigator.maybePop`, so unsaved-changes guards (`PopScope`) still
   run. Tabs use `context.go`, which replaces the page, so main tabs never
   show it. Pushed pages return to the page they came from.
+- Since 2026-12-20 About, Our dietitians and the sign-in pages, which have
+  no app bar, also show the arrow at the top right (`PublicPageBackButton`)
+  instead of a "Back" text button at the left.
 - Unchanged on purpose: forms with their own leading Close that is
   disabled while saving (saved meal, exchange list), the intake journey's
   own back control, and the "Privacy check" gate, which has no back button.
@@ -1371,8 +1506,8 @@ Frontend only; no backend, permission or Firebase change. Supersedes the
 Phase 5D navigation and Home below. Not yet tested on a device.
 
 - Tabs, exactly: Home, Clients, Plans, Chat, Shifts. Bell (unread count)
-  and avatar on Home open Notifications and the account menu (Profile, Sign
-  out); Appearance is in Profile; the side menu is gone from the staff Home.
+  and avatar on Home open Notifications and the account menu (Profile);
+  Appearance is in Profile; the side menu is gone from the staff Home.
   Since the 2026-12-18 development sync a Sign out icon sits beside the
   avatar.
 - Home: greeting, three horizontally scrolling cards, Tools (Meal photos,
@@ -1395,7 +1530,8 @@ Missing from the backend (each needs the owner's approval):
 - Shifts, working hours and attendance: no collection, route, model or
   admin screen that assigns them.
 - A staff inbox, unread chat counts and chat notifications (B6/B7).
-- Escalating a message to the dietitian (Phase D).
+- Escalating a message to the dietitian (Phase D). Built since; see "Support
+  Chat escalation and consent version 2".
 
 ### Staff S1 audit and client Support Chat (2026-12-16)
 

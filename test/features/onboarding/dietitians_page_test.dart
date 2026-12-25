@@ -76,7 +76,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(DietitiansPage), findsOneWidget);
       expect(find.text('Dt. Anjana Gautam'), findsOneWidget);
-      await tester.tap(find.text('Back'));
+      final back = find.byTooltip('Back');
+      expect(
+        tester.getCenter(back).dx,
+        greaterThan(tester.getSize(find.byType(DietitiansPage)).width / 2),
+      );
+      await tester.tap(back);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('welcome_carousel')), findsOneWidget);
     },

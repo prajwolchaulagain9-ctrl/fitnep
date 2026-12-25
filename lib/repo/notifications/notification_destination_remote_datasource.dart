@@ -66,6 +66,7 @@ class NotificationDestinationRemoteDatasourceImpl
       NotificationType.mealReminder ||
       NotificationType.weightReminder ||
       NotificationType.supportChatEscalation ||
+      NotificationType.mealPhotoFeedback ||
       NotificationType.other => throw const NotificationDestinationException(
         NotificationDestinationFailure.invalidReference,
         'This notification does not have a supported destination.',
@@ -94,6 +95,7 @@ class NotificationDestinationRemoteDatasourceImpl
       NotificationType.mealReminder ||
       NotificationType.weightReminder ||
       NotificationType.supportChatEscalation ||
+      NotificationType.mealPhotoFeedback ||
       NotificationType.other => 'record',
     };
 
@@ -154,6 +156,7 @@ class NotificationDestinationRemoteDatasourceImpl
     NotificationType.mealReminder ||
     NotificationType.weightReminder ||
     NotificationType.supportChatEscalation ||
+    NotificationType.mealPhotoFeedback ||
     NotificationType.other => 'record',
   };
 }

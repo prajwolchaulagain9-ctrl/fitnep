@@ -10,6 +10,7 @@ enum NotificationType {
   mealReminder,
   weightReminder,
   supportChatEscalation,
+  mealPhotoFeedback,
   other,
 }
 

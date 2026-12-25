@@ -1,6 +1,6 @@
 import 'support_chat_escalation_status.dart';
 
-/// One immutable escalation or resolution event.
+/// One immutable event of an escalation: shared, opened, resolved or closed.
 class SupportChatEscalationAudit {
   const SupportChatEscalationAudit({
     required this.id,
@@ -11,6 +11,7 @@ class SupportChatEscalationAudit {
     required this.reason,
     required this.escalatedAt,
     required this.status,
+    this.openedAt,
     this.resolvedByUid,
     this.resolvedAt,
     this.resolutionSummary,
@@ -31,6 +32,9 @@ class SupportChatEscalationAudit {
       status: supportChatEscalationStatusFromString(
         data['escalation_status'] as String?,
       ),
+      openedAt: data['opened_at'] != null
+          ? DateTime.parse(data['opened_at'] as String)
+          : null,
       resolvedByUid: data['resolved_by_uid'] as String?,
       resolvedAt: data['resolved_at'] != null
           ? DateTime.parse(data['resolved_at'] as String)
@@ -63,6 +67,9 @@ class SupportChatEscalationAudit {
   /// The escalation status at the time this record was written.
   final SupportChatEscalationStatus status;
 
+  /// When the dietitian first opened it; only on that event.
+  final DateTime? openedAt;
+
   /// The dietitian who resolved the escalation, or null if unresolved.
   final String? resolvedByUid;
 
@@ -71,6 +78,9 @@ class SupportChatEscalationAudit {
 
   /// Optional summary of the resolution, provided by the resolving dietitian.
   final String? resolutionSummary;
+
+  /// When this event happened.
+  DateTime get occurredAt => resolvedAt ?? openedAt ?? escalatedAt;
 
   /// True when this audit record represents a resolved escalation.
   bool get isResolved => status == SupportChatEscalationStatus.resolved;

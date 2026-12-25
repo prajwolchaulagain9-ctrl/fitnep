@@ -4,7 +4,7 @@ import { App, deleteApp, initializeApp } from "firebase-admin/app";
 import { Auth, getAuth } from "firebase-admin/auth";
 import { Firestore, getFirestore, Timestamp } from "firebase-admin/firestore";
 import request from "supertest";
-import { FirestoreAccountService } from "../src/account_service";
+import { AccountInputError, FirestoreAccountService } from "../src/account_service";
 import { latestOnboardingPlan } from "../src/assigned_clients";
 import { auditActions, FirestoreAuditWriter } from "../src/audit";
 import { FirebaseAuthVerifier } from "../src/auth";
@@ -15,6 +15,7 @@ import { AuthenticatedUser } from "../src/domain";
 import { endpointAccess } from "../src/endpoint_access";
 import { FirestoreClientIntakeRepository } from "../src/firestore_client_intake_repository";
 import { FirestorePrivacyPreferencesRepository } from "../src/firestore_privacy_preferences_repository";
+import { listPendingIntakeReviews } from "../src/pending_intake_reviews";
 import { FirestorePrivateRecordsStore } from "../src/firestore_private_records_store";
 import { createNotificationApp } from "../src/http_app";
 import { FirestorePrivacyAcceptanceStore, privacyPolicyVersion } from "../src/privacy_policy_acceptance";
@@ -38,8 +39,23 @@ it("maps the summary route to the dietitian-only dashboard permission", () => {
 it("refuses client, staff and admin before reading anything or writing an audit event", async () => {
   const db = new Proxy({}, { get() { throw new Error("Firestore must not be read"); } }) as never;
   const audit = { append: async () => { throw new Error("No audit event for a refused role"); } };
+  const listAudit = { appendInTransaction: () => { throw new Error("No audit event for a refused role"); } };
   for (const role of ["client", "staff", "admin"] as const) {
+    await assert.rejects(listPendingIntakeReviews(db, person(role, role), {}, "request-1", listAudit), PermissionDeniedError);
     await assert.rejects(dietitianDashboardSummary(db, person(role, role), "request-1", audit), PermissionDeniedError);
+  }
+});
+
+it("maps the pending review list to the dietitian-only client records permission", async () => {
+  assert.equal(endpointAccess("GET", "/dietitian/pending-intake-reviews")?.permission, "view_assigned_client_records");
+  assert.equal(endpointAccess("POST", "/dietitian/pending-intake-reviews"), null);
+  for (const role of ["client", "staff", "admin"] as const) {
+    assert.equal(hasPermission(role, "view_assigned_client_records", true, true, true), false, role);
+  }
+  const db = new Proxy({}, { get() { throw new Error("Firestore must not be read"); } }) as never;
+  const audit = { appendInTransaction: () => "" };
+  for (const query of [{ after: "" }, { after: "not a cursor" }, { after: ["a"] }, { after: "W10" }, { client_id: "c" }]) {
+    await assert.rejects(listPendingIntakeReviews(db, person("d", "dietitian"), query, "request-1", audit), AccountInputError);
   }
 });
 
@@ -179,18 +195,18 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   });
   after(() => app && deleteApp(app));
 
-  it("returns only the four counts, each client in at most one task", async () => {
+  it("returns only the five counts, each client in at most one plan task", async () => {
     const response = await summary("dietitian");
     assert.equal(response.headers["cache-control"], "no-store");
     assert.deepEqual(response.body, { data: {
-      assigned_clients: 11, plans_awaiting_review: 1, plans_to_prepare: 2, plans_returned: 1 } });
+      assigned_clients: 11, intakes_to_review: 9, plans_awaiting_review: 1, plans_to_prepare: 2, plans_returned: 1 } });
     for (const uid of [...assignedClients, ...excludedClients]) {
       assert(!response.text.includes(uid), uid);
       assert(!response.text.includes(clientName(uid)), uid);
     }
     // The other dietitian sees only their own client.
     assert.deepEqual((await summary("other-dietitian")).body,
-      { data: { assigned_clients: 1, plans_awaiting_review: 1, plans_to_prepare: 0, plans_returned: 0 } });
+      { data: { assigned_clients: 1, intakes_to_review: 0, plans_awaiting_review: 1, plans_to_prepare: 0, plans_returned: 0 } });
   });
 
   it("counts a plan to prepare only once the client is ready, and moves it as the plan changes", async () => {
@@ -202,14 +218,14 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     // Submitting "c-draft"'s plan moves it from to prepare to awaiting review.
     await db.doc("diet_plans/p4").update({ status: "submitted" });
     assert.deepEqual(await counts(), {
-      assigned_clients: 11, plans_awaiting_review: 2, plans_to_prepare: 2, plans_returned: 1 });
+      assigned_clients: 11, intakes_to_review: 9, plans_awaiting_review: 2, plans_to_prepare: 2, plans_returned: 1 });
     // Returning it moves it to plans returned; publishing removes it from every task.
     await db.doc("diet_plans/p4").update({ status: "returned" });
     assert.deepEqual(await counts(), {
-      assigned_clients: 11, plans_awaiting_review: 1, plans_to_prepare: 2, plans_returned: 2 });
+      assigned_clients: 11, intakes_to_review: 9, plans_awaiting_review: 1, plans_to_prepare: 2, plans_returned: 2 });
     await db.doc("diet_plans/p4").update({ status: "published" });
     assert.deepEqual(await counts(), {
-      assigned_clients: 11, plans_awaiting_review: 1, plans_to_prepare: 2, plans_returned: 1 });
+      assigned_clients: 11, intakes_to_review: 9, plans_awaiting_review: 1, plans_to_prepare: 2, plans_returned: 1 });
     // A returned plan is counted whether or not the client is still ready (no time rule).
     await db.doc("customer_purchases/c-returned/purchases/package").delete();
     assert.equal((await counts()).plans_returned, 1);
@@ -235,13 +251,95 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   it("follows sharing and assignment changes without stored counters", async () => {
     await new FirestorePrivacyPreferencesRepository(db).updateSharing("c-submitted", { shareNutritionRecords: false });
     assert.deepEqual((await summary("dietitian")).body, { data: {
-      assigned_clients: 11, plans_awaiting_review: 0, plans_to_prepare: 2, plans_returned: 1 } });
+      assigned_clients: 11, intakes_to_review: 8, plans_awaiting_review: 0, plans_to_prepare: 2, plans_returned: 1 } });
     await new FirestorePrivacyPreferencesRepository(db).updateSharing("c-returned", { shareNutritionRecords: false });
     assert.equal((await summary("dietitian")).body.data.plans_returned, 0);
     await accounts.change(admin, "c-draft", { account_status: "inactive" });
     const after = (await summary("dietitian")).body.data;
     assert.equal(after.assigned_clients, 10);
     assert.equal(after.plans_to_prepare, 1);
+  });
+
+  const pendingReviews = async (uid: string, query = {}, status = 200) =>
+    api.get("/dietitian/pending-intake-reviews").query(query).auth(await token(uid), { type: "bearer" }).expect(status);
+
+  it("lists pending intake reviews oldest first, matching the count, with one health read per listed client", async () => {
+    await db.doc("client_intakes/c-draft").update({ submitted_at: time(0), version: 2 });
+    // Reviewed, and sent back for information: neither waits for the dietitian.
+    await db.doc("client_intakes/c-returned").update({ status: "reviewed", review_action: "reviewed" });
+    await db.doc("client_intakes/c-approved").update({ status: "information_requested", review_action: "missing_information" });
+    const response = await pendingReviews("dietitian");
+    assert.equal(response.headers["cache-control"], "no-store");
+    const { reviews, next_cursor } = response.body.data;
+    assert.equal(next_cursor, null);
+    assert.deepEqual(reviews[0], { client_id: "c-draft", client_name: clientName("c-draft"),
+      submitted_at: time(0).toDate().toISOString(), version: 2 });
+    const expected = ["c-draft", "c-locked", "c-no-consultation", "c-no-plan", "c-published", "c-submitted", "c-unpaid"];
+    assert.deepEqual(reviews.map((row: { client_id: string }) => row.client_id), expected);
+    for (const row of reviews) assert.deepEqual(Object.keys(row).sort(), ["client_id", "client_name", "submitted_at", "version"]);
+    assert.equal((await summary("dietitian")).body.data.intakes_to_review, expected.length);
+
+    const reads = await events("health.read");
+    assert.deepEqual(reads.map(event => event.client_id).sort(), expected);
+    for (const event of reads) {
+      assert.equal(event.actor_id, "dietitian");
+      assert.equal(event.target_id, `${event.client_id}/intakes/${event.client_id}`);
+    }
+    // Another dietitian's client never appears, whatever their intake says.
+    assert.deepEqual((await pendingReviews("other-dietitian")).body.data, { reviews: [], next_cursor: null });
+  });
+
+  it("drops a pending review once reviewed and brings it back when the client sends changes", async () => {
+    const dietitianToken = await token("dietitian");
+    const ids = async () => (await pendingReviews("dietitian")).body.data.reviews.map((row: { client_id: string }) => row.client_id);
+    assert((await ids()).includes("c-draft"));
+    await api.patch("/dietitian/assigned-clients/c-draft/intake/review").auth(dietitianToken, { type: "bearer" })
+      .send({ action: "reviewed", expected_version: 1 }).expect(200);
+    assert(!(await ids()).includes("c-draft"));
+    await db.doc("client_intakes/c-draft").set({ client_id: "c-draft", status: "submitted", version: 2,
+      submitted_at: time(3), updated_at: time(3) });
+    assert.equal((await ids()).at(-1), "c-draft");
+  });
+
+  it("stops listing a client as soon as sharing, the account or the assignment ends", async () => {
+    const ids = async () => (await pendingReviews("dietitian")).body.data.reviews.map((row: { client_id: string }) => row.client_id);
+    await new FirestorePrivacyPreferencesRepository(db).updateSharing("c-draft", { shareNutritionRecords: false });
+    await accounts.change(admin, "c-locked", { account_status: "inactive" });
+    await db.doc("client_assignments/c-no-plan").update({ dietitian_id: "other-dietitian" });
+    const left = await ids();
+    for (const uid of ["c-draft", "c-locked", "c-no-plan", "c-not-shared"]) assert(!left.includes(uid), uid);
+    assert.equal(left.length, 6);
+    assert.deepEqual((await pendingReviews("other-dietitian")).body.data.reviews
+      .map((row: { client_id: string }) => row.client_id), ["c-no-plan"]);
+    for (const uid of ["client-login", "staff", "admin"]) await pendingReviews(uid, {}, 403);
+    const dietitianToken = await token("dietitian");
+    await accounts.change(admin, "dietitian", { account_status: "inactive" });
+    const refused = await api.get("/dietitian/pending-intake-reviews").auth(dietitianToken, { type: "bearer" });
+    assert([401, 403].includes(refused.status), String(refused.status));
+  });
+
+  it("pages a large caseload without gaps, even when a listed client is reviewed in between", async () => {
+    const batch = db.batch();
+    const uids = Array.from({ length: 30 }, (_, index) => `many-${String(index).padStart(2, "0")}`);
+    for (const uid of uids) {
+      batch.set(db.doc(`users/${uid}`), { role: "client", account_status: "active", full_name: uid,
+        email: `${uid}@fitnep.test`, created_at: time(0), updated_at: time(0) });
+      batch.set(db.doc(`client_assignments/${uid}`), { active: true, client_id: uid, team_member_ids: [], dietitian_id: "other-dietitian" });
+      batch.set(db.doc(`client_intakes/${uid}`), { client_id: uid, status: "submitted", version: 1, submitted_at: time(1), updated_at: time(1) });
+    }
+    await batch.commit();
+    for (const uid of uids) {
+      await new FirestorePrivacyAcceptanceStore(db).recordForClient(uid, { age: 30, privacy_policy_accepted: true, privacy_policy_version: privacyPolicyVersion });
+      await new FirestorePrivacyPreferencesRepository(db).updateSharing(uid, { shareNutritionRecords: true });
+    }
+    const first = (await pendingReviews("other-dietitian")).body.data;
+    assert.deepEqual(first.reviews.map((row: { client_id: string }) => row.client_id), uids.slice(0, 25));
+    await db.doc(`client_intakes/${uids[24]}`).update({ status: "reviewed" });
+    const second = (await pendingReviews("other-dietitian", { after: first.next_cursor })).body.data;
+    assert.deepEqual(second.reviews.map((row: { client_id: string }) => row.client_id), uids.slice(25));
+    assert.equal(second.next_cursor, null);
+    assert.equal((await events("health.read")).length, 30);
+    await pendingReviews("other-dietitian", { after: "bad cursor" }, 400);
   });
 
   it("refuses client, staff, admin and an inactive dietitian", async () => {

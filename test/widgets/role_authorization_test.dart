@@ -14,6 +14,7 @@ import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/repo/follow_ups.dart';
+import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
@@ -30,6 +31,7 @@ import 'package:fitnep/model/shared/nepal_time.dart';
 import 'package:fitnep/model/notifications/notification_destination_record_model.dart';
 import 'package:fitnep/model/notifications/notification_entity.dart';
 import 'package:fitnep/repo/notifications/notification_destination_repository.dart';
+import 'package:fitnep/viewmodel/dietitian/dietitian_escalated_requests_controller.dart';
 import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/notifications/notification_destination_controller.dart';
@@ -457,6 +459,9 @@ Future<ProviderContainer> _open(
         }),
       offlineHostedSessionOverride,
       followUpsProvider.overrideWith((ref, uid) async => const []),
+      dietitianEscalatedRequestsControllerProvider.overrideWith(
+        (ref) async => const [],
+      ),
       registrationAcceptedProvider.overrideWith((ref, uid) async => true),
       authenticationStateProvider.overrideWith(
         (ref) => Stream.value(_Identity()),
@@ -1919,7 +1924,10 @@ void main() {
       final container = await _open(tester, repository, AppRoutes.clientHome);
       // Profile opens from the avatar beside the bell; it is not a tab.
       expect(find.byKey(const ValueKey('client_tab_profile')), findsNothing);
+      // It opens the account menu; Profile is its only item.
       await tester.tap(find.byTooltip('Profile'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       expect(find.text('My profile'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('client_tab_home')));

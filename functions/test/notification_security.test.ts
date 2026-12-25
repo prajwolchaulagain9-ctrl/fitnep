@@ -369,6 +369,10 @@ it("stores privacy choices for the authenticated client only", async () => {
   assert.ok(contexts.length >= 3 && contexts.every(entry =>
     entry.actor === clientA.uid && /^[0-9a-f-]{36}$/.test(entry.correlationId)));
   await request(app).patch(path).set(firstClient).send({ share_support_chat: "yes" }).expect(400);
+  for (const body of [{ support_chat_consent_version: 2 }, { share_support_chat: false, support_chat_consent_version: 2 },
+    { share_support_chat: true, support_chat_consent_version: 1 }]) {
+    await request(app).patch(path).set(firstClient).send(body).expect(400);
+  }
   await request(app).patch(path).set(firstClient).send({ share_activity_data: "true" }).expect(400);
   await request(app).patch(path).set(firstClient).send({ meal_adherence_excluded_member_ids: "staff-1" }).expect(400);
   await request(app).patch(path).set(firstClient).send({ meal_adherence_excluded_member_ids: ["staff 1"] }).expect(400);

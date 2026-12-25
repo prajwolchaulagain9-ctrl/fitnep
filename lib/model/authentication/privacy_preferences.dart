@@ -7,8 +7,9 @@ enum PrivacySharingCategory {
   progressPhotos,
   activityData,
 
-  /// Support Chat text communication with assigned support staff
-  /// (`share_support_chat`). Turning it off never deletes chat history.
+  /// Support Chat with assigned support staff, and what they share with the
+  /// assigned dietitian (`share_support_chat`). Turning it off never deletes
+  /// chat history.
   supportChat,
 }
 
@@ -23,6 +24,7 @@ class PrivacyPreferences {
     this.shareProgressPhotos = false,
     this.shareActivityData = false,
     this.shareSupportChat = false,
+    this.supportChatConsentCurrent = false,
     this.mealAdherenceExcludedMemberIds = const [],
   });
 
@@ -34,6 +36,13 @@ class PrivacyPreferences {
   final bool shareProgressPhotos;
   final bool shareActivityData;
   final bool shareSupportChat;
+
+  /// Whether the client agreed to the current Support Chat wording. Without
+  /// it the server shares nothing with the dietitian.
+  final bool supportChatConsentCurrent;
+
+  bool get supportChatNeedsReview =>
+      shareSupportChat && !supportChatConsentCurrent;
   final List<String> mealAdherenceExcludedMemberIds;
 
   bool isShared(PrivacySharingCategory category) => switch (category) {
@@ -55,6 +64,7 @@ class PrivacyPreferences {
             other.shareProgressPhotos == shareProgressPhotos &&
             other.shareActivityData == shareActivityData &&
             other.shareSupportChat == shareSupportChat &&
+            other.supportChatConsentCurrent == supportChatConsentCurrent &&
             listEquals(
               other.mealAdherenceExcludedMemberIds,
               mealAdherenceExcludedMemberIds,
@@ -69,6 +79,7 @@ class PrivacyPreferences {
     shareProgressPhotos,
     shareActivityData,
     shareSupportChat,
+    supportChatConsentCurrent,
     Object.hashAll(mealAdherenceExcludedMemberIds),
   );
 }

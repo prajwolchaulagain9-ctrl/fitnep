@@ -101,7 +101,7 @@ class _AuditRecordTile extends StatelessWidget {
                       Text(
                         record.reason.isNotEmpty
                             ? record.reason
-                            : 'Escalated to dietitian',
+                            : supportChatEscalationEventTitle(record.status),
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
@@ -136,9 +136,9 @@ class _AuditRecordTile extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  '${record.escalatedAt.year}-'
-                  '${record.escalatedAt.month.toString().padLeft(2, '0')}-'
-                  '${record.escalatedAt.day.toString().padLeft(2, '0')}',
+                  '${record.occurredAt.year}-'
+                  '${record.occurredAt.month.toString().padLeft(2, '0')}-'
+                  '${record.occurredAt.day.toString().padLeft(2, '0')}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),

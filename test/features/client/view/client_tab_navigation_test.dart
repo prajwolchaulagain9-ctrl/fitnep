@@ -5,6 +5,7 @@ import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/notifications/notification_repository.dart';
 import 'package:fitnep/repo/packages/package_purchase_repository.dart';
+import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/pages/profile_page.dart';
 import 'package:fitnep/view/shared/top_back_button.dart';
@@ -170,7 +171,25 @@ void main() {
         find.descendant(of: avatar, matching: find.text('TC')),
         findsOneWidget,
       );
+      // The avatar opens the account menu; tapping it again, or anywhere
+      // outside, closes it.
       await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      expect(find.byKey(ProfileAvatarButton.profileItemKey), findsOneWidget);
+      expect(find.byType(MenuItemButton), findsOneWidget);
+      expect(find.text('Sign out'), findsNothing);
+      await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      expect(find.byKey(ProfileAvatarButton.profileItemKey), findsNothing);
+      await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(20, 300));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ProfileAvatarButton.profileItemKey), findsNothing);
+      expect(find.byType(ClientHomePage), findsOneWidget);
+      await tester.tap(avatar);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       expect(find.byType(ProfilePage), findsOneWidget);
       // Sign out stays at the top right once the profile has loaded, beside

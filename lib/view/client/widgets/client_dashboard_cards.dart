@@ -1,18 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../model/authorization/account.dart';
 import '../../../model/client/meal_adherence.dart';
 import '../../../model/client/client_meal_record.dart';
 import '../../../model/client/client_meals.dart';
+import '../../../model/client/meal_photo_review.dart';
 import '../../../repo/authorization/published_diet_plan_cache.dart';
 import '../../../viewmodel/client/client_daily_meals.dart';
+import '../../../viewmodel/client/meal_photo_feedback_controller.dart';
 import '../../../viewmodel/client/offline_published_plan.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../authorization/widgets/diet_plan_meal_widgets.dart';
+import '../../routes/app_routes.dart';
 import '../../shared/day_stepper.dart';
 import '../../shared/status_badges.dart';
 import 'meal_photo_picker_button.dart';
+import 'meal_photo_feedback_card.dart';
 
 /// Opens the Meals page from My Plan, also in the saved-plan view offline.
 class ClientMealsShortcut extends StatelessWidget {
@@ -51,6 +56,7 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
         if (widget.savedPlan == null &&
             (ModalRoute.isCurrentOf(context) ?? true)) {
           ref.invalidate(clientDailyMealsProvider(widget.clientId));
+          ref.invalidate(dailyMealPhotoFeedbackProvider);
         }
       },
     );
@@ -176,6 +182,7 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
               clientId: clientId,
               day: day,
               showStatus: savedPlan == null,
+              showFeedback: saved == null && savedPlan == null,
               editWindowMessage: editWindowMessage,
               onSave: canMark
                   ? (mealKey, adherence, note, edit) =>
@@ -199,11 +206,12 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
   }
 }
 
-class _DailyMealContent extends StatefulWidget {
+class _DailyMealContent extends ConsumerStatefulWidget {
   const _DailyMealContent({
     required this.clientId,
     required this.day,
     required this.showStatus,
+    required this.showFeedback,
     required this.editWindowMessage,
     required this.onSave,
     super.key,
@@ -212,6 +220,7 @@ class _DailyMealContent extends StatefulWidget {
   final String clientId;
   final ClientMealDay day;
   final bool showStatus;
+  final bool showFeedback;
   final String? editWindowMessage;
   final Future<ClientMealSaveResult> Function(
     String mealKey,
@@ -222,10 +231,10 @@ class _DailyMealContent extends StatefulWidget {
   onSave;
 
   @override
-  State<_DailyMealContent> createState() => _DailyMealContentState();
+  ConsumerState<_DailyMealContent> createState() => _DailyMealContentState();
 }
 
-class _DailyMealContentState extends State<_DailyMealContent> {
+class _DailyMealContentState extends ConsumerState<_DailyMealContent> {
   static const _adherenceService = MealAdherenceService();
 
   final _confirmedRecords = <String, ClientMealRecord>{};
@@ -294,6 +303,20 @@ class _DailyMealContentState extends State<_DailyMealContent> {
     );
     final total = adherence.scheduledMeals;
     final textTheme = Theme.of(context).textTheme;
+    final feedbackProvider = dailyMealPhotoFeedbackProvider((
+      clientId: widget.clientId,
+      date: widget.day.date,
+    ));
+    final feedback = widget.showFeedback ? ref.watch(feedbackProvider) : null;
+    final reviewsByMeal = <String, List<MealPhotoReview>>{};
+    for (final review in feedback?.asData?.value ?? const <MealPhotoReview>[]) {
+      final meal = review.meal;
+      if (meal != null &&
+          meal.planId == widget.day.planId &&
+          meal.planVersion == widget.day.version) {
+        (reviewsByMeal[meal.mealKey] ??= []).add(review);
+      }
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -340,7 +363,7 @@ class _DailyMealContentState extends State<_DailyMealContent> {
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
-        for (final meal in meals)
+        for (final meal in meals) ...[
           _MealDetails(
             key: ValueKey(meal.key),
             meal: meal,
@@ -363,6 +386,21 @@ class _DailyMealContentState extends State<_DailyMealContent> {
                 ? null
                 : (adherence, note, edit) =>
                       _save(meal.key, adherence, note, edit),
+          ),
+          for (final review
+              in reviewsByMeal[meal.key] ?? const <MealPhotoReview>[])
+            MealPhotoFeedbackCard(
+              key: ValueKey(review.photoId),
+              review: review,
+              onOpenPhoto: () => context.push<void>(
+                AppRoutes.clientMealPhotoPreview(review.photoId),
+              ),
+            ),
+        ],
+        if (feedback?.hasError ?? false)
+          FitInlineError(
+            message: 'Could not load meal photo feedback.',
+            onRetry: () => ref.invalidate(feedbackProvider),
           ),
       ],
     );

@@ -11,7 +11,9 @@ import '../authentication/pages/login_page.dart';
 import '../authentication/pages/signup_page.dart';
 import '../authentication/pages/verify_email_page.dart';
 import '../authentication/pages/change_staff_password_page.dart';
+import '../admin/pages/admin_attendance_page.dart';
 import '../admin/pages/staff_accounts_page.dart';
+import '../admin/pages/staff_shift_management_page.dart';
 import '../admin/pages/staff_account_history_page.dart';
 import '../../viewmodel/authentication/authentication_controller.dart';
 import '../authorization/pages/profile_page.dart';
@@ -55,10 +57,14 @@ import '../dietitian/pages/dietitian_escalated_requests_page.dart';
 import '../dietitian/pages/dietitian_escalation_audit_page.dart';
 import '../dietitian/pages/dietitian_conversation_page.dart';
 import '../dietitian/pages/dietitian_home_page.dart';
+import '../dietitian/pages/dietitian_staff_support_history_page.dart';
+import '../dietitian/pages/pending_intake_reviews_page.dart';
+import '../dietitian/pages/dietitian_support_conversation_page.dart';
 import '../dietitian/widgets/dietitian_bottom_navigation.dart';
 import '../nutrition/pages/exchange_lists_page.dart';
 import '../nutrition/pages/plan_templates_page.dart';
 import '../nutrition/pages/meal_library_page.dart';
+import '../staff/pages/staff_attendance_page.dart';
 import '../staff/pages/staff_client_flags_page.dart';
 import '../staff/pages/staff_home_page.dart';
 import '../staff/pages/plan_review_queue_page.dart';
@@ -334,6 +340,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: AppRoutes.adminStaffShifts,
+        builder: (_, _) => RouteAccessGate(
+          requiredPermission: 'manage_staff_shifts',
+          builder: (_) => const StaffShiftManagementPage(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.adminStaffAttendance,
+        builder: (_, _) => RouteAccessGate(
+          requiredPermission: 'review_staff_attendance',
+          builder: (_) => const AdminAttendancePage(),
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.accessDenied,
         builder: (context, state) => AccessDeniedPage(
           permission:
@@ -429,6 +449,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: AppRoutes.staffAttendance,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          // Opened from the Shifts tab; not a tab of its own.
+          builder: (_) => const StaffTabScaffold(child: StaffAttendancePage()),
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.staffClientFlags,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
@@ -441,7 +469,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.staffMealPhotos,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
-          builder: (_) => const StaffMealPhotosPage(),
+          builder: (_) => StaffMealPhotosPage(
+            viewerId: ref.read(routeSessionProvider).requireValue!.uid,
+          ),
         ),
         routes: [
           GoRoute(
@@ -560,6 +590,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 clientId: state.pathParameters['id']!,
                 viewerId: ref.read(routeSessionProvider).requireValue!.uid,
                 photoId: state.pathParameters['photoId']!,
+                fromSupportChat:
+                    state.uri.queryParameters[AppRoutes.fromSupportChatQuery] ==
+                    '1',
               ),
             ),
           ),
@@ -634,6 +667,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: AppRoutes.dietitianIntakeReviews,
+        name: AppRoutes.dietitianIntakeReviewsName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const DietitianTabScaffold(
+            current: DietitianTab.home,
+            child: PendingIntakeReviewsPage(),
+          ),
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.dietitianEscalatedRequests,
         name: AppRoutes.dietitianEscalatedRequestsName,
         builder: (context, state) => RouteAccessGate(
@@ -661,6 +705,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           requiredPermission: permissionForRoute(state.uri.path)!,
           builder: (_) => DietitianEscalationAuditPage(
             conversationId: state.pathParameters['conversationId']!,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.dietitianStaffSupport,
+        name: AppRoutes.dietitianStaffSupportName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const DietitianTabScaffold(
+            current: DietitianTab.home,
+            child: DietitianStaffSupportHistoryPage(),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '${AppRoutes.dietitianClientSupport}/:clientId',
+        name: AppRoutes.dietitianClientSupportName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => DietitianSupportConversationPage(
+            clientId: state.pathParameters['clientId']!,
           ),
         ),
       ),

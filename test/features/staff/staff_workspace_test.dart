@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/view/shared/top_back_button.dart';
 import 'package:fitnep/model/authorization/account.dart';
 import 'package:fitnep/model/authorization/assigned_client.dart';
 import 'package:fitnep/model/authorization/plan_review.dart';
 import 'package:fitnep/model/notifications/notification_entity.dart';
 import 'package:fitnep/model/packages/payment_models.dart';
+import 'package:fitnep/model/staff/staff_shift.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/notifications/notification_repository.dart';
 import 'package:fitnep/repo/packages/package_repository.dart';
@@ -27,6 +29,7 @@ import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/shared/role_dashboard_app_bar.dart';
 import 'package:fitnep/view/shared/role_menu.dart';
 import 'package:fitnep/view/staff/pages/plan_review_queue_page.dart';
+import 'package:fitnep/view/staff/pages/staff_attendance_page.dart';
 import 'package:fitnep/view/staff/pages/staff_chat_page.dart';
 import 'package:fitnep/view/staff/pages/staff_home_page.dart';
 import 'package:fitnep/view/staff/pages/staff_meal_photos_page.dart';
@@ -45,6 +48,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../support/offline_hosted_session.dart';
+import '../../support/staff_attendance.dart';
+import '../../support/team_schedule.dart';
 import '../../support/support_chat_server.dart';
 import '../admin/admin_fakes.dart' show pendingPayment;
 
@@ -106,6 +111,7 @@ void main() {
         AppRoutes.staffChat,
         AppRoutes.staffClientChat('asha'),
         AppRoutes.staffShifts,
+        AppRoutes.staffAttendance,
         AppRoutes.staffMealPhotos,
         AppRoutes.staffClientMealPhotos('asha'),
       ]) {
@@ -299,6 +305,11 @@ void main() {
       ]) {
         await tester.tap(find.byKey(key));
         await tester.pumpAndSettle();
+        // The avatar opens the account menu; Profile is its only item.
+        if (key == _avatar) {
+          await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
+          await tester.pumpAndSettle();
+        }
         expect(find.byType(page), findsOneWidget);
         expect(find.byType(StaffBottomNavigation), findsOneWidget);
         expect(_selectedTab(tester), isNull);
@@ -324,7 +335,6 @@ void main() {
       for (final (key, label) in [
         ('staff_home_clients_tile', 'Total clients'),
         ('staff_home_plans_tile', 'Published plans'),
-        ('staff_home_shift_tile', "Today's shift"),
       ]) {
         final tile = find.byKey(Key(key));
         for (final text in [label, '—', 'Not available yet']) {
@@ -759,29 +769,43 @@ void main() {
       expect(find.text('Asha'), findsOneWidget);
     });
 
-    testWidgets('Shifts says shift data is not available and invents none', (
+    testWidgets('My attendance opens from Shifts and goes back to it', (
+      tester,
+    ) async {
+      final harness = await _StaffHarness.open(tester);
+      await tester.tap(find.byKey(StaffTab.shifts.key));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('View my attendance'));
+      await tester.pumpAndSettle();
+      expect(find.byType(StaffAttendancePage), findsOneWidget);
+      expect(find.byType(StaffBottomNavigation), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(StaffShiftsPage), findsOneWidget);
+      // It can be opened directly too.
+      harness.router.go(AppRoutes.staffAttendance);
+      await tester.pumpAndSettle();
+      expect(find.byType(StaffAttendancePage), findsOneWidget);
+    });
+
+    testWidgets('Shifts reads the schedule and own attendance once each', (
       tester,
     ) async {
       final harness = await _StaffHarness.open(tester);
       final before = harness.api.paths.length;
       await tester.tap(find.byKey(StaffTab.shifts.key));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(AppBar, 'Shifts'), findsOneWidget);
-      expect(find.text('Shifts are not set up yet'), findsOneWidget);
-      for (final title in [
-        'Working hours',
-        'Upcoming shifts',
-        'Previous shifts and attendance',
-      ]) {
-        await tester.scrollUntilVisible(
-          find.text(title),
-          100,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(find.text(title), findsOneWidget);
-      }
-      expect(find.textContaining('My Shifts'), findsNothing);
-      expect(harness.api.paths, hasLength(before));
+      expect(find.widgetWithText(AppBar, 'Team schedule'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Bina Rai'),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Bina Rai'), findsOneWidget);
+      expect(
+        harness.api.paths.skip(before),
+        unorderedEquals(['staff/shifts', 'staff/attendance']),
+      );
     });
 
     testWidgets('tapping Home again scrolls the dashboard to the top', (
@@ -818,13 +842,21 @@ void main() {
       tester,
     ) async {
       await _StaffHarness.open(tester);
-      await tester.tap(find.byTooltip('Sign out').hitTestable());
+      // The dashboard bar keeps a Sign out icon beside the avatar.
+      expect(find.byTooltip('Sign out').hitTestable(), findsOneWidget);
+      // It asks first.
+      await tester.tap(find.byTooltip('Sign out'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('sign_out_dialog')), findsOneWidget);
       await tester.tap(find.byKey(const Key('sign_out_cancel')));
       await tester.pumpAndSettle();
       expect(find.byType(StaffHomePage), findsOneWidget);
+      // The account menu offers only Profile.
       await tester.tap(find.byKey(_avatar));
+      await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsOneWidget);
+      expect(find.text('Sign out'), findsNothing);
+      await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       // Profile keeps Sign out in its top bar and at the end of the page.
       expect(find.byTooltip('Sign out'), findsOneWidget);
@@ -884,6 +916,7 @@ void main() {
           for (final tab in StaffTab.values) tab.path,
           AppRoutes.notifications,
           AppRoutes.ownProfile,
+          AppRoutes.staffAttendance,
           AppRoutes.staffMealPhotos,
         ]) {
           harness.router.go(path);
@@ -1145,6 +1178,17 @@ class _StaffApi extends Fake implements AuthorizationRepository {
       'profile/me' => {'account': account},
       'admin/audit-events' => {'events': const [], 'next_cursor': null},
       'clients/assigned' => {'clients': const [], 'next_cursor': null},
+      'staff/attendance' => attendancePeriodJson(
+        query!,
+        now: DateTime.now().toUtc(),
+      ),
+      'staff/shifts' => {
+        'from': query!['from'],
+        'to': query['to'],
+        'shifts': [
+          teamShiftJson('s1', 'Bina Rai', nepalDate(DateTime.now()), 'night'),
+        ],
+      },
       _ => <String, dynamic>{},
     };
   }

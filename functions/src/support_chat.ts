@@ -8,6 +8,8 @@ import { AuthenticatedUser } from "./domain";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { PrivateRecordAccessService, PrivateRecordAuthorizationError } from "./nutrition_record_access_service";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
+import { acceptsDietitianEscalation } from "./privacy_preferences_repository";
+import { isOpenEscalation } from "./support_chat_escalation_state";
 import { firstValidPublication, supportChatRecord } from "./support_chat_unlock";
 
 /**
@@ -18,7 +20,9 @@ import { firstValidPublication, supportChatRecord } from "./support_chat_unlock"
  * reserved for a later task.
  *
  * Participants: the client and active staff on the client's current care team.
- * The assigned dietitian and admins are never routine participants.
+ * The assigned dietitian takes part only while staff have an open escalation to
+ * them, and sees only what belongs to it (`support_chat_messages.ts`). Admins
+ * never take part.
  *
  * The unlock is recorded when the first valid plan is published
  * (`prepareSupportChatUnlock` in `support_chat_unlock.ts`, called by the plan
@@ -69,9 +73,6 @@ export class SupportChatUnavailableError extends SupportChatError {
 export const supportChatErrors = {
   locked: () => new SupportChatError(409, "support-chat-locked",
     "Support Chat opens after your first diet plan is published."),
-  messageNotFound: () => new SupportChatError(404, "message-not-found", "This message is unavailable."),
-  messageAlreadySeen: () => new SupportChatError(409, "message-already-seen",
-    "This message was seen. You can still delete it for yourself."),
   messageRemoved: () => new SupportChatError(409, "message-removed", "This message was already deleted."),
   requestConflict: (type: "text" | "attachment" = "text") => new SupportChatError(409, "request-conflict",
     type === "attachment" ? "This upload ID is already in use for a different attachment."
@@ -151,12 +152,14 @@ export class SupportChatService {
    * active account with the current role revision; the client only for their
    * own conversation (sending and downloading need Support Chat consent);
    * staff only when currently on the care team, the client has
-   * accepted the privacy policy and Support Chat consent is on. Dietitians
-   * also need an escalation assigned to them. Only active escalations allow replies.
+   * accepted the privacy policy and Support Chat consent is on. The current
+   * dietitian also needs an open escalation to them and the client's agreement
+   * to the current consent wording; resolving or closing it ends all access.
+   * `dietitianSharing` (client only): whether they agreed to that wording.
    */
   async authorize(
     transaction: Transaction, actor: AuthenticatedUser, clientId: string, access: SupportChatAccess,
-  ): Promise<{ canSend: boolean; fullName: string }> {
+  ): Promise<{ canSend: boolean; fullName: string; dietitianSharing?: boolean }> {
     const account = accountFrom(actor.uid, (await transaction.get(this.db.collection("users").doc(actor.uid))).data());
     if (!accountMatchesActor(account, actor)) throw new PrivateRecordAuthorizationError();
     const preferences = new FirestorePrivacyPreferencesRepository(this.db);
@@ -165,12 +168,12 @@ export class SupportChatService {
 
     if (actor.role === "client") {
       if (actor.uid !== clientId) throw new PrivateRecordAuthorizationError();
-      const consent = (await preferences.getForClient(clientId, transaction)).shareSupportChat;
-      if (access !== "read" && !consent) {
+      const consent = await preferences.getForClient(clientId, transaction);
+      if (access !== "read" && !consent.shareSupportChat) {
         const reason = access === "download" ? supportChatAttachmentSharingRequired : supportChatSharingRequired;
         throw new PrivateRecordAuthorizationError(reason.error, "shareSupportChat");
       }
-      return { canSend: consent, fullName };
+      return { canSend: consent.shareSupportChat, fullName, dietitianSharing: acceptsDietitianEscalation(consent) };
     }
     if (actor.role !== "staff" && actor.role !== "dietitian") throw new PrivateRecordAuthorizationError();
     if (actor.role === "dietitian" && access === "download") throw new PrivateRecordAuthorizationError();
@@ -187,14 +190,10 @@ export class SupportChatService {
     }).assertCanRead(actor, clientId, healthSharingChoices["support-chat"], false);
     if (actor.role === "dietitian") {
       const data = (await transaction.get(this.db.collection(supportChatCollection).doc(clientId))).data();
-      const status = escalationStatus(data);
-      if (!isSupportChatRecord(data) || data!.client_id !== clientId || data!.dietitian_id !== actor.uid || !status) {
+      if (!isSupportChatRecord(data) || data!.client_id !== clientId || data!.dietitian_id !== actor.uid ||
+          !isOpenEscalation(data) || !acceptsDietitianEscalation(await preferences.getForClient(clientId, transaction))) {
         throw new PrivateRecordAuthorizationError();
       }
-      if (access === "send" && status === "resolved") {
-        throw new SupportChatError(409, "escalation-closed", "This escalation is closed.");
-      }
-      return { canSend: status !== "resolved", fullName };
     }
     return { canSend: true, fullName };
   }
@@ -263,14 +262,4 @@ export function toConversation(clientId: string, data: DocumentData | undefined)
     last_client_message_at: time(data!.last_client_message_at),
     last_staff_message_at: time(data!.last_staff_message_at),
   };
-}
-
-export function escalationStatus(data: DocumentData | undefined): "escalated" | "in_progress" | "resolved" | null {
-  if (!(data?.escalated_at instanceof Timestamp) || typeof data.dietitian_id !== "string") return null;
-  return data.escalation_status === "resolved" || data.escalation_status === "in_progress"
-    ? data.escalation_status : "escalated";
-}
-
-export function dietitianEscalationId(data: DocumentData): string {
-  return data.escalation_id ?? `legacy-${(data.escalated_at as Timestamp).toMillis()}`;
 }

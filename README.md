@@ -9,8 +9,8 @@ appearance setting on startup.
 
 ## Current app flow
 
-Sprint 5 is in progress. US44 adds published nutrition totals to **My Plan**
-and plan-based BMI check-ins to **Progress**.
+The app covers onboarding, consultations, meal planning and publication,
+daily meal tracking, progress records, Support Chat, and meal photo feedback.
 
 ### Client journey
 
@@ -30,7 +30,9 @@ and plan-based BMI check-ins to **Progress**.
 4. The assigned dietitian reviews the intake and schedules a consultation.
    Open **Consultation** to see upcoming and past appointments and their details.
 5. Follow the payment, intake, consultation, and publication steps on the Home
-   progress card. The meal plan appears when assigned staff publish it.
+   progress card. The card hides when all onboarding steps are complete.
+   Upcoming consultations remain visible on Home, and past appointments appear
+   in **Consultation**. The meal plan appears when staff publish it.
 6. Open **My Plan**, choose **Meals** inside the published plan card, and select
    a **Plan day**. The card shows the plan version, publication date, portions,
    and calories, protein, carbs, and fat for the day and each meal.
@@ -51,12 +53,11 @@ Nepal calendar. When it is due, select **Record check-in** on **Home** or
 An unchanged measurement can count. **Progress** shows the saved check-in and
 the next due date. The optional weight reminder has its own schedule.
 
-**Explore** opens the client
-stories page, **Wellness Essentials** shows a coming-soon screen, and **Workout
-Routine** is locked. Sleep and step cards show **Not connected**. **Support
-Chat** is in the bottom navigation and currently shows a coming-soon screen.
-Use the Home bell for notifications and the avatar for **Profile**, where
-clients can edit health information, privacy preferences, and reminder settings.
+**Explore** opens the client stories page. **Wellness Essentials** shows a
+coming-soon screen, and **Workout Routine** is locked. Sleep and steps remain
+disconnected. Use the Home bell for notifications and the avatar for
+**Profile**, where clients can edit health information, privacy preferences,
+and reminder settings.
 
 ### Admin workspace
 
@@ -117,18 +118,42 @@ Staff can follow their assigned clients' onboarding progress from **Clients**.
 Payment verification and audit-log access depend on the staff account's
 permissions.
 
-### Meal photos
+### Support Chat
 
-The client enables **Profile → Privacy preferences → Share meal photos**,
-then opens **My Plan → Meals** using the shortcut at the top. On a scheduled
-meal, take or select a photo, preview it, and tap **Upload photo**. The app
-queues up to six pending photos per account on the device and retries them
-when the signed-in app reconnects. Each retry reuses its upload ID to avoid
-duplicates. Clients can retry or remove pending photos, or browse protected
-previews under **Uploaded meal photos**.
+The client's support conversation opens after the first diet plan is
+published. Enable **Share Support Chat** in **Privacy preferences** to send
+messages. Staff use the **Chat** inbox to see assigned conversations, latest
+messages, and unread counts. Chat supports replies, sent and seen indicators,
+protected image and PDF attachments, voice messages, and retrying queued sends
+after reconnecting. Quick replies fill the composer so clients and staff can
+edit the text before sending. Staff can use **Escalate concern** to refer a
+written summary to the assigned dietitian, who handles it under the dietitian
+escalation workspace.
 
-While sharing is enabled, assigned staff can open the client's **Records and diet
-plans** and select **Meal photos** under **Record category**.
+### Meal photos and feedback
+
+1. As the client, enable **Profile → Privacy preferences → Share meal photos**,
+   then open **My Plan → Meals** using the shortcut at the top. On a scheduled
+   meal, take or select a photo, preview it, and tap **Upload photo**. The app
+   retries queued uploads on reconnect using the same upload ID. Uploaded
+   photos stay available under **Uploaded meal photos**.
+2. As assigned staff, open **Home → Meal photos**. Filter the oldest-first
+   queue by client, Nepal upload date, or review status. Select **View photo**
+   to open the protected preview. Staff can also open the same preview from
+   the client's records or from the photo message in Support Chat.
+3. Choose **On track** or **Needs improvement**, write a short comment, and
+   select **Send feedback**. The photo moves from **Pending** to **Reviewed**
+   once the server confirms the submission. Returning to the queue refreshes
+   the active filters.
+4. As the client, open the **Meal photo feedback** notification to see the
+   original photo and its feedback, or refresh **Meals** and check the feedback
+   beside the matching meal. Both show the rating, comment, author, and review
+   time. Clients keep access to their own feedback if they turn sharing off.
+5. Staff photo access requires an active assignment and the client's **Share
+   meal photos** preference. If a concern needs professional judgment, select
+   **Open Support Chat to escalate** and use **Escalate concern** there.
+   Dietitians receive the written escalation and have no access to routine meal
+   photos.
 
 ### Check published nutrition totals and BMI
 

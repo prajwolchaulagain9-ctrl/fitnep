@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../model/dietitians/dietitian_profile.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../routes/app_routes.dart';
+import '../../shared/top_back_button.dart';
 
 /// Public "Our dietitians" page. Shows names and initials only; profile
 /// details are placeholders until approved content is provided.
@@ -19,19 +18,9 @@ class DietitiansPage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: () {
-                if (context.canPop()) {
-                  context.pop();
-                } else {
-                  context.goNamed(AppRoutes.welcome);
-                }
-              },
-              icon: const Icon(Icons.arrow_back_rounded),
-              label: const Text('Back'),
-            ),
+          const Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: PublicPageBackButton(),
           ),
           const SizedBox(height: 8),
           GradientHeader(

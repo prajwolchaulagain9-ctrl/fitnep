@@ -52,6 +52,7 @@ abstract final class FitNepPermissions {
       'discuss_diet_plans',
       'use_support_chat',
       'manage_own_quick_replies',
+      'record_own_attendance',
     },
     FitNepRole.dietitian: {
       ...own,
@@ -90,6 +91,8 @@ abstract final class FitNepPermissions {
       'view_consultations',
       'review_plans',
       'discuss_diet_plans',
+      'manage_staff_shifts',
+      'review_staff_attendance',
     },
   };
 }
@@ -133,12 +136,15 @@ String? permissionForRoute(String path) {
   }
   // Every staff workspace page is staff only. The client data inside still
   // needs its own permission, assignment and consent on each API call.
+  if (path == '/staff/attendance') return 'record_own_attendance';
   if (path.startsWith('/staff/')) return 'view_staff_dashboard';
   if (path == '/dietitian/home') return 'view_dietitian_dashboard';
   if (path == '/admin/home') return 'view_admin_dashboard';
   if (path == '/account/profile') return 'view_own_profile';
   if (path == '/admin/users') return 'manage_user_roles';
   if (path.startsWith('/admin/staff-accounts')) return 'manage_staff_accounts';
+  if (path == '/admin/staff-shifts') return 'manage_staff_shifts';
+  if (path == '/admin/staff-attendance') return 'review_staff_attendance';
   if (path == '/admin/audit-log') return 'view_audit_logs';
   if (path == '/admin/audit-log/legacy') return 'manage_user_roles';
   if (path == '/admin/package-approvals') return 'verify_payments';
@@ -152,10 +158,13 @@ String? permissionForRoute(String path) {
   if (path == '/dietitian/plan-templates') return 'manage_plan_templates';
   if (path == '/dietitian/escalated-requests' ||
       path.startsWith('/dietitian/escalation-audit/') ||
-      path.startsWith('/dietitian/chat/')) {
+      path.startsWith('/dietitian/chat/') ||
+      path == '/dietitian/staff-support' ||
+      path.startsWith('/dietitian/client-support/')) {
     return 'view_dietitian_dashboard';
   }
-  if (path.startsWith('/dietitian/assigned-clients/')) {
+  if (path == '/dietitian/intake-reviews' ||
+      path.startsWith('/dietitian/assigned-clients/')) {
     return 'view_assigned_client_records';
   }
   if (path.startsWith('/care/clients/')) return 'view_assigned_clients';

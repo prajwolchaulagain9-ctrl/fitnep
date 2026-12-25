@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { DocumentData, FieldPath, FieldValue, Firestore, Query, Timestamp, Transaction } from "firebase-admin/firestore";
+import { DocumentData, FieldValue, Firestore, Query, Timestamp, Transaction } from "firebase-admin/firestore";
 
 import { AccountInputError, getCurrentAssignment } from "./account_service";
 import { parseScheduledMealIdentity, ScheduledMealIdentity } from "./client_daily_meals";
@@ -9,9 +9,10 @@ import { PrivateRecordAuthorizationError } from "./nutrition_record_access_servi
 import { AuditWriter } from "./audit";
 import { AuthenticatedUser } from "./domain";
 import {
-  dietitianEscalationId, escalationStatus, isSupportChatRecord, runSupportChatTransaction, supportChatCollection, SupportChatConversation, SupportChatService,
+  isSupportChatRecord, runSupportChatTransaction, supportChatCollection, SupportChatConversation, SupportChatService,
   SupportChatUnavailableError, supportChatErrors, toConversation,
 } from "./support_chat";
+import { dietitianEscalationId, isOpenEscalation, recordEscalationOpened } from "./support_chat_escalation_state";
 
 /**
  * Support Chat text messages (Phase B4): input validation, the message model,
@@ -497,6 +498,7 @@ export function visibleSupportChatMessage(
   return toSupportChatTimelineMessage(id, clientId, data);
 }
 
+// Messages can no longer be deleted. Ones removed before that stay hidden.
 function isDeletedMessage(data: DocumentData | undefined, clientId: string): boolean {
   return data?.kind === supportChatMessageKind && data.client_id === clientId &&
     data.deleted_for_everyone === true && Number.isSafeInteger(data.sequence) && data.sequence > 0;
@@ -601,7 +603,10 @@ export function parseHistoryQuery(query: unknown): HistoryQuery {
 /** The chat state route: the B3 state, with the message count once unlocked. */
 export type SupportChatStateResponse =
   | { status: "locked" }
-  | { status: "unlocked"; can_send: boolean; conversation: SupportChatConversation & { message_count: number } };
+  | {
+    status: "unlocked"; can_send: boolean; conversation: SupportChatConversation & { message_count: number };
+    consent_update_required?: true;
+  };
 
 /** A message as the public API returns it: no `sequence`. */
 export interface SupportChatReplyQuote {
@@ -674,6 +679,11 @@ export const fallbackSenderNames: Record<SupportChatSenderRole, string> = {
   client: "Client", staff: "FitNep staff", dietitian: "FitNep dietitian",
 };
 
+/**
+ * What a dietitian may see of an open escalation: messages tagged with it that
+ * they sent, or client texts staff selected or the client sent as a direct
+ * reply to them. Never staff messages, photos or attachments.
+ */
 function messageIsInScope(actor: AuthenticatedUser, conversation: DocumentData, message?: DocumentData): boolean {
   if (actor.role !== "dietitian") return true;
   return message?.escalation_id === dietitianEscalationId(conversation) &&
@@ -701,7 +711,7 @@ export class SupportChatMessageService {
    */
   state(actor: AuthenticatedUser, clientId: string, correlationId: string): Promise<SupportChatStateResponse> {
     return runSupportChatTransaction(this.db, async transaction => {
-      const { canSend } = await this.chat.authorize(transaction, actor, clientId, "read");
+      const { canSend, dietitianSharing } = await this.chat.authorize(transaction, actor, clientId, "read");
       const prepared = await this.chat.prepareConversation(transaction, clientId);
       if (!prepared) return { status: "locked" };
       let conversation = { ...toConversation(clientId, prepared.data), message_count: messageCount(prepared.data) };
@@ -718,7 +728,9 @@ export class SupportChatMessageService {
       }
       if (prepared.create) this.chat.createConversation(transaction, actor, clientId, correlationId, prepared.data);
       this.appendRead(transaction, actor, clientId, correlationId);
-      return { status: "unlocked", can_send: canSend, conversation };
+      return { status: "unlocked", can_send: canSend, conversation,
+        // Sharing given under earlier wording: the client must agree again before a dietitian sees anything.
+        ...(actor.role === "client" && canSend && !dietitianSharing ? { consent_update_required: true as const } : {}) };
     });
   }
 
@@ -799,10 +811,8 @@ export class SupportChatMessageService {
           if (quote) message.reply_to = quote;
         }
       }
+      if (actor.role === "dietitian") await recordEscalationOpened(this.db, transaction, clientId, prepared.data);
       if (prepared.create) this.chat.createConversation(transaction, actor, clientId, correlationId, prepared.data);
-      if (actor.role === "dietitian" && escalationStatus(prepared.data) === "escalated") {
-        transaction.update(messages.parent!, { escalation_status: "in_progress" });
-      }
       this.appendRead(transaction, actor, clientId, correlationId, page.map(message => message.id));
       const revision = visibilityRevision(prepared.data, actor.uid);
       return {
@@ -887,54 +897,13 @@ export class SupportChatMessageService {
           if (actor.role === "staff" && prepared.data.staff_unread_message_id === message.id) {
             transaction.update(conversation, { staff_unread_message_id: FieldValue.delete() });
           }
+          if (actor.role === "dietitian" && prepared.data.dietitian_unread_reply?.message_id === message.id) {
+            transaction.update(conversation, { dietitian_unread_reply: FieldValue.delete() });
+          }
         }
       }
       return { seen_ids: seenIds, read_ids: readIds, ...revisionStatus,
         ...(hasNew === undefined ? {} : { has_new_messages: hasNew }) };
-    });
-  }
-
-  async remove(
-    actor: AuthenticatedUser, clientId: string, messageId: string, input: unknown, correlationId: string,
-  ): Promise<void> {
-    if (!messageIdPattern.test(messageId)) throw new AccountInputError("Supply a valid message ID.");
-    const data = input as Record<string, unknown> | null | undefined;
-    if (!data || (data.scope !== "me" && data.scope !== "everyone") ||
-        Object.keys(data).some(key => key !== "scope")) {
-      throw new AccountInputError("Choose who to delete this message for.");
-    }
-    const everyone = data.scope === "everyone";
-    const conversation = this.db.collection(supportChatCollection).doc(clientId);
-    const ref = conversation.collection("messages").doc(messageId);
-    await runSupportChatTransaction(this.db, async transaction => {
-      await this.chat.authorize(transaction, actor, clientId, "read");
-      const prepared = await this.chat.prepareConversation(transaction, clientId);
-      if (!prepared || prepared.create) throw supportChatErrors.locked();
-      const stored = (await transaction.get(ref)).data();
-      if (!stored || stored.sender_id !== actor.uid || !messageIsInScope(actor, prepared.data, stored)) {
-        throw supportChatErrors.messageNotFound();
-      }
-      if (isDeletedMessage(stored, clientId)) return;
-      const message = toSupportChatTimelineMessage(messageId, clientId, stored);
-      if (!message) throw supportChatErrors.messageNotFound();
-      if (!everyone && stored.hidden_by_sender === true) return;
-      if (everyone) {
-        // Receipts update this same document. A concurrent read forces the removal to recheck it.
-        if (stored.read_by_recipient === true) throw supportChatErrors.messageAlreadySeen();
-        transaction.set(ref, {
-          kind: supportChatMessageKind, client_id: clientId, sender_id: actor.uid,
-          sequence: message.sequence, deleted_for_everyone: true,
-          ...(stored.escalation_id ? { escalation_id: stored.escalation_id } : {}),
-        });
-        transaction.update(conversation, { visibility_revision: FieldValue.increment(1) });
-      } else {
-        transaction.update(ref, { hidden_by_sender: true });
-        transaction.update(conversation, new FieldPath("sender_visibility_revisions", actor.uid), FieldValue.increment(1));
-      }
-      this.audit.appendInTransaction(transaction, {
-        actor, action: everyone ? "chat.message_deleted" : "chat.message_hidden", outcome: "succeeded",
-        targetType: "support_chat", targetId: clientId, clientId, recordIds: [messageId], correlationId,
-      });
     });
   }
 
@@ -1114,7 +1083,7 @@ export class SupportChatMessageService {
     const rateLogRef = this.db.collection(supportChatRateLimitCollection).doc(actor.uid);
 
     const result = await runSupportChatTransaction(this.db, async transaction => {
-      const { fullName } = await this.chat.authorize(transaction, actor, clientId, "send");
+      const { fullName, dietitianSharing } = await this.chat.authorize(transaction, actor, clientId, "send");
       const role = actor.role;
       if (role !== "client" && role !== "staff" && role !== "dietitian") throw new SupportChatUnavailableError();
       const existing = await transaction.get(messageRef);
@@ -1134,7 +1103,6 @@ export class SupportChatMessageService {
         replay = message;
       }
 
-      const status = escalationStatus(prepared.data);
       let escalationId = role === "dietitian" ? dietitianEscalationId(prepared.data) : undefined;
       let quote: SupportChatReplyQuote | undefined;
       if (replyToMessageId) {
@@ -1142,7 +1110,7 @@ export class SupportChatMessageService {
         const target = messageIsInScope(actor, prepared.data, original.data())
           ? visibleSupportChatMessage(original.id, clientId, original.data(), actor.uid) : null;
         // The client explicitly shares this reply by quoting a message from the current dietitian.
-        if (role === "client" && status && status !== "resolved" &&
+        if (role === "client" && dietitianSharing && isOpenEscalation(prepared.data) &&
             target?.sender_role === "dietitian" && target.sender_id === prepared.data.dietitian_id &&
             original.get("escalation_id") === dietitianEscalationId(prepared.data) &&
             (await getCurrentAssignment(this.db, clientId, transaction))?.team.dietitianId === target.sender_id) {
@@ -1170,6 +1138,9 @@ export class SupportChatMessageService {
         message_count: sequence, last_message_at: now,
         [role === "client" ? "last_client_message_at" : "last_staff_message_at"]: now,
         ...(role === "client" ? { staff_unread_message_id: messageId } : {}),
+        // Only a direct reply shared with the dietitian: never any other client message.
+        ...(role === "client" && escalationId
+          ? { dietitian_unread_reply: { escalation_id: escalationId, message_id: messageId } } : {}),
       };
       if (prepared.create) this.chat.createConversation(transaction, actor, clientId, correlationId, prepared.data, latest);
       else transaction.update(conversationRef, latest);

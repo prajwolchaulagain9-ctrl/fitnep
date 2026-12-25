@@ -76,7 +76,8 @@ it("keeps Support Chat, meal-photo and nutrition-record consent independent", as
 
 it("lets only the client and current assigned staff read routine meal photos, not the dietitian or admins", async () => {
   const { state, access } = fixture();
-  assert.deepEqual([...staffOnlyHealthCategories], ["meal-photos", "support-chat"]);
+  assert.deepEqual([...staffOnlyHealthCategories], ["meal-photos", "meal-photo-reviews", "support-chat"]);
+  assert.equal(healthSharingChoices["meal-photo-reviews"], "shareMealPhotos");
   const events: AuditEventInput[] = [];
   const reader = new AuditedHealthReadService(access, {
     appendInTransaction(_transaction, event) { events.push(event); return "audit-id"; },
@@ -97,6 +98,12 @@ it("lets only the client and current assigned staff read routine meal photos, no
     }
   }
   assert.equal(events.length, 4);
+  assert.equal(await (await read(staff, "meal-photo-reviews", "meal-1")).result, "record");
+  for (const actor of [client, dietitian, admin]) {
+    const attempt = await read(actor, "meal-photo-reviews", "meal-1");
+    await assert.rejects(attempt.result, PrivateRecordAuthorizationError);
+    assert.equal(attempt.wasLoaded(), false);
+  }
   // Support Chat follows the same staff-only rule.
   for (const actor of [client, staff]) assert.equal(await (await read(actor, "support-chat")).result, "record");
   for (const actor of [dietitian, admin]) await assert.rejects((await read(actor, "support-chat")).result, PrivateRecordAuthorizationError);

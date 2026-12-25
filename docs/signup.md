@@ -57,17 +57,29 @@ Firebase popup branch, but needs its own Firebase configuration before use.
 
 ## Consent and email verification
 
-Email signup collects age with the other registration fields. Completing the
-form opens the Privacy Policy. The acceptance checkbox unlocks at the end,
-and clients under 18 also confirm guardian permission. Accepting creates the
-account and opens email verification by code or link. The app keeps the
-pending consent in secure device storage under the new account's UID.
-After verification, the server saves the consent and its date in Firestore
-before opening Client Home. New Google sign-ins and clients resuming without a pending consent
-record complete the age and policy review after Firebase verifies their email.
+Signup has one checkbox, **I agree to the Terms and Conditions and Privacy
+Policy**, with links to both documents. It is required for email signup and for
+**Continue with Google** on the signup page. The form does not collect age or
+guardian permission.
+
+Email signup creates the account and opens email verification by code or link.
+The app keeps the agreement in secure device storage under the new account's UID.
+Once Firebase has verified the email, the app sends the agreement to the backend,
+which saves the policy version, terms version and server date in
+`privacy_acceptances/{uid}` before the client continues. The app cannot write that
+record itself: Firestore rules deny direct access. Clients without a stored
+agreement, such as those whose first Google sign-in was on the login page or who
+continue on another device, agree on the **Complete registration** page instead.
+Clients who accepted an earlier policy version must agree again.
+
+Guardian permission is asked for later, when a client saves a date of birth in
+their profile or intake form that shows they are under 18. The backend refuses to
+save it until the client confirms that a parent or guardian has given permission,
+then adds the confirmation and its date to the same record.
 
 Unverified email/password users also return to verification on login and restored
-sessions. Password recovery remains accessible.
+sessions. Password recovery and the legal pages remain accessible. The backend
+also requires a verified email before it records consent or starts a session.
 
 With the hosted API configured, the app requests a six-digit code from the
 backend. The app sends a Firebase verification link if the code endpoint is
@@ -78,8 +90,8 @@ start with a link. After opening it, return to the app and tap
 **I verified my email**. The app reloads the Firebase user and checks the
 refreshed token before continuing.
 
-Local email/password signup uses a test verification link from the Auth
-emulator. The built-in demo accounts are already verified.
+Builds that use the Firebase emulators skip the verification and consent pages.
+The built-in demo accounts are already verified.
 
 The Google button uses Google's official G asset from
 `https://developers.google.com/static/identity/images/g-logo.png`.

@@ -6,6 +6,7 @@ import '../../routes/app_routes.dart';
 import '../../../repo/health_assessment/client_intake_remote_datasource.dart';
 import '../../../repo/health_assessment/intake_history_repository.dart';
 import '../../../model/health_assessment/client_intake.dart';
+import '../../../viewmodel/dietitian/pending_intake_reviews_controller.dart';
 import '../../../viewmodel/health_assessment/client_intake_controller.dart';
 import '../widgets/intake_priority_card.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -160,6 +161,7 @@ class _ClientIntakePageState extends ConsumerState<ClientIntakePage> {
     String? note,
   }) async {
     if (_isSaving) return;
+    final container = ProviderScope.containerOf(context, listen: false);
     setState(() => _isSaving = true);
     try {
       await ref
@@ -188,6 +190,7 @@ class _ClientIntakePageState extends ConsumerState<ClientIntakePage> {
         tone: FitTone.danger,
       );
     } finally {
+      refreshPendingIntakeReviews(container);
       if (mounted) setState(() => _isSaving = false);
     }
   }

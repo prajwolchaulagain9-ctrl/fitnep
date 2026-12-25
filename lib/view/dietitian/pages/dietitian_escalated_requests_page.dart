@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:timeago/timeago.dart' as timeago;
 
 import '../../../model/support_chat/support_chat_escalation.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/dietitian/dietitian_escalated_requests_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../../shared/formats.dart';
 import '../../shared/status_badges.dart';
 
 /// The dietitian's escalated support requests page.
@@ -70,13 +72,13 @@ class DietitianEscalatedRequestsPage extends ConsumerWidget {
 }
 
 /// One escalated request row in the dietitian's list.
-class _EscalatedRequestTile extends StatelessWidget {
+class _EscalatedRequestTile extends ConsumerWidget {
   const _EscalatedRequestTile({required this.conversation});
 
   final SupportChatEscalation conversation;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final status = conversation.status;
     final tone = supportChatEscalationStatusTone(status);
@@ -87,8 +89,15 @@ class _EscalatedRequestTile extends StatelessWidget {
       key: Key(
         '${DietitianEscalatedRequestsPage.keyPrefix}_${conversation.clientId}',
       ),
-      onTap: () =>
-          context.push(AppRoutes.dietitianClientChat(conversation.clientId)),
+      onTap: () async {
+        await context.push(
+          AppRoutes.dietitianClientChat(conversation.clientId),
+        );
+        // Opening it changes its status and read state, and it may have ended.
+        if (context.mounted) {
+          ref.invalidate(dietitianEscalatedRequestsControllerProvider);
+        }
+      },
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
@@ -128,6 +137,17 @@ class _EscalatedRequestTile extends StatelessWidget {
                 ),
               ],
             ),
+            if (conversation.hasUnreadReply) ...[
+              const SizedBox(height: AppSpacing.sm),
+              StatusChip(
+                key: Key(
+                  '${DietitianEscalatedRequestsPage.keyPrefix}_unread_${conversation.clientId}',
+                ),
+                label: 'New reply',
+                tone: FitTone.warning,
+                icon: Icons.mark_chat_unread_outlined,
+              ),
+            ],
             const SizedBox(height: AppSpacing.md),
             Row(
               children: [
@@ -137,10 +157,13 @@ class _EscalatedRequestTile extends StatelessWidget {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  _formatDate(conversation.escalatedAt.toLocal()),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                Expanded(
+                  child: Text(
+                    'Shared ${formatDate(conversation.escalatedAt.toLocal())} '
+                    '· ${timeago.format(conversation.escalatedAt)}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
@@ -149,15 +172,5 @@ class _EscalatedRequestTile extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  String _formatDate(DateTime date) {
-    final now = DateTime.now();
-    if (date.year == now.year &&
-        date.month == now.month &&
-        date.day == now.day) {
-      return 'Today';
-    }
-    return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
   }
 }

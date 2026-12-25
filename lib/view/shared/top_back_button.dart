@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../routes/app_routes.dart';
 
 /// The back control of a deeper page, at the top right of its app bar next
 /// to the page's other actions.
@@ -30,4 +33,23 @@ class TopBackButton extends StatelessWidget {
           : const BackButton(key: buttonKey),
     );
   }
+}
+
+/// The same back arrow for a public page without an app bar (sign-in,
+/// About, Our dietitians). The page places it at the top right. Opened from a
+/// link, such a page has no previous screen, so it leads to Welcome instead.
+class PublicPageBackButton extends StatelessWidget {
+  const PublicPageBackButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => BackButton(
+    key: TopBackButton.buttonKey,
+    onPressed: () {
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.goNamed(AppRoutes.welcome);
+      }
+    },
+  );
 }

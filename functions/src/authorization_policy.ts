@@ -9,7 +9,8 @@ export const rolePermissions = {
     "view_own_consultations", "view_consultations", "use_support_chat",
     "view_own_water_intake", "log_own_water_intake"],
   staff: [...own, "view_staff_dashboard", "view_assigned_clients", "view_client_records", "view_own_diet_plans",
-    "discuss_diet_plans", "use_support_chat", "manage_own_quick_replies"],
+    "discuss_diet_plans", "use_support_chat", "manage_own_quick_replies",
+    "record_own_attendance"],
   dietitian: [...own, "view_dietitian_dashboard", "view_assigned_clients", "view_client_records",
     "view_assigned_client_records", "view_meal_records", "manage_diet_plans", "view_own_diet_plans",
     "manage_consultations", "view_consultations", "view_consultation_agenda", "manage_meal_library",
@@ -17,7 +18,8 @@ export const rolePermissions = {
   admin: [...own, "view_admin_dashboard", "view_packages", "manage_staff_accounts", "manage_dietitian_accounts",
     "manage_client_accounts", "manage_user_roles", "manage_business_settings",
     "view_audit_logs", "manage_client_assignments", "view_client_records", "view_own_diet_plans", "verify_payments",
-    "manage_consultations", "view_consultations", "review_plans", "discuss_diet_plans"],
+    "manage_consultations", "view_consultations", "review_plans", "discuss_diet_plans", "manage_staff_shifts",
+    "review_staff_attendance"],
 } as const satisfies Record<UserRole, readonly string[]>;
 export type Permission = typeof rolePermissions[UserRole][number];
 export const permissions = [...new Set(Object.values(rolePermissions).flat())] as Permission[];
