@@ -1343,12 +1343,15 @@ void main() {
         expect((surface.decoration as BoxDecoration).color, colors.surface);
         final home = find.widgetWithText(TextButton, 'Home');
         final style = tester.widget<TextButton>(home).style!;
-        expect(
-          style.animationDuration,
-          reducedMotion ? Duration.zero : AppMotion.fast,
-        );
         final ink = style.foregroundColor!.resolve({})!;
-        final fill = style.backgroundColor!.resolve({})!;
+        final pill = tester.widget<DecoratedBox>(
+          find.byKey(fitTabIndicatorKey),
+        );
+        final fill = (pill.decoration as BoxDecoration).color!;
+        expect(
+          tester.getRect(find.byKey(fitTabIndicatorKey)).center.dx,
+          moreOrLessEquals(tester.getRect(home).center.dx),
+        );
         expect(
           ink,
           mode == ThemeMode.dark ? const Color(0xFFC2D1C5) : colors.onPrimary,

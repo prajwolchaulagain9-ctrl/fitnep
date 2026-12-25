@@ -154,4 +154,8 @@ abstract final class AppSizes {
 abstract final class AppMotion {
   static const fast = Duration(milliseconds: 160);
   static const medium = Duration(milliseconds: 240);
+
+  /// The bottom bar's moving pill and icon scale, and their shared curve.
+  static const tabBar = Duration(milliseconds: 300);
+  static const Curve tabBarCurve = Curves.easeInOutCubic;
 }
