@@ -210,8 +210,8 @@ Error text comes from `friendlyErrorMessage(error, action: '…')`, never from
 
 ### Money, dates and icons
 
-- `formatMoney`, `formatDate`, `formatTime`, `formatDateRange`,
-  `formatDateTime`, `formatSeconds` ("12 min 5 s", exact) and
+- `formatWater` (ml or litres), `formatMoney`, `formatDate`, `formatTime`,
+  `formatDateRange`, `formatDateTime`, `formatSeconds` ("12 min 5 s", exact) and
   `formatMeasurement` in
   `lib/view/shared/formats.dart`.
 - Icons are the `_rounded` version for actions and arrows and the `_outlined`

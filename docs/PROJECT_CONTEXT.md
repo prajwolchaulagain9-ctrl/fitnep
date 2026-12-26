@@ -1,6 +1,40 @@
 # FitNEP project context
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
+
+## Client engagement and Water Tracker (2026-12-26)
+
+Owner-approved. Status: built and tested with automated tests; phone test and
+deployment open. Rules and access: `docs/rbac.md` (Water, goals and badges).
+
+- Home shows Achievement badges, Today's goals and Daily streak, in this order,
+  directly under the four health cards (`ClientEngagementSections`). This
+  replaces the 2026-12-13 decision that kept meals and water off Home. All
+  figures come from one read, `GET /clients/:id/engagement`; while it loads or
+  fails, no figures are shown.
+- Badges: Hydration Hero (the dietitian's target reached, never the default one),
+  Meal Champion (every planned meal of a day recorded, whatever its status: it
+  rewards tracking, not eating as planned), Consistency Star (7 days in a row),
+  Comeback Champion (tracking again after 3 or more missed days). Workout Warrior
+  cannot be earned: no workout feature exists. The workout goal says "Not
+  assigned" and is in no percentage.
+- A tracked day has every planned meal recorded and some water, or only water on
+  a day without planned meals. An unfinished today never breaks a streak.
+  Streaks and badges start with this release: older water dates were chosen by
+  the app and are not trusted.
+- Water Tracker (`/client/water-intake`): bottle, 250 / 330 / 500 ml and custom
+  amounts, undo of the latest entry, 7-day chart, comparison with yesterday at
+  the same Nepal time. A tap shows at once. Without a clear answer the amount is
+  "not saved" and can be sent again with the same request ID, so it never counts
+  twice. There is no offline queue; an amount that is still "not saved" is
+  forgotten when the page closes.
+- Water target: the assigned dietitian sets 500 to 6,000 ml on the client page.
+  It starts the next Nepal day. Until then the client sees a labelled 2 L default.
+- Republished plans: meals recorded earlier the same day are matched to the new
+  version (same reminder ID, else same name) for goals, streak and meal
+  adherence. Meals shows them as "Recorded before plan update".
+- Expired membership does not stop meal or water tracking (checked, unchanged).
+- Later, as its own project: the full workout workflow.
 
 ## US56 Phase 1: staff shifts and attendance (completed and tested, 2026-12-23)
 
@@ -112,7 +146,7 @@ consultation, meal plan, plan-ready notification, chat support).
 | 5 | Whole-app hardening, split into 5A–5F | 5A–5C done, owner-tested on Android and committed. **5D done** (2026-12-08) and committed (`a4895ae`). 5E/5F need separate scope approval |
 
 Backend-dependent features that need separate approval (not in Phases 2–5
-unless approved): chat, steps/water/sleep tracking, client self-booking of
+unless approved): chat, steps/sleep tracking (water: approved 2026-12-26), client self-booking of
 consultations, PDF download of plans (owner declined for now), a client
 "update weight" action, and full dietitian profiles (only the three
 approved names are shown until profile content is supplied).

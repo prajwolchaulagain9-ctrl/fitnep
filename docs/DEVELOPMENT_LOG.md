@@ -2,6 +2,42 @@
 
 Newest entries first.
 
+## 2026-12-26 — Client engagement and Water Tracker
+
+Owner-approved. Rules: `docs/rbac.md` (Water, goals and badges); state:
+`docs/PROJECT_CONTEXT.md`.
+
+- Backend: water by server Nepal date with request IDs, undo and history; water
+  target by the assigned dietitian (new dietitian-only permission
+  `manage_client_water_targets`); goals, streak and badges in
+  `client_engagement`, saved with the meal or water that changed them. Firestore
+  rules deny direct access. Meals recorded before a same-day republish still
+  count (`mealStatusesAcrossVersions`).
+- App: Home shows badges, goals and streak under the health cards; redesigned
+  Water Tracker; "Recorded before plan update" on Meals; water target on the
+  dietitian's client page.
+- Undoing water can reverse only badges that water can cause, on the day they were
+  earned. A review found that Meal Champion could also be reversed when the plan
+  grew that day; this is fixed and tested.
+
+Tests:
+
+- Backend unit tests: 384 passed. Emulator suites, one process per file: all
+  passed except `workflow_trigger_emulator`, which waited too long for one
+  notification while two emulator sets ran together; alone it passed (2 of 2). The
+  RBAC suite without triggers: 148 passed.
+- Running all emulator suites in one process ran out of memory (2 GB heap) after
+  many failures. Run them one file at a time.
+- Flutter: analysis and formatting clean. Full suite in two shards: 1,481 passed,
+  0 failed.
+- Fixed the sign-out test "Given an unremembered session" in
+  `authentication_flow_test.dart`, which passed only after an earlier test in the
+  file. Root cause: test isolation; each test now initializes its own fake
+  `SharedPreferences`. Results: alone, passed; whole file, 6 of 6; the file in two
+  shards, 3 of 3 and 3 of 3; three shuffled orders, all passed. Production
+  authentication code was not changed.
+- Not done: phone test and deployment (backend and rules before the app).
+
 ## 2026-12-26 — Dark mode phase 2: surfaces and components
 
 Six small refinements after a read-only audit, each with its own commit. All

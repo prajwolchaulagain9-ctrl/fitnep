@@ -431,6 +431,39 @@ ready, then the backend, then the app. Not deployed as of 2026-12-25.
   audit event; reading the chat does (`chat.read`).
 - A client message has one read receipt, shared by staff and dietitian.
 
+## Water, goals and badges
+
+| Route | Permission | Who |
+|---|---|---|
+| `GET /clients/:id/water-intake` | `view_own_water_intake` | the client |
+| `POST /clients/:id/water-intake`, `.../undo` | `log_own_water_intake` | the client |
+| `GET /clients/:id/engagement` | `view_client_dashboard` | the client |
+| `GET`, `PUT /dietitian/assigned-clients/:id/water-target` | `manage_client_water_targets` | the assigned dietitian |
+
+- Clients reach only their own records. Staff, dietitians and admins cannot read
+  a client's water, goals, streak or badges. The dietitian needs the current
+  assignment, the client's privacy acceptance and `share_nutrition_records`.
+- The server decides every date and time (Nepal). A request holds only
+  `amount_ml` (1 to 10,000) and a `request_id`; an older app may still send
+  `date`, which must be today. The same `request_id` never adds water twice, also
+  after midnight; with another amount it is refused (409 `request-conflict`). At
+  most 100 entries a day, undone ones included.
+- Undo takes back only today's latest entry (409 `not-latest` otherwise). The
+  entry stays stored with `voided_at` and leaves every total.
+- A target change needs the current `revision` (409 `target-changed`), starts the
+  next Nepal day and is kept in `history`. Past days keep their own target.
+- `client_engagement` is written only by the server, in the same transaction as
+  the meal, water or undo that caused it. A day's result is stored, so a later
+  plan change, hidden plan or expired membership never changes past days. Each
+  badge is one document, so it is awarded once. Only undoing water on the day it
+  was earned can reverse it, and never Meal Champion, which water does not cause.
+- Firestore rules deny every direct read and write of `client_water_intake`,
+  `client_water_targets` and `client_engagement`.
+- Audit: `water_target.updated`, `water_intake.undone`, `achievement.awarded` and
+  `achievement.reversed` hold identifiers only, never amounts. Reads write
+  `health.read`.
+- Deploy the backend and rules before the app. No new Firestore index is needed.
+
 ## Staff shift schedule (US56)
 
 Admins manage the schedule with `manage_staff_shifts`. No other role has it and
