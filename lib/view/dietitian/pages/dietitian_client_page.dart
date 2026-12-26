@@ -16,6 +16,7 @@ import '../../consultations/widgets/consultation_card.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../routes/app_routes.dart';
 import '../../shared/person_header.dart';
+import '../widgets/client_water_target_section.dart';
 import '../widgets/dietitian_meal_adherence_section.dart';
 import '../../../repo/shared/friendly_error.dart';
 
@@ -43,6 +44,7 @@ class DietitianClientPage extends ConsumerWidget {
       ref.invalidate(assignedOnboardingJourneyProvider(clientId));
       ref.invalidate(clientConsultationsProvider(clientId));
       refreshDietitianMealAdherence(ref, clientId);
+      ref.invalidate(clientWaterTargetProvider(clientId));
       await ref
           .read(provider.future)
           .then<void>((_) {}, onError: (Object _) {});
@@ -112,6 +114,8 @@ class DietitianClientPage extends ConsumerWidget {
             ),
             const SizedBox(height: AppSpacing.section),
             DietitianMealAdherenceSection(clientId: clientId),
+            const SizedBox(height: AppSpacing.section),
+            ClientWaterTargetSection(clientId: clientId),
             const SizedBox(height: AppSpacing.section),
             ConsultationCard(clientId: clientId, manage: true, assigned: true),
             if (_details(record) case final details
