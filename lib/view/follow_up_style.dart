@@ -11,8 +11,13 @@ class FollowUpStyle {
   final ThemeData theme;
   Color get violet => theme.colorScheme.secondary;
 
-  /// The main action: the shared accent in dark mode, purple in light mode.
+  /// Icons, text and tints: the shared accent in dark mode, purple in light
+  /// mode.
   Color get accent => _dark ? theme.colorScheme.primary : violet;
+
+  /// The fill of the main action.
+  Color get _actionFill =>
+      _dark ? AppTheme.filledButton(theme.colorScheme) : violet;
   Color get _onAccent =>
       _dark ? theme.colorScheme.onPrimary : theme.colorScheme.onSecondary;
   bool get _dark => theme.brightness == Brightness.dark;
@@ -23,7 +28,7 @@ class FollowUpStyle {
     theme.colorScheme.surface,
   );
   ButtonStyle action({bool tonal = false}) => FilledButton.styleFrom(
-    backgroundColor: tonal ? wash(accent, .14) : accent,
+    backgroundColor: tonal ? wash(accent, .14) : _actionFill,
     foregroundColor: tonal ? accent : _onAccent,
     shape: const RoundedRectangleBorder(borderRadius: AppRadius.compactField),
     minimumSize: const Size(0, 52),

@@ -19,6 +19,9 @@ class AppColors {
   static const primaryContainer = Color(0xFFE9EDDC);
   static const darkOnPrimary = Color(0xFF10261A);
 
+  /// Filled buttons in dark mode: calmer than [darkPrimary] on a large area.
+  static const darkFilledButton = Color(0xFF5FB584);
+
   /// The selected tab, chip or period in dark mode, and tinted brand surfaces.
   static const darkSelectedFill = Color(0xFF263D32);
   static const darkSelectedForeground = Color(0xFF82D9AE);
@@ -116,6 +119,12 @@ abstract final class AppTheme {
       badgeText: AppColors.darkOnPrimary,
     ),
   };
+
+  /// The background of a filled button. Its text is [ColorScheme.onPrimary].
+  static Color filledButton(ColorScheme scheme) =>
+      scheme.brightness == Brightness.light
+      ? scheme.primary
+      : AppColors.darkFilledButton;
 
   static OutlineInputBorder fieldBorder(
     Color color, {
@@ -230,6 +239,7 @@ abstract final class AppTheme {
       WidgetState.hovered: hoverTint,
       WidgetState.any: null,
     });
+    final filledButtonColor = filledButton(scheme);
     final filledOverlay = WidgetStateProperty<Color?>.fromMap({
       WidgetState.disabled: null,
       WidgetState.pressed: scheme.onPrimary.withValues(
@@ -398,8 +408,9 @@ abstract final class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: buttonStyle.copyWith(
           backgroundColor: WidgetStateProperty.resolveWith(
-            (states) =>
-                states.contains(WidgetState.disabled) ? null : scheme.primary,
+            (states) => states.contains(WidgetState.disabled)
+                ? null
+                : filledButtonColor,
           ),
           foregroundColor: WidgetStateProperty.resolveWith(
             (states) =>
@@ -415,7 +426,7 @@ abstract final class AppTheme {
           backgroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.disabled)
                 ? scheme.onSurface.withValues(alpha: 0.12)
-                : scheme.primary,
+                : filledButtonColor,
           ),
           foregroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.disabled)
@@ -571,7 +582,7 @@ abstract final class AppTheme {
         size: AppSizes.icon,
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: scheme.primary,
+        backgroundColor: filledButtonColor,
         foregroundColor: scheme.onPrimary,
         splashColor: filledOverlay.resolve({WidgetState.pressed}),
         focusColor: filledOverlay.resolve({WidgetState.focused}),

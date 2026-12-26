@@ -40,6 +40,7 @@ const _border = Color(0xFF2F3533);
 const _text = Color(0xFFE6EAE8);
 const _mutedText = Color(0xFF9FA8A4);
 const _accent = Color(0xFF6FCF97);
+const _filledButton = Color(0xFF5FB584);
 const _onAccent = Color(0xFF10261A);
 const _outline = Color(0xFF7C8682);
 const _selectedFill = Color(0xFF263D32);
@@ -71,7 +72,8 @@ void main() {
     expect(colors.onSurface, _text);
     expect(colors.onSurfaceVariant, _mutedText);
     final filled = theme.filledButtonTheme.style!;
-    expect(filled.backgroundColor!.resolve({}), _accent);
+    expect(filled.backgroundColor!.resolve({}), _filledButton);
+    expect(colors.primary, _accent);
     expect(filled.foregroundColor!.resolve({}), _onAccent);
     expect(theme.outlinedButtonTheme.style!.side!.resolve({})!.color, _outline);
     expect(
@@ -102,6 +104,7 @@ void main() {
     for (final (text, fill) in [
       (_selectedText, _selectedFill),
       (_onAccent, _accent),
+      (_onAccent, _filledButton),
       (_onAccent, _selectedText),
       (colors.onSecondary, colors.secondary),
       (colors.onTertiary, colors.tertiary),
@@ -151,9 +154,9 @@ void main() {
       }
       expect(fitHeroGradient(context).colors.toSet(), {_featured});
       expect(fitChartAccent(context), _accent);
-      // Follow-ups use the shared accent; purple stays a category colour.
+      // Follow-ups use the shared greens; purple stays a category colour.
       final action = FollowUpStyle(context).action();
-      expect(action.backgroundColor!.resolve({}), _accent);
+      expect(action.backgroundColor!.resolve({}), _filledButton);
       expect(action.foregroundColor!.resolve({}), _onAccent);
       final tonal = FollowUpStyle(context).action(tonal: true);
       expect(tonal.foregroundColor!.resolve({}), _accent);

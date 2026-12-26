@@ -518,7 +518,10 @@ void main() {
         expect(sendFinder.hitTestable(), findsOneWidget);
         final send = tester.widget<IconButton>(sendFinder);
         final colors = Theme.of(tester.element(input)).colorScheme;
-        expect(send.style!.backgroundColor!.resolve({}), colors.primary);
+        expect(
+          send.style!.backgroundColor!.resolve({}),
+          mode == ThemeMode.dark ? const Color(0xFF5FB584) : colors.primary,
+        );
 
         await tester.enterText(input, '');
         await tester.pumpAndSettle();

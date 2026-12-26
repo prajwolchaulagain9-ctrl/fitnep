@@ -435,7 +435,7 @@ class _SupportChatComposerState extends ConsumerState<SupportChatComposer> {
                         style: IconButton.styleFrom(
                           minimumSize: const Size.square(AppSizes.tapTarget),
                           shape: const CircleBorder(),
-                          backgroundColor: colors.primary,
+                          backgroundColor: AppTheme.filledButton(colors),
                           foregroundColor: colors.onPrimary,
                           disabledBackgroundColor:
                               colors.surfaceContainerHighest,
